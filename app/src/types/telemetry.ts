@@ -213,9 +213,96 @@ export interface CarrierQualitySnapshot {
   error?: string | null;
 }
 
+export interface WifiRadioInfo {
+  interface: string;
+  connected: boolean;
+  phyMode?: string | null;
+  band: string;
+  channel?: number | null;
+  channelWidthMhz?: number | null;
+  isDfs: boolean;
+  rssiDbm?: number | null;
+  noiseDbm?: number | null;
+  snrDb?: number | null;
+  txRateMbps?: number | null;
+  mcsIndex?: number | null;
+  security?: string | null;
+}
+
+export interface ChannelBandCongestion {
+  bandLabel: string;
+  channels: string;
+  neighborCount: number;
+  coChannelStrong: number;
+  isCurrent: boolean;
+  recommended: boolean;
+}
+
+export interface PingHopStats {
+  key: string;
+  label: string;
+  target: string;
+  sent: number;
+  received: number;
+  lossPct: number;
+  minMs?: number | null;
+  avgMs?: number | null;
+  maxMs?: number | null;
+  jitterMs?: number | null;
+}
+
+export interface BufferbloatStats {
+  downlinkMbps?: number | null;
+  uplinkMbps?: number | null;
+  idleLatencyMs?: number | null;
+  loadedLatencyMs?: number | null;
+  rpm?: number | null;
+  responsivenessGrade?: string | null;
+  interfaceName?: string | null;
+  testEndpoint?: string | null;
+}
+
+export interface WifiFinding {
+  severity: "P0" | "P1" | "P2" | "OK" | string;
+  code: string;
+  title: string;
+  evidence: string;
+  action: string;
+  aiRiskSafe: boolean;
+}
+
+export interface LocalWifiReport {
+  checkedAt: string;
+  platform: string;
+  gatewayIp?: string | null;
+  wifiServiceRank?: number | null;
+  serviceOrder: string[];
+  tunActive: boolean;
+  radio: WifiRadioInfo;
+  congestion5ghz: ChannelBandCongestion[];
+  recommendedChannel?: string | null;
+  hops: PingHopStats[];
+  bufferbloat?: BufferbloatStats | null;
+  score: number;
+  attribution: string;
+  attributionSource: "optimal" | "local_wifi" | "local_bufferbloat" | "wan_or_proxy" | string;
+  findings: WifiFinding[];
+  error?: string | null;
+}
+
+export interface WifiQuickFixResult {
+  action: string;
+  ok: boolean;
+  message: string;
+  tunIntact: boolean;
+  postBand?: string | null;
+  postChannel?: number | null;
+}
+
 export interface CachedDiagnostics {
   aiProbes: AiProbeResult[];
   leakResult?: LeakCheckResult | null;
   auditReport?: AuditReport | null;
   carrierQuality?: CarrierQualitySnapshot | null;
+  wifiReport?: LocalWifiReport | null;
 }

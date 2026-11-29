@@ -1,14 +1,16 @@
 ---
 name: native-isp-vps
 description: >-
-  面向 AI 开发者的海外 VPS 全自动部署与网络稳定调优 Agent Skill。
-  闭环覆盖「需求引导 → VPS 选型 → SSH 内核调优（FQ+BBR+1GB 友好缓冲+禁 TFO/ECN+120s 保活）→ 3x-ui 非交互部署 → 纯 TCP VLESS+Reality+Vision 与 Xray sockopt/DNS 缓存加固 → 全平台防泄露/禁 QUIC 万能订阅 → 本机 Clash Verge Rev 加固与端到端验真」。
-  在以下场景主动激活：自建独享海外节点、优化现有 VPS 断流/延迟、稳定使用海外 AI 工具，或一键生成全平台防泄露订阅与本机 Clash Verge Rev 加固时。
+  面向 AI 开发者的海外 VPS 全自动部署、本机 Wi-Fi 深度串行调优与全链路稳定护航 Agent Skill。
+  闭环覆盖「需求引导 → VPS 选型 → SSH 内核调优（FQ+BBR+1GB 友好缓冲+禁 TFO/ECN+120s 保活）→ 3x-ui 非交互部署 → 纯 TCP VLESS+Reality+Vision 与 Xray sockopt/DNS 缓存加固 → 全平台防泄露/禁 QUIC 万能订阅 → 本机 Clash Verge Rev 加固与看板自动接入 → 本机 Wi-Fi 串行体检与路由器 5GHz/160MHz/OFDMA 优化（AI 风控零改动）」。
+  在以下场景主动激活：自建独享海外节点、优化现有 VPS 断流/延迟、稳定使用海外 AI 工具、一键生成全平台防泄露订阅、或排查本机 Wi-Fi 慢/抖动/信道拥堵并在不影响 Claude/ChatGPT 等 AI 风控的前提下优化本机与路由器时。
 ---
 
-# Native ISP VPS · 海外 VPS 全自动部署与调优
+# Native ISP VPS · 海外 VPS 全自动部署与本机 Wi-Fi 零风控调优
 
-> **核心方案**：纯 TCP `VLESS + Reality + Vision (443/tcp)` + 跨洋 TCP/BBR/FQ 内核调优 + Xray `sockopt`/DNS 缓存 + 禁代理内 QUIC UDP/443 + 全平台防泄露万能订阅 + 本机 Clash Verge Rev 并发保活加固。零手工踩坑，全天候高稳不断流。
+> **核心方案**：纯 TCP `VLESS + Reality + Vision (443/tcp)` + 跨洋 TCP/BBR/FQ 内核调优 + Xray `sockopt`/DNS 缓存 + 禁代理内 QUIC UDP/443 + 全平台防泄露万能订阅 + 本机 Clash Verge Rev 并发保活加固 + **本机 Wi-Fi 深度串行体检与路由器 5GHz/160MHz/OFDMA 调优（AI 风控零改动）**。零手工踩坑，从路由器第一跳到海外 VPS 全链路高稳不断流。
+
+> **按需直达**：若用户仅需排查本机 Wi-Fi 慢/卡顿/信道拥堵并优化路由器（无需新建 VPS），直接跳过 Stage 1–5 进入 **[Stage 6 · 本机 Wi-Fi 与路由器深度调优（AI 风控零改动）](#stage-6--本机-wi-fi-与路由器深度调优ai-风控零改动)**。
 
 ---
 
@@ -21,7 +23,7 @@ description: >-
    - **已购买**：收集（能自动读取的优先自动读取，未知项向用户确认）：
      - **SSH 凭证**：IP、端口（默认 22）、用户名（通常 `root`）、密码或私钥路径
      - **月度流量与重置日**：VPS 月总流量（如 `1TB` / `2TB`）与账单重置日（如每月 `25` 号），用于 Clash 卡片与看板展示剩余流量进度条；**默认单机单订阅全员共享全部流量（不限设备数、最纯净省心），除非用户明确要求拆分为多用户独立配额**
-     - **本机加固与看板**：是否顺手自动优化本机 Clash Verge Rev（禁 IPv6、Fake-IP DoH、TUN `Mixed` + `Merge` 并发保活），以及是否一键安装并自动接入本地 **Native ISP Cockpit** 领航看板（支持窗口化驾驶舱 + 状态栏实时网速/延迟 + GitHub 自动更新）
+     - **本机加固、看板与 Wi-Fi 优化**：是否顺手自动优化本机 Clash Verge Rev（禁 IPv6、Fake-IP DoH、TUN `Mixed` + `Merge` 并发保活）、一键安装并接入本地 **Native ISP Cockpit** 领航看板，以及在 **零 AI 风控影响** 的前提下做一次本机 Wi-Fi / 路由器 5GHz 信道与频宽体检调优
 
 > [!IMPORTANT]
 > **安全边界**：SSH 密码、3x-ui 账密、UUID 与 Sub ID 严禁写入 Git 仓库或公开文档，交付后提醒用户存入密码管理器。
@@ -232,8 +234,43 @@ description: >-
        open "/Applications/Native ISP Cockpit.app"
        ```
      - 看板会在 1 秒内捕获该文件、将 `apiToken`/`panelPassword` 以 `0600` 权限原子保存至本地 `~/.config/native-isp-vps/secrets.json` 并**覆零粉碎临时文件**，随后立即点亮状态栏实时网速、延迟与月度配额监控（原色钛合金 / 曜石黑双皮肤可一键切换）。
-   - **④ 反向自愈闭环**：当用户从看板「内核深度体检」页复制「脱敏 AI 修复诊断包」发来时，直接按其中标出的漂移项（如 `qdisc != fq`、`DNS 上游不可达：1.0.0.1`、`ipv6Leak=true`、`Swap 未配置`、`面板 API 明文 HTTP`）执行 Stage 1 / Stage 3 / Stage 5 / Stage 5.5 定点修复并复验。
+   - **④ 反向自愈闭环**：当用户从看板「内核深度体检」或「Wi-Fi 医生」页复制「脱敏 AI 修复/调优诊断包」发来时，自动区分归因：VPS 侧漂移项（如 `qdisc != fq`、`DNS 上游不可达`、`ipv6Leak=true`、`Swap 未配置`、`面板 API 明文 HTTP`）执行 Stage 1 / Stage 3 / Stage 5 / Stage 5.5 定点修复；本机 Wi-Fi / 路由器问题（如 2.4GHz 误连、5GHz 同频拥堵、Wi-Fi 优先级未置顶、Bufferbloat RPM 低）严格遵守 AI 风控零改动红线执行 Stage 6。
 4. **3 步断流/超时速查**：
-   1. 查客户端：确认 `tun.stack` 为 `mixed`、存在 `AND,((NETWORK,UDP),(DST-PORT,443)),REJECT` 规则、`Merge` 的 `tcp-concurrent` 与 `keep-alive-idle: 15` 已生效；
-   2. 查内核：确认 `tc qdisc show` 为 `fq`、`tcp_fastopen=0`、`tcp_ecn=0`、`tcp_keepalive_time=120`；
-   3. 查 DNS、Xray 与资源：`resolv.conf` 中每个上游都可达且无 `rotate`（连续 6 次 `getent ahostsv4 <REALITY_SNI>` 均 < 0.1s；任何一次 ≈1–2s 即为坏上游）、Xray 内置缓存 DNS 只用可达上游、`free -h` 内存与 Swap 健康。
+   1. 查本机第一跳（Wi-Fi）：确认未掉回 `2.4GHz`、网关 Ping 抖动正常（< 5ms）、无贴脸光猫同频干扰（看板「Wi-Fi 医生」可 6 秒一键验真）；
+   2. 查客户端：确认 `tun.stack` 为 `mixed`、存在 `AND,((NETWORK,UDP),(DST-PORT,443)),REJECT` 规则、`Merge` 的 `tcp-concurrent` 与 `keep-alive-idle: 15` 已生效；
+   3. 查 VPS 内核与 DNS：确认 `tc qdisc show` 为 `fq`、`tcp_fastopen=0`、`tcp_ecn=0`、`tcp_keepalive_time=120`；`resolv.conf` 中每个上游都可达且无 `rotate`（连续 6 次 `getent ahostsv4 <REALITY_SNI>` 均 < 0.1s；任何一次 ≈1–2s 即为坏上游）、Xray 内置缓存 DNS 只用可达上游、`free -h` 内存与 Swap 健康。
+
+---
+
+## Stage 6 · 本机 Wi-Fi 与路由器深度调优（AI 风控零改动）
+
+> 解决「到底卡在家里 Wi-Fi 还是海外 VPS」的最后一公里难题：严格串行体检、P0/P1/P2 降速元凶定位、本机零风险调优与路由器 5GHz/160MHz/OFDMA 优化，**全程零改动代理 TUN 与节点，100% 不影响 Claude / ChatGPT / Gemini 等海外 AI 风控环境**。
+
+### 核心铁律（必须遵守）
+
+1. **严格串行，禁止并行测速**：Wi-Fi 射频扫描、路由/TUN/服务顺序检查、30 包 Ping、DNS 解析测速、5 跳路由追踪、`networkQuality` 吞吐/RPM 测试必须**逐项串行**执行，绝不同步并发跑测速与 Ping。
+2. **AI 风控零改动红线**：
+   - 若检测到代理 TUN 网卡（`utun*`、`198.18.0.0/15` Fake-IP、Clash Verge Rev / Mihomo / Sing-box / Surge），**未经用户明确同意，严禁关闭 TUN、严禁改动代理规则/落地节点、严禁修改 WAN/PPPoE/IPv6、严禁重启路由器或光猫**。
+   - 在 TUN 透明接管 53 端口 DNS（Fake-IP）的前提下，**不要多此一举修改底层系统 DNS**（收益为零且增加变量）。
+   - 仅聚焦本机与路由器无线物理层：Wi-Fi 服务优先级置顶、5GHz 最干净信道、160MHz/80MHz 频宽、OFDMA/MU-MIMO、关闭贴脸光猫 Wi-Fi 干扰源。
+3. **实事求是归因**：对比优化前后数据时，明确区分「本地 Wi-Fi 物理层改善（协商速率、下行吞吐、网关 Ping 抖动）」与「远端 VPS / 晚高峰跨洋 TLS 波动」，不夸大、不掩盖。
+
+### 5 步调优闭环
+
+1. **严格串行基线体检（4 阶段）**：
+   - 完整跨平台命令见 [wifi-doctor-commands.md](./references/wifi-doctor-commands.md)；macOS 可直接运行 [scripts/mac-wifi-diag.sh](./scripts/mac-wifi-diag.sh)（或在 Cockpit 看板「Wi-Fi 医生」页点击「深度体检 + RPM」直接拿到结构化报告）。
+   - 采集 4 阶段数据：① Wi-Fi 射频参数（PHY、频段、信道/频宽、RSSI/Noise/SNR、协商速率、MCS）+ 周边 5GHz 各频段块（`36-48` / `52-64 DFS` / `149-161`）占用与贴脸强干扰源（`-30 ~ -45 dBm` 多为光猫自带 Wi-Fi）；② 路由/TUN 在线状态与网络服务顺序；③ 网关 + `223.5.5.5` + `1.1.1.1` + `8.8.8.8` 30 包串行 Ping、DNS 耗时与 5 跳追踪；④ 上下行吞吐与负载延迟 Bufferbloat / RPM（macOS `networkQuality -v`）。
+2. **输出 P0 / P1 / P2 降速元凶排行榜（每条附实测铁证）**：
+   - **P0**：2.4GHz 误连或 DFS 回落、极弱信号（SNR < 20 dB）丢包、网关高抖动、或 TUN/规则误绕路导致空载/负载延迟飙升。
+   - **P1**：5GHz 同频严重拥堵（含贴脸光猫 Wi-Fi）、近距离卡在 80MHz 未释放千兆潜力、OFDMA 关闭、严重 Bufferbloat（RPM < 300）。
+   - **P2**：Wi-Fi 网卡优先级被虚拟网卡/雷电桥接压在下面、路由器低端软 QoS 关闭了硬件 NAT 加速。
+3. **电脑端零风控优化（先征求确认或由用户在看板一键执行）**：
+   - 将 `Wi-Fi` 移至网络服务顺序第 1 位（macOS：`networksetup -ordernetworkservices "Wi-Fi" ...`；Windows：`Set-NetIPInterface -InterfaceAlias "WLAN" -InterfaceMetric 5`），执行后立刻校验 `utun*` 隧道纹丝不动。
+   - 若因 DFS 切换卡在 `2.4GHz`，执行安全重连切回 `5GHz` 并等待 10–15 秒避开刚关联期扫描毛刺。
+4. **路由器端无线调优（指引或浏览器代操作）**：
+   - 严格参考 [router-tuning-guide.md](./references/router-tuning-guide.md) 的 5GHz 信道/频宽决策树与品牌后台路径；若用户提供后台密码要求代操作，仅通过浏览器子代理执行且**严守 4 条安全红线**（❌ 不改 WAN/PPPoE/MAC/IPv6 · ❌ 不改 SSID/密码 · ❌ 不重启/重置 · ❌ 不盲关访客/IoT）。
+   - 无线目标：切换至最干净 5GHz 信道（同室强信号 + Wi-Fi 6/7 且 `52-64` 干净时优选 `52 DFS + 160MHz`；隔墙或高干扰锁定非 DFS + `80MHz`）；开启 `OFDMA` / `MU-MIMO` / `Beamforming`；关闭会禁用硬件 NAT 的普通软 QoS（仅梅林/OpenWrt/UniFi 等高阶路由按需开 SQM CAKE）。
+5. **DFS 防回落校验 + 串行复测 + 优化前后硬核对比表**：
+   - > [!IMPORTANT]
+     > 切到 `52-64 DFS` 信道后路由器会进行 **60–90 秒雷达检测（CAC）**，双频合一设备易自动掉回 `2.4GHz`。复测前必须先校验当前频段确认为 `5GHz` 与目标频宽（否则先重连 `en0`），并等待 **10–15 秒** 避开关联初期离信道扫描毛刺。
+   - 串行重跑 `scripts/mac-wifi-diag.sh --quick`（或看板复测），输出含百分比变化幅度的**优化前后硬核对比表**（信道/频宽、OFDMA、物理协商速率、信号/底噪、上下行吞吐、网关与国内外 30 包 Ping 均值/峰值/抖动、负载延迟/RPM、代理 TUN 与 AI 风控零影响校验）。

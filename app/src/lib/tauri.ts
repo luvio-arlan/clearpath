@@ -10,8 +10,10 @@ import type {
   HandoffPayload,
   HistoryBucket,
   LeakCheckResult,
+  LocalWifiReport,
   NodeConfig,
   TelemetrySnapshot,
+  WifiQuickFixResult,
 } from "../types/telemetry";
 
 export const isTauriRuntime = (): boolean =>
@@ -34,6 +36,10 @@ export const api = {
   runLeakCheck: (): Promise<LeakCheckResult> => invoke("run_leak_check_cmd"),
   runSshAudit: (nodeId?: string): Promise<AuditReport> =>
     invoke("run_ssh_audit_cmd", { nodeId: nodeId ?? null }),
+  runLocalWifiDiag: (includeSpeedTest: boolean): Promise<LocalWifiReport> =>
+    invoke("run_local_wifi_diag_cmd", { includeSpeedTest }),
+  runWifiSafeFix: (action: "prioritize_wifi" | "reconnect_5ghz"): Promise<WifiQuickFixResult> =>
+    invoke("run_wifi_safe_fix_cmd", { action }),
   getSettings: (): Promise<AppSettings> => invoke("get_settings"),
   updateSettings: (newSettings: AppSettings): Promise<AppSettings> =>
     invoke("update_settings", { newSettings }),

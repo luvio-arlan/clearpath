@@ -1,6 +1,6 @@
 [package]
 name = "native-isp-cockpit"
-version = "0.2.0"
+version = "0.3.0"
 description = "Local flagship telemetry cockpit and menu bar HUD for native-isp-vps"
 authors = ["luvio-arlan"]
 license = "MIT"

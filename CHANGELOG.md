@@ -3,6 +3,19 @@
 All notable changes to Native ISP VPS & Cockpit. The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v0.3.0 — 2026-11-29
+
+### 📡 本机 Wi-Fi 深度医生（AI 风控零改动）
+- **原生「Wi-Fi 深度医生」驾驶舱视图**（`WifiDoctorTab` · 双皮肤适配原色钛合金 / 曜石黑）：补齐「分不清卡顿是本机 Wi-Fi 还是跨洋 VPS」的最后一公里归因能力。
+- **严格串行 4 阶段体检引擎**（`local_wifi.rs` + `wifi_parse.rs`）：互斥锁防并发互扰，依次采集 ① Wi-Fi 射频参数（PHY / 频段 / 信道 / 频宽 / DFS / RSSI / Noise / SNR / 协商速率 / MCS）与周边 5GHz 三频段块（`36–48` / `52–64 DFS` / `149–161`）拥堵及贴脸强干扰源；② 默认网关、网络服务优先级顺序与代理 TUN 在线校验；③ 路由器网关 + `223.5.5.5` + `1.1.1.1` 串行延迟阶梯（与当前 VPS 跨洋物理网卡直测 RTT 同框对照）；④ 按需追加 Apple 原生 `networkQuality -c`（吞吐、空载/满载延迟与 Bufferbloat RPM，Windows 同步支持 `netsh wlan` + `ping` + `curl.exe`）。
+- **P0 / P1 / P2 降速元凶与全链路归因**：自动识别 2.4GHz 误连 / DFS 回落、低 SNR、网关高抖动、5GHz 同频拥堵、近距离 80MHz 限频、Wi-Fi 网卡优先级未置顶与 Bufferbloat，给出 5GHz 信道/频宽推荐（`52 DFS · 160MHz` vs `80MHz`）并区分「本机 Wi-Fi 瓶颈」与「跨洋 VPS 波动」。
+- **AI 风控零改动一键修复**：白名单内置「安全重连 5GHz（解决 DFS 60–90s 雷达检测掉回 2.4GHz）」与「置顶 Wi-Fi 网络服务优先级」，全程不关代理 TUN、不改规则/节点、不改系统 DNS，执行后自动校验 `utun*` 隧道保持在线。
+
+### 🤖 Agent Skill Stage 6 与全链路 AI 诊断包
+- **SKILL.md 升级新增 Stage 6（本机 Wi-Fi 与路由器深度调优）**：支持建完 VPS 后顺手优化，也支持独立直达本机 Wi-Fi 调优；新增 [references/wifi-doctor-commands.md](./references/wifi-doctor-commands.md)、[references/router-tuning-guide.md](./references/router-tuning-guide.md) 与 [scripts/mac-wifi-diag.sh](./scripts/mac-wifi-diag.sh)，覆盖主流品牌路由器调优路径与 4 条后台安全红线。
+- **全链路脱敏 AI 调优/修复诊断包**：看板「Wi-Fi 深度医生」支持一键复制带 AI 风控红线的 Stage 6 调优诊断包；「内核深度体检」的 AI 修复诊断包也自动整合本机 Wi-Fi 与第一跳摘要。
+- **工程护栏**：`local_wifi.rs` 纳入 `lint-arch` 异步热路径零阻塞 `std::fs` 守卫；新增 5 组 Wi-Fi 解析与归因单元测试（Rust 单测 20 → 25）。
+
 ## v0.2.0 — 2026-11-28
 
 ### 🌐 网络（根因级修复）

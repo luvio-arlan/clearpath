@@ -3,6 +3,7 @@ mod commands;
 mod demo;
 mod inbox;
 mod local_probe;
+mod local_wifi;
 mod metrics;
 mod mihomo;
 mod models;
@@ -15,6 +16,7 @@ mod storage;
 mod tray;
 mod updater;
 mod validate;
+mod wifi_parse;
 mod xui;
 
 use state::CockpitState;
@@ -81,6 +83,8 @@ pub fn run() {
             commands::probe_carrier_quality_cmd,
             commands::run_leak_check_cmd,
             commands::run_ssh_audit_cmd,
+            commands::run_local_wifi_diag_cmd,
+            commands::run_wifi_safe_fix_cmd,
             commands::get_settings,
             commands::update_settings,
             commands::check_github_release_cmd,

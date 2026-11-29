@@ -1,4 +1,10 @@
-import type { AuditReport, NodeConfig, PanelTransport, TelemetrySnapshot } from "../types/telemetry";
+import type {
+  AuditReport,
+  LocalWifiReport,
+  NodeConfig,
+  PanelTransport,
+  TelemetrySnapshot,
+} from "../types/telemetry";
 import { formatBytes } from "./format";
 
 export interface PanelTransportInfo {
@@ -40,7 +46,8 @@ export function buildAiDeployPrompt(): string {
 export function buildAiRepairPrompt(
   node: NodeConfig | null,
   snap: TelemetrySnapshot | null,
-  audit: AuditReport | null
+  audit: AuditReport | null,
+  wifiReport?: LocalWifiReport | null
 ): string {
   const lines: string[] = [
     "请使用 `native-isp-vps` skill 帮我排查并修复以下本地看板检测到的异常（以下诊断信息已自动脱敏）：",
@@ -67,6 +74,22 @@ export function buildAiRepairPrompt(
     }
   }
 
+  if (wifiReport) {
+    const r = wifiReport.radio;
+    const gw = wifiReport.hops.find((h) => h.key === "gateway");
+    lines.push(
+      "",
+      "### 本机 Wi-Fi 与第一跳诊断摘要：",
+      `- 评分 ${wifiReport.score}/100 · 频段 ${r.band} · 信道 ${r.channel ?? "--"}${r.channelWidthMhz ? ` (${r.channelWidthMhz}MHz)` : ""} · SNR ${r.snrDb ?? "--"} dB · 协商 ${r.txRateMbps != null ? `${Math.round(r.txRateMbps)} Mbps` : "--"}`,
+      `- 路由器网关：均值 ${gw?.avgMs != null ? `${gw.avgMs}ms` : "--"} · 抖动 ±${gw?.jitterMs ?? "--"}ms · 丢包 ${gw?.lossPct ?? "--"}% · Wi-Fi 服务顺位 #${wifiReport.wifiServiceRank ?? "--"}`,
+      `- 归因结论：${wifiReport.attribution}`
+    );
+    const wifiIssues = wifiReport.findings.filter((f) => f.severity !== "OK");
+    for (const item of wifiIssues) {
+      lines.push(`- [${item.severity}] ${item.title}（${item.evidence}）`);
+    }
+  }
+
   if (audit) {
     const failed = audit.items.filter((i) => !i.passed);
     if (failed.length > 0) {
@@ -81,7 +104,79 @@ export function buildAiRepairPrompt(
 
   lines.push(
     "",
-    "请按 `native-isp-vps` 的 Stage 1 / Stage 3 / Stage 5 标准逐项核验并自动修复，修复后重新端到端验真。"
+    "请按 `native-isp-vps` 的 Stage 1 / Stage 3 / Stage 5（VPS 侧）与 Stage 6（本机 Wi-Fi 侧，严守 AI 风控零改动红线：不关 TUN、不改代理节点）逐项核验并修复，修复后重新端到端验真。"
+  );
+
+  return lines.join("\n");
+}
+
+export function buildWifiOptimizePrompt(
+  report: LocalWifiReport | null,
+  snap: TelemetrySnapshot | null
+): string {
+  const lines: string[] = [
+    "请使用 `native-isp-vps` skill 的 **Stage 6 · 本机 Wi-Fi 与路由器深度调优（AI 风控零改动）** 帮我优化本机 Wi-Fi 与路由器配置。",
+    "",
+    "### 安全红线（必须严格遵守）",
+    "- 本机正在使用海外 AI 工具，**绝对禁止关闭代理 TUN、禁止改动代理规则/VPS 节点、禁止修改 WAN/PPPoE/IPv6、禁止重启路由器或光猫**。",
+    "- 仅聚焦物理层与零风控优化：Wi-Fi 服务优先级、5GHz 干净信道、160MHz/80MHz 频宽、OFDMA、消除贴脸光猫同频干扰，并在改 DFS 信道后校验未回落 2.4GHz。",
+  ];
+
+  if (report) {
+    const r = report.radio;
+    lines.push(
+      "",
+      "### 本地看板串行体检基线（已自动脱敏）",
+      `- 平台：${report.platform} · 本机 Wi-Fi 评分：${report.score}/100 · 代理 TUN 在线：${report.tunActive ? "是" : "否"}`,
+      `- 射频参数：${r.phyMode ?? "未知"} · ${r.band} · 信道 ${r.channel ?? "--"}${r.isDfs ? " (DFS)" : ""}${r.channelWidthMhz ? ` / ${r.channelWidthMhz}MHz` : ""} · RSSI ${r.rssiDbm ?? "--"} dBm / 底噪 ${r.noiseDbm ?? "--"} dBm（SNR ${r.snrDb ?? "--"} dB）· 协商 ${r.txRateMbps != null ? `${Math.round(r.txRateMbps)} Mbps` : "--"}${r.mcsIndex != null ? ` (MCS ${r.mcsIndex})` : ""}`,
+      `- 网络服务顺位：Wi-Fi 第 ${report.wifiServiceRank ?? "--"} 位（顺序：${report.serviceOrder.join(" → ") || "未读取"}）`
+    );
+
+    if (report.congestion5ghz.length > 0) {
+      lines.push(
+        `- 周边 5GHz 信道占用：${report.congestion5ghz
+          .map(
+            (b) =>
+              `${b.bandLabel}=${b.neighborCount}个邻居${b.coChannelStrong > 0 ? `(含${b.coChannelStrong}个强干扰)` : ""}${b.isCurrent ? "[当前]" : ""}`
+          )
+          .join("；")}`
+      );
+      if (report.recommendedChannel) {
+        lines.push(`- 看板建议目标信道/频宽：${report.recommendedChannel}`);
+      }
+    }
+
+    if (report.hops.length > 0) {
+      lines.push("", "### 串行延迟阶梯：");
+      for (const h of report.hops) {
+        lines.push(
+          `- ${h.label} (${h.target})：均值 ${h.avgMs ?? "--"}ms · 峰值 ${h.maxMs ?? "--"}ms · 抖动 ±${h.jitterMs ?? "--"}ms · 丢包 ${h.lossPct}%`
+        );
+      }
+    }
+
+    if (snap?.rttMs != null) {
+      lines.push(`- 跨洋 VPS 实测 RTT（物理网卡直测）：${Math.round(snap.rttMs)}ms（抖动 ±${snap.jitterMs}ms）`);
+    }
+
+    if (report.bufferbloat) {
+      const bb = report.bufferbloat;
+      lines.push(
+        `- Bufferbloat / 吞吐：下行 ${bb.downlinkMbps ?? "--"} Mbps · 上行 ${bb.uplinkMbps ?? "--"} Mbps · 空载 ${bb.idleLatencyMs ?? "--"}ms · 满载 ${bb.loadedLatencyMs ?? "--"}ms · ${bb.rpm ?? "--"} RPM (${bb.responsivenessGrade ?? "--"}) · 接口 ${bb.interfaceName ?? "--"}`
+      );
+    }
+
+    lines.push("", "### 自动定位的问题列表：");
+    for (const f of report.findings) {
+      lines.push(`- [${f.severity}] ${f.title}：${f.evidence} → ${f.action}`);
+    }
+  } else {
+    lines.push("", "（尚未在看板运行基线体检，请直接先按 Stage 6 运行严格串行体检脚本 `scripts/mac-wifi-diag.sh` 采集基线。）");
+  }
+
+  lines.push(
+    "",
+    "请给出按 P0/P1/P2 排序的优化计划，引导我（或由我提供网关密码后安全代操作）完成调优，并在复测后输出优化前后硬核对比表。"
   );
 
   return lines.join("\n");

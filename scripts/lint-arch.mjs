@@ -92,6 +92,7 @@ const rsFiles = walk(path.join(ROOT, "app/src-tauri/src"), [".rs"]);
 const hotAsyncFiles = new Set([
   "app/src-tauri/src/carrier_probe.rs",
   "app/src-tauri/src/local_probe.rs",
+  "app/src-tauri/src/local_wifi.rs",
   "app/src-tauri/src/mihomo.rs",
   "app/src-tauri/src/panel_tunnel.rs",
   "app/src-tauri/src/poller.rs",

@@ -2,7 +2,7 @@ use crate::carrier_probe::CarrierHistoryStore;
 use crate::metrics::HistoryStore;
 use crate::models::{
     AiProbeResult, AppSettings, AuditReport, CachedDiagnostics, CarrierQualitySnapshot,
-    LeakCheckResult, NodeConfig, TelemetrySnapshot,
+    LeakCheckResult, LocalWifiReport, NodeConfig, TelemetrySnapshot,
 };
 use crate::storage;
 use serde::Serialize;
@@ -23,9 +23,11 @@ pub struct CockpitState {
     pub latest_ai_probes: RwLock<Vec<AiProbeResult>>,
     pub latest_audit: RwLock<Option<AuditReport>>,
     pub latest_carrier_quality: RwLock<Option<CarrierQualitySnapshot>>,
+    pub latest_wifi_report: RwLock<Option<LocalWifiReport>>,
     pub demo_tick: RwLock<u64>,
     pub poll_lock: AsyncMutex<()>,
     pub carrier_lock: AsyncMutex<()>,
+    pub wifi_diag_lock: AsyncMutex<()>,
     pub poll_wake: Arc<Notify>,
 }
 
@@ -53,25 +55,29 @@ impl CockpitState {
             latest_ai_probes: RwLock::new(Vec::new()),
             latest_audit: RwLock::new(None),
             latest_carrier_quality: RwLock::new(initial_carrier),
+            latest_wifi_report: RwLock::new(None),
             demo_tick: RwLock::new(0),
             poll_lock: AsyncMutex::new(()),
             carrier_lock: AsyncMutex::new(()),
+            wifi_diag_lock: AsyncMutex::new(()),
             poll_wake: Arc::new(Notify::new()),
         }
     }
 
     pub async fn get_cached_diagnostics(&self) -> CachedDiagnostics {
-        let (ai_probes, leak_result, audit_report, carrier_quality) = tokio::join!(
+        let (ai_probes, leak_result, audit_report, carrier_quality, wifi_report) = tokio::join!(
             self.latest_ai_probes.read(),
             self.latest_leak.read(),
             self.latest_audit.read(),
-            self.latest_carrier_quality.read()
+            self.latest_carrier_quality.read(),
+            self.latest_wifi_report.read()
         );
         CachedDiagnostics {
             ai_probes: ai_probes.clone(),
             leak_result: leak_result.clone(),
             audit_report: audit_report.clone(),
             carrier_quality: carrier_quality.clone(),
+            wifi_report: wifi_report.clone(),
         }
     }
 

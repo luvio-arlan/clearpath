@@ -2442,7 +2442,7 @@ dependencies = [
 
 [[package]]
 name = "native-isp-cockpit"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "dirs 6.0.0",

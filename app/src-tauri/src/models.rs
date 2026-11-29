@@ -305,9 +305,110 @@ pub struct CarrierQualitySnapshot {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
+pub struct WifiRadioInfo {
+    pub interface: String,
+    pub connected: bool,
+    pub phy_mode: Option<String>,
+    pub band: String,
+    pub channel: Option<u32>,
+    pub channel_width_mhz: Option<u32>,
+    pub is_dfs: bool,
+    pub rssi_dbm: Option<i32>,
+    pub noise_dbm: Option<i32>,
+    pub snr_db: Option<i32>,
+    pub tx_rate_mbps: Option<f64>,
+    pub mcs_index: Option<u32>,
+    pub security: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelBandCongestion {
+    pub band_label: String,
+    pub channels: String,
+    pub neighbor_count: u32,
+    pub co_channel_strong: u32,
+    pub is_current: bool,
+    pub recommended: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PingHopStats {
+    pub key: String,
+    pub label: String,
+    pub target: String,
+    pub sent: u32,
+    pub received: u32,
+    pub loss_pct: f64,
+    pub min_ms: Option<f64>,
+    pub avg_ms: Option<f64>,
+    pub max_ms: Option<f64>,
+    pub jitter_ms: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BufferbloatStats {
+    pub downlink_mbps: Option<f64>,
+    pub uplink_mbps: Option<f64>,
+    pub idle_latency_ms: Option<f64>,
+    pub loaded_latency_ms: Option<f64>,
+    pub rpm: Option<u32>,
+    pub responsiveness_grade: Option<String>,
+    pub interface_name: Option<String>,
+    pub test_endpoint: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WifiFinding {
+    pub severity: String,
+    pub code: String,
+    pub title: String,
+    pub evidence: String,
+    pub action: String,
+    pub ai_risk_safe: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalWifiReport {
+    pub checked_at: String,
+    pub platform: String,
+    pub gateway_ip: Option<String>,
+    pub wifi_service_rank: Option<u32>,
+    pub service_order: Vec<String>,
+    pub tun_active: bool,
+    pub radio: WifiRadioInfo,
+    pub congestion_5ghz: Vec<ChannelBandCongestion>,
+    pub recommended_channel: Option<String>,
+    pub hops: Vec<PingHopStats>,
+    pub bufferbloat: Option<BufferbloatStats>,
+    pub score: u32,
+    pub attribution: String,
+    pub attribution_source: String,
+    pub findings: Vec<WifiFinding>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WifiQuickFixResult {
+    pub action: String,
+    pub ok: bool,
+    pub message: String,
+    pub tun_intact: bool,
+    pub post_band: Option<String>,
+    pub post_channel: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct CachedDiagnostics {
     pub ai_probes: Vec<AiProbeResult>,
     pub leak_result: Option<LeakCheckResult>,
     pub audit_report: Option<AuditReport>,
     pub carrier_quality: Option<CarrierQualitySnapshot>,
+    pub wifi_report: Option<LocalWifiReport>,
 }

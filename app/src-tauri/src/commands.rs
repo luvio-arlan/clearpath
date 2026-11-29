@@ -1,9 +1,10 @@
 use crate::demo;
 use crate::local_probe;
+use crate::local_wifi;
 use crate::models::{
     AiProbeResult, AppSettings, AuditReport, CachedDiagnostics, CarrierQualitySnapshot,
-    GitHubReleaseInfo, HandoffPayload, HistoryBucket, LeakCheckResult, NodeConfig,
-    TelemetrySnapshot,
+    GitHubReleaseInfo, HandoffPayload, HistoryBucket, LeakCheckResult, LocalWifiReport, NodeConfig,
+    TelemetrySnapshot, WifiQuickFixResult,
 };
 use crate::panel_tunnel;
 use crate::poller;
@@ -291,6 +292,47 @@ pub async fn probe_carrier_quality_cmd(
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<Option<CarrierQualitySnapshot>, String> {
     Ok(poller::poll_carriers_once(&app, &state, false).await)
+}
+
+#[tauri::command]
+pub async fn run_local_wifi_diag_cmd(
+    include_speed_test: bool,
+    app: AppHandle,
+    state: State<'_, Arc<CockpitState>>,
+) -> Result<LocalWifiReport, String> {
+    let _guard = state.wifi_diag_lock.lock().await;
+    let (vps_rtt_ms, tun_hint) = {
+        let snap = state.latest_snapshot.read().await;
+        match snap.as_ref() {
+            Some(s) => (
+                s.rtt_ms,
+                s.local_shield.tun_enabled.unwrap_or(false),
+            ),
+            None => (None, false),
+        }
+    };
+    let report = local_wifi::run_serial_wifi_diag(include_speed_test, vps_rtt_ms, tun_hint).await;
+    {
+        let mut cache = state.latest_wifi_report.write().await;
+        *cache = Some(report.clone());
+    }
+    let _ = app.emit("cockpit://wifi-diag-updated", &report);
+    Ok(report)
+}
+
+#[tauri::command]
+pub async fn run_wifi_safe_fix_cmd(
+    action: String,
+    state: State<'_, Arc<CockpitState>>,
+) -> Result<WifiQuickFixResult, String> {
+    let _guard = state.wifi_diag_lock.lock().await;
+    let tun_hint = {
+        let snap = state.latest_snapshot.read().await;
+        snap.as_ref()
+            .and_then(|s| s.local_shield.tun_enabled)
+            .unwrap_or(false)
+    };
+    local_wifi::run_safe_fix(&action, tun_hint).await
 }
 
 #[tauri::command]

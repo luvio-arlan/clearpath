@@ -9,7 +9,7 @@ import {
   Terminal,
   XCircle,
 } from "lucide-react";
-import type { AuditReport, NodeConfig, TelemetrySnapshot } from "../types/telemetry";
+import type { AuditReport, LocalWifiReport, NodeConfig, TelemetrySnapshot } from "../types/telemetry";
 import { GaugeRing } from "../components/GaugeRing";
 import { buildAiRepairPrompt } from "../lib/diagnostic";
 import { copyText } from "../lib/clipboard";
@@ -18,6 +18,7 @@ interface AuditTabProps {
   node: NodeConfig;
   snapshot: TelemetrySnapshot | null;
   report: AuditReport | null;
+  wifiReport: LocalWifiReport | null;
   isAuditing: boolean;
   onRunAudit: () => void;
   onToast: (msg: string) => void;
@@ -27,6 +28,7 @@ export const AuditTab: React.FC<AuditTabProps> = ({
   node,
   snapshot,
   report,
+  wifiReport,
   isAuditing,
   onRunAudit,
   onToast,
@@ -34,7 +36,7 @@ export const AuditTab: React.FC<AuditTabProps> = ({
   const [copiedPrompt, setCopiedPrompt] = useState(false);
 
   const handleCopyRepair = async () => {
-    const prompt = buildAiRepairPrompt(node, snapshot, report);
+    const prompt = buildAiRepairPrompt(node, snapshot, report, wifiReport);
     if (!(await copyText(prompt))) {
       onToast("复制失败，请先点击窗口后重试");
       return;

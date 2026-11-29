@@ -12,6 +12,7 @@ import {
   Terminal,
   Trash2,
   Users,
+  Wifi,
 } from "lucide-react";
 import { useTelemetry } from "../hooks/useTelemetry";
 import { useUpdater } from "../hooks/useUpdater";
@@ -25,15 +26,17 @@ import { NetworkTab } from "./NetworkTab";
 import { UsersTab } from "./UsersTab";
 import { AuditTab } from "./AuditTab";
 import { ShieldTab } from "./ShieldTab";
+import { WifiDoctorTab } from "./WifiDoctorTab";
 import { SettingsTab } from "./SettingsTab";
 import { api, isTauriRuntime } from "../lib/tauri";
 import pkg from "../../package.json";
 
-type NavKey = "overview" | "network" | "users" | "audit" | "shield" | "settings";
+type NavKey = "overview" | "network" | "wifi" | "users" | "audit" | "shield" | "settings";
 
 const NAV_ITEMS: Array<{ id: NavKey; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: "overview", label: "总览驾驶舱", icon: Gauge },
   { id: "network", label: "链路与 AI 测速", icon: Activity },
+  { id: "wifi", label: "Wi-Fi 深度医生", icon: Wifi },
   { id: "users", label: "用户与订阅", icon: Users },
   { id: "audit", label: "内核深度体检", icon: Terminal },
   { id: "shield", label: "本机防泄露盾", icon: ShieldCheck },
@@ -79,10 +82,13 @@ export const CockpitApp: React.FC = () => {
     leakResult,
     auditReport,
     carrierQuality,
+    wifiReport,
     history24h,
     isProbing,
     isProbingCarriers,
     isAuditing,
+    isRunningWifiDiag,
+    isRunningWifiFix,
     toast,
     showToast,
     selectNode,
@@ -92,6 +98,8 @@ export const CockpitApp: React.FC = () => {
     runFullProbe,
     runCarrierProbe,
     runAudit,
+    runWifiDiag,
+    runWifiSafeFix,
     saveSettings,
   } = useTelemetry();
 
@@ -340,6 +348,17 @@ export const CockpitApp: React.FC = () => {
               onLoadHistory24h={loadHistory24h}
             />
           )}
+          {nav === "wifi" && (
+            <WifiDoctorTab
+              report={wifiReport}
+              snapshot={snapshot}
+              isRunningDiag={isRunningWifiDiag}
+              isRunningFix={isRunningWifiFix}
+              onRunDiag={runWifiDiag}
+              onRunSafeFix={runWifiSafeFix}
+              onToast={showToast}
+            />
+          )}
           {nav === "users" && (
             <UsersTab
               node={activeNode}
@@ -353,6 +372,7 @@ export const CockpitApp: React.FC = () => {
               node={activeNode}
               snapshot={snapshot}
               report={auditReport}
+              wifiReport={wifiReport}
               isAuditing={isAuditing}
               onRunAudit={runAudit}
               onToast={showToast}

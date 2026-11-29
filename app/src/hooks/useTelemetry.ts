@@ -9,6 +9,7 @@ import type {
   HandoffPayload,
   HistoryBucket,
   LeakCheckResult,
+  LocalWifiReport,
   NodeConfig,
   TelemetrySnapshot,
 } from "../types/telemetry";
@@ -206,7 +207,66 @@ function buildBrowserPreviewData() {
     ],
   };
 
-  return { snapshot, probes, audit, history24h, carrierQuality };
+  const wifiReport: LocalWifiReport = {
+    checkedAt: new Date().toISOString(),
+    platform: "macos",
+    gatewayIp: "192.168.0.1",
+    wifiServiceRank: 1,
+    serviceOrder: ["Wi-Fi", "Thunderbolt Bridge"],
+    tunActive: true,
+    radio: {
+      interface: "en0",
+      connected: true,
+      phyMode: "802.11ax",
+      band: "5GHz",
+      channel: 52,
+      channelWidthMhz: 160,
+      isDfs: true,
+      rssiDbm: -36,
+      noiseDbm: -96,
+      snrDb: 60,
+      txRateMbps: 1921,
+      mcsIndex: 9,
+      security: "WPA2 Personal",
+    },
+    congestion5ghz: [
+      { bandLabel: "36–48 (非 DFS 低频)", channels: "36, 40, 44, 48", neighborCount: 2, coChannelStrong: 0, isCurrent: false, recommended: false },
+      { bandLabel: "52–64 (DFS · 160MHz 优选)", channels: "52, 56, 60, 64", neighborCount: 0, coChannelStrong: 0, isCurrent: true, recommended: true },
+      { bandLabel: "149–161 (非 DFS 高频)", channels: "149, 153, 157, 161", neighborCount: 4, coChannelStrong: 1, isCurrent: false, recommended: false },
+    ],
+    recommendedChannel: "52 (DFS · 160MHz)",
+    hops: [
+      { key: "gateway", label: "路由器网关", target: "192.168.0.1", sent: 15, received: 15, lossPct: 0, minMs: 1.4, avgMs: 2.3, maxMs: 4.1, jitterMs: 0.6 },
+      { key: "cn_dns", label: "国内基准 (223.5.5.5)", target: "223.5.5.5", sent: 10, received: 10, lossPct: 0, minMs: 10.2, avgMs: 11.8, maxMs: 14.1, jitterMs: 1.1 },
+      { key: "intl_dns", label: "海外基准 (1.1.1.1)", target: "1.1.1.1", sent: 10, received: 10, lossPct: 0, minMs: 132.0, avgMs: 135.4, maxMs: 141.2, jitterMs: 2.4 },
+    ],
+    bufferbloat: {
+      downlinkMbps: 786.4,
+      uplinkMbps: 142.8,
+      idleLatencyMs: 14.2,
+      loadedLatencyMs: 56.4,
+      rpm: 1064,
+      responsivenessGrade: "High",
+      interfaceName: "en0",
+      testEndpoint: "uslax1-edge.aaplimg.com",
+    },
+    score: 100,
+    attribution: "全链路状态极佳：本机 Wi-Fi 网关 2.3ms + 跨洋 VPS 132ms，射频与代理通道均处于黄金状态。",
+    attributionSource: "optimal",
+    findings: [
+      {
+        severity: "OK",
+        code: "ALL_OPTIMAL",
+        title: "本机 Wi-Fi 与第一跳网络状态极佳",
+        evidence: "5GHz · 信道 52 (160MHz) · SNR 60 dB",
+        action: "保持当前 5GHz 配置与代理 TUN 状态即可，无需改动任何设置。",
+        aiRiskSafe: true,
+      },
+    ],
+    error: null,
+  };
+
+  return { snapshot, probes, audit, history24h, carrierQuality, wifiReport };
 }
 
 export function useTelemetry() {
@@ -218,10 +278,13 @@ export function useTelemetry() {
   const [leakResult, setLeakResult] = useState<LeakCheckResult | null>(null);
   const [auditReport, setAuditReport] = useState<AuditReport | null>(null);
   const [carrierQuality, setCarrierQuality] = useState<CarrierQualitySnapshot | null>(null);
+  const [wifiReport, setWifiReport] = useState<LocalWifiReport | null>(null);
   const [history24h, setHistory24h] = useState<HistoryBucket[]>([]);
   const [isProbing, setIsProbing] = useState(false);
   const [isProbingCarriers, setIsProbingCarriers] = useState(false);
   const [isAuditing, setIsAuditing] = useState(false);
+  const [isRunningWifiDiag, setIsRunningWifiDiag] = useState(false);
+  const [isRunningWifiFix, setIsRunningWifiFix] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -247,6 +310,7 @@ export function useTelemetry() {
       setAiProbes(preview.probes);
       setAuditReport(preview.audit);
       setCarrierQuality(preview.carrierQuality);
+      setWifiReport(preview.wifiReport);
       setHistory24h(preview.history24h);
       setLeakResult({
         exitIpv4: "38.55.142.88",
@@ -280,6 +344,7 @@ export function useTelemetry() {
       if (diag.leakResult) setLeakResult(diag.leakResult);
       if (diag.auditReport) setAuditReport(diag.auditReport);
       if (diag.carrierQuality) setCarrierQuality(diag.carrierQuality);
+      if (diag.wifiReport) setWifiReport(diag.wifiReport);
       if (snap) {
         setSnapshot(snap);
       } else {
@@ -350,6 +415,11 @@ export function useTelemetry() {
     register(
       subscribeEvent<CarrierQualitySnapshot>("cockpit://carrier-quality-updated", (quality) => {
         setCarrierQuality(quality);
+      })
+    );
+    register(
+      subscribeEvent<LocalWifiReport>("cockpit://wifi-diag-updated", (report) => {
+        setWifiReport(report);
       })
     );
 
@@ -454,6 +524,48 @@ export function useTelemetry() {
     }
   }, [activeNodeId, showToast]);
 
+  const runWifiDiag = useCallback(
+    async (includeSpeedTest: boolean) => {
+      if (!isTauriRuntime()) {
+        showToast("预览模式下已展示 Wi-Fi 深度体检示例");
+        return;
+      }
+      setIsRunningWifiDiag(true);
+      try {
+        const report = await api.runLocalWifiDiag(includeSpeedTest);
+        setWifiReport(report);
+        showToast(
+          report.error
+            ? "Wi-Fi 体检遇到异常，请查看提示"
+            : `本机 Wi-Fi 串行体检完成：${report.score}/100 分（TUN 零改动）`
+        );
+      } catch {
+        showToast("本机 Wi-Fi 体检调用失败");
+      } finally {
+        setIsRunningWifiDiag(false);
+      }
+    },
+    [showToast]
+  );
+
+  const runWifiSafeFix = useCallback(
+    async (action: "prioritize_wifi" | "reconnect_5ghz") => {
+      if (!isTauriRuntime()) return;
+      setIsRunningWifiFix(true);
+      try {
+        const res = await api.runWifiSafeFix(action);
+        showToast(res.message);
+        const fresh = await api.runLocalWifiDiag(false);
+        setWifiReport(fresh);
+      } catch (err) {
+        showToast(typeof err === "string" ? err : "快捷修复执行失败");
+      } finally {
+        setIsRunningWifiFix(false);
+      }
+    },
+    [showToast]
+  );
+
   const saveSettings = useCallback(
     async (patch: Partial<AppSettings>) => {
       if (!settings) return;
@@ -497,10 +609,13 @@ export function useTelemetry() {
     leakResult,
     auditReport,
     carrierQuality,
+    wifiReport,
     history24h,
     isProbing,
     isProbingCarriers,
     isAuditing,
+    isRunningWifiDiag,
+    isRunningWifiFix,
     toast,
     showToast,
     selectNode,
@@ -510,6 +625,8 @@ export function useTelemetry() {
     runFullProbe,
     runCarrierProbe,
     runAudit,
+    runWifiDiag,
+    runWifiSafeFix,
     saveSettings,
     refreshNow: async () => {
       if (isTauriRuntime()) {
