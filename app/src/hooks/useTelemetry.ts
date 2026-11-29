@@ -5,6 +5,7 @@ import type {
   AiProbeResult,
   AppSettings,
   AuditReport,
+  AuditStatusEvent,
   CarrierQualitySnapshot,
   HandoffPayload,
   HistoryBucket,
@@ -416,8 +417,13 @@ export function useTelemetry() {
       })
     );
     register(
-      subscribeEvent<AuditReport>("cockpit://audit-updated", (report) => {
+      subscribeEvent<AuditReport | null>("cockpit://audit-updated", (report) => {
         setAuditReport(report);
+      })
+    );
+    register(
+      subscribeEvent<AuditStatusEvent>("cockpit://audit-status", (status) => {
+        setIsAuditing(status.running);
       })
     );
     register(

@@ -3,6 +3,20 @@
 All notable changes to Native ISP VPS & Cockpit. The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v0.3.3 — 2026-11-29
+
+### ⚡ 检查更新即时同步
+- **消除「已出版本号却很久才显示已是最新」延后问题**：`useUpdater` 在 GitHub Releases API 确认已是最新版本时与版本号同帧更新为 `up-to-date`，跳过多余的 `latest.json` 302 跳转往返；有新版本时立即呈现并后台异步拉取带 6s 超时的签名更新句柄；API 异常/限流时回退 `latest.json`，不再将网络失败误判为「已是最新」；静默启动检查缩短至 1.5s 并加请求序号防竞态。
+- **请求防缓存**：`updater.rs` 补充 `Accept: application/vnd.github+json`、`Cache-Control: no-cache` 与 4s 连接超时。
+
+### 🛡️ 内核合规体检：自动首检、持久化记录时间与再次检测
+- **按节点持久化体检记录**：新增 `~/.config/native-isp-vps/audit_reports.json`（`0600` 原子落盘），重启 App 或切换节点秒级回显上次体检分数、明细与检测时间；删除节点同步清理。
+- **未记录节点自动首检一次**：启动、切节点或自动纳管新节点后，若该节点尚无已保存的成功记录，后台复用 SSH ControlMaster 自动跑一次并推送 `cockpit://audit-status` 实时进度（每会话每节点最多自动尝试一次，共享互斥锁防并发 SSH）。
+- **时间展示与「再次检测」交互**：头部展示本地相对检测时间（如 `上次检测 今天 21:05 · 刚刚`，悬停显示精确到秒时间）与通过数徽章，已有记录后主按钮自动切换为「再次检测」。
+
+### 🧭 左侧导航信息架构重排与名称精炼
+- **按「监控与订阅 → 诊断与防护（本机到云端）→ 系统」逻辑分组**：精炼为 `节点总览`、`链路测速`、`用户订阅`、`Wi-Fi 诊断`、`防泄露盾`、`内核体检`（侧边栏直显合规分徽章）、`系统设置`（有新版本时亮绿点提示）；同步精简 `VPS 节点` 与 `收起至状态栏` 文案。
+
 ## v0.3.2 — 2026-11-29
 
 ### 🎨 UI 极简美化与双皮肤修复

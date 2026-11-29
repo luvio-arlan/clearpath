@@ -8,7 +8,6 @@ use crate::models::{
 };
 use crate::panel_tunnel;
 use crate::poller;
-use crate::ssh_audit;
 use crate::state::{self, CockpitState};
 use crate::storage;
 use crate::tray;
@@ -75,7 +74,13 @@ pub async fn set_active_node(
     if let Some(snap) = cached_carrier {
         state::emit_to_visible_windows(&app, "cockpit://carrier-quality-updated", &snap);
     }
-    let _ = app.emit("cockpit://active-node-updated", Some(node_id));
+    let cached_audit = state.audit_reports.read().await.get(&node_id).cloned();
+    {
+        let mut latest = state.latest_audit.write().await;
+        *latest = cached_audit.clone();
+    }
+    let _ = app.emit("cockpit://audit-updated", &cached_audit);
+    let _ = app.emit("cockpit://active-node-updated", Some(node_id.clone()));
     if let Some(cfg) = updated_cfg {
         let _ = app.emit("cockpit://settings-updated", &cfg);
     }
@@ -85,6 +90,9 @@ pub async fn set_active_node(
     tauri::async_runtime::spawn(async move {
         let _ = poller::poll_carriers_once(&bg_app, &bg_state, true).await;
     });
+    if cached_audit.is_none() {
+        poller::spawn_auto_audit_if_needed(app.clone(), Arc::clone(&state), Some(node_id), 1);
+    }
     Ok(())
 }
 
@@ -115,10 +123,19 @@ pub async fn upsert_node(
         persist_settings(cfg.clone()).await;
         cfg.clone()
     };
+    let cached_audit = state.audit_reports.read().await.get(&node.id).cloned();
+    {
+        let mut latest = state.latest_audit.write().await;
+        *latest = cached_audit.clone();
+    }
     let _ = app.emit("cockpit://nodes-updated", &nodes);
     let _ = app.emit("cockpit://active-node-updated", Some(node.id.clone()));
     let _ = app.emit("cockpit://settings-updated", &updated_cfg);
+    let _ = app.emit("cockpit://audit-updated", &cached_audit);
     poller::poll_once(&app, &state, false, true).await;
+    if cached_audit.is_none() {
+        poller::spawn_auto_audit_if_needed(app.clone(), Arc::clone(&state), Some(node.id.clone()), 2);
+    }
     Ok(node)
 }
 
@@ -153,6 +170,16 @@ pub async fn delete_node(
         }
     }
     {
+        let mut audit_map = state.audit_reports.write().await;
+        if audit_map.remove(&node_id).is_some() {
+            let persist = audit_map.clone();
+            tokio::task::spawn_blocking(move || {
+                let _ = storage::save_audit_reports(&persist);
+            });
+        }
+    }
+    state.auto_audited_nodes.lock().await.remove(&node_id);
+    {
         let mut guard = state.nodes.write().await;
         *guard = nodes.clone();
     }
@@ -163,6 +190,14 @@ pub async fn delete_node(
         }
         active.clone()
     };
+    let next_audit = match next_active.as_deref() {
+        Some(id) => state.audit_reports.read().await.get(id).cloned(),
+        None => None,
+    };
+    {
+        let mut latest = state.latest_audit.write().await;
+        *latest = next_audit.clone();
+    }
     let updated_cfg = if nodes.is_empty() {
         let mut cfg = state.settings.write().await;
         cfg.demo_mode = true;
@@ -173,6 +208,7 @@ pub async fn delete_node(
     };
     let _ = app.emit("cockpit://nodes-updated", &nodes);
     let _ = app.emit("cockpit://active-node-updated", next_active);
+    let _ = app.emit("cockpit://audit-updated", &next_audit);
     if let Some(cfg) = updated_cfg {
         let _ = app.emit("cockpit://settings-updated", &cfg);
     }
@@ -263,28 +299,9 @@ pub async fn run_ssh_audit_cmd(
     app: AppHandle,
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<AuditReport, String> {
-    let settings = state.settings.read().await.clone();
-    let target = {
-        let nodes = state.nodes.read().await;
-        let active_id = state.active_node_id.read().await;
-        let id = node_id.or_else(|| active_id.clone());
-        id.and_then(|i| nodes.iter().find(|n| n.id == i).cloned())
-    };
-
-    let report = if settings.demo_mode || target.is_none() {
-        demo::build_demo_audit_report()
-    } else if let Some(node) = target {
-        ssh_audit::run_ssh_audit(&node).await
-    } else {
-        return Err("未找到目标节点".to_string());
-    };
-
-    {
-        let mut cache = state.latest_audit.write().await;
-        *cache = Some(report.clone());
-    }
-    let _ = app.emit("cockpit://audit-updated", &report);
-    Ok(report)
+    poller::run_audit_once(&app, &state, node_id, false)
+        .await?
+        .ok_or_else(|| "未找到目标节点".to_string())
 }
 
 #[tauri::command]
@@ -367,11 +384,31 @@ pub async fn update_settings(
     tokio::task::spawn_blocking(move || storage::save_settings(&to_save))
         .await
         .map_err(|e| format!("保存设置失败: {e}"))??;
+    let prev_demo = state.settings.read().await.demo_mode;
     {
         let mut guard = state.settings.write().await;
         *guard = sanitized.clone();
     }
     let _ = app.emit("cockpit://settings-updated", &sanitized);
+    if prev_demo != sanitized.demo_mode {
+        let next_audit = if sanitized.demo_mode {
+            None
+        } else {
+            let active_id = state.active_node_id.read().await.clone();
+            match active_id.as_deref() {
+                Some(id) => state.audit_reports.read().await.get(id).cloned(),
+                None => None,
+            }
+        };
+        {
+            let mut latest = state.latest_audit.write().await;
+            *latest = next_audit.clone();
+        }
+        let _ = app.emit("cockpit://audit-updated", &next_audit);
+        if next_audit.is_none() {
+            poller::spawn_auto_audit_if_needed(app.clone(), Arc::clone(&state), None, 1);
+        }
+    }
     state.poll_wake.notify_one();
     poller::poll_once(&app, &state, false, false).await;
     Ok(sanitized)

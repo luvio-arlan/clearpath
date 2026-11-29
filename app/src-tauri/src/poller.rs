@@ -4,7 +4,10 @@ use crate::inbox;
 use crate::local_probe;
 use crate::metrics::{compute_health_score_with_streak, compute_smoothed_rtt};
 use crate::mihomo;
-use crate::models::{CarrierQualitySnapshot, TelemetryPoint, TelemetrySnapshot};
+use crate::models::{
+    AuditReport, AuditStatusEvent, CarrierQualitySnapshot, TelemetryPoint, TelemetrySnapshot,
+};
+use crate::ssh_audit;
 use crate::state::{self, CockpitState};
 use crate::storage;
 use crate::tray;
@@ -49,9 +52,15 @@ pub async fn process_inbox(app: &AppHandle, state: &CockpitState) -> bool {
             let _ = tokio::task::spawn_blocking(move || storage::save_settings(&cfg_clone)).await;
             cfg.clone()
         };
+        let cached_audit = state.audit_reports.read().await.get(&node.id).cloned();
+        {
+            let mut latest = state.latest_audit.write().await;
+            *latest = cached_audit.clone();
+        }
         let _ = app.emit("cockpit://nodes-updated", &fresh_nodes);
         let _ = app.emit("cockpit://active-node-updated", Some(node.id.clone()));
         let _ = app.emit("cockpit://settings-updated", &updated_cfg);
+        let _ = app.emit("cockpit://audit-updated", &cached_audit);
         let _ = app.emit("cockpit://node-imported", node);
         let _ = app
             .notification()
@@ -247,6 +256,130 @@ pub async fn poll_carriers_once(
     Some(snapshot)
 }
 
+pub async fn run_audit_once(
+    app: &AppHandle,
+    state: &CockpitState,
+    node_id: Option<String>,
+    is_auto: bool,
+) -> Result<Option<AuditReport>, String> {
+    let _guard = state.audit_lock.lock().await;
+    let settings = state.settings.read().await.clone();
+    let target = {
+        let nodes = state.nodes.read().await;
+        let active_id = state.active_node_id.read().await;
+        let id = node_id.or_else(|| active_id.clone());
+        id.and_then(|i| nodes.iter().find(|n| n.id == i).cloned())
+    };
+
+    if settings.demo_mode || target.is_none() {
+        if is_auto && state.latest_audit.read().await.is_some() {
+            return Ok(state.latest_audit.read().await.clone());
+        }
+        let report = demo::build_demo_audit_report();
+        {
+            let mut cache = state.latest_audit.write().await;
+            *cache = Some(report.clone());
+        }
+        let _ = app.emit("cockpit://audit-updated", Some(&report));
+        return Ok(Some(report));
+    }
+
+    let node = target.ok_or_else(|| "未找到目标节点".to_string())?;
+
+    if is_auto {
+        if let Some(existing) = state.audit_reports.read().await.get(&node.id).cloned() {
+            if existing.error.is_none() && !existing.items.is_empty() {
+                let still_active = state
+                    .active_node_id
+                    .read()
+                    .await
+                    .as_deref()
+                    .map_or(true, |id| id == node.id);
+                if still_active {
+                    let mut cache = state.latest_audit.write().await;
+                    if cache.as_ref().map(|r| r.node_id.as_str()) != Some(node.id.as_str()) {
+                        *cache = Some(existing.clone());
+                        let _ = app.emit("cockpit://audit-updated", Some(&existing));
+                    }
+                }
+                return Ok(Some(existing));
+            }
+        }
+        let first_attempt = state
+            .auto_audited_nodes
+            .lock()
+            .await
+            .insert(node.id.clone());
+        if !first_attempt {
+            return Ok(None);
+        }
+    }
+
+    let _ = app.emit(
+        "cockpit://audit-status",
+        &AuditStatusEvent {
+            running: true,
+            auto_triggered: is_auto,
+            node_id: Some(node.id.clone()),
+        },
+    );
+
+    let report = ssh_audit::run_ssh_audit(&node).await;
+
+    let _ = app.emit(
+        "cockpit://audit-status",
+        &AuditStatusEvent {
+            running: false,
+            auto_triggered: is_auto,
+            node_id: Some(node.id.clone()),
+        },
+    );
+
+    if report.error.is_none() && !report.items.is_empty() {
+        let persist_map = {
+            let mut map = state.audit_reports.write().await;
+            map.insert(node.id.clone(), report.clone());
+            map.clone()
+        };
+        tokio::task::spawn_blocking(move || {
+            let _ = storage::save_audit_reports(&persist_map);
+        });
+    }
+
+    let still_active = state
+        .active_node_id
+        .read()
+        .await
+        .as_deref()
+        .map_or(true, |id| id == node.id);
+    if still_active {
+        let should_surface = !is_auto
+            || report.error.is_none()
+            || state.latest_audit.read().await.is_none();
+        if should_surface {
+            let mut cache = state.latest_audit.write().await;
+            *cache = Some(report.clone());
+            let _ = app.emit("cockpit://audit-updated", Some(&report));
+        }
+    }
+
+    Ok(Some(report))
+}
+
+pub fn spawn_auto_audit_if_needed(
+    app: AppHandle,
+    state: Arc<CockpitState>,
+    node_id: Option<String>,
+    delay_secs: u64,
+) {
+    tauri::async_runtime::spawn(async move {
+        if delay_secs > 0 {
+            tokio::time::sleep(Duration::from_secs(delay_secs)).await;
+        }
+        let _ = run_audit_once(&app, &state, node_id, true).await;
+    });
+}
+
 pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
     // 1. Dedicated sub-second async inbox watcher (zero blocking I/O, <1s handoff capture even when collapsed)
     let inbox_app = app_handle.clone();
@@ -257,6 +390,7 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
             interval.tick().await;
             if process_inbox(&inbox_app, &inbox_state).await {
                 poll_once(&inbox_app, &inbox_state, false, true).await;
+                spawn_auto_audit_if_needed(inbox_app.clone(), Arc::clone(&inbox_state), None, 2);
             }
         }
     });
@@ -301,6 +435,9 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
             tokio::time::sleep(Duration::from_secs(sleep_secs)).await;
         }
     });
+
+    // 3b. Run kernel compliance audit automatically once per unrecorded node and persist its timestamp
+    spawn_auto_audit_if_needed(app_handle.clone(), Arc::clone(&state), None, 3);
 
     // 4. Adaptive tiered telemetry loop (2s active / 15s collapsed)
     tauri::async_runtime::spawn(async move {

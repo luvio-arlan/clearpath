@@ -22,6 +22,7 @@ pub async fn check_github_release() -> GitHubReleaseInfo {
     };
 
     let Ok(client) = Client::builder()
+        .connect_timeout(Duration::from_secs(4))
         .timeout(Duration::from_secs(6))
         .user_agent(format!("native-isp-cockpit/{}", current))
         .build()
@@ -29,7 +30,13 @@ pub async fn check_github_release() -> GitHubReleaseInfo {
         return info;
     };
 
-    let Ok(resp) = client.get(REPO_RELEASES_API).send().await else {
+    let Ok(resp) = client
+        .get(REPO_RELEASES_API)
+        .header("Accept", "application/vnd.github+json")
+        .header("Cache-Control", "no-cache")
+        .send()
+        .await
+    else {
         return info;
     };
     if !resp.status().is_success() {

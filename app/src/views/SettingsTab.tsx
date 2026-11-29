@@ -50,18 +50,30 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               软件更新
             </div>
             <div className="mt-2.5 flex flex-wrap items-center gap-2.5 font-mono-num text-[11.5px]">
-              <span className="rounded-lg border border-white/10 bg-black/35 px-2.5 py-1 text-zinc-200">
+              <span className="shrink-0 whitespace-nowrap rounded-lg border border-white/10 bg-black/35 px-2.5 py-1 text-zinc-200">
                 当前 v{releaseInfo?.currentVersion ?? pkg.version}
               </span>
               {releaseInfo?.latestVersion && (
-                <span className="rounded-lg border border-white/10 bg-black/35 px-2.5 py-1 text-zinc-300">
+                <span className="shrink-0 whitespace-nowrap rounded-lg border border-white/10 bg-black/35 px-2.5 py-1 text-zinc-300">
                   最新 v{releaseInfo.latestVersion}
                 </span>
               )}
+              {updateStage === "checking" && (
+                <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-zinc-400">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  正在检查...
+                </span>
+              )}
               {updateStage === "up-to-date" && (
-                <span className="inline-flex items-center gap-1 text-emerald-300">
+                <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-emerald-300">
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   已是最新
+                </span>
+              )}
+              {updateStage === "available" && (
+                <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-emerald-300">
+                  <ArrowUpCircle className="h-3.5 w-3.5" />
+                  发现新版本
                 </span>
               )}
               {updateError && <span className="text-rose-300">{updateError}</span>}

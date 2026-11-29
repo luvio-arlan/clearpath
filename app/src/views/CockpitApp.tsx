@@ -33,20 +33,41 @@ import pkg from "../../package.json";
 
 type NavKey = "overview" | "network" | "wifi" | "users" | "audit" | "shield" | "settings";
 
-const NAV_ITEMS: Array<{ id: NavKey; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-  { id: "overview", label: "总览驾驶舱", icon: Gauge },
-  { id: "network", label: "链路与 AI 测速", icon: Activity },
-  { id: "wifi", label: "Wi-Fi 深度医生", icon: Wifi },
-  { id: "users", label: "用户与订阅", icon: Users },
-  { id: "audit", label: "内核深度体检", icon: Terminal },
-  { id: "shield", label: "本机防泄露盾", icon: ShieldCheck },
-  { id: "settings", label: "设置与更新", icon: Settings },
+interface NavItem {
+  id: NavKey;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}
+
+const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
+  {
+    title: "监控与订阅",
+    items: [
+      { id: "overview", label: "节点总览", icon: Gauge },
+      { id: "network", label: "链路测速", icon: Activity },
+      { id: "users", label: "用户订阅", icon: Users },
+    ],
+  },
+  {
+    title: "诊断与防护",
+    items: [
+      { id: "wifi", label: "Wi-Fi 诊断", icon: Wifi },
+      { id: "shield", label: "防泄露盾", icon: ShieldCheck },
+      { id: "audit", label: "内核体检", icon: Terminal },
+    ],
+  },
+  {
+    title: "系统",
+    items: [{ id: "settings", label: "系统设置", icon: Settings }],
+  },
 ];
+
+const ALL_NAV_IDS: NavKey[] = NAV_GROUPS.flatMap((g) => g.items.map((i) => i.id));
 
 export const CockpitApp: React.FC = () => {
   const initialTab = (() => {
     const t = new URLSearchParams(window.location.search).get("tab") as NavKey | null;
-    return t && NAV_ITEMS.some((i) => i.id === t) ? t : "overview";
+    return t && ALL_NAV_IDS.includes(t) ? t : "overview";
   })();
   const [nav, setNav] = useState<NavKey>(initialTab);
   const [addModalOpen, setAddModalOpen] = useState(false);
@@ -152,7 +173,7 @@ export const CockpitApp: React.FC = () => {
         <div className="px-3 py-2">
           <div className="mb-1.5 flex items-center justify-between px-1.5">
             <span className="text-[10.5px] font-medium uppercase tracking-wider text-zinc-500">
-              VPS 节点舰队
+              VPS 节点
             </span>
             <button
               onClick={() => setAddModalOpen(true)}
@@ -224,29 +245,60 @@ export const CockpitApp: React.FC = () => {
           </div>
         </div>
 
-        {/* Navigation Links */}
-        <nav className="mt-2 flex-1 space-y-0.5 px-3">
-          <div className="mb-1.5 px-1.5 text-[10.5px] font-medium uppercase tracking-wider text-zinc-500">
-            控制台视图
-          </div>
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = nav === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => setNav(item.id)}
-                className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[12.5px] font-medium transition ${
-                  active
-                    ? "bg-white/10 text-zinc-50 shadow-sm"
-                    : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
-                }`}
-              >
-                <Icon className={`h-4 w-4 ${active ? "text-emerald-400" : "text-zinc-500"}`} />
-                {item.label}
-              </button>
-            );
-          })}
+        {/* Grouped Navigation Links */}
+        <nav className="mt-1.5 flex-1 space-y-3 overflow-y-auto px-3 pb-2">
+          {NAV_GROUPS.map((group) => (
+            <div key={group.title} className="space-y-0.5">
+              <div className="mb-1 px-1.5 text-[10.5px] font-medium tracking-wider text-zinc-500">
+                {group.title}
+              </div>
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const active = nav === item.id;
+                const showAuditScore =
+                  item.id === "audit" && auditReport && auditReport.items.length > 0;
+                const auditAllPass =
+                  showAuditScore && auditReport.items.every((i) => i.passed);
+                const showUpdateDot =
+                  item.id === "settings" && updater.stage === "available";
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => setNav(item.id)}
+                    className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-[12.5px] font-medium transition ${
+                      active
+                        ? "bg-white/10 text-zinc-50 shadow-sm"
+                        : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
+                    }`}
+                  >
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      <Icon
+                        className={`h-4 w-4 shrink-0 ${active ? "text-emerald-400" : "text-zinc-500"}`}
+                      />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {showAuditScore && (
+                      <span
+                        className={`shrink-0 whitespace-nowrap rounded-md px-1.5 py-0.5 font-mono-num text-[10px] font-semibold ${
+                          auditAllPass
+                            ? "bg-emerald-500/15 text-emerald-300"
+                            : "bg-amber-500/15 text-amber-300"
+                        }`}
+                      >
+                        {auditReport.score}
+                      </span>
+                    )}
+                    {showUpdateDot && (
+                      <span
+                        title={`发现新版本 v${updater.releaseInfo?.latestVersion ?? ""}`}
+                        className="h-2 w-2 shrink-0 rounded-full bg-emerald-400"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </nav>
 
         {/* Bottom Collapse to Menu Bar Button */}
@@ -256,7 +308,7 @@ export const CockpitApp: React.FC = () => {
             className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/8 bg-white/[0.04] py-2 text-[12px] font-medium text-zinc-300 transition hover:border-white/15 hover:bg-white/[0.08] hover:text-zinc-100"
           >
             <Minimize2 className="h-3.5 w-3.5 text-emerald-400" />
-            收缩到状态栏常驻
+            收起至状态栏
           </button>
         </div>
       </aside>

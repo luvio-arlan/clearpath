@@ -150,6 +150,12 @@ export interface AuditReport {
   error?: string | null;
 }
 
+export interface AuditStatusEvent {
+  running: boolean;
+  autoTriggered: boolean;
+  nodeId?: string | null;
+}
+
 export interface TelemetrySnapshot {
   nodeId: string;
   timestamp: number;

@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, isTauriRuntime } from "../lib/tauri";
 import type { GitHubReleaseInfo } from "../types/telemetry";
+
+const UPDATER_CHECK_TIMEOUT_MS = 6000;
 
 export type UpdateStage =
   | "idle"
@@ -20,35 +22,79 @@ export function useUpdater(autoCheck = true) {
   const [tauriUpdate, setTauriUpdate] = useState<Update | null>(null);
   const [progressPct, setProgressPct] = useState<number>(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
 
   const checkForUpdates = useCallback(async (silent = false) => {
     if (!isTauriRuntime()) return;
+    const seq = ++requestSeqRef.current;
     if (!silent) setStage("checking");
     setErrorMsg(null);
     try {
       const gh = await api.checkGitHubRelease();
-      setReleaseInfo(gh);
+      if (seq !== requestSeqRef.current) return;
 
-      // Try native signed Tauri updater first
+      // Fast path: GitHub API succeeded and confirms we are already on the latest version.
+      // Skip the redundant `latest.json` redirect round-trip so version & "已是最新" appear together immediately.
+      if (gh.latestVersion && !gh.hasUpdate) {
+        setReleaseInfo(gh);
+        setTauriUpdate(null);
+        setStage("up-to-date");
+        return;
+      }
+
+      // Update available via GitHub Releases: surface immediately, then hydrate signed updater handle if ready.
+      if (gh.hasUpdate) {
+        setReleaseInfo(gh);
+        setTauriUpdate(null);
+        setStage("available");
+        if (gh.updaterReady) {
+          check({ timeout: UPDATER_CHECK_TIMEOUT_MS })
+            .then((upd) => {
+              if (seq === requestSeqRef.current && upd) {
+                setTauriUpdate(upd);
+              }
+            })
+            .catch(() => {
+              // Unsigned dev build or transient download-host error: keep Release link fallback
+            });
+        }
+        return;
+      }
+
+      // Fallback when GitHub REST API failed or hit anonymous rate limit: query signed `latest.json` directly.
       try {
-        const upd = await check();
+        const upd = await check({ timeout: UPDATER_CHECK_TIMEOUT_MS });
+        if (seq !== requestSeqRef.current) return;
         if (upd) {
           setTauriUpdate(upd);
+          setReleaseInfo({
+            ...gh,
+            latestVersion: upd.version,
+            hasUpdate: true,
+            updaterReady: true,
+          });
           setStage("available");
-          return;
+        } else {
+          setTauriUpdate(null);
+          setReleaseInfo({
+            ...gh,
+            latestVersion: gh.currentVersion,
+            hasUpdate: false,
+          });
+          setStage("up-to-date");
         }
       } catch {
-        // Unsigned local dev build or no latest.json yet — gracefully fall back to GitHub release info
-      }
-
-      if (gh.hasUpdate) {
-        setStage("available");
-      } else if (!silent) {
-        setStage("up-to-date");
-      } else {
-        setStage("idle");
+        if (seq !== requestSeqRef.current) return;
+        setReleaseInfo(gh);
+        if (!silent) {
+          setStage("error");
+          setErrorMsg("检查更新失败，请检查网络或稍后重试");
+        } else {
+          setStage("idle");
+        }
       }
     } catch (e) {
+      if (seq !== requestSeqRef.current) return;
       if (!silent) {
         setStage("error");
         setErrorMsg(e instanceof Error ? e.message : String(e));
@@ -60,7 +106,7 @@ export function useUpdater(autoCheck = true) {
     if (!autoCheck || !isTauriRuntime()) return;
     const timer = setTimeout(() => {
       checkForUpdates(true);
-    }, 4000);
+    }, 1500);
     return () => clearTimeout(timer);
   }, [autoCheck, checkForUpdates]);
 

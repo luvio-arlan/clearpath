@@ -6,6 +6,7 @@ use crate::models::{
 };
 use crate::storage;
 use serde::Serialize;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, EventTarget, Manager};
 use tokio::sync::{Mutex as AsyncMutex, Notify, RwLock};
@@ -18,6 +19,7 @@ pub struct CockpitState {
     pub settings: RwLock<AppSettings>,
     pub history: RwLock<HistoryStore>,
     pub carrier_history: RwLock<CarrierHistoryStore>,
+    pub audit_reports: RwLock<HashMap<String, AuditReport>>,
     pub latest_snapshot: RwLock<Option<TelemetrySnapshot>>,
     pub latest_leak: RwLock<Option<LeakCheckResult>>,
     pub latest_ai_probes: RwLock<Vec<AiProbeResult>>,
@@ -27,6 +29,8 @@ pub struct CockpitState {
     pub demo_tick: RwLock<u64>,
     pub poll_lock: AsyncMutex<()>,
     pub carrier_lock: AsyncMutex<()>,
+    pub audit_lock: AsyncMutex<()>,
+    pub auto_audited_nodes: AsyncMutex<HashSet<String>>,
     pub wifi_diag_lock: AsyncMutex<()>,
     pub poll_wake: Arc<Notify>,
 }
@@ -44,21 +48,30 @@ impl CockpitState {
         let initial_carrier = active
             .as_deref()
             .and_then(|id| carrier_history.get_cached_snapshot(id));
+        let audit_reports = storage::load_audit_reports();
+        let initial_audit = if settings.demo_mode {
+            None
+        } else {
+            active.as_deref().and_then(|id| audit_reports.get(id).cloned())
+        };
         Self {
             nodes: RwLock::new(nodes),
             active_node_id: RwLock::new(active),
             settings: RwLock::new(settings),
             history: RwLock::new(HistoryStore::load()),
             carrier_history: RwLock::new(carrier_history),
+            audit_reports: RwLock::new(audit_reports),
             latest_snapshot: RwLock::new(None),
             latest_leak: RwLock::new(None),
             latest_ai_probes: RwLock::new(Vec::new()),
-            latest_audit: RwLock::new(None),
+            latest_audit: RwLock::new(initial_audit),
             latest_carrier_quality: RwLock::new(initial_carrier),
             latest_wifi_report: RwLock::new(None),
             demo_tick: RwLock::new(0),
             poll_lock: AsyncMutex::new(()),
             carrier_lock: AsyncMutex::new(()),
+            audit_lock: AsyncMutex::new(()),
+            auto_audited_nodes: AsyncMutex::new(HashSet::new()),
             wifi_diag_lock: AsyncMutex::new(()),
             poll_wake: Arc::new(Notify::new()),
         }

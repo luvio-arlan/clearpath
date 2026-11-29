@@ -82,3 +82,55 @@ export function forecastCycleUsage(
     pct,
   };
 }
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+/** Formats an ISO timestamp into concise local time (`今天 21:05` / `11-28 21:05`), relative age, and full tooltip string. */
+export function formatCheckedAt(
+  iso?: string | null,
+  now: Date = new Date()
+): { label: string; relative: string; full: string } | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+
+  const y = date.getFullYear();
+  const m = pad2(date.getMonth() + 1);
+  const d = pad2(date.getDate());
+  const hh = pad2(date.getHours());
+  const mm = pad2(date.getMinutes());
+  const ss = pad2(date.getSeconds());
+  const hm = `${hh}:${mm}`;
+  const full = `${y}-${m}-${d} ${hh}:${mm}:${ss}`;
+
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const targetStart = new Date(y, date.getMonth(), date.getDate()).getTime();
+  const dayDiff = Math.round((todayStart - targetStart) / DAY_MS);
+
+  let label: string;
+  if (dayDiff === 0) {
+    label = `今天 ${hm}`;
+  } else if (dayDiff === 1) {
+    label = `昨天 ${hm}`;
+  } else if (y === now.getFullYear()) {
+    label = `${m}-${d} ${hm}`;
+  } else {
+    label = `${y}-${m}-${d} ${hm}`;
+  }
+
+  const diffSec = Math.max(0, Math.floor((now.getTime() - date.getTime()) / 1000));
+  let relative: string;
+  if (diffSec < 60) {
+    relative = "刚刚";
+  } else if (diffSec < 3600) {
+    relative = `${Math.floor(diffSec / 60)} 分钟前`;
+  } else if (diffSec < 86400) {
+    relative = `${Math.floor(diffSec / 3600)} 小时前`;
+  } else {
+    relative = `${Math.floor(diffSec / 86400)} 天前`;
+  }
+
+  return { label, relative, full };
+}

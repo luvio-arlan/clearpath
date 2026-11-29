@@ -206,6 +206,14 @@ pub struct AuditReport {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct AuditStatusEvent {
+    pub running: bool,
+    pub auto_triggered: bool,
+    pub node_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TelemetrySnapshot {
     pub node_id: String,
     pub timestamp: i64,

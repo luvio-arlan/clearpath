@@ -1,5 +1,5 @@
 use crate::models::{
-    AppSettings, CarrierSample, HandoffPayload, HistoryBucket, NodeConfig, NodeSecrets,
+    AppSettings, AuditReport, CarrierSample, HandoffPayload, HistoryBucket, NodeConfig, NodeSecrets,
 };
 use crate::validate;
 use chrono::Utc;
@@ -46,6 +46,27 @@ fn history_file() -> PathBuf {
 
 fn carrier_history_file() -> PathBuf {
     config_dir().join("carrier_history.json")
+}
+
+fn audit_reports_file() -> PathBuf {
+    config_dir().join("audit_reports.json")
+}
+
+pub fn load_audit_reports() -> HashMap<String, AuditReport> {
+    let path = audit_reports_file();
+    if !path.exists() {
+        return HashMap::new();
+    }
+    match fs::read_to_string(&path) {
+        Ok(raw) => serde_json::from_str(&raw).unwrap_or_default(),
+        Err(_) => HashMap::new(),
+    }
+}
+
+pub fn save_audit_reports(map: &HashMap<String, AuditReport>) -> Result<(), String> {
+    ensure_dirs()?;
+    let json = serde_json::to_string_pretty(map).map_err(|e| e.to_string())?;
+    write_atomic_file(&audit_reports_file(), json.as_bytes(), true)
 }
 
 pub fn load_history_buckets() -> HashMap<String, VecDeque<HistoryBucket>> {

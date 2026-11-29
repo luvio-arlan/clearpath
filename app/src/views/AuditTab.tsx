@@ -1,9 +1,11 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
   Bot,
   Check,
   CheckCircle2,
+  Clock,
+  Loader2,
   RefreshCw,
   Shield,
   Terminal,
@@ -13,6 +15,7 @@ import type { AuditReport, LocalWifiReport, NodeConfig, TelemetrySnapshot } from
 import { GaugeRing } from "../components/GaugeRing";
 import { buildAiRepairPrompt } from "../lib/diagnostic";
 import { copyText } from "../lib/clipboard";
+import { formatCheckedAt } from "../lib/format";
 
 interface AuditTabProps {
   node: NodeConfig;
@@ -34,6 +37,17 @@ export const AuditTab: React.FC<AuditTabProps> = ({
   onToast,
 }) => {
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!report?.checkedAt) return;
+    const timer = window.setInterval(() => setNowTick(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, [report?.checkedAt]);
+
+  const checkedTime = formatCheckedAt(report?.checkedAt, new Date(nowTick));
+  const totalItems = report?.items.length ?? 0;
+  const passedItems = report?.items.filter((i) => i.passed).length ?? 0;
 
   const handleCopyRepair = async () => {
     const prompt = buildAiRepairPrompt(node, snapshot, report, wifiReport);
@@ -57,23 +71,53 @@ export const AuditTab: React.FC<AuditTabProps> = ({
             invertColor
           />
           <div>
-            <h3 className="text-[15px] font-semibold text-zinc-100">
-              内核合规体检
-            </h3>
-            {report?.fail2banBannedTotal != null && (
-              <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 font-mono-num text-[11px] text-emerald-300">
-                <Shield className="h-3 w-3" />
-                Fail2ban 拦截 {report.fail2banBannedTotal} 次 · 封禁{" "}
-                {report.fail2banBannedCurrent ?? 0} IP
-              </div>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-[15px] font-semibold text-zinc-100">
+                内核合规体检
+              </h3>
+              {totalItems > 0 && (
+                <span
+                  className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full border px-2 py-0.5 font-mono-num text-[11px] font-medium ${
+                    passedItems === totalItems
+                      ? "border-emerald-500/30 bg-emerald-500/12 text-emerald-300"
+                      : "border-amber-500/30 bg-amber-500/12 text-amber-300"
+                  }`}
+                >
+                  {passedItems === totalItems ? `${passedItems}/${totalItems} 全部通过` : `${passedItems}/${totalItems} 通过`}
+                </span>
+              )}
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              {isAuditing && (
+                <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-sky-500/25 bg-sky-500/10 px-2.5 py-0.5 text-[11px] text-sky-300">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  {report ? "正在重新检测..." : "正在自动首次检测..."}
+                </span>
+              )}
+              {checkedTime && (
+                <span
+                  title={`检测时间：${checkedTime.full}`}
+                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/10 bg-black/30 px-2.5 py-0.5 font-mono-num text-[11px] text-zinc-300"
+                >
+                  <Clock className="h-3 w-3 text-zinc-400" />
+                  上次检测 {checkedTime.label} · {checkedTime.relative}
+                </span>
+              )}
+              {report?.fail2banBannedTotal != null && (
+                <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 font-mono-num text-[11px] text-emerald-300">
+                  <Shield className="h-3 w-3" />
+                  Fail2ban 拦截 {report.fail2banBannedTotal} 次 · 封禁{" "}
+                  {report.fail2banBannedCurrent ?? 0} IP
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <button
             onClick={handleCopyRepair}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/6 px-3.5 py-2 text-[12px] font-medium text-zinc-200 transition hover:bg-white/12"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 bg-white/6 px-3.5 py-2 text-[12px] font-medium text-zinc-200 transition hover:bg-white/12"
           >
             {copiedPrompt ? (
               <Check className="h-3.5 w-3.5 text-emerald-400" />
@@ -86,10 +130,10 @@ export const AuditTab: React.FC<AuditTabProps> = ({
           <button
             onClick={onRunAudit}
             disabled={isAuditing}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-[12px] font-medium text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-50"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-emerald-500 px-4 py-2 text-[12px] font-medium text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isAuditing ? "animate-spin" : ""}`} />
-            {isAuditing ? "体检中..." : "开始体检"}
+            {isAuditing ? "检测中..." : report ? "再次检测" : "开始检测"}
           </button>
         </div>
       </div>
@@ -106,8 +150,17 @@ export const AuditTab: React.FC<AuditTabProps> = ({
 
       {!report ? (
         <div className="glass-card rounded-2xl p-10 text-center">
-          <Terminal className="mx-auto h-7 w-7 text-zinc-500" />
-          <p className="mt-3 text-[13px] text-zinc-300">尚未执行内核合规体检</p>
+          {isAuditing ? (
+            <>
+              <Loader2 className="mx-auto h-7 w-7 animate-spin text-emerald-400" />
+              <p className="mt-3 text-[13px] text-zinc-300">正在自动执行首次内核合规体检…</p>
+            </>
+          ) : (
+            <>
+              <Terminal className="mx-auto h-7 w-7 text-zinc-500" />
+              <p className="mt-3 text-[13px] text-zinc-300">尚未执行内核合规体检</p>
+            </>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-3 gap-3">
