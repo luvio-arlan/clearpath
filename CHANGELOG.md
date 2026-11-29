@@ -3,6 +3,16 @@
 All notable changes to Native ISP VPS & Cockpit. The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v0.3.2 — 2026-11-29
+
+### 🎨 UI 极简美化与双皮肤修复
+- **修复浅色钛合金皮肤下 Bufferbloat 卡片发灰块**：为 `app/src/index.css` 补齐 `[data-theme="titanium"] .bg-black/20` 覆写，并将 `TITANIUM_SURFACE_PARITY` 写入 `scripts/lint-arch.mjs` 永久静态拦截未覆写的深色透明度背景。
+- **Wi-Fi 深度医生极简对称重排**：采用 4 格 KPI + 两组等高对称 6:6 网格；精简卡片文案、剔除冗余小字段落；缩短 5GHz 频段标签（`36–48 低频` / `52–64 DFS` / `149–161 高频`）并对所有徽章与数值强制 `shrink-0 whitespace-nowrap` 彻底杜绝竖向折行；路由器调优卡收口为 3 枚目标参数 Chip + 精简路径 + 双按钮。
+- **固化代码库 UI 规范**：将「拒绝小字堆砌、徽章禁折行、布局对称克制、双皮肤表面 Token 一致性」写入 `AGENTS.md`。
+
+### 🌐 Wi-Fi 探测准确性修复
+- **macOS 本地网络权限与网关/海外 TCP 回退**：新增 `app/src-tauri/Info.plist`（`NSLocalNetworkUsageDescription`），网关 Ping 被拦截时自动回退 TCP `:80/:443/:53` 握手测速；外网正常但局域网受限时提示系统「本地网络」权限而非误报 P0 网关丢包 100%；在纯 TCP VLESS+Reality TUN 模式下，海外基准 `1.1.1.1` 自动改用 TCP/443 握手测速，不再因 TUN 丢 ICMP 显示 `--`。
+
 ## v0.3.1 — 2026-11-29
 
 ### ✨ Wi-Fi 深度医生：实时进度条、自动调优与旗舰布局升级

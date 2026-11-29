@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Native ISP Cockpit 需要访问局域网路由器网关以测量本地第一跳延迟并识别路由器型号，全程只读不修改网络配置。</string>
+</dict>
+</plist>

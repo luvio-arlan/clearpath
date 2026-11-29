@@ -208,6 +208,7 @@
   color: #be123c !important;
 }
 
+[data-theme="titanium"] .bg-black\/20,
 [data-theme="titanium"] .bg-black\/25,
 [data-theme="titanium"] .bg-black\/30,
 [data-theme="titanium"] .bg-black\/35,

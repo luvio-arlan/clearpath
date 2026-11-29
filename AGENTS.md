@@ -42,6 +42,11 @@ bash scripts/check.sh
 4. **测速与代理性能口径**：
    - RTT：macOS 绑定物理网卡握手面板/订阅 HTTP 端口（不碰 Reality 端口），其余平台走 TUN 自适应回退；AI 端点测速采用 IPv4 优先 + 连接池 + HTTP/2 `HEAD` 预热 + 双连发取最小值；三网探测复用 SSH `ControlMaster`（60s 可见 / 300s 隐藏，零 VPS 常驻进程）。
    - `references/mihomo-rules.yaml` 中所有 `GEOIP` 规则必须携带 `,no-resolve`；SKILL / references 中的 `resolv.conf` 模板禁止 `rotate`（`NO_RESOLV_ROTATE`）。
+5. **UI 极简排版与双皮肤红线**（前端所有视图强制遵守）：
+   - **拒绝小字堆砌**：禁止在卡片内塞入多段 10–11.5px 解释性长文或教学段落；每项信息严格遵守「大号核心数值 + 简短标签（≤ 8 字）+ 必要时最多 1 行精炼说明」，详细技术解释放进 `title` tooltip 或一键复制的 AI 诊断包。
+   - **徽章与标签严禁折行**：所有状态徽章、信道/频段标签与数值列必须短小精悍并加 `shrink-0 whitespace-nowrap`，绝不允许出现「当/前」这类竖向折行。
+   - **布局对称克制**：多列卡片网格保持视觉高度均衡、留白呼吸感一致；操作按钮就近收口，避免重复堆叠同类说明。
+   - **双皮肤表面一致性**：所有浅色/暗色表面必须使用 `index.css` 在 `[data-theme="titanium"]` 已覆写的背景 Token（如 `bg-black/25`、`bg-black/30`、`bg-white/6`，禁止使用未覆写的 `bg-black/20` 等导致浅色模式发灰发脏；`lint-arch.mjs` 自动拦截 `TITANIUM_SURFACE_PARITY`）。
 
 ## 操作清单
 

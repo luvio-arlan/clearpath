@@ -46,8 +46,8 @@ interface WifiDoctorTabProps {
   onToast: (msg: string) => void;
 }
 
-const QUICK_STEPS = ["射频与信道", "网关与 TUN", "网关 Ping", "国内外基准"];
-const DEEP_STEPS = ["射频与信道", "网关与 TUN", "网关 Ping", "国内外基准", "吞吐 RPM"];
+const QUICK_STEPS = ["射频扫描", "网关与 TUN", "网关探测", "基准对照"];
+const DEEP_STEPS = ["射频扫描", "网关与 TUN", "网关探测", "基准对照", "吞吐 RPM"];
 const TUNE_STEPS = ["Wi-Fi 置顶", "5GHz 检查", "DNS 缓清", "TUN 验真"];
 
 function severityStyle(sev: string): string {
@@ -60,18 +60,6 @@ function severityStyle(sev: string): string {
       return "border-sky-500/30 bg-sky-500/12 text-sky-300";
     default:
       return "border-emerald-500/30 bg-emerald-500/12 text-emerald-300";
-  }
-}
-
-function attributionStyle(source: string): string {
-  switch (source) {
-    case "local_wifi":
-      return "border-rose-500/30 bg-rose-500/[0.08] text-rose-200";
-    case "local_bufferbloat":
-    case "wan_or_proxy":
-      return "border-amber-500/30 bg-amber-500/[0.08] text-amber-200";
-    default:
-      return "border-emerald-500/30 bg-emerald-500/[0.08] text-emerald-200";
   }
 }
 
@@ -97,14 +85,14 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
       return;
     }
     setCopiedPrompt(true);
-    onToast("已复制脱敏 Wi-Fi AI 调优包（内置路由器品牌与 AI 风控红线）");
+    onToast("已复制脱敏 Wi-Fi 调优包（内置 AI 风控红线）");
     setTimeout(() => setCopiedPrompt(false), 2000);
   };
 
   const handleOpenRouter = async () => {
     const url = report?.routerAdminUrl ?? (report?.gatewayIp ? `http://${report.gatewayIp}` : null);
     if (!url) {
-      onToast("请先执行一次体检以识别路由器网关地址");
+      onToast("请先体检以识别路由器地址");
       return;
     }
     try {
@@ -112,7 +100,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
       else window.open(url, "_blank", "noopener,noreferrer");
       onToast(`已打开路由器后台：${url}`);
     } catch {
-      onToast(`请在浏览器手动打开 ${url}`);
+      onToast(`请手动访问 ${url}`);
     }
   };
 
@@ -122,7 +110,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
   const prevGwHop = prevReport?.hops.find((h) => h.key === "gateway");
 
   const showProgressBar = busy || Boolean(progress?.running);
-  const progressPct = Math.max(6, Math.min(100, progress?.percent ?? 12));
+  const progressPct = Math.max(8, Math.min(100, progress?.percent ?? 12));
   const stepNames =
     progress?.mode === "tune"
       ? TUNE_STEPS
@@ -138,49 +126,43 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
 
   return (
     <div className="space-y-3.5">
-      {/* Top Hero Cockpit Card */}
+      {/* Row 1: Compact Hero + Live Progress */}
       <div className="glass-card rounded-2xl p-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <GaugeRing value={report ? report.score : 0} label="Wi-Fi 健康分" size={82} invertColor />
-            <div>
+          <div className="flex min-w-0 items-center gap-4">
+            <GaugeRing value={report ? report.score : 0} label="Wi-Fi 分" size={76} invertColor />
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-[15.5px] font-semibold tracking-tight text-zinc-100">
-                  本机 Wi-Fi 深度医生
+                  Wi-Fi 深度医生
                 </h3>
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/12 px-2.5 py-0.5 text-[10.5px] font-medium text-emerald-300">
+                <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-emerald-500/30 bg-emerald-500/12 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                  {tunOnline ? "TUN 锁定 · AI 风控 0 影响" : "零改动安全护盾"}
+                  {tunOnline ? "TUN 零风控护盾" : "零改动护盾"}
                 </span>
-                {report?.routerBrand && (
-                  <span className="rounded-full border border-white/10 bg-white/6 px-2.5 py-0.5 font-mono-num text-[10.5px] text-zinc-300">
-                    {report.routerBrand}
-                  </span>
-                )}
               </div>
-              <p className="mt-1 text-[12px] text-zinc-400">
-                严格串行排查射频与第一跳，一键自动调优本机并给出路由器精确 5GHz 方案，全程不影响海外 AI 使用
-              </p>
+              <div className="mt-1.5 truncate text-[12.5px] text-zinc-300">
+                {report ? report.attribution : "串行体检 · 一键本机调优 · 不影响 AI 风控"}
+              </div>
             </div>
           </div>
 
-          {/* Primary & Secondary Action Controls */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
             <button
               onClick={() => onRunSafeFix("auto_tune_all")}
               disabled={busy}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 px-3.5 py-2 text-[12px] font-semibold text-zinc-950 shadow-sm transition hover:brightness-105 disabled:opacity-50"
-              title="自动依次执行：Wi-Fi 服务优先级置顶 + 2.4GHz 拉回 5GHz + 清理过期 DNS 缓存 + TUN 验真 + 自动复测对比"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 px-3.5 py-2 text-[12px] font-semibold text-zinc-950 shadow-sm transition hover:brightness-105 disabled:opacity-50"
+              title="自动置顶 Wi-Fi 优先级、2.4GHz 拉回 5GHz、清理陈旧 DNS 缓存并验真 TUN"
             >
               <Wand2 className={`h-3.5 w-3.5 ${isRunningFix ? "animate-pulse" : ""}`} />
-              {isRunningFix ? "自动调优中..." : "一键自动调优本机"}
+              {isRunningFix ? "调优中..." : "一键自动调优"}
             </button>
 
             <div className="flex items-center gap-0.5 rounded-xl border border-white/10 bg-black/30 p-0.5">
               <button
                 onClick={() => onRunDiag(false)}
                 disabled={busy}
-                className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11.5px] font-medium text-zinc-200 transition hover:bg-white/10 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-[12px] font-medium text-zinc-200 transition hover:bg-white/10 disabled:opacity-50"
               >
                 <RefreshCw className={`h-3.5 w-3.5 text-emerald-400 ${isRunningDiag ? "animate-spin" : ""}`} />
                 快速体检
@@ -188,17 +170,16 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
               <button
                 onClick={() => onRunDiag(true)}
                 disabled={busy}
-                className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11.5px] font-medium text-zinc-200 transition hover:bg-white/10 disabled:opacity-50"
-                title="追加 Apple networkQuality 吞吐与 Bufferbloat RPM 测试"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-[12px] font-medium text-zinc-200 transition hover:bg-white/10 disabled:opacity-50"
               >
                 <Zap className="h-3.5 w-3.5 text-amber-400" />
-                深度 + RPM
+                深度 RPM
               </button>
             </div>
 
             <button
               onClick={handleCopyPrompt}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/6 px-3 py-2 text-[11.5px] font-medium text-zinc-200 transition hover:bg-white/12"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 bg-white/6 px-3 py-2 text-[12px] font-medium text-zinc-200 transition hover:bg-white/12"
             >
               {copiedPrompt ? (
                 <Check className="h-3.5 w-3.5 text-emerald-400" />
@@ -210,32 +191,27 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
           </div>
         </div>
 
-        {/* Real-Time Streaming Serial Progress Bar */}
+        {/* Live Serial Progress Bar */}
         {showProgressBar && (
-          <div className="mt-3.5 rounded-xl border border-emerald-500/25 bg-black/30 p-3.5">
+          <div className="mt-3.5 rounded-xl border border-emerald-500/25 bg-black/25 p-3">
             <div className="flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 text-[12.5px] font-semibold text-zinc-100">
-                  <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin text-emerald-400" />
-                  <span className="truncate">{progress?.stageLabel ?? "正在执行严格串行诊断..."}</span>
-                </div>
-                <div className="mt-0.5 truncate text-[11px] text-zinc-400">
-                  {progress?.detail ?? "保持单通道串行采集，零并发互扰"}
-                </div>
+              <div className="flex min-w-0 items-center gap-2 text-[12.5px] font-medium text-zinc-100">
+                <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin text-emerald-400" />
+                <span className="truncate">{progress?.stageLabel ?? "串行诊断中..."}</span>
               </div>
-              <div className="shrink-0 font-mono-num text-[15px] font-semibold text-emerald-300">
+              <span className="shrink-0 font-mono-num text-[14px] font-semibold text-emerald-300">
                 {progressPct}%
-              </div>
+              </span>
             </div>
 
-            <div className="relative mt-2.5 h-2 w-full overflow-hidden rounded-full bg-white/8">
+            <div className="relative mt-2 h-2 w-full overflow-hidden rounded-full bg-white/8">
               <div
                 className="progress-shimmer relative h-full rounded-full bg-gradient-to-r from-emerald-500 via-teal-400 to-sky-400 transition-all duration-500 ease-out"
                 style={{ width: `${progressPct}%` }}
               />
             </div>
 
-            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
               {stepNames.map((name, i) => {
                 const idx = i + 1;
                 const current = progress?.stepIndex ?? 1;
@@ -244,7 +220,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
                 return (
                   <span
                     key={name}
-                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-medium transition ${
+                    className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-medium ${
                       done
                         ? "border-emerald-500/30 bg-emerald-500/12 text-emerald-300"
                         : active
@@ -252,7 +228,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
                           : "border-white/8 bg-white/[0.03] text-zinc-500"
                     }`}
                   >
-                    {done ? <Check className="h-2.5 w-2.5" /> : <span className="font-mono-num">{idx}.</span>}
+                    {done ? <Check className="h-3 w-3" /> : <span className="font-mono-num">{idx}.</span>}
                     {name}
                   </span>
                 );
@@ -260,47 +236,28 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
             </div>
           </div>
         )}
-
-        {/* Attribution Verdict Banner */}
-        {report && !showProgressBar && (
-          <div
-            className={`mt-3.5 flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-[12px] ${attributionStyle(
-              report.attributionSource
-            )}`}
-          >
-            {report.attributionSource === "optimal" ? (
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-            ) : (
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-            )}
-            <div className="leading-relaxed">
-              <span className="font-semibold">全链路归因：</span>
-              {report.attribution}
-            </div>
-          </div>
-        )}
       </div>
 
-      {/* Auto-Tune Execution Details & Before/After Diff Card */}
+      {/* Auto-Tune Before/After Diff Card */}
       {lastFix && lastFix.steps.length > 0 && (
         <div className="glass-card rounded-2xl border-emerald-500/25 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-[13px] font-semibold text-zinc-100">
               <ShieldCheck className="h-4 w-4 text-emerald-400" />
-              自动调优执行报告（{lastFix.tunIntact ? "TUN 完好 · 零风控" : "本机优化完成"}）
+              调优结果（{lastFix.tunIntact ? "TUN 完好" : "已完成"}）
             </div>
             {prevReport && report && (
-              <div className="flex flex-wrap items-center gap-2 font-mono-num text-[11px]">
-                <span className="rounded-lg border border-white/8 bg-black/25 px-2 py-0.5 text-zinc-300">
+              <div className="flex flex-wrap items-center gap-2 font-mono-num text-[11.5px]">
+                <span className="rounded-lg border border-white/8 bg-black/25 px-2.5 py-0.5 text-zinc-300">
                   评分 {prevReport.score} <ArrowRight className="inline h-3 w-3 text-emerald-400" />{" "}
                   <strong className="text-emerald-300">{report.score}</strong>
                 </span>
-                <span className="rounded-lg border border-white/8 bg-black/25 px-2 py-0.5 text-zinc-300">
-                  频段 {prevReport.radio.band} <ArrowRight className="inline h-3 w-3 text-emerald-400" />{" "}
+                <span className="rounded-lg border border-white/8 bg-black/25 px-2.5 py-0.5 text-zinc-300">
+                  {prevReport.radio.band} <ArrowRight className="inline h-3 w-3 text-emerald-400" />{" "}
                   <strong className="text-emerald-300">{report.radio.band}</strong>
                 </span>
                 {prevGwHop?.avgMs != null && gwHop?.avgMs != null && (
-                  <span className="rounded-lg border border-white/8 bg-black/25 px-2 py-0.5 text-zinc-300">
+                  <span className="rounded-lg border border-white/8 bg-black/25 px-2.5 py-0.5 text-zinc-300">
                     网关 {prevGwHop.avgMs}ms <ArrowRight className="inline h-3 w-3 text-emerald-400" />{" "}
                     <strong className="text-sky-300">{gwHop.avgMs}ms</strong>
                   </span>
@@ -313,19 +270,17 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
             {lastFix.steps.map((s) => (
               <div
                 key={s.title}
-                className="flex items-start gap-2 rounded-xl border border-white/6 bg-black/25 px-3 py-2 text-[11.5px]"
+                className="flex items-center gap-2 rounded-xl border border-white/6 bg-black/25 px-3 py-2 text-[12px]"
+                title={s.detail}
               >
                 {s.status === "applied" ? (
-                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
                 ) : s.status === "failed" ? (
-                  <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
+                  <XCircle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
                 ) : (
-                  <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                  <Check className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
                 )}
-                <div className="min-w-0">
-                  <div className="font-medium text-zinc-200">{s.title}</div>
-                  <div className="text-[11px] text-zinc-400">{s.detail}</div>
-                </div>
+                <span className="truncate font-medium text-zinc-200">{s.title}</span>
               </div>
             ))}
           </div>
@@ -333,56 +288,48 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
       )}
 
       {report?.error && (
-        <div className="flex items-start gap-2.5 rounded-2xl border border-amber-500/25 bg-amber-500/10 p-4 text-[12px] text-amber-200">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
-          <div>{report.error}</div>
+        <div className="flex items-center gap-2.5 rounded-2xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-[12.5px] text-amber-200">
+          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+          <span>{report.error}</span>
         </div>
       )}
 
       {!report ? (
-        <div className="glass-card rounded-2xl p-7">
-          <div className="text-center">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-emerald-500/25 bg-emerald-500/12">
-              <Wifi className="h-6 w-6 text-emerald-400" />
-            </div>
-            <h4 className="mt-3 text-[14.5px] font-semibold text-zinc-100">
-              从本机 Wi-Fi 到海外 VPS，三步完成零风控全链路提速
-            </h4>
-            <p className="mt-1 text-[12px] text-zinc-400">
-              全程不关代理 TUN、不改节点与系统 DNS，100% 保护 Claude / ChatGPT / Gemini 风控环境
-            </p>
+        <div className="glass-card rounded-2xl p-8 text-center">
+          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl border border-emerald-500/25 bg-emerald-500/12">
+            <Wifi className="h-5 w-5 text-emerald-400" />
           </div>
-
-          <div className="mt-5 grid grid-cols-3 gap-3">
+          <h4 className="mt-3 text-[14.5px] font-semibold text-zinc-100">
+            点击右上角「快速体检」或「一键自动调优」
+          </h4>
+          <div className="mt-4 grid grid-cols-3 gap-3 text-left">
             {[
-              { step: "01", title: "6 秒严格串行体检", desc: "扫描射频 SNR、周边 5GHz 拥堵与贴脸干扰，对比网关与 VPS 延迟" },
-              { step: "02", title: "一键自动调优本机", desc: "自动置顶 Wi-Fi 优先级、2.4GHz 拉回 5GHz、清理过期 DNS 缓存并验真 TUN" },
-              { step: "03", title: "路由器品牌精确指导", desc: "自动识别路由器品牌并直达后台，给出 5GHz 信道/160MHz/OFDMA 精确值" },
+              { step: "01", title: "串行体检", desc: "6 秒查清射频、拥堵与延迟归因" },
+              { step: "02", title: "自动调优", desc: "置顶优先级、拉回 5GHz、清缓存" },
+              { step: "03", title: "路由提速", desc: "直达后台锁定 5GHz 最优信道" },
             ].map((item) => (
               <div key={item.step} className="rounded-xl border border-white/7 bg-black/25 p-3.5">
-                <div className="font-mono-num text-[11px] font-semibold text-emerald-400">
-                  STEP {item.step}
-                </div>
+                <div className="font-mono-num text-[11px] font-semibold text-emerald-400">{item.step}</div>
                 <div className="mt-1 text-[13px] font-semibold text-zinc-100">{item.title}</div>
-                <div className="mt-1 text-[11.5px] leading-relaxed text-zinc-400">{item.desc}</div>
+                <div className="mt-0.5 text-[12px] text-zinc-400">{item.desc}</div>
               </div>
             ))}
           </div>
         </div>
       ) : (
         <>
-          {/* Row 1: 4 Flagship KPI Cards */}
-          <div className="grid grid-cols-4 gap-3">
+          {/* Row 2: 4 Clean KPI Cards */}
+          <div className="grid grid-cols-4 gap-3.5">
             <div className="glass-card glass-card-hover rounded-2xl p-3.5">
-              <div className="flex items-center justify-between text-[11px] text-zinc-400">
-                <span>频段与信道</span>
-                <span className="rounded bg-white/6 px-1.5 py-0.5 font-mono-num text-[10px] text-zinc-300">
+              <div className="flex items-center justify-between text-[11.5px] text-zinc-400">
+                <span>频段信道</span>
+                <span className="shrink-0 whitespace-nowrap rounded bg-white/6 px-1.5 py-0.5 font-mono-num text-[11px] text-zinc-300">
                   {report.radio.channelWidthMhz ? `${report.radio.channelWidthMhz}MHz` : "--"}
                 </span>
               </div>
-              <div className="mt-1.5 flex items-baseline gap-1.5 font-mono-num">
+              <div className="mt-2 flex items-baseline gap-1.5 font-mono-num">
                 <span
-                  className={`text-[21px] font-semibold leading-none ${
+                  className={`text-[22px] font-semibold leading-none ${
                     report.radio.band === "2.4GHz" ? "text-rose-300" : "text-emerald-300"
                   }`}
                 >
@@ -392,249 +339,144 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
                   CH {report.radio.channel ?? "--"}
                 </span>
               </div>
-              <div className="mt-1.5 text-[10.5px] text-zinc-500">
-                {report.radio.isDfs ? "DFS 雷达避让 · 干净频段" : report.radio.band === "2.4GHz" ? "⚠ 建议立即拉回 5GHz" : "非 DFS 稳定频段"}
-              </div>
             </div>
 
             <div className="glass-card glass-card-hover rounded-2xl p-3.5">
-              <div className="flex items-center justify-between text-[11px] text-zinc-400">
-                <span>信号信噪比 SNR</span>
+              <div className="flex items-center justify-between text-[11.5px] text-zinc-400">
+                <span>信号 SNR</span>
                 <Radio className="h-3.5 w-3.5 text-emerald-400" />
               </div>
-              <div className="mt-1.5 flex items-baseline gap-1 font-mono-num">
-                <span className="text-[21px] font-semibold leading-none text-zinc-100">
-                  {report.radio.snrDb ?? "--"}
-                </span>
-                <span className="text-[11.5px] text-zinc-400">dB</span>
-              </div>
-              <div className="mt-1.5 flex items-center justify-between font-mono-num text-[10.5px] text-zinc-500">
-                <span>
-                  {report.radio.rssiDbm ?? "--"} / {report.radio.noiseDbm ?? "--"} dBm
-                </span>
-                <span className={(report.radio.snrDb ?? 0) >= 35 ? "text-emerald-400" : "text-amber-400"}>
-                  {(report.radio.snrDb ?? 0) >= 35 ? "极强" : (report.radio.snrDb ?? 0) >= 22 ? "良好" : "偏弱"}
+              <div className="mt-2 flex items-baseline justify-between font-mono-num">
+                <div className="flex items-baseline gap-1">
+                  <span className="text-[22px] font-semibold leading-none text-zinc-100">
+                    {report.radio.snrDb ?? "--"}
+                  </span>
+                  <span className="text-[12px] text-zinc-400">dB</span>
+                </div>
+                <span className="text-[11px] text-zinc-500">
+                  {report.radio.rssiDbm ?? "--"} dBm
                 </span>
               </div>
             </div>
 
             <div className="glass-card glass-card-hover rounded-2xl p-3.5">
-              <div className="flex items-center justify-between text-[11px] text-zinc-400">
-                <span>物理协商速率</span>
-                <span className="font-mono-num text-[10px] text-zinc-500">
-                  {report.radio.mcsIndex != null ? `MCS ${report.radio.mcsIndex}` : "PHY"}
+              <div className="flex items-center justify-between text-[11.5px] text-zinc-400">
+                <span>协商速率</span>
+                <span className="font-mono-num text-[11px] text-zinc-500">
+                  {report.radio.phyMode?.replace("802.11", "Wi-Fi ") ?? "--"}
                 </span>
               </div>
-              <div className="mt-1.5 flex items-baseline gap-1 font-mono-num">
-                <span className="text-[21px] font-semibold leading-none text-sky-300">
+              <div className="mt-2 flex items-baseline gap-1 font-mono-num">
+                <span className="text-[22px] font-semibold leading-none text-sky-300">
                   {report.radio.txRateMbps != null ? Math.round(report.radio.txRateMbps) : "--"}
                 </span>
-                <span className="text-[11.5px] text-zinc-400">Mbps</span>
-              </div>
-              <div className="mt-1.5 truncate font-mono-num text-[10.5px] text-zinc-500">
-                {report.radio.phyMode ?? "未知协议"} · {report.radio.interface}
+                <span className="text-[12px] text-zinc-400">Mbps</span>
               </div>
             </div>
 
             <div className="glass-card glass-card-hover rounded-2xl p-3.5">
-              <div className="flex items-center justify-between text-[11px] text-zinc-400">
-                <span>第一跳网关延迟</span>
+              <div className="flex items-center justify-between text-[11.5px] text-zinc-400">
+                <span>网关延迟</span>
                 <span
-                  className={`font-mono-num text-[10px] ${
+                  className={`font-mono-num text-[11px] ${
                     report.wifiServiceRank === 1 ? "text-emerald-400" : "text-amber-400"
                   }`}
                 >
                   顺位 #{report.wifiServiceRank ?? "--"}
                 </span>
               </div>
-              <div className="mt-1.5 flex items-baseline gap-1 font-mono-num">
-                <span className="text-[21px] font-semibold leading-none text-zinc-100">
-                  {gwHop?.avgMs != null ? gwHop.avgMs : "--"}
+              <div className="mt-2 flex items-baseline justify-between font-mono-num">
+                <div className="flex items-baseline gap-1">
+                  <span className="text-[22px] font-semibold leading-none text-zinc-100">
+                    {gwHop?.avgMs != null ? gwHop.avgMs : "--"}
+                  </span>
+                  <span className="text-[12px] text-zinc-400">ms</span>
+                </div>
+                <span className="text-[11px] text-zinc-500">
+                  ±{gwHop?.jitterMs ?? "--"}ms
                 </span>
-                <span className="text-[11.5px] text-zinc-400">ms</span>
-              </div>
-              <div className="mt-1.5 font-mono-num text-[10.5px] text-zinc-500">
-                抖动 ±{gwHop?.jitterMs ?? "--"}ms · 丢包 {gwHop?.lossPct ?? 0}%
               </div>
             </div>
           </div>
 
-          {/* Row 2: 7:5 Golden Split */}
-          <div className="grid grid-cols-12 gap-3.5">
-            {/* Left Column (7 cols): Latency Ladder + Actionable Findings */}
-            <div className="col-span-7 space-y-3.5">
-              <div className="glass-card rounded-2xl p-4">
-                <div className="mb-3 flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-[13px] font-semibold text-zinc-100">
-                    <Activity className="h-4 w-4 text-sky-400" />
-                    全链路串行延迟阶梯（本机 → 跨洋 VPS）
-                  </div>
-                  <span className="text-[11px] text-zinc-500">逐跳串行 · 一眼定位卡顿跳</span>
+          {/* Row 3: Balanced 6:6 Grid — Latency Ladder & 5GHz Channels + RPM */}
+          <div className="grid grid-cols-12 items-stretch gap-3.5">
+            {/* Latency Ladder */}
+            <div className="glass-card col-span-6 flex flex-col justify-between rounded-2xl p-4">
+              <div className="mb-3 flex items-center justify-between">
+                <div className="flex items-center gap-2 text-[13px] font-semibold text-zinc-100">
+                  <Activity className="h-4 w-4 text-sky-400" />
+                  全链路延迟阶梯
                 </div>
-
-                <div className="space-y-2.5">
-                  {report.hops.map((hop) => {
-                    const pct = Math.max(4, Math.min(100, Math.round(((hop.avgMs ?? 0) / maxHopMs) * 100)));
-                    const barColor =
-                      hop.key === "gateway"
-                        ? (hop.jitterMs ?? 0) > 8
-                          ? "bg-rose-400"
-                          : "bg-emerald-400"
-                        : hop.key === "cn_dns"
-                          ? "bg-sky-400"
-                          : "bg-indigo-400";
-                    return (
-                      <div key={hop.key} className="rounded-xl border border-white/6 bg-black/25 px-3.5 py-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 text-[12px] font-medium text-zinc-100">
-                            <span>{hop.label}</span>
-                            <span className="font-mono-num text-[10.5px] text-zinc-500">{hop.target}</span>
-                          </div>
-                          <div className="flex items-center gap-3 font-mono-num text-[11.5px]">
-                            <span className="text-zinc-200 font-semibold">
-                              {hop.avgMs != null ? `${hop.avgMs}ms` : "--"}
-                            </span>
-                            <span className="text-zinc-400">
-                              峰 {hop.maxMs != null ? `${hop.maxMs}ms` : "--"}
-                            </span>
-                            <span className={(hop.jitterMs ?? 0) > 8 && hop.key === "gateway" ? "text-rose-300" : "text-emerald-300"}>
-                              ±{hop.jitterMs ?? "--"}ms
-                            </span>
-                          </div>
-                        </div>
-                        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/8">
-                          <div className={`h-full rounded-full ${barColor}`} style={{ width: `${pct}%` }} />
-                        </div>
-                      </div>
-                    );
-                  })}
-
-                  {snapshot?.rttMs != null && (
-                    <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/[0.06] px-3.5 py-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="text-[12px] font-medium text-emerald-200">
-                          当前海外 VPS（物理网卡直测）
-                        </div>
-                        <div className="flex items-center gap-3 font-mono-num text-[11.5px]">
-                          <strong className="text-emerald-300">{Math.round(snapshot.rttMs)}ms</strong>
-                          <span className="text-zinc-400">±{snapshot.jitterMs}ms</span>
-                        </div>
-                      </div>
-                      <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/8">
-                        <div
-                          className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-teal-300"
-                          style={{ width: `${Math.max(8, Math.min(100, Math.round((snapshot.rttMs / maxHopMs) * 100)))}%` }}
-                        />
-                      </div>
-                    </div>
-                  )}
-                </div>
+                <span className="text-[11.5px] text-zinc-500">均值 / 抖动</span>
               </div>
 
-              {/* Actionable P0 / P1 / P2 Findings */}
-              <div className="glass-card rounded-2xl p-4">
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-[13px] font-semibold text-zinc-100">
-                    <Wrench className="h-4 w-4 text-amber-400" />
-                    P0 / P1 / P2 降速元凶与一键修复
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      onClick={() => onRunSafeFix("prioritize_wifi")}
-                      disabled={busy}
-                      className="rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[10.5px] text-zinc-300 transition hover:bg-white/10 disabled:opacity-50"
-                    >
-                      置顶 Wi-Fi
-                    </button>
-                    <button
-                      onClick={() => onRunSafeFix("reconnect_5ghz")}
-                      disabled={busy}
-                      className="rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[10.5px] text-zinc-300 transition hover:bg-white/10 disabled:opacity-50"
-                    >
-                      拉回 5GHz
-                    </button>
-                    <button
-                      onClick={() => onRunSafeFix("flush_dns_cache")}
-                      disabled={busy}
-                      className="rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[10.5px] text-zinc-300 transition hover:bg-white/10 disabled:opacity-50"
-                    >
-                      清 DNS 缓存
-                    </button>
-                  </div>
-                </div>
-
-                <div className="space-y-2.5">
-                  {report.findings.map((item) => (
-                    <div
-                      key={`${item.code}-${item.title}`}
-                      className="rounded-xl border border-white/7 bg-black/25 p-3.5"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`rounded-md border px-2 py-0.5 font-mono-num text-[10.5px] font-semibold ${severityStyle(
-                              item.severity
-                            )}`}
-                          >
-                            {item.severity}
+              <div className="space-y-2.5">
+                {report.hops.map((hop) => {
+                  const pct = Math.max(5, Math.min(100, Math.round(((hop.avgMs ?? 0) / maxHopMs) * 100)));
+                  const barColor =
+                    hop.key === "gateway"
+                      ? (hop.jitterMs ?? 0) > 8
+                        ? "bg-rose-400"
+                        : "bg-emerald-400"
+                      : hop.key === "cn_dns"
+                        ? "bg-sky-400"
+                        : "bg-indigo-400";
+                  return (
+                    <div key={hop.key} className="rounded-xl border border-white/6 bg-black/25 px-3.5 py-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="truncate text-[12.5px] font-medium text-zinc-100">{hop.label}</span>
+                          <span className="shrink-0 font-mono-num text-[11px] text-zinc-500">{hop.target}</span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-3 whitespace-nowrap font-mono-num text-[12px]">
+                          <strong className="text-zinc-100">
+                            {hop.avgMs != null ? `${hop.avgMs}ms` : "--"}
+                          </strong>
+                          <span className={(hop.jitterMs ?? 0) > 8 && hop.key === "gateway" ? "text-rose-300" : "text-emerald-300"}>
+                            ±{hop.jitterMs ?? "--"}ms
                           </span>
-                          <span className="text-[12.5px] font-semibold text-zinc-100">{item.title}</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          {item.code === "BAND_24GHZ_FALLBACK" && (
-                            <button
-                              onClick={() => onRunSafeFix("reconnect_5ghz")}
-                              disabled={busy}
-                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1 text-[11px] font-semibold text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-50"
-                            >
-                              <RefreshCw className="h-3 w-3" />
-                              立即拉回 5GHz
-                            </button>
-                          )}
-                          {item.code === "SERVICE_ORDER" && (
-                            <button
-                              onClick={() => onRunSafeFix("prioritize_wifi")}
-                              disabled={busy}
-                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1 text-[11px] font-semibold text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-50"
-                            >
-                              <ArrowUpCircle className="h-3 w-3" />
-                              一键置顶
-                            </button>
-                          )}
-                          {(item.code === "CO_CHANNEL_CONGESTION" || item.code === "WIDTH_80_CAP") && (
-                            <button
-                              onClick={handleOpenRouter}
-                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-medium text-emerald-200 transition hover:bg-emerald-500/25"
-                            >
-                              <ExternalLink className="h-3 w-3" />
-                              去路由器调优
-                            </button>
-                          )}
                         </div>
                       </div>
-                      <div className="mt-1.5 font-mono-num text-[11px] text-zinc-400">
-                        铁证：{item.evidence}
-                      </div>
-                      <div className="mt-1 text-[11.5px] leading-relaxed text-zinc-300">
-                        方案：{item.action}
+                      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/8">
+                        <div className={`h-full rounded-full ${barColor}`} style={{ width: `${pct}%` }} />
                       </div>
                     </div>
-                  ))}
-                </div>
+                  );
+                })}
+
+                {snapshot?.rttMs != null && (
+                  <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/[0.06] px-3.5 py-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[12.5px] font-medium text-emerald-200">
+                        跨洋 VPS（直测）
+                      </span>
+                      <div className="flex shrink-0 items-center gap-3 whitespace-nowrap font-mono-num text-[12px]">
+                        <strong className="text-emerald-300">{Math.round(snapshot.rttMs)}ms</strong>
+                        <span className="text-zinc-400">±{snapshot.jitterMs}ms</span>
+                      </div>
+                    </div>
+                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/8">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-teal-300"
+                        style={{ width: `${Math.max(8, Math.min(100, Math.round((snapshot.rttMs / maxHopMs) * 100)))}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 
-            {/* Right Column (5 cols): 5GHz Congestion + Bufferbloat + Router Assistant */}
-            <div className="col-span-5 space-y-3.5">
-              {/* 5GHz Channel Heatmap */}
-              <div className="glass-card rounded-2xl p-4">
+            {/* 5GHz Channels + Integrated Bufferbloat RPM */}
+            <div className="glass-card col-span-6 flex flex-col justify-between rounded-2xl p-4">
+              <div>
                 <div className="mb-3 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-[13px] font-semibold text-zinc-100">
                     <Sparkles className="h-4 w-4 text-sky-400" />
-                    周边 5GHz 信道热力
+                    5GHz 信道热力
                   </div>
                   {report.recommendedChannel && (
-                    <span className="rounded-full border border-emerald-500/30 bg-emerald-500/12 px-2 py-0.5 font-mono-num text-[10.5px] text-emerald-300">
+                    <span className="shrink-0 whitespace-nowrap rounded-full border border-emerald-500/30 bg-emerald-500/12 px-2.5 py-0.5 font-mono-num text-[11px] text-emerald-300">
                       推荐 {report.recommendedChannel}
                     </span>
                   )}
@@ -650,27 +492,27 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
                           ? "bg-amber-400/85"
                           : "bg-emerald-400/85";
                     return (
-                      <div key={block.bandLabel} className="rounded-xl border border-white/6 bg-black/25 px-3 py-2.5">
-                        <div className="flex items-center justify-between gap-2 text-[11.5px]">
-                          <div className="flex items-center gap-1.5 font-medium text-zinc-200">
-                            <span>{block.bandLabel}</span>
+                      <div key={block.bandLabel} className="rounded-xl border border-white/6 bg-black/25 px-3.5 py-2.5">
+                        <div className="flex items-center justify-between gap-2 text-[12px]">
+                          <div className="flex min-w-0 items-center gap-1.5 font-medium text-zinc-200">
+                            <span className="truncate">{block.bandLabel}</span>
                             {block.isCurrent && (
-                              <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] text-sky-300">
+                              <span className="shrink-0 whitespace-nowrap rounded bg-sky-500/20 px-1.5 py-0.5 text-[10.5px] text-sky-300">
                                 当前
                               </span>
                             )}
                             {block.recommended && (
-                              <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] text-emerald-300">
+                              <span className="shrink-0 whitespace-nowrap rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10.5px] text-emerald-300">
                                 优选
                               </span>
                             )}
                           </div>
-                          <span className="font-mono-num text-[11px] text-zinc-400">
+                          <span className="shrink-0 whitespace-nowrap font-mono-num text-[11.5px] text-zinc-400">
                             {block.neighborCount} 邻居
                             {block.coChannelStrong > 0 ? ` · ${block.coChannelStrong} 强源` : ""}
                           </span>
                         </div>
-                        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/8">
+                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/8">
                           <div
                             className={`h-full rounded-full transition-all duration-500 ${barColor}`}
                             style={{ width: `${Math.max(block.neighborCount > 0 ? 12 : 4, pct)}%` }}
@@ -682,62 +524,132 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
                 </div>
               </div>
 
-              {/* Bufferbloat / RPM */}
-              <div className="glass-card rounded-2xl p-4">
-                <div className="mb-2.5 flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-[13px] font-semibold text-zinc-100">
-                    <Gauge className="h-4 w-4 text-amber-400" />
-                    吞吐与 Bufferbloat (RPM)
+              {/* Clean Integrated Bufferbloat / RPM Footer */}
+              <div className="mt-3 border-t border-white/8 pt-3">
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-white/7 bg-black/25 px-3.5 py-2.5">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Gauge className="h-4 w-4 shrink-0 text-amber-400" />
+                    {report.bufferbloat ? (
+                      <div className="flex flex-wrap items-center gap-2.5 font-mono-num text-[12px]">
+                        <span className="font-semibold text-emerald-300">
+                          ↓{report.bufferbloat.downlinkMbps ?? "--"} / ↑{report.bufferbloat.uplinkMbps ?? "--"} Mbps
+                        </span>
+                        <span className="font-semibold text-amber-300">
+                          {report.bufferbloat.rpm ?? "--"} RPM
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="truncate text-[12px] text-zinc-400">
+                        吞吐与 Bufferbloat（未压测）
+                      </span>
+                    )}
                   </div>
-                  {report.bufferbloat?.responsivenessGrade && (
-                    <span className="rounded-full border border-white/10 bg-white/6 px-2.5 py-0.5 font-mono-num text-[10.5px] text-zinc-200">
-                      {report.bufferbloat.responsivenessGrade}
-                    </span>
-                  )}
+                  <button
+                    onClick={() => onRunDiag(true)}
+                    disabled={busy}
+                    className="shrink-0 whitespace-nowrap rounded-lg border border-amber-500/30 bg-amber-500/12 px-2.5 py-1 text-[11.5px] font-medium text-amber-300 transition hover:bg-amber-500/20 disabled:opacity-50"
+                  >
+                    {report.bufferbloat ? "重测 RPM" : "测 RPM"}
+                  </button>
                 </div>
+              </div>
+            </div>
+          </div>
 
-                {report.bufferbloat ? (
-                  <div className="space-y-2">
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="rounded-xl border border-white/6 bg-black/25 p-2.5">
-                        <div className="text-[10.5px] text-zinc-500">下行 / 上行吞吐</div>
-                        <div className="mt-1 font-mono-num text-[13px] font-semibold text-emerald-300">
-                          ↓{report.bufferbloat.downlinkMbps ?? "--"} · ↑{report.bufferbloat.uplinkMbps ?? "--"}{" "}
-                          <span className="text-[10px] text-zinc-400">Mbps</span>
-                        </div>
-                      </div>
-                      <div className="rounded-xl border border-white/6 bg-black/25 p-2.5">
-                        <div className="text-[10.5px] text-zinc-500">空载 → 满载 · RPM</div>
-                        <div className="mt-1 font-mono-num text-[13px] font-semibold text-amber-300">
-                          {report.bufferbloat.rpm != null ? `${report.bufferbloat.rpm} RPM` : "--"}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="truncate font-mono-num text-[10.5px] text-zinc-500">
-                      空载 {report.bufferbloat.idleLatencyMs ?? "--"}ms → 满载{" "}
-                      {report.bufferbloat.loadedLatencyMs ?? "--"}ms ·{" "}
-                      {report.bufferbloat.interfaceName?.startsWith("utun")
-                        ? "经 TUN 隧道端到端"
-                        : report.bufferbloat.interfaceName ?? "本地网卡"}
-                    </div>
+          {/* Row 4: Balanced 6:6 Grid — Findings & Router Guide */}
+          <div className="grid grid-cols-12 items-stretch gap-3.5">
+            <div className="glass-card col-span-6 flex flex-col justify-between rounded-2xl p-4">
+              <div>
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-[13px] font-semibold text-zinc-100">
+                    <Wrench className="h-4 w-4 text-amber-400" />
+                    诊断与快捷修复
                   </div>
-                ) : (
-                  <div className="flex items-center justify-between gap-3 rounded-xl border border-dashed border-white/10 bg-black/20 px-3.5 py-3">
-                    <div className="text-[11.5px] text-zinc-400">
-                      快速体检已跳过带宽压测（零干扰）
-                    </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
                     <button
-                      onClick={() => onRunDiag(true)}
+                      onClick={() => onRunSafeFix("prioritize_wifi")}
                       disabled={busy}
-                      className="shrink-0 rounded-lg border border-amber-500/30 bg-amber-500/12 px-2.5 py-1 text-[11px] font-medium text-amber-300 transition hover:bg-amber-500/20 disabled:opacity-50"
+                      className="whitespace-nowrap rounded-lg border border-white/10 bg-white/6 px-2 py-1 text-[11px] text-zinc-300 transition hover:bg-white/12 disabled:opacity-50"
                     >
-                      测 RPM
+                      置顶
+                    </button>
+                    <button
+                      onClick={() => onRunSafeFix("reconnect_5ghz")}
+                      disabled={busy}
+                      className="whitespace-nowrap rounded-lg border border-white/10 bg-white/6 px-2 py-1 text-[11px] text-zinc-300 transition hover:bg-white/12 disabled:opacity-50"
+                    >
+                      拉回 5G
+                    </button>
+                    <button
+                      onClick={() => onRunSafeFix("flush_dns_cache")}
+                      disabled={busy}
+                      className="whitespace-nowrap rounded-lg border border-white/10 bg-white/6 px-2 py-1 text-[11px] text-zinc-300 transition hover:bg-white/12 disabled:opacity-50"
+                    >
+                      清缓存
                     </button>
                   </div>
-                )}
-              </div>
+                </div>
 
-              {/* Brand-Aware Router Guide Card */}
+                <div className="space-y-2.5">
+                  {report.findings.map((item) => (
+                    <div
+                      key={`${item.code}-${item.title}`}
+                      className="rounded-xl border border-white/7 bg-black/25 px-3.5 py-3"
+                      title={`${item.evidence} · ${item.action}`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span
+                            className={`shrink-0 whitespace-nowrap rounded-md border px-2 py-0.5 font-mono-num text-[11px] font-semibold ${severityStyle(
+                              item.severity
+                            )}`}
+                          >
+                            {item.severity}
+                          </span>
+                          <span className="truncate text-[13px] font-semibold text-zinc-100">
+                            {item.title}
+                          </span>
+                        </div>
+                        {item.code === "BAND_24GHZ_FALLBACK" && (
+                          <button
+                            onClick={() => onRunSafeFix("reconnect_5ghz")}
+                            disabled={busy}
+                            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-emerald-500 px-2.5 py-1 text-[11.5px] font-semibold text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-50"
+                          >
+                            <RefreshCw className="h-3 w-3" />
+                            拉回 5G
+                          </button>
+                        )}
+                        {item.code === "SERVICE_ORDER" && (
+                          <button
+                            onClick={() => onRunSafeFix("prioritize_wifi")}
+                            disabled={busy}
+                            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-emerald-500 px-2.5 py-1 text-[11.5px] font-semibold text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-50"
+                          >
+                            <ArrowUpCircle className="h-3 w-3" />
+                            置顶
+                          </button>
+                        )}
+                        {(item.code === "CO_CHANNEL_CONGESTION" || item.code === "WIDTH_80_CAP") && (
+                          <button
+                            onClick={handleOpenRouter}
+                            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-1 text-[11.5px] font-medium text-emerald-200 transition hover:bg-emerald-500/25"
+                          >
+                            <ExternalLink className="h-3 w-3" />
+                            去调优
+                          </button>
+                        )}
+                      </div>
+                      <div className="mt-1.5 truncate text-[12px] text-zinc-400">
+                        {item.action}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="col-span-6">
               <WifiRouterGuideCard
                 report={report}
                 onCopyAiPrompt={handleCopyPrompt}

@@ -19,7 +19,8 @@ use chrono::Utc;
 use reqwest::Client;
 use std::net::IpAddr;
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+use tokio::net::TcpStream;
 use tokio::process::Command;
 
 static ROUTER_PROBE_CLIENT: OnceLock<Client> = OnceLock::new();
@@ -60,6 +61,61 @@ pub(crate) fn emit_step<F>(
         stage_label: stage_label.into(),
         detail: detail.into(),
     });
+}
+
+pub(crate) async fn serial_tcp_probe(
+    key: &str,
+    label: &str,
+    target: &str,
+    ports: &[u16],
+    count: u32,
+) -> Option<PingHopStats> {
+    let mut chosen_port: Option<u16> = None;
+    let mut samples: Vec<f64> = Vec::with_capacity(count as usize);
+
+    for &port in ports {
+        let start = Instant::now();
+        if matches!(
+            tokio::time::timeout(Duration::from_millis(1200), TcpStream::connect((target, port))).await,
+            Ok(Ok(_))
+        ) {
+            chosen_port = Some(port);
+            samples.push(start.elapsed().as_secs_f64() * 1000.0);
+            break;
+        }
+    }
+    let port = chosen_port?;
+    for _ in 1..count {
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        let start = Instant::now();
+        if matches!(
+            tokio::time::timeout(Duration::from_millis(1200), TcpStream::connect((target, port))).await,
+            Ok(Ok(_))
+        ) {
+            samples.push(start.elapsed().as_secs_f64() * 1000.0);
+        }
+    }
+    if samples.is_empty() {
+        return None;
+    }
+    let received = samples.len() as u32;
+    let loss_pct = crate::wifi_parse::round1(((count - received) as f64 / count as f64) * 100.0);
+    let min = samples.iter().copied().fold(f64::INFINITY, f64::min);
+    let max = samples.iter().copied().fold(0.0_f64, f64::max);
+    let avg = samples.iter().sum::<f64>() / samples.len() as f64;
+    let var = samples.iter().map(|v| (v - avg).powi(2)).sum::<f64>() / samples.len() as f64;
+    Some(PingHopStats {
+        key: key.to_string(),
+        label: label.to_string(),
+        target: format!("{target}:{port}"),
+        sent: count,
+        received,
+        loss_pct,
+        min_ms: Some(crate::wifi_parse::round1(min)),
+        avg_ms: Some(crate::wifi_parse::round1(avg)),
+        max_ms: Some(crate::wifi_parse::round1(max)),
+        jitter_ms: Some(crate::wifi_parse::round1(var.sqrt())),
+    })
 }
 
 pub(crate) async fn run_cmd(program: &str, args: &[&str], timeout_secs: u64) -> Option<String> {
@@ -241,14 +297,20 @@ where
     );
     let mut hops: Vec<PingHopStats> = Vec::with_capacity(3);
     if let Some(gw) = gateway_ip.as_deref() {
-        if let Some(out) =
-            run_cmd("/sbin/ping", &["-c", "15", "-i", "0.15", "-W", "1000", gw], 8).await
-        {
-            hops.push(parse_macos_ping_output("gateway", "路由器网关", gw, &out));
+        let mut gw_hop = run_cmd("/sbin/ping", &["-c", "10", "-i", "0.2", "-W", "1000", gw], 8)
+            .await
+            .map(|out| parse_macos_ping_output("gateway", "路由器网关", gw, &out));
+        if gw_hop.as_ref().map(|h| h.received == 0).unwrap_or(true) {
+            if let Some(tcp_hop) = serial_tcp_probe("gateway", "路由器网关", gw, &[80, 443, 53], 6).await {
+                gw_hop = Some(tcp_hop);
+            }
+        }
+        if let Some(h) = gw_hop {
+            hops.push(h);
         }
     }
 
-    // Stage 4: Strictly serial domestic + overseas reference pings
+    // Stage 4: Strictly serial domestic + overseas reference probes
     let gw_summary = hops
         .first()
         .map(|h| {
@@ -258,25 +320,44 @@ where
                 h.jitter_ms.map(|v| format!("{v:.1}")).unwrap_or_else(|| "--".into())
             )
         })
-        .unwrap_or_else(|| "正在串行 Ping 223.5.5.5 与 1.1.1.1...".to_string());
+        .unwrap_or_else(|| "正在串行探测国内与海外基准...".to_string());
     emit_step(
         &on_progress,
         mode,
         4,
         total_steps,
         if include_speed_test { 70 } else { 82 },
-        "阶段 4 · 严格串行 Ping 国内与海外基准",
+        "阶段 4 · 严格串行探测国内与海外基准",
         gw_summary,
     );
-    for (key, label, target) in [
-        ("cn_dns", "国内基准 (223.5.5.5)", "223.5.5.5"),
-        ("intl_dns", "海外基准 (1.1.1.1)", "1.1.1.1"),
-    ] {
-        if let Some(out) =
-            run_cmd("/sbin/ping", &["-c", "10", "-i", "0.15", "-W", "1000", target], 8).await
-        {
-            hops.push(parse_macos_ping_output(key, label, target, &out));
+
+    let mut cn_hop = run_cmd("/sbin/ping", &["-c", "8", "-i", "0.2", "-W", "1000", "223.5.5.5"], 7)
+        .await
+        .map(|out| parse_macos_ping_output("cn_dns", "国内基准", "223.5.5.5", &out));
+    if cn_hop.as_ref().map(|h| h.received == 0).unwrap_or(true) {
+        if let Some(tcp_hop) = serial_tcp_probe("cn_dns", "国内基准", "223.5.5.5", &[443, 53], 6).await {
+            cn_hop = Some(tcp_hop);
         }
+    }
+    if let Some(h) = cn_hop {
+        hops.push(h);
+    }
+
+    // Pure-TCP VLESS/Reality TUN drops ICMP to 1.1.1.1, so prefer TCP/443 when TUN is active
+    let intl_hop = if tun_active {
+        serial_tcp_probe("intl_dns", "海外基准", "1.1.1.1", &[443], 6).await
+    } else {
+        let icmp = run_cmd("/sbin/ping", &["-c", "8", "-i", "0.2", "-W", "1000", "1.1.1.1"], 7)
+            .await
+            .map(|out| parse_macos_ping_output("intl_dns", "海外基准", "1.1.1.1", &out));
+        if icmp.as_ref().map(|h| h.received > 0).unwrap_or(false) {
+            icmp
+        } else {
+            serial_tcp_probe("intl_dns", "海外基准", "1.1.1.1", &[443], 6).await.or(icmp)
+        }
+    };
+    if let Some(h) = intl_hop {
+        hops.push(h);
     }
 
     // Stage 5: Optional serial Bufferbloat / RPM test via Apple native `networkQuality -c`

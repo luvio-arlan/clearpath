@@ -235,15 +235,15 @@ function buildBrowserPreviewData() {
       security: "WPA2 Personal",
     },
     congestion5ghz: [
-      { bandLabel: "36–48 (非 DFS 低频)", channels: "36, 40, 44, 48", neighborCount: 2, coChannelStrong: 0, isCurrent: false, recommended: false },
-      { bandLabel: "52–64 (DFS · 160MHz 优选)", channels: "52, 56, 60, 64", neighborCount: 0, coChannelStrong: 0, isCurrent: true, recommended: true },
-      { bandLabel: "149–161 (非 DFS 高频)", channels: "149, 153, 157, 161", neighborCount: 4, coChannelStrong: 1, isCurrent: false, recommended: false },
+      { bandLabel: "36–48 低频", channels: "36, 40, 44, 48", neighborCount: 2, coChannelStrong: 0, isCurrent: false, recommended: false },
+      { bandLabel: "52–64 DFS", channels: "52, 56, 60, 64", neighborCount: 0, coChannelStrong: 0, isCurrent: true, recommended: true },
+      { bandLabel: "149–161 高频", channels: "149, 153, 157, 161", neighborCount: 4, coChannelStrong: 1, isCurrent: false, recommended: false },
     ],
     recommendedChannel: "52 (DFS · 160MHz)",
     hops: [
-      { key: "gateway", label: "路由器网关", target: "192.168.0.1", sent: 15, received: 15, lossPct: 0, minMs: 1.4, avgMs: 2.3, maxMs: 4.1, jitterMs: 0.6 },
-      { key: "cn_dns", label: "国内基准 (223.5.5.5)", target: "223.5.5.5", sent: 10, received: 10, lossPct: 0, minMs: 10.2, avgMs: 11.8, maxMs: 14.1, jitterMs: 1.1 },
-      { key: "intl_dns", label: "海外基准 (1.1.1.1)", target: "1.1.1.1", sent: 10, received: 10, lossPct: 0, minMs: 132.0, avgMs: 135.4, maxMs: 141.2, jitterMs: 2.4 },
+      { key: "gateway", label: "路由器网关", target: "192.168.0.1", sent: 10, received: 10, lossPct: 0, minMs: 1.4, avgMs: 2.3, maxMs: 4.1, jitterMs: 0.6 },
+      { key: "cn_dns", label: "国内基准", target: "223.5.5.5", sent: 8, received: 8, lossPct: 0, minMs: 10.2, avgMs: 11.8, maxMs: 14.1, jitterMs: 1.1 },
+      { key: "intl_dns", label: "海外基准", target: "1.1.1.1:443", sent: 6, received: 6, lossPct: 0, minMs: 132.0, avgMs: 135.4, maxMs: 141.2, jitterMs: 2.4 },
     ],
     bufferbloat: {
       downlinkMbps: 786.4,

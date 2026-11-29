@@ -45,6 +45,11 @@ for (const manifest of ["app/src-tauri/Cargo.toml", "app/src-tauri/Cargo.lock"])
 const feFiles = walk(path.join(ROOT, "app/src"), [".ts", ".tsx"]);
 const escapeHatchRe = /\b(as\s+any|as\s+never|as\s+unknown\s+as)\b|@ts-ignore|@ts-expect-error/;
 const rawInvokeRe = /from\s+["']@tauri-apps\/api\/core["']/;
+const titaniumCssPath = path.join(ROOT, "app/src/index.css");
+const titaniumCss = fs.existsSync(titaniumCssPath) ? fs.readFileSync(titaniumCssPath, "utf8") : "";
+const mappedBlackAlphas = new Set(
+  [...titaniumCss.matchAll(/\[data-theme="titanium"\]\s+\.bg-black\\\/(\d+)/g)].map((m) => m[1])
+);
 
 for (const file of feFiles) {
   const text = fs.readFileSync(file, "utf8");
@@ -83,6 +88,16 @@ for (const file of feFiles) {
           `  Why: Hardcoded version fallbacks drift silently across releases.\n` +
           `  Fix: Import 'pkg' from '../../package.json' and use 'pkg.version' as the single source of truth.`
       );
+    }
+    for (const m of line.matchAll(/\bbg-black\/(\d+)\b/g)) {
+      const alpha = m[1];
+      if (!mappedBlackAlphas.has(alpha) && Number(alpha) <= 50) {
+        failures.push(
+          `[TITANIUM_SURFACE_PARITY] ${r}:${idx + 1}: 'bg-black/${alpha}' has no [data-theme="titanium"] override in app/src/index.css.\n` +
+            `  Why: Unmapped dark translucent fills turn into muddy gray boxes in Titanium light theme.\n` +
+            `  Fix: Use a mapped surface token (e.g. bg-black/25 or bg-black/30) or add a [data-theme="titanium"] override in app/src/index.css.`
+        );
+      }
     }
   });
 }

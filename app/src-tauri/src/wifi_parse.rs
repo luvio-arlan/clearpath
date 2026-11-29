@@ -367,7 +367,7 @@ pub(crate) fn build_5ghz_congestion(
 ) -> (Vec<ChannelBandCongestion>, Option<String>) {
     let mut blocks = vec![
         ChannelBandCongestion {
-            band_label: "36–48 (非 DFS 低频)".to_string(),
+            band_label: "36–48 低频".to_string(),
             channels: "36, 40, 44, 48".to_string(),
             neighbor_count: 0,
             co_channel_strong: 0,
@@ -375,7 +375,7 @@ pub(crate) fn build_5ghz_congestion(
             recommended: false,
         },
         ChannelBandCongestion {
-            band_label: "52–64 (DFS · 160MHz 优选)".to_string(),
+            band_label: "52–64 DFS".to_string(),
             channels: "52, 56, 60, 64".to_string(),
             neighbor_count: 0,
             co_channel_strong: 0,
@@ -383,7 +383,7 @@ pub(crate) fn build_5ghz_congestion(
             recommended: false,
         },
         ChannelBandCongestion {
-            band_label: "149–161 (非 DFS 高频)".to_string(),
+            band_label: "149–161 高频".to_string(),
             channels: "149, 153, 157, 161".to_string(),
             neighbor_count: 0,
             co_channel_strong: 0,
@@ -456,6 +456,11 @@ pub(crate) fn analyze_findings_and_score(
     let mut bufferbloat_issue = false;
 
     let gw_hop = hops.iter().find(|h| h.key == "gateway");
+    let cn_ok = hops
+        .iter()
+        .find(|h| h.key == "cn_dns")
+        .map(|h| h.received > 0)
+        .unwrap_or(false);
 
     if radio.connected && radio.band == "2.4GHz" {
         score -= 35;
@@ -463,14 +468,13 @@ pub(crate) fn analyze_findings_and_score(
         findings.push(WifiFinding {
             severity: "P0".to_string(),
             code: "BAND_24GHZ_FALLBACK".to_string(),
-            title: "当前误连 / 已回落至 2.4GHz 频段".to_string(),
+            title: "已回落至 2.4GHz 频段".to_string(),
             evidence: format!(
-                "信道 {} (2.4GHz{}) · 协商速率 {}",
+                "CH {}{}",
                 radio.channel.map(|c| c.to_string()).unwrap_or_else(|| "--".into()),
-                radio.channel_width_mhz.map(|w| format!(", {w}MHz")).unwrap_or_default(),
-                radio.tx_rate_mbps.map(|r| format!("{r:.0} Mbps")).unwrap_or_else(|| "--".into())
+                radio.tx_rate_mbps.map(|r| format!(" · {r:.0} Mbps")).unwrap_or_default()
             ),
-            action: "若刚切换过路由器 5GHz DFS 信道（60–90s 雷达检测），请点击「安全重连 5GHz」拉回 5GHz；或在路由器关闭「双频合一」彻底杜绝回落。".to_string(),
+            action: "点击右侧拉回 5GHz，或在路由器关闭双频合一".to_string(),
             ai_risk_safe: true,
         });
     }
@@ -482,64 +486,62 @@ pub(crate) fn analyze_findings_and_score(
             findings.push(WifiFinding {
                 severity: "P0".to_string(),
                 code: "WEAK_SNR".to_string(),
-                title: "Wi-Fi 信噪比偏低，易触发重传与丢包".to_string(),
-                evidence: format!(
-                    "RSSI {} dBm / 底噪 {} dBm（SNR {} dB）",
-                    radio.rssi_dbm.unwrap_or(0),
-                    radio.noise_dbm.unwrap_or(0),
-                    snr
-                ),
-                action: "建议缩短与路由器距离或减少遮挡，并将 5GHz 频宽锁定为 80MHz（穿墙抗干扰优于 160MHz）。".to_string(),
+                title: "信号信噪比偏低".to_string(),
+                evidence: format!("SNR {snr} dB"),
+                action: "靠近路由器并将 5GHz 锁定 80MHz".to_string(),
                 ai_risk_safe: true,
             });
         }
     }
 
     if let Some(gw) = gw_hop {
-        let jitter = gw.jitter_ms.unwrap_or(0.0);
-        let avg = gw.avg_ms.unwrap_or(0.0);
-        if gw.loss_pct > 0.0 || avg > 15.0 || jitter > 8.0 {
-            score -= if gw.loss_pct > 5.0 || jitter > 20.0 { 28 } else { 16 };
-            local_wifi_issue = true;
+        if gw.received == 0 && cn_ok {
+            // Internet works via router, so LAN probe was blocked by macOS Local Network privacy
             findings.push(WifiFinding {
-                severity: if gw.loss_pct > 0.0 || jitter > 15.0 { "P0" } else { "P1" }.to_string(),
-                code: "GW_HIGH_JITTER".to_string(),
-                title: "本机到路由器第一跳延迟/抖动偏高".to_string(),
-                evidence: format!(
-                    "网关 {} · 均值 {:.1}ms · 峰值 {:.1}ms · 抖动 ±{:.1}ms · 丢包 {:.1}%",
-                    gw.target,
-                    avg,
-                    gw.max_ms.unwrap_or(avg),
-                    jitter,
-                    gw.loss_pct
-                ),
-                action: "这是局域网空口退避或同频干扰铁证（与海外 VPS 无关）：请切换至最干净 5GHz 信道、开启 OFDMA，并关闭运营商光猫自带 Wi-Fi。".to_string(),
+                severity: "P2".to_string(),
+                code: "LAN_PRIVACY_BLOCKED".to_string(),
+                title: "局域网网关探测受系统权限限制".to_string(),
+                evidence: format!("外网正常，系统拦截了对 {} 的直连", gw.target),
+                action: "在「系统设置 → 隐私与安全性 → 本地网络」允许本应用即可恢复网关测速".to_string(),
                 ai_risk_safe: true,
             });
+        } else {
+            let jitter = gw.jitter_ms.unwrap_or(0.0);
+            let avg = gw.avg_ms.unwrap_or(0.0);
+            if gw.loss_pct > 0.0 || avg > 15.0 || jitter > 8.0 {
+                score -= if gw.loss_pct > 5.0 || jitter > 20.0 { 28 } else { 16 };
+                local_wifi_issue = true;
+                findings.push(WifiFinding {
+                    severity: if gw.loss_pct > 0.0 || jitter > 15.0 { "P0" } else { "P1" }.to_string(),
+                    code: "GW_HIGH_JITTER".to_string(),
+                    title: "路由器第一跳抖动偏高".to_string(),
+                    evidence: format!("均值 {avg:.1}ms · 抖动 ±{jitter:.1}ms · 丢包 {:.0}%", gw.loss_pct),
+                    action: "切干净 5GHz 信道、开 OFDMA，关闭光猫自带 Wi-Fi".to_string(),
+                    ai_risk_safe: true,
+                });
+            }
         }
     }
 
     if let Some(cur) = congestion.iter().find(|b| b.is_current) {
         if cur.co_channel_strong > 0 || cur.neighbor_count >= 3 {
-            score -= if cur.co_channel_strong > 0 { 16 } else { 10 };
+            score -= if cur.co_channel_strong > 0 { 14 } else { 10 };
             local_wifi_issue = true;
             findings.push(WifiFinding {
                 severity: "P1".to_string(),
                 code: "CO_CHANNEL_CONGESTION".to_string(),
-                title: format!("当前 5GHz 频段块拥堵（{} 个邻居）", cur.neighbor_count),
-                evidence: format!(
-                    "{} 检测到 {} 个邻居{}",
-                    cur.band_label,
-                    cur.neighbor_count,
-                    if cur.co_channel_strong > 0 {
-                        format!("，含 {} 个强信号同频干扰源（疑似光猫 Wi-Fi）", cur.co_channel_strong)
-                    } else {
-                        String::new()
-                    }
+                title: format!(
+                    "{} 有同频干扰（{} 邻居）",
+                    cur.band_label, cur.neighbor_count
                 ),
+                evidence: if cur.co_channel_strong > 0 {
+                    format!("含 {} 个近距离强信号源（疑为光猫或副路由）", cur.co_channel_strong)
+                } else {
+                    format!("当前块 {} 个邻居竞争空口", cur.neighbor_count)
+                },
                 action: format!(
-                    "建议在路由器后台将 5GHz 信道切至 {} 并开启 OFDMA（不改 WAN/拨号/TUN，零 AI 风控影响）。",
-                    recommended_channel.unwrap_or("最干净信道")
+                    "建议切至 {} 并开启 OFDMA（零 AI 风控）",
+                    recommended_channel.unwrap_or("干净信道")
                 ),
                 ai_risk_safe: true,
             });
@@ -561,17 +563,13 @@ pub(crate) fn analyze_findings_and_score(
         findings.push(WifiFinding {
             severity: "P1".to_string(),
             code: "WIDTH_80_CAP".to_string(),
-            title: "近距离 Wi-Fi 6/7 仍停留在 80MHz 频宽".to_string(),
+            title: "近距离未释放 160MHz 频宽".to_string(),
             evidence: format!(
-                "RSSI {} dBm · 频宽 {}MHz · 当前协商 {}",
-                radio.rssi_dbm.unwrap_or(0),
+                "{}MHz · 协商 {}",
                 radio.channel_width_mhz.unwrap_or(80),
                 radio.tx_rate_mbps.map(|r| format!("{r:.0} Mbps")).unwrap_or_else(|| "--".into())
             ),
-            action: format!(
-                "当前信号极强，路由器切换至 {}（160MHz + 开启 OFDMA）可将协商速率提升至 1700–2400 Mbps，释放千兆宽带潜力。",
-                recommended_channel.unwrap_or("52 DFS")
-            ),
+            action: format!("路由器改 {} + 开启 OFDMA 释放千兆速度", recommended_channel.unwrap_or("52 DFS")),
             ai_risk_safe: true,
         });
     }
@@ -582,9 +580,9 @@ pub(crate) fn analyze_findings_and_score(
             findings.push(WifiFinding {
                 severity: "P2".to_string(),
                 code: "SERVICE_ORDER".to_string(),
-                title: format!("Wi-Fi 网络服务优先级未置顶（当前第 {} 位）", rank),
-                evidence: "Wi-Fi 被未连接或次级网卡（如雷电桥接/虚拟网卡）排在前面".to_string(),
-                action: "可点击「置顶 Wi-Fi 优先级」一键优化，执行后自动校验 TUN 在线，对代理和 AI 风控 0 影响。".to_string(),
+                title: format!("Wi-Fi 服务优先级排第 {} 位", rank),
+                evidence: "被其他网卡排在前面".to_string(),
+                action: "点击「一键置顶」立即生效，不影响 TUN".to_string(),
                 ai_risk_safe: true,
             });
         }
@@ -603,22 +601,17 @@ pub(crate) fn analyze_findings_and_score(
                 findings.push(WifiFinding {
                     severity: if via_tun { "P2" } else { "P1" }.to_string(),
                     code: "BUFFERBLOAT_LOW_RPM".to_string(),
-                    title: if via_tun {
-                        format!("经代理隧道负载响应偏低（{} RPM）", rpm)
-                    } else {
-                        format!("检测到满载缓冲膨胀 Bufferbloat（{} RPM）", rpm)
-                    },
+                    title: format!("满载响应偏低（{} RPM）", rpm),
                     evidence: format!(
-                        "接口 {} · 空载 {:.1}ms → 满载 {:.1}ms · 下行 {} Mbps",
-                        bb.interface_name.as_deref().unwrap_or("default"),
+                        "{:.0}ms → {:.0}ms{}",
                         bb.idle_latency_ms.unwrap_or(0.0),
                         bb.loaded_latency_ms.unwrap_or(0.0),
-                        bb.downlink_mbps.map(|v| format!("{v:.1}")).unwrap_or_else(|| "--".into())
+                        if via_tun { " · 经 TUN 跨洋" } else { "" }
                     ),
                     action: if via_tun {
-                        "本次 networkQuality 经由代理 TUN 跨洋测得（含海外链路往返），并非纯本地 Wi-Fi 故障；可先确保路由器关闭低端软 QoS 并开启 OFDMA。".to_string()
+                        "含跨洋往返延迟，确认路由器关闭低端软 QoS 并开 OFDMA".to_string()
                     } else {
-                        "建议检查路由器是否误开低端软 QoS（禁用硬件 NAT 会掉速）；梅林/OpenWrt/UniFi 路由器可启用 SQM CAKE（限速 90%–95%）。".to_string()
+                        "关闭低端软 QoS，或在高阶路由启用 SQM CAKE".to_string()
                     },
                     ai_risk_safe: true,
                 });
@@ -630,36 +623,38 @@ pub(crate) fn analyze_findings_and_score(
     let (attribution_source, attribution) = if local_wifi_issue {
         (
             "local_wifi".to_string(),
-            "检测到本机 Wi-Fi 物理层瓶颈（如 2.4GHz 回落 / 网关抖动 / 同频拥堵），优先按下方零风控方案优化本地网络，暂无需折腾 VPS。".to_string(),
+            "存在本机 Wi-Fi 物理层优化空间，优先处理下方建议（零 AI 风控影响）".to_string(),
         )
     } else if bufferbloat_issue {
         (
             "local_bufferbloat".to_string(),
-            "本机 Wi-Fi 空载射频正常，但满载存在缓冲膨胀（Bufferbloat），建议检查路由器 QoS / 开启 OFDMA 或 SQM。".to_string(),
+            "空载射频正常，满载存在缓冲膨胀，建议优化路由器 QoS / OFDMA".to_string(),
         )
     } else if let Some(vps_rtt) = vps_rtt_ms {
-        let gw_avg = gw_hop.and_then(|h| h.avg_ms).unwrap_or(2.0);
+        let gw_avg = gw_hop.and_then(|h| h.avg_ms);
         if vps_rtt > 240.0 {
             (
                 "wan_or_proxy".to_string(),
                 format!(
-                    "本机 Wi-Fi 第一跳极稳（网关 {:.1}ms），但 VPS 跨洋延迟达 {:.0}ms：当前卡顿源于跨洋线路/晚高峰波动，而非本地 Wi-Fi。",
-                    gw_avg, vps_rtt
+                    "本机 Wi-Fi 正常{} · 当前延迟主要来自跨洋 VPS（{:.0}ms）",
+                    gw_avg.map(|g| format!("（网关 {g:.1}ms）")).unwrap_or_default(),
+                    vps_rtt
                 ),
             )
         } else {
             (
                 "optimal".to_string(),
                 format!(
-                    "全链路状态极佳：本机 Wi-Fi 网关 {:.1}ms + 跨洋 VPS {:.0}ms，射频与代理通道均处于黄金状态。",
-                    gw_avg, vps_rtt
+                    "全链路状态极佳{} · 跨洋 VPS {:.0}ms",
+                    gw_avg.map(|g| format!(" · 网关 {g:.1}ms")).unwrap_or_default(),
+                    vps_rtt
                 ),
             )
         }
     } else {
         (
             "optimal".to_string(),
-            "本机 Wi-Fi 射频、第一跳网关与网络优先级均表现优秀（零 AI 风控冲突）。".to_string(),
+            "本机 Wi-Fi 与代理通道状态良好（AI 风控零冲突）".to_string(),
         )
     };
 
@@ -667,15 +662,15 @@ pub(crate) fn analyze_findings_and_score(
         findings.push(WifiFinding {
             severity: "OK".to_string(),
             code: "ALL_OPTIMAL".to_string(),
-            title: "本机 Wi-Fi 与第一跳网络状态极佳".to_string(),
+            title: "本机 Wi-Fi 状态极佳".to_string(),
             evidence: format!(
-                "{} · 信道 {}{} · SNR {} dB",
+                "{} · CH {}{} · SNR {} dB",
                 radio.band,
                 radio.channel.map(|c| c.to_string()).unwrap_or_else(|| "--".into()),
                 radio.channel_width_mhz.map(|w| format!(" ({w}MHz)")).unwrap_or_default(),
                 radio.snr_db.map(|s| s.to_string()).unwrap_or_else(|| "--".into())
             ),
-            action: "保持当前 5GHz 配置与代理 TUN 状态即可，无需改动任何设置。".to_string(),
+            action: "无需改动，保持当前配置即可".to_string(),
             ai_risk_safe: true,
         });
     }
