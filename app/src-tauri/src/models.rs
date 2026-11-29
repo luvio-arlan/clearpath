@@ -377,6 +377,8 @@ pub struct LocalWifiReport {
     pub checked_at: String,
     pub platform: String,
     pub gateway_ip: Option<String>,
+    pub router_brand: Option<String>,
+    pub router_admin_url: Option<String>,
     pub wifi_service_rank: Option<u32>,
     pub service_order: Vec<String>,
     pub tun_active: bool,
@@ -394,6 +396,26 @@ pub struct LocalWifiReport {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct WifiDiagProgress {
+    pub running: bool,
+    pub mode: String,
+    pub step_index: u8,
+    pub total_steps: u8,
+    pub percent: u8,
+    pub stage_label: String,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WifiFixStep {
+    pub title: String,
+    pub status: String,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WifiQuickFixResult {
     pub action: String,
     pub ok: bool,
@@ -401,6 +423,7 @@ pub struct WifiQuickFixResult {
     pub tun_intact: bool,
     pub post_band: Option<String>,
     pub post_channel: Option<u32>,
+    pub steps: Vec<WifiFixStep>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

@@ -19,7 +19,7 @@ bash scripts/check.sh
 | `panel_tunnel.rs` | 3x-ui 面板 API 的 SSH `-L` 加密隧道（fail-closed，防孤儿进程） |
 | `xui.rs` | 3x-ui API 遥测（Token 优先 + Cookie 兜底、分层缓存） |
 | `local_probe.rs` | 真实 RTT（macOS `IP_BOUND_IF` 绕 TUN）、AI 端点测速、防泄露验真 |
-| `local_wifi.rs` | 本机 Wi-Fi 深度串行体检（射频/5GHz 拥堵/网关阶梯 Ping/Bufferbloat RPM）与 AI 风控零改动一键修复 |
+| `local_wifi.rs` / `wifi_parse.rs` / `wifi_tune.rs` | 本机 Wi-Fi 深度串行体检（流式进度/射频/5GHz 拥堵/路由器品牌识别/Bufferbloat RPM）与 AI 风控零改动一键自动调优 |
 | `carrier_probe.rs` / `ssh_audit.rs` | 零 Agent 三网回程探测 / 内核 + DNS 只读体检（复用 ControlMaster） |
 | `mihomo.rs` | 本机 Clash Verge Rev / Mihomo Unix Socket 防护透视与 `/traffic` 流 |
 | `metrics.rs` | 健康分（平滑曲线 + 7 点中位数 + EWMA）与 24h 多分辨率历史 |

@@ -13,6 +13,7 @@ import type {
   LocalWifiReport,
   NodeConfig,
   TelemetrySnapshot,
+  WifiFixAction,
   WifiQuickFixResult,
 } from "../types/telemetry";
 
@@ -38,7 +39,7 @@ export const api = {
     invoke("run_ssh_audit_cmd", { nodeId: nodeId ?? null }),
   runLocalWifiDiag: (includeSpeedTest: boolean): Promise<LocalWifiReport> =>
     invoke("run_local_wifi_diag_cmd", { includeSpeedTest }),
-  runWifiSafeFix: (action: "prioritize_wifi" | "reconnect_5ghz"): Promise<WifiQuickFixResult> =>
+  runWifiSafeFix: (action: WifiFixAction): Promise<WifiQuickFixResult> =>
     invoke("run_wifi_safe_fix_cmd", { action }),
   getSettings: (): Promise<AppSettings> => invoke("get_settings"),
   updateSettings: (newSettings: AppSettings): Promise<AppSettings> =>

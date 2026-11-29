@@ -12,6 +12,9 @@ import type {
   LocalWifiReport,
   NodeConfig,
   TelemetrySnapshot,
+  WifiDiagProgress,
+  WifiFixAction,
+  WifiQuickFixResult,
 } from "../types/telemetry";
 
 const DEMO_NODE: NodeConfig = {
@@ -211,6 +214,8 @@ function buildBrowserPreviewData() {
     checkedAt: new Date().toISOString(),
     platform: "macos",
     gatewayIp: "192.168.0.1",
+    routerBrand: "Tenda (腾达)",
+    routerAdminUrl: "http://192.168.0.1",
     wifiServiceRank: 1,
     serviceOrder: ["Wi-Fi", "Thunderbolt Bridge"],
     tunActive: true,
@@ -279,6 +284,9 @@ export function useTelemetry() {
   const [auditReport, setAuditReport] = useState<AuditReport | null>(null);
   const [carrierQuality, setCarrierQuality] = useState<CarrierQualitySnapshot | null>(null);
   const [wifiReport, setWifiReport] = useState<LocalWifiReport | null>(null);
+  const [prevWifiReport, setPrevWifiReport] = useState<LocalWifiReport | null>(null);
+  const [wifiProgress, setWifiProgress] = useState<WifiDiagProgress | null>(null);
+  const [lastWifiFix, setLastWifiFix] = useState<WifiQuickFixResult | null>(null);
   const [history24h, setHistory24h] = useState<HistoryBucket[]>([]);
   const [isProbing, setIsProbing] = useState(false);
   const [isProbingCarriers, setIsProbingCarriers] = useState(false);
@@ -422,6 +430,11 @@ export function useTelemetry() {
         setWifiReport(report);
       })
     );
+    register(
+      subscribeEvent<WifiDiagProgress>("cockpit://wifi-diag-progress", (progress) => {
+        setWifiProgress(progress);
+      })
+    );
 
     return () => {
       cancelled = true;
@@ -531,6 +544,15 @@ export function useTelemetry() {
         return;
       }
       setIsRunningWifiDiag(true);
+      setWifiProgress({
+        running: true,
+        mode: includeSpeedTest ? "deep" : "quick",
+        stepIndex: 1,
+        totalSteps: includeSpeedTest ? 5 : 4,
+        percent: 8,
+        stageLabel: "正在初始化严格串行 Wi-Fi 诊断引擎...",
+        detail: "保证单通道串行采样，零并发互扰 · AI 风控零改动",
+      });
       try {
         const report = await api.runLocalWifiDiag(includeSpeedTest);
         setWifiReport(report);
@@ -543,17 +565,34 @@ export function useTelemetry() {
         showToast("本机 Wi-Fi 体检调用失败");
       } finally {
         setIsRunningWifiDiag(false);
+        setWifiProgress((prev) => (prev ? { ...prev, running: false, percent: 100 } : null));
       }
     },
     [showToast]
   );
 
   const runWifiSafeFix = useCallback(
-    async (action: "prioritize_wifi" | "reconnect_5ghz") => {
-      if (!isTauriRuntime()) return;
+    async (action: WifiFixAction) => {
+      if (!isTauriRuntime()) {
+        showToast("预览模式下已演示零风控自动调优");
+        return;
+      }
       setIsRunningWifiFix(true);
+      if (wifiReport) {
+        setPrevWifiReport(wifiReport);
+      }
+      setWifiProgress({
+        running: true,
+        mode: "tune",
+        stepIndex: 1,
+        totalSteps: action === "auto_tune_all" ? 4 : 1,
+        percent: 12,
+        stageLabel: action === "auto_tune_all" ? "正在启动一键零风控自动调优..." : "正在执行零风控单项优化...",
+        detail: "全程不关 TUN、不改代理节点与系统 DNS",
+      });
       try {
         const res = await api.runWifiSafeFix(action);
+        setLastWifiFix(res);
         showToast(res.message);
         const fresh = await api.runLocalWifiDiag(false);
         setWifiReport(fresh);
@@ -561,9 +600,10 @@ export function useTelemetry() {
         showToast(typeof err === "string" ? err : "快捷修复执行失败");
       } finally {
         setIsRunningWifiFix(false);
+        setWifiProgress((prev) => (prev ? { ...prev, running: false, percent: 100 } : null));
       }
     },
-    [showToast]
+    [showToast, wifiReport]
   );
 
   const saveSettings = useCallback(
@@ -610,6 +650,9 @@ export function useTelemetry() {
     auditReport,
     carrierQuality,
     wifiReport,
+    prevWifiReport,
+    wifiProgress,
+    lastWifiFix,
     history24h,
     isProbing,
     isProbingCarriers,

@@ -13,6 +13,7 @@ use crate::state::{self, CockpitState};
 use crate::storage;
 use crate::tray;
 use crate::updater;
+use crate::wifi_tune;
 use crate::xui;
 use chrono::Utc;
 use std::sync::Arc;
@@ -304,14 +305,15 @@ pub async fn run_local_wifi_diag_cmd(
     let (vps_rtt_ms, tun_hint) = {
         let snap = state.latest_snapshot.read().await;
         match snap.as_ref() {
-            Some(s) => (
-                s.rtt_ms,
-                s.local_shield.tun_enabled.unwrap_or(false),
-            ),
+            Some(s) => (s.rtt_ms, s.local_shield.tun_enabled.unwrap_or(false)),
             None => (None, false),
         }
     };
-    let report = local_wifi::run_serial_wifi_diag(include_speed_test, vps_rtt_ms, tun_hint).await;
+    let progress_app = app.clone();
+    let report = local_wifi::run_serial_wifi_diag(include_speed_test, vps_rtt_ms, tun_hint, move |p| {
+        state::emit_to_visible_windows(&progress_app, "cockpit://wifi-diag-progress", &p);
+    })
+    .await;
     {
         let mut cache = state.latest_wifi_report.write().await;
         *cache = Some(report.clone());
@@ -323,6 +325,7 @@ pub async fn run_local_wifi_diag_cmd(
 #[tauri::command]
 pub async fn run_wifi_safe_fix_cmd(
     action: String,
+    app: AppHandle,
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<WifiQuickFixResult, String> {
     let _guard = state.wifi_diag_lock.lock().await;
@@ -332,7 +335,11 @@ pub async fn run_wifi_safe_fix_cmd(
             .and_then(|s| s.local_shield.tun_enabled)
             .unwrap_or(false)
     };
-    local_wifi::run_safe_fix(&action, tun_hint).await
+    let progress_app = app.clone();
+    wifi_tune::run_safe_fix(&action, tun_hint, move |p| {
+        state::emit_to_visible_windows(&progress_app, "cockpit://wifi-diag-progress", &p);
+    })
+    .await
 }
 
 #[tauri::command]

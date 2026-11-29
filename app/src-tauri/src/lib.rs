@@ -17,6 +17,7 @@ mod tray;
 mod updater;
 mod validate;
 mod wifi_parse;
+mod wifi_tune;
 mod xui;
 
 use state::CockpitState;

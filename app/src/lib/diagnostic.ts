@@ -128,6 +128,7 @@ export function buildWifiOptimizePrompt(
       "",
       "### 本地看板串行体检基线（已自动脱敏）",
       `- 平台：${report.platform} · 本机 Wi-Fi 评分：${report.score}/100 · 代理 TUN 在线：${report.tunActive ? "是" : "否"}`,
+      `- 路由器网关：${report.gatewayIp ?? "未知"}${report.routerBrand ? `（识别品牌：${report.routerBrand}）` : ""}${report.routerAdminUrl ? ` · 后台 ${report.routerAdminUrl}` : ""}`,
       `- 射频参数：${r.phyMode ?? "未知"} · ${r.band} · 信道 ${r.channel ?? "--"}${r.isDfs ? " (DFS)" : ""}${r.channelWidthMhz ? ` / ${r.channelWidthMhz}MHz` : ""} · RSSI ${r.rssiDbm ?? "--"} dBm / 底噪 ${r.noiseDbm ?? "--"} dBm（SNR ${r.snrDb ?? "--"} dB）· 协商 ${r.txRateMbps != null ? `${Math.round(r.txRateMbps)} Mbps` : "--"}${r.mcsIndex != null ? ` (MCS ${r.mcsIndex})` : ""}`,
       `- 网络服务顺位：Wi-Fi 第 ${report.wifiServiceRank ?? "--"} 位（顺序：${report.serviceOrder.join(" → ") || "未读取"}）`
     );

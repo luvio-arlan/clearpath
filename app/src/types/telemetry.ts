@@ -275,6 +275,8 @@ export interface LocalWifiReport {
   checkedAt: string;
   platform: string;
   gatewayIp?: string | null;
+  routerBrand?: string | null;
+  routerAdminUrl?: string | null;
   wifiServiceRank?: number | null;
   serviceOrder: string[];
   tunActive: boolean;
@@ -290,6 +292,28 @@ export interface LocalWifiReport {
   error?: string | null;
 }
 
+export interface WifiDiagProgress {
+  running: boolean;
+  mode: "quick" | "deep" | "tune" | string;
+  stepIndex: number;
+  totalSteps: number;
+  percent: number;
+  stageLabel: string;
+  detail: string;
+}
+
+export interface WifiFixStep {
+  title: string;
+  status: "applied" | "skipped" | "failed" | string;
+  detail: string;
+}
+
+export type WifiFixAction =
+  | "auto_tune_all"
+  | "prioritize_wifi"
+  | "reconnect_5ghz"
+  | "flush_dns_cache";
+
 export interface WifiQuickFixResult {
   action: string;
   ok: boolean;
@@ -297,6 +321,7 @@ export interface WifiQuickFixResult {
   tunIntact: boolean;
   postBand?: string | null;
   postChannel?: number | null;
+  steps: WifiFixStep[];
 }
 
 export interface CachedDiagnostics {

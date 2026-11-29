@@ -448,11 +448,30 @@
   animation: modal-tab-enter 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes progress-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+.progress-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+  animation: progress-shimmer 1.6s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .modal-backdrop,
   .modal-panel,
   .popover-motion,
-  .toast-motion {
+  .toast-motion,
+  .progress-shimmer::after {
     transition-duration: 1ms !important;
     animation-duration: 1ms !important;
     transform: none !important;

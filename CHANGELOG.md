@@ -3,6 +3,14 @@
 All notable changes to Native ISP VPS & Cockpit. The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v0.3.1 — 2026-11-29
+
+### ✨ Wi-Fi 深度医生：实时进度条、自动调优与旗舰布局升级
+- **真实分阶段流式进度条**（`cockpit://wifi-diag-progress`）：严格串行体检与自动调优期间实时推送每一步百分比、步骤节点状态与中间实测发现（射频/信道 → 网关/品牌/TUN → 网关 Ping → 国内外基准 → 吞吐 RPM），彻底告别盲等。
+- **真正可用的「一键自动调优本机」（AI 风控零改动）**（`wifi_tune.rs`）：单次点击即可串行执行 ① Wi-Fi 服务优先级置顶（支持 macOS 原生触控 ID / 管理员授权自动落地）、② 2.4GHz 误连 / DFS 回落自动拉回 5GHz、③ 刷新过期本机 DNS 缓存（零改动系统 DNS 与 Fake-IP）、④ 代理 TUN 隧道完整性验真，并自动静默复测生成 **调优前后实时对比报告**。
+- **路由器品牌自动识别与调优助手**（`WifiRouterGuideCard`）：只读局域网探针自动识别腾达 / 小米 / TP-Link / 华硕梅林 / OpenWrt / 华为等常见路由器，展示针对当前射频量身计算的精确 5GHz 信道/频宽/OFDMA 路径，支持一键在浏览器打开路由器管理后台或复制精确参数交由 AI 安全代调。
+- **旗舰级双皮肤布局美化**：顶部 4 格核心 KPI 速览条（频段信道 / SNR / 协商速率 / 网关延迟）、全链路延迟比例阶梯对照条（本机→网关→国内→海外→VPS）、P0/P1/P2 元凶卡内嵌直达一键修复按钮。
+
 ## v0.3.0 — 2026-11-29
 
 ### 📡 本机 Wi-Fi 深度医生（AI 风控零改动）

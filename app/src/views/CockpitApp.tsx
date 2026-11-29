@@ -83,6 +83,9 @@ export const CockpitApp: React.FC = () => {
     auditReport,
     carrierQuality,
     wifiReport,
+    prevWifiReport,
+    wifiProgress,
+    lastWifiFix,
     history24h,
     isProbing,
     isProbingCarriers,
@@ -351,6 +354,9 @@ export const CockpitApp: React.FC = () => {
           {nav === "wifi" && (
             <WifiDoctorTab
               report={wifiReport}
+              prevReport={prevWifiReport}
+              progress={wifiProgress}
+              lastFix={lastWifiFix}
               snapshot={snapshot}
               isRunningDiag={isRunningWifiDiag}
               isRunningFix={isRunningWifiFix}
