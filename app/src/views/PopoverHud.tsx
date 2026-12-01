@@ -220,15 +220,15 @@ export const PopoverHud: React.FC = () => {
   if (mode === "menu") {
     return (
       <div
-        className={`h-screen w-screen bg-transparent px-3.5 ${
-          placement === "bottom" ? "pt-5 pb-2" : "pt-2 pb-5"
+        className={`flex h-screen w-screen flex-col items-center bg-transparent px-3 ${
+          placement === "bottom" ? "justify-end pt-4 pb-2" : "justify-start pt-1.5 pb-4"
         }`}
       >
         <div
           data-state={motionPhase}
           data-placement={placement}
           style={{ transformOrigin }}
-          className="popover-shell popover-motion flex h-full w-full flex-col rounded-2xl p-2.5 text-zinc-100"
+          className="popover-shell popover-motion flex h-fit w-full max-w-[336px] flex-col rounded-2xl p-2.5 text-zinc-100"
         >
           <TrayContextMenu
             nodes={nodes}

@@ -3,6 +3,12 @@
 All notable changes to Native ISP VPS & Cockpit. The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v0.4.1 — 2026-12-02
+
+### 🎨 托盘右键菜单紧致重构（苹果控制中心比例）
+- **告别狭长与留白割裂**（`TrayContextMenu` / `PopoverHud` / `tray.rs`）：弹窗尺寸由 `276 × 488` 重构为 `360 × 416` 紧致黄金比例，外框改为 `h-fit` 紧贴内容并在 macOS（顶部）与 Windows（底部任务栏）自动贴边对齐，彻底消除不同节点数或隐藏选项导致的空洞留白。
+- **三段式一体化视觉层级**：顶部节点状态卡完整展示 `城市 · ISP` 与 `IP:端口` + 实时延迟/速率不再截断；中部升级为 4 列微透图标徽章快捷 Dock（`驾驶舱` / `Wi-Fi` / `防泄露` / `节点审计`）；下部合并 2×2 凹槽触感快捷操作与 `状态栏 / 主题` 偏好切换为统一控制面板，并补齐钛空银皮肤下 `text-amber-400` 图标对比度覆写。
+
 ## v0.4.0 — 2026-12-01
 
 ### 🪟 Windows 全特性对齐与 Win32 原生引擎
