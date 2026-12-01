@@ -4,27 +4,38 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase")]
 pub struct NodeConfig {
     pub id: String,
+    #[serde(default)]
     pub name: String,
+    #[serde(default)]
     pub flag: String,
+    #[serde(default)]
     pub city: String,
+    #[serde(default)]
     pub isp_tag: String,
     pub host: String,
     #[serde(default = "default_vless_port")]
     pub vless_port: u16,
+    #[serde(default)]
     pub panel_url: String,
+    #[serde(default)]
     pub panel_username: Option<String>,
+    #[serde(default)]
     pub sub_url: Option<String>,
+    #[serde(default)]
     pub mihomo_sub_url: Option<String>,
     #[serde(default = "default_ssh_port")]
     pub ssh_port: u16,
     #[serde(default = "default_ssh_user")]
     pub ssh_user: String,
+    #[serde(default)]
     pub ssh_key_path: Option<String>,
+    #[serde(default)]
     pub reality_target: Option<String>,
     #[serde(default = "default_monthly_gb")]
     pub monthly_total_gb: f64,
     #[serde(default = "default_reset_day")]
     pub reset_day: u32,
+    #[serde(default)]
     pub created_at: String,
     #[serde(default = "default_source")]
     pub source: String,
@@ -229,7 +240,7 @@ pub struct TelemetrySnapshot {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct AppSettings {
     pub tray_display: String,
     pub poll_active_secs: u64,
@@ -258,6 +269,52 @@ impl Default for AppSettings {
             auto_check_updates: true,
             inbox_dir: inbox,
             theme: default_theme(),
+        }
+    }
+}
+
+/// Allowed `AppSettings.tray_display` values (mirrors `SettingsTab.tsx`).
+pub const TRAY_DISPLAY_MODES: [&str; 3] = ["speed-rtt", "rtt-only", "dot-only"];
+/// Allowed `AppSettings.theme` values (mirrors `index.css` `[data-theme]` skins).
+pub const THEMES: [&str; 2] = ["titanium", "obsidian"];
+
+/// Partial settings update from the WebView: only fields that are `Some` change, so two quick
+/// toggles (or a backend-side change in between) can never revert each other.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppSettingsPatch {
+    pub tray_display: Option<String>,
+    pub poll_active_secs: Option<u64>,
+    pub poll_idle_secs: Option<u64>,
+    pub demo_mode: Option<bool>,
+    pub auto_check_updates: Option<bool>,
+    pub theme: Option<String>,
+}
+
+impl AppSettingsPatch {
+    /// Merges the patch into `settings`, clamping intervals and ignoring unknown enum values.
+    pub fn apply_to(&self, settings: &mut AppSettings) {
+        if let Some(mode) = self.tray_display.as_deref() {
+            if TRAY_DISPLAY_MODES.contains(&mode) {
+                settings.tray_display = mode.to_string();
+            }
+        }
+        if let Some(secs) = self.poll_active_secs {
+            settings.poll_active_secs = secs.clamp(1, 30);
+        }
+        if let Some(secs) = self.poll_idle_secs {
+            settings.poll_idle_secs = secs.clamp(5, 120);
+        }
+        if let Some(demo) = self.demo_mode {
+            settings.demo_mode = demo;
+        }
+        if let Some(auto) = self.auto_check_updates {
+            settings.auto_check_updates = auto;
+        }
+        if let Some(theme) = self.theme.as_deref() {
+            if THEMES.contains(&theme) {
+                settings.theme = theme.to_string();
+            }
         }
     }
 }
@@ -442,4 +499,50 @@ pub struct CachedDiagnostics {
     pub audit_report: Option<AuditReport>,
     pub carrier_quality: Option<CarrierQualitySnapshot>,
     pub wifi_report: Option<LocalWifiReport>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_missing_fields_fall_back_to_defaults() {
+        let parsed: AppSettings = serde_json::from_str(r#"{"trayDisplay":"rtt-only"}"#).unwrap();
+        let defaults = AppSettings::default();
+        assert_eq!(parsed.tray_display, "rtt-only");
+        assert_eq!(parsed.poll_active_secs, defaults.poll_active_secs);
+        assert_eq!(parsed.poll_idle_secs, defaults.poll_idle_secs);
+        assert!(parsed.auto_check_updates);
+        assert_eq!(parsed.theme, "titanium");
+        let empty: AppSettings = serde_json::from_str("{}").unwrap();
+        assert_eq!(empty.tray_display, "speed-rtt");
+    }
+
+    #[test]
+    fn settings_patch_merges_only_present_fields() {
+        let mut cfg = AppSettings {
+            demo_mode: true,
+            ..AppSettings::default()
+        };
+        let patch: AppSettingsPatch = serde_json::from_str(r#"{"theme":"obsidian"}"#).unwrap();
+        patch.apply_to(&mut cfg);
+        assert_eq!(cfg.theme, "obsidian");
+        assert!(cfg.demo_mode, "absent fields must keep their current value");
+        assert_eq!(cfg.tray_display, "speed-rtt");
+
+        AppSettingsPatch {
+            tray_display: Some("bogus".into()),
+            poll_active_secs: Some(0),
+            poll_idle_secs: Some(9999),
+            theme: Some("neon".into()),
+            demo_mode: Some(false),
+            ..AppSettingsPatch::default()
+        }
+        .apply_to(&mut cfg);
+        assert_eq!(cfg.tray_display, "speed-rtt");
+        assert_eq!(cfg.poll_active_secs, 1);
+        assert_eq!(cfg.poll_idle_secs, 120);
+        assert_eq!(cfg.theme, "obsidian");
+        assert!(!cfg.demo_mode);
+    }
 }

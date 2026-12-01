@@ -3,6 +3,22 @@
 All notable changes to Native ISP VPS & Cockpit. The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v0.3.4 — 2026-12-01
+
+### ✨ 液态玻璃右键菜单与快捷控制台
+- **零额外 WebView 内存开销的自定义右键菜单**（`TrayContextMenu` + `tray.rs` 双模复用 `popover`）：移除简陋的原生白底 `NSMenu`，右键状态栏图标即弹出与主 HUD 同源的液态玻璃吸附弹窗，完整适配曜石黑 / 原色钛合金双皮肤。
+- **高频实用功能一键直达**：内置实时节点状态头（健康分 / RTT / 下行速）、多节点一键快切、4 格核心页直达（`驾驶舱` / `Wi-Fi` / `防泄露` / `节点审计`，新增 `open_main_tab` IPC）、立即刷新遥测、一键复制订阅链接与节点地址、收缩到状态栏、状态栏显示模式（`网速+延迟` / `仅延迟` / `极简`）与双皮肤实时切换，以及安全退出（`quit_app`，完整触发退出落盘与隧道回收）。
+
+### 🛡️ 稳定性、数据安全与 Bug 根治
+- **存储防丢数据与并发写加固**（`storage.rs` / `models.rs`）：为 `NodeConfig` 与 `AppSettings` 补全 `#[serde(default)]`；引入单文件互斥锁 + 唯一临时文件（`.{stem}.{pid}.{counter}.tmp`）与 `NODES_LOCK` 跨读写保护；`nodes.json` / `secrets.json` 损坏时自动备份为 `*.corrupt-<ts>.json` 并拒绝覆写，杜绝静默清空节点与凭据；凭据写入在释放内存锁后落盘。
+- **补丁化设置同步（防连续点击互相覆盖）**：`update_settings` 升级为 `AppSettingsPatch` 原子合并，解决右键菜单或设置页连续切换状态栏/主题时的竞态回滚；并在「系统设置」补齐「启动时自动检查更新」开关。
+- **节点切换、三网回程与 3x-ui 一致性**：统一 `activate_node_state` 入口，切节点 / 增删 / 交接导入自动同步三网回程与审计缓存并清除过期数据；三网探测结束后校验活动节点防串节点；`inbounds/list` 单次抖动保留最近已知客户端配额而非清零；交接更新凭据同步淘汰旧 3x-ui 会话与隧道；窗口重新显示时补推最新三网数据；`AddNodeModal` 提交或关闭自动清空敏感凭据表单。
+- **SSH 隧道与子进程防泄漏**：`panel_tunnel` 改为单节点细粒度锁，不再持全局锁跨越 12s SSH 启动；切节点自动释放旧节点 `ssh -L`（保留 fail-closed 记忆）；`local_wifi` / `wifi_tune` / `/sbin/route` 全面补齐超时与 `.kill_on_drop(true)` 杜绝超时孤儿进程；`mihomo` 移除阻塞式 `id` 子进程改用 `libc::getuid()`；收件箱仅在建目录成功后置就绪标志并隔离不可读/异常文件。
+
+### ⚡ 性能与代码清理
+- **降低启动与后台开销**：`trigger_refresh` 合并 1.5s 内重复请求、前端启动不再双窗口并发触发多余全量慢轮询；切/增/删节点 IPC 即刻返回、后台异步拉新；`history.json` 刷盘间隔调至 5 分钟减少 SSD 写入；隐藏窗口时跳过 Mihomo `/connections` 大包拉取；流量断线重连改用 2s→30s 指数退避；1Hz 托盘循环消除每秒全量配置克隆；`PopoverHud` 启用轻量订阅模式并按需懒加载浏览器预览夹具（`lib/preview.ts` 独立拆包）；`NetworkTab` 提升 `formatMs` 恢复图表 `React.memo`。
+- **代码与脚本清理**：移除未使用的 `chrono/serde` 特性、动态注入 `CARGO_PKG_VERSION` User-Agent、统一 `DEMO_NODE_ID` 与 `DEFAULT_CARRIERS` 单一数据源、收紧内部导出符号、修复 `scripts/mac-wifi-diag.sh` 默认网关与 Wi-Fi 服务名动态探测、加固 `scripts/lint-arch.mjs` 嵌套泛型事件正则；Rust 单测增至 34 项全绿。
+
 ## v0.3.3 — 2026-11-29
 
 ### ⚡ 检查更新即时同步

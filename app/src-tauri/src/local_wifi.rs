@@ -119,7 +119,9 @@ pub(crate) async fn serial_tcp_probe(
 }
 
 pub(crate) async fn run_cmd(program: &str, args: &[&str], timeout_secs: u64) -> Option<String> {
-    let fut = Command::new(program).args(args).output();
+    let mut cmd = Command::new(program);
+    cmd.args(args).kill_on_drop(true);
+    let fut = cmd.output();
     let out = tokio::time::timeout(Duration::from_secs(timeout_secs), fut)
         .await
         .ok()?

@@ -198,7 +198,7 @@ if (fs.existsSync(tauriTsPath) && fs.existsSync(rustLibPath)) {
 const rustSources = rsFiles.map((f) => fs.readFileSync(f, "utf8")).join("\n");
 for (const file of feFiles) {
   const text = fs.readFileSync(file, "utf8");
-  for (const m of text.matchAll(/subscribeEvent<[^>]*>\(\s*"(cockpit:\/\/[a-z0-9-]+)"/g)) {
+  for (const m of text.matchAll(/subscribeEvent(?:<[^()]*>)?\(\s*"(cockpit:\/\/[a-z0-9-]+)"/g)) {
     if (!rustSources.includes(`"${m[1]}"`)) {
       failures.push(
         `[EVENT_CONTRACT_PARITY] ${rel(file)} subscribes to '${m[1]}' but no Rust source under app/src-tauri/src emits it.\n` +

@@ -5,8 +5,10 @@ use crate::local_probe;
 use crate::metrics::{compute_health_score_with_streak, compute_smoothed_rtt};
 use crate::mihomo;
 use crate::models::{
-    AuditReport, AuditStatusEvent, CarrierQualitySnapshot, TelemetryPoint, TelemetrySnapshot,
+    AppSettings, AuditReport, AuditStatusEvent, CarrierQualitySnapshot, TelemetryPoint,
+    TelemetrySnapshot,
 };
+use crate::panel_tunnel;
 use crate::ssh_audit;
 use crate::state::{self, CockpitState};
 use crate::storage;
@@ -18,7 +20,102 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_notification::NotificationExt;
 
-pub async fn process_inbox(app: &AppHandle, state: &CockpitState) -> bool {
+/// A cached carrier snapshot younger than this is shown as-is on node activation.
+const CARRIER_FRESH_MS: i64 = 60_000;
+
+/// Writes settings off the async runtime; failures are non-fatal (in-memory state stays authoritative).
+/// Callers must clone the settings and drop the `RwLock` guard first (never hold it across fsync).
+pub async fn persist_settings(cfg: AppSettings) {
+    let _ = tokio::task::spawn_blocking(move || storage::save_settings(&cfg)).await;
+}
+
+/// Sets `demo_mode`, persisting and broadcasting only when it actually changed.
+pub async fn set_demo_mode(app: &AppHandle, state: &CockpitState, demo: bool) {
+    let changed = {
+        let mut cfg = state.settings.write().await;
+        if cfg.demo_mode == demo {
+            None
+        } else {
+            cfg.demo_mode = demo;
+            Some(cfg.clone())
+        }
+    };
+    if let Some(cfg) = changed {
+        let _ = app.emit("cockpit://settings-updated", &cfg);
+        persist_settings(cfg).await;
+    }
+}
+
+/// Single place that makes `node_id` active (or clears it): re-publishes that node's cached
+/// carrier quality and audit report so nothing from the previous node lingers, and starts a fresh
+/// carrier probe / auto audit when the cache is missing or stale.
+pub async fn activate_node_state(app: &AppHandle, state: &Arc<CockpitState>, node_id: Option<String>) {
+    {
+        let mut active = state.active_node_id.write().await;
+        *active = node_id.clone();
+    }
+    let demo = state.settings.read().await.demo_mode;
+    let cached_carrier = match node_id.as_deref() {
+        Some(id) if !demo => state.carrier_history.read().await.get_cached_snapshot(id),
+        _ => None,
+    };
+    {
+        let mut latest = state.latest_carrier_quality.write().await;
+        *latest = cached_carrier.clone();
+    }
+    state::emit_to_visible_windows(app, "cockpit://carrier-quality-updated", &cached_carrier);
+
+    let cached_audit = match node_id.as_deref() {
+        Some(id) if !demo => state.audit_reports.read().await.get(id).cloned(),
+        _ => None,
+    };
+    {
+        let mut latest = state.latest_audit.write().await;
+        *latest = cached_audit.clone();
+    }
+    let _ = app.emit("cockpit://audit-updated", &cached_audit);
+    let _ = app.emit("cockpit://active-node-updated", &node_id);
+
+    let carrier_stale = cached_carrier.as_ref().map_or(true, |c| {
+        Utc::now().timestamp_millis() - c.updated_at > CARRIER_FRESH_MS
+    });
+    if carrier_stale {
+        let bg_app = app.clone();
+        let bg_state = Arc::clone(state);
+        tauri::async_runtime::spawn(async move {
+            // Waits for an in-flight probe of the previous node instead of skipping, so the new
+            // node gets real data right after it instead of up to 60s / 300s later.
+            let _ = poll_carriers_once(&bg_app, &bg_state, false).await;
+        });
+    }
+    if cached_audit.is_none() && node_id.is_some() && !demo {
+        spawn_auto_audit_if_needed(app.clone(), Arc::clone(state), node_id, 1);
+    }
+}
+
+/// Runs a forced slow poll in the background so IPC calls return immediately.
+pub fn spawn_forced_poll(app: &AppHandle, state: &Arc<CockpitState>) {
+    let bg_app = app.clone();
+    let bg_state = Arc::clone(state);
+    tauri::async_runtime::spawn(async move {
+        poll_once(&bg_app, &bg_state, false, true).await;
+    });
+}
+
+/// Latest snapshot when it is younger than `max_age_ms` and belongs to the current target node.
+pub async fn recent_snapshot(state: &CockpitState, max_age_ms: i64) -> Option<TelemetrySnapshot> {
+    let demo = state.settings.read().await.demo_mode;
+    let active = state.active_node_id.read().await.clone();
+    let snap = state.latest_snapshot.read().await.clone()?;
+    let expected = match active {
+        Some(id) if !demo => id,
+        _ => demo::DEMO_NODE_ID.to_string(),
+    };
+    let fresh = Utc::now().timestamp_millis() - snap.timestamp < max_age_ms;
+    (fresh && snap.node_id == expected).then_some(snap)
+}
+
+pub async fn process_inbox(app: &AppHandle, state: &Arc<CockpitState>) -> bool {
     let inbox::InboxDrain { imported, rejected } = inbox::drain_inbox_async().await;
     if !rejected.is_empty() {
         let _ = app
@@ -32,35 +129,22 @@ pub async fn process_inbox(app: &AppHandle, state: &CockpitState) -> bool {
         return false;
     }
 
+    // Credentials / SSH settings may have rotated: drop pooled 3x-ui sessions and tunnels.
+    for node in &imported {
+        xui::evict_client(&node.id);
+        panel_tunnel::forget(&node.id).await;
+    }
     let fresh_nodes = tokio::task::spawn_blocking(storage::load_nodes)
         .await
         .unwrap_or_default();
-    let newest = imported.last().cloned();
     {
         let mut nodes_guard = state.nodes.write().await;
         *nodes_guard = fresh_nodes.clone();
     }
-    if let Some(ref node) = newest {
-        {
-            let mut active = state.active_node_id.write().await;
-            *active = Some(node.id.clone());
-        }
-        let updated_cfg = {
-            let mut cfg = state.settings.write().await;
-            cfg.demo_mode = false;
-            let cfg_clone = cfg.clone();
-            let _ = tokio::task::spawn_blocking(move || storage::save_settings(&cfg_clone)).await;
-            cfg.clone()
-        };
-        let cached_audit = state.audit_reports.read().await.get(&node.id).cloned();
-        {
-            let mut latest = state.latest_audit.write().await;
-            *latest = cached_audit.clone();
-        }
-        let _ = app.emit("cockpit://nodes-updated", &fresh_nodes);
-        let _ = app.emit("cockpit://active-node-updated", Some(node.id.clone()));
-        let _ = app.emit("cockpit://settings-updated", &updated_cfg);
-        let _ = app.emit("cockpit://audit-updated", &cached_audit);
+    let _ = app.emit("cockpit://nodes-updated", &fresh_nodes);
+    if let Some(node) = imported.last() {
+        set_demo_mode(app, state, false).await;
+        activate_node_state(app, state, Some(node.id.clone())).await;
         let _ = app.emit("cockpit://node-imported", node);
         let _ = app
             .notification()
@@ -97,15 +181,16 @@ pub async fn poll_once(
         }
     };
 
+    let with_connections = state::any_window_visible(app);
     let snapshot = if settings.demo_mode || active_node.is_none() {
-        let real_shield = mihomo::probe_local_shield(force_slow).await;
+        let real_shield = mihomo::probe_local_shield(force_slow, with_connections).await;
         demo::build_demo_snapshot(state, real_shield).await
     } else if let Some(node) = active_node {
         let secrets = storage::load_secrets(&node.id);
         let (rtt_ms, (xui_status, clients), mut shield) = tokio::join!(
             local_probe::probe_real_rtt(&node),
             xui::fetch_xui_telemetry(&node, &secrets, force_slow),
-            mihomo::probe_local_shield(force_slow)
+            mihomo::probe_local_shield(force_slow, with_connections)
         );
 
         if let Some(leak) = state.latest_leak.read().await.clone() {
@@ -175,7 +260,7 @@ pub async fn poll_once(
 
     // The user may have switched nodes while this tick was in flight: never publish a late
     // snapshot of the previous node under the new node's header (the forced re-poll follows).
-    if !settings.demo_mode && snapshot.node_id != "demo-la" {
+    if !settings.demo_mode && snapshot.node_id != demo::DEMO_NODE_ID {
         let still_active = state
             .active_node_id
             .read()
@@ -225,8 +310,9 @@ pub async fn poll_carriers_once(
         carrier_probe::build_demo_carrier_quality(tick)
     } else {
         let node = active_node?;
+        let probed = carrier_probe::probe_node_carriers(&node).await;
         let now_ms = Utc::now().timestamp_millis();
-        match carrier_probe::probe_node_carriers(&node).await {
+        match probed {
             Ok(readings) => {
                 let (snap, persist_map) = {
                     let mut store = state.carrier_history.write().await;
@@ -248,6 +334,20 @@ pub async fn poll_carriers_once(
         }
     };
 
+    // The user may have switched nodes during the (up to 10s) SSH probe: the history above is
+    // still recorded for the probed node, but never publish it under the new node's header.
+    let still_target = {
+        let demo_now = state.settings.read().await.demo_mode;
+        let active = state.active_node_id.read().await;
+        if snapshot.node_id == demo::DEMO_NODE_ID {
+            demo_now || active.is_none()
+        } else {
+            !demo_now && active.as_deref().map_or(true, |id| id == snapshot.node_id)
+        }
+    };
+    if !still_target {
+        return state.latest_carrier_quality.read().await.clone();
+    }
     {
         let mut latest = state.latest_carrier_quality.write().await;
         *latest = Some(snapshot.clone());
@@ -390,7 +490,6 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
             interval.tick().await;
             if process_inbox(&inbox_app, &inbox_state).await {
                 poll_once(&inbox_app, &inbox_state, false, true).await;
-                spawn_auto_audit_if_needed(inbox_app.clone(), Arc::clone(&inbox_state), None, 2);
             }
         }
     });
@@ -403,10 +502,6 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
         while rx.changed().await.is_ok() {
             let sample = *rx.borrow();
             if let Some(s) = sample {
-                let settings = tray_state.settings.read().await.clone();
-                if settings.tray_display == "dot-only" || settings.tray_display == "rtt-only" {
-                    continue;
-                }
                 let rtt_opt = {
                     let latest = tray_state.latest_snapshot.read().await;
                     let Some(snap) = latest.as_ref() else {
@@ -415,7 +510,13 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
                     };
                     snap.rtt_ms
                 };
-                tray::update_tray_title_values(&tray_app, s.down_bps, rtt_opt, &settings);
+                // Borrow the mode under the read guard instead of cloning all settings every second.
+                let settings = tray_state.settings.read().await;
+                let mode = settings.tray_display.as_str();
+                if mode == "dot-only" || mode == "rtt-only" {
+                    continue;
+                }
+                tray::update_tray_title_values(&tray_app, s.down_bps, rtt_opt, mode);
             }
         }
     });
@@ -443,11 +544,14 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
     tauri::async_runtime::spawn(async move {
         poll_once(&app_handle, &state, false, true).await;
         loop {
-            let settings = state.settings.read().await.clone();
+            let (active_secs, idle_secs) = {
+                let settings = state.settings.read().await;
+                (settings.poll_active_secs, settings.poll_idle_secs)
+            };
             let sleep_secs = if state::any_window_visible(&app_handle) {
-                settings.poll_active_secs
+                active_secs
             } else {
-                settings.poll_idle_secs
+                idle_secs
             };
             tokio::select! {
                 _ = tokio::time::sleep(Duration::from_secs(sleep_secs)) => {}

@@ -28,7 +28,7 @@ import { AuditTab } from "./AuditTab";
 import { ShieldTab } from "./ShieldTab";
 import { WifiDoctorTab } from "./WifiDoctorTab";
 import { SettingsTab } from "./SettingsTab";
-import { api, isTauriRuntime } from "../lib/tauri";
+import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import pkg from "../../package.json";
 
 type NavKey = "overview" | "network" | "wifi" | "users" | "audit" | "shield" | "settings";
@@ -133,6 +133,25 @@ export const CockpitApp: React.FC = () => {
   useEffect(() => {
     if (toast) setCachedToast(toast);
   }, [toast]);
+
+  useEffect(() => {
+    let active = true;
+    let unlisten: (() => void) | null = null;
+    subscribeEvent<string>("cockpit://navigate-tab", (tab) => {
+      if (!active) return;
+      const candidate = tab as NavKey;
+      if (ALL_NAV_IDS.includes(candidate)) {
+        setNav(candidate);
+      }
+    }).then((fn) => {
+      if (active) unlisten = fn;
+      else fn();
+    });
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, []);
 
   return (
     <div className="cockpit-shell flex h-screen w-screen overflow-hidden">

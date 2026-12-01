@@ -1,3 +1,6 @@
+/** Stable node id for the built-in demo snapshot / audit / carrier data (matches Rust `demo::DEMO_NODE_ID`). */
+export const DEMO_NODE_ID = "demo-la";
+
 export interface NodeConfig {
   id: string;
   name: string;
@@ -179,6 +182,9 @@ export interface AppSettings {
   inboxDir: string;
   theme: "titanium" | "obsidian" | string;
 }
+
+/** Partial settings update; the backend merges only the present fields (`inboxDir` is fixed). */
+export type AppSettingsPatch = Partial<Omit<AppSettings, "inboxDir">>;
 
 export interface GitHubReleaseInfo {
   currentVersion: string;

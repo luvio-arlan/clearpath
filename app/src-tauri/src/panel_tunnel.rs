@@ -17,7 +17,7 @@ use crate::models::NodeConfig;
 use crate::ssh::{self, SshMode};
 use std::collections::{HashMap, HashSet};
 use std::process::Stdio;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::process::{Child, ChildStdin};
 use tokio::sync::Mutex;
@@ -65,6 +65,20 @@ struct Registry {
     retry_after: HashMap<String, Instant>,
     /// Nodes whose tunnel came up at least once this session (enables fail-closed `Paused`).
     proven: HashSet<String>,
+    /// Per-node spawn serialization so the registry lock is never held across `spawn_tunnel`.
+    spawn_locks: HashMap<String, Arc<Mutex<()>>>,
+    /// Bumped by `forget`/`release`; a spawn that finishes under a stale epoch is discarded.
+    epochs: HashMap<String, u64>,
+}
+
+impl Registry {
+    fn epoch(&self, node_id: &str) -> u64 {
+        self.epochs.get(node_id).copied().unwrap_or(0)
+    }
+
+    fn bump_epoch(&mut self, node_id: &str) {
+        *self.epochs.entry(node_id.to_string()).or_insert(0) += 1;
+    }
 }
 
 static REGISTRY: OnceLock<Mutex<Registry>> = OnceLock::new();
@@ -114,30 +128,49 @@ pub async fn resolve(node: &NodeConfig) -> PanelRoute {
         node.ssh_user, node.host, node.ssh_port, panel_port, node.ssh_key_path
     );
 
-    let mut reg = registry().lock().await;
-    let reusable = reg.tunnels.get_mut(&node.id).and_then(|t| {
-        let alive = t.fingerprint == fingerprint && matches!(t.child.try_wait(), Ok(None));
-        alive.then_some(t.local_port)
-    });
-    if let Some(port) = reusable {
-        return tunneled(port, &path);
-    }
-    reg.tunnels.remove(&node.id);
-
     let degraded = || PanelRoute {
         base: direct.clone(),
         transport: PanelTransport::Plaintext,
     };
-    let proven = reg.proven.contains(&node.id);
-    if reg
-        .retry_after
-        .get(&node.id)
-        .is_some_and(|until| Instant::now() < *until)
-    {
-        return if proven { paused() } else { degraded() };
-    }
 
-    match spawn_tunnel(node, panel_port, &path).await {
+    let spawn_lock = {
+        let mut reg = registry().lock().await;
+        Arc::clone(reg.spawn_locks.entry(node.id.clone()).or_default())
+    };
+    // Serializes concurrent resolves of the same node; other nodes, `forget` and `shutdown_all`
+    // only ever wait for the short registry critical sections below.
+    let _spawn_guard = spawn_lock.lock().await;
+
+    let (proven, epoch) = {
+        let mut reg = registry().lock().await;
+        let reusable = reg.tunnels.get_mut(&node.id).and_then(|t| {
+            let alive = t.fingerprint == fingerprint && matches!(t.child.try_wait(), Ok(None));
+            alive.then_some(t.local_port)
+        });
+        if let Some(port) = reusable {
+            return tunneled(port, &path);
+        }
+        reg.tunnels.remove(&node.id);
+        let proven = reg.proven.contains(&node.id);
+        if reg
+            .retry_after
+            .get(&node.id)
+            .is_some_and(|until| Instant::now() < *until)
+        {
+            return if proven { paused() } else { degraded() };
+        }
+        (proven, reg.epoch(&node.id))
+    };
+
+    let spawned = spawn_tunnel(node, panel_port, &path).await;
+
+    let mut reg = registry().lock().await;
+    if reg.epoch(&node.id) != epoch {
+        // The node was forgotten / released mid-spawn (settings changed or deleted): drop the
+        // stale child (kill_on_drop) and stay fail-closed until the next tick re-resolves.
+        return paused();
+    }
+    match spawned {
         Ok(mut tunnel) => {
             let port = tunnel.local_port;
             tunnel.fingerprint = fingerprint;
@@ -239,19 +272,34 @@ async fn spawn_tunnel(node: &NodeConfig, panel_port: u16, path: &str) -> Result<
 /// Drops the node's tunnel (node deleted or its SSH settings changed).
 pub async fn forget(node_id: &str) {
     let mut reg = registry().lock().await;
+    reg.bump_epoch(node_id);
     reg.tunnels.remove(node_id);
     reg.retry_after.remove(node_id);
     reg.proven.remove(node_id);
 }
 
+/// Reaps the resident `ssh -L` of a node that is no longer active while keeping its
+/// fail-closed `proven` flag, so switching back never downgrades credentials to plaintext.
+pub async fn release(node_id: &str) {
+    let mut reg = registry().lock().await;
+    reg.bump_epoch(node_id);
+    reg.tunnels.remove(node_id);
+}
+
 /// Best-effort synchronous teardown for `RunEvent::Exit` (stdin EOF covers the crash path).
+/// The registry lock is only held for short map operations, so a brief retry always wins.
 pub fn shutdown_all() {
-    if let Some(lock) = REGISTRY.get() {
+    let Some(lock) = REGISTRY.get() else {
+        return;
+    };
+    for _ in 0..40 {
         if let Ok(mut reg) = lock.try_lock() {
             for (_, mut tunnel) in reg.tunnels.drain() {
                 let _ = tunnel.child.start_kill();
             }
+            return;
         }
+        std::thread::sleep(Duration::from_millis(10));
     }
 }
 

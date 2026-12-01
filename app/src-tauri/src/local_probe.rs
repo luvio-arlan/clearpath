@@ -49,7 +49,7 @@ fn ai_probe_client() -> Option<&'static Client> {
             .timeout(Duration::from_secs(6))
             .local_address(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED))
             .pool_idle_timeout(Duration::from_secs(60))
-            .user_agent("native-isp-cockpit/0.2")
+            .user_agent(concat!("native-isp-cockpit/", env!("CARGO_PKG_VERSION")))
             .build()
         {
             let _ = AI_PROBE_CLIENT.set(c);
@@ -203,11 +203,12 @@ mod uplink {
                 return idx;
             }
         }
-        let output = tokio::process::Command::new("/sbin/route")
-            .args(["-n", "get", "default"])
-            .output()
+        let mut cmd = tokio::process::Command::new("/sbin/route");
+        cmd.args(["-n", "get", "default"]).kill_on_drop(true);
+        let output = tokio::time::timeout(Duration::from_secs(2), cmd.output())
             .await
-            .ok();
+            .ok()
+            .and_then(Result::ok);
         let iface = output
             .and_then(|o| String::from_utf8(o.stdout).ok())
             .and_then(|text| {

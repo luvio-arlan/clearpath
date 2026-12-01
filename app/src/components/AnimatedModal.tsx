@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { AlertTriangle, X } from "lucide-react";
 
-export type PresencePhase = "closed" | "entering" | "entered" | "exiting";
+type PresencePhase = "closed" | "entering" | "entered" | "exiting";
 
 export function useAnimatedPresence(open: boolean, exitDurationMs = 190): {
   mounted: boolean;

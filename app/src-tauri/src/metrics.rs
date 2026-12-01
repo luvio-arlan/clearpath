@@ -9,7 +9,7 @@ const BUCKET_MS: i64 = 60_000;
 const WINDOW_24H_MS: i64 = 24 * 60 * 60 * 1000;
 /// 24h chart resolution sent over IPC: 5-minute groups (288 points instead of 1440).
 const CHART_GROUP_MS: i64 = 5 * BUCKET_MS;
-const FLUSH_INTERVAL: Duration = Duration::from_secs(60);
+const FLUSH_INTERVAL: Duration = Duration::from_secs(300);
 
 /// Merges minute buckets into `group_ms`-wide buckets (time-aligned). RTT averages are weighted by
 /// successful samples, loss by total samples; P95 keeps the group's worst minute (conservative peak).
@@ -309,11 +309,9 @@ impl HistoryStore {
         &mut self,
         node_id: &str,
         pt: TelemetryPoint,
-        seed_if_empty: Option<VecDeque<TelemetryPoint>>,
+        seed_if_empty: impl FnOnce() -> VecDeque<TelemetryPoint>,
     ) -> (Vec<TelemetryPoint>, f64, f64) {
-        let ring = self.fine.entry(node_id.to_string()).or_insert_with(|| {
-            seed_if_empty.unwrap_or_else(|| VecDeque::with_capacity(MAX_FINE_HISTORY))
-        });
+        let ring = self.fine.entry(node_id.to_string()).or_insert_with(seed_if_empty);
         if ring.len() >= MAX_FINE_HISTORY {
             ring.pop_front();
         }
@@ -348,7 +346,7 @@ impl HistoryStore {
         }
         acc.push(&pt);
 
-        self.push_fine_only(node_id, pt, None)
+        self.push_fine_only(node_id, pt, || VecDeque::with_capacity(MAX_FINE_HISTORY))
     }
 
     /// Minute buckets inside `[now - 24h, now]` (incl. the live partial minute), downsampled to

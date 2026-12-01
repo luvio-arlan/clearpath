@@ -1,25 +1,32 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import { applyTheme, normalizeTheme, readCachedTheme, type ThemeId } from "../lib/theme";
-import type {
-  AiProbeResult,
-  AppSettings,
-  AuditReport,
-  AuditStatusEvent,
-  CarrierQualitySnapshot,
-  HandoffPayload,
-  HistoryBucket,
-  LeakCheckResult,
-  LocalWifiReport,
-  NodeConfig,
-  TelemetrySnapshot,
-  WifiDiagProgress,
-  WifiFixAction,
-  WifiQuickFixResult,
+import {
+  DEMO_NODE_ID,
+  type AiProbeResult,
+  type AppSettings,
+  type AppSettingsPatch,
+  type AuditReport,
+  type AuditStatusEvent,
+  type CarrierQualitySnapshot,
+  type HandoffPayload,
+  type HistoryBucket,
+  type LeakCheckResult,
+  type LocalWifiReport,
+  type NodeConfig,
+  type TelemetrySnapshot,
+  type WifiDiagProgress,
+  type WifiFixAction,
+  type WifiQuickFixResult,
 } from "../types/telemetry";
 
-const DEMO_NODE: NodeConfig = {
-  id: "demo-la",
+interface UseTelemetryOptions {
+  /** Skip diagnostics hydration and diagnostics-only event listeners (used by tray popover/menu). */
+  lightweight?: boolean;
+}
+
+const DEMO_FALLBACK_NODE: NodeConfig = {
+  id: DEMO_NODE_ID,
   name: "🇺🇸 Los Angeles · Dual ISP",
   flag: "🇺🇸",
   city: "Los Angeles",
@@ -35,247 +42,13 @@ const DEMO_NODE: NodeConfig = {
   realityTarget: "www.cisco.com",
   monthlyTotalGb: 2000,
   resetDay: 25,
-  createdAt: new Date().toISOString(),
+  createdAt: "",
   source: "demo",
 };
 
-function buildBrowserPreviewData() {
-  const now = Date.now();
-  const history = Array.from({ length: 42 }, (_, idx) => {
-    const p = idx * 0.42;
-    const vpsDown = Math.round(5_800_000 + Math.sin(p * 0.75) * 3_100_000 + Math.cos(p * 1.9) * 1_100_000);
-    const vpsUp = Math.round(980_000 + Math.cos(p * 0.65) * 420_000);
-    return {
-      ts: now - (41 - idx) * 2000,
-      rttMs: Math.round(132 + Math.sin(p) * 6 + Math.cos(p * 1.8) * 2.5),
-      vpsDownBps: Math.max(400_000, vpsDown),
-      vpsUpBps: Math.max(90_000, vpsUp),
-      localDownBps: Math.max(360_000, Math.round(vpsDown * 0.92)),
-      localUpBps: Math.max(80_000, Math.round(vpsUp * 0.88)),
-    };
-  });
+export function useTelemetry(options?: UseTelemetryOptions) {
+  const lightweight = options?.lightweight ?? false;
 
-  const last = history[history.length - 1];
-  const snapshot: TelemetrySnapshot = {
-    nodeId: "demo-la",
-    timestamp: now,
-    healthScore: 99,
-    healthStatus: "optimal",
-    rttMs: last.rttMs,
-    jitterMs: 2.8,
-    packetLossPct: 0,
-    xui: {
-      connected: true,
-      error: null,
-      cpuPercent: 8.4,
-      memUsed: 406 * 1024 * 1024,
-      memTotal: 1024 * 1024 * 1024,
-      swapUsed: 64 * 1024 * 1024,
-      swapTotal: 1024 * 1024 * 1024,
-      diskUsed: 3.4 * 1024 ** 3,
-      diskTotal: 20 * 1024 ** 3,
-      uptimeSecs: 18 * 86400 + 9 * 3600 + 24 * 60,
-      loads: [0.12, 0.16, 0.14],
-      xrayState: "running",
-      xrayVersion: "25.3.6",
-      netUpBps: last.vpsUpBps,
-      netDownBps: last.vpsDownBps,
-      netSentTotal: 198.4 * 1024 ** 3,
-      netRecvTotal: 184.1 * 1024 ** 3,
-      tcpCount: 44,
-      udpCount: 4,
-      panelTransport: "ssh-tunnel",
-    },
-    clients: [
-      {
-        email: "Shared",
-        enable: true,
-        upBytes: 35.8 * 1024 ** 3,
-        downBytes: 186.2 * 1024 ** 3,
-        totalBytes: 2000 * 1024 ** 3,
-        resetDay: 25,
-        online: true,
-        subId: "demo7a9f2c8e1b4d",
-        subUrl: "http://38.55.142.88:2096/sub/demo7a9f2c8e1b4d",
-      },
-    ],
-    localShield: {
-      mihomoConnected: true,
-      mihomoSource: "unix-socket",
-      mode: "rule",
-      localUpBps: last.localUpBps,
-      localDownBps: last.localDownBps,
-      localUpTotal: 1_240_000_000,
-      localDownTotal: 6_820_000_000,
-      activeConnections: 38,
-      proxyConnections: 24,
-      directConnections: 14,
-      ipv6Disabled: true,
-      tunEnabled: true,
-      tunStack: "mixed",
-      fakeIpEnabled: true,
-      quicBlocked: true,
-      tcpConcurrent: true,
-      exitIpv4: "38.55.142.88",
-      ipv6Leak: false,
-      matchesVpsIp: true,
-    },
-    history,
-  };
-
-  const probes: AiProbeResult[] = [
-    { name: "Anthropic API", host: "api.anthropic.com", ok: true, statusCode: 404, latencyMs: 168, coldLatencyMs: 318 },
-    { name: "OpenAI API", host: "api.openai.com", ok: true, statusCode: 401, latencyMs: 184, coldLatencyMs: 342 },
-    { name: "Gemini API", host: "generativelanguage.googleapis.com", ok: true, statusCode: 404, latencyMs: 152, coldLatencyMs: 289 },
-    { name: "GitHub API", host: "api.github.com", ok: true, statusCode: 200, latencyMs: 196, coldLatencyMs: 356 },
-    { name: "Google 204", host: "www.google.com", ok: true, statusCode: 204, latencyMs: 141, coldLatencyMs: 274 },
-  ];
-
-  const history24h: HistoryBucket[] = Array.from({ length: 96 }, (_, idx) => {
-    const rev = 95 - idx;
-    const p = rev * 0.25;
-    const peak = rev >= 12 && rev <= 28 ? 14 : 0;
-    const avg = Math.round(133 + peak + Math.sin(p) * 4.5);
-    return {
-      ts: now - rev * 15 * 60_000,
-      avgRttMs: avg,
-      p95RttMs: Math.round(avg + 8 + Math.abs(Math.cos(p * 1.4)) * 6),
-      lossPct: 0,
-      avgLocalDownBps: Math.round(2_600_000 + Math.abs(Math.cos(p)) * 3_200_000),
-      avgVpsDownBps: Math.round(2_900_000 + Math.abs(Math.cos(p)) * 3_500_000),
-      samples: 30,
-    };
-  });
-
-  const audit: AuditReport = {
-    nodeId: "demo-la",
-    checkedAt: new Date().toISOString(),
-    score: 100,
-    fail2banBannedTotal: 148,
-    fail2banBannedCurrent: 2,
-    items: [
-      { key: "qdisc", label: "网卡队列 FQ (Fair Queue)", passed: true, actual: "fq", expected: "fq", severity: "critical" },
-      { key: "bbr", label: "TCP 拥塞控制算法", passed: true, actual: "bbr", expected: "bbr", severity: "critical" },
-      { key: "tfo", label: "TCP Fast Open (防 SYN 黑洞)", passed: true, actual: "0", expected: "0 (禁用)", severity: "warn" },
-      { key: "ecn", label: "TCP ECN (防运营商丢包)", passed: true, actual: "0", expected: "0 (禁用)", severity: "warn" },
-      { key: "keepalive", label: "TCP Keepalive 保活周期", passed: true, actual: "120s", expected: "120s", severity: "warn" },
-      { key: "xui", label: "3x-ui / Xray 守护进程", passed: true, actual: "active", expected: "active", severity: "critical" },
-      { key: "ufw", label: "UFW 最小暴露防火墙", passed: true, actual: "Status: active", expected: "Status: active", severity: "critical" },
-      { key: "swap", label: "小内存 Swap 防 OOM 保护", passed: true, actual: "已启用 (1GB)", expected: ">= 1GB Swap", severity: "info" },
-      { key: "fail2ban", label: "Fail2ban SSH 防爆破", passed: true, actual: "运行中（当前封禁 2 / 累计 148）", expected: "sshd jail active", severity: "warn" },
-    ],
-    error: null,
-  };
-
-  const carrierQuality: CarrierQualitySnapshot = {
-    nodeId: "demo-la",
-    updatedAt: now,
-    error: null,
-    carriers: [
-      {
-        key: "ct",
-        label: "电信",
-        target: "202.96.209.133",
-        latestRttMs: 127,
-        lossPct: 0.0,
-        samples: Array.from({ length: 24 }, (_, i) => ({
-          ts: now - (23 - i) * 60_000,
-          rttMs: Math.round(126 + Math.sin(i * 0.5) * 4),
-          lossPct: 0,
-        })),
-      },
-      {
-        key: "cu",
-        label: "联通",
-        target: "119.6.6.6",
-        latestRttMs: 135,
-        lossPct: 0.0,
-        samples: Array.from({ length: 24 }, (_, i) => ({
-          ts: now - (23 - i) * 60_000,
-          rttMs: Math.round(134 + Math.cos(i * 0.45) * 3),
-          lossPct: 0,
-        })),
-      },
-      {
-        key: "cm",
-        label: "移动",
-        target: "211.136.112.50",
-        latestRttMs: 130,
-        lossPct: 1.4,
-        samples: Array.from({ length: 24 }, (_, i) => ({
-          ts: now - (23 - i) * 60_000,
-          rttMs: Math.round(130 + Math.sin(i * 0.6) * 5),
-          lossPct: i === 1 ? 33.3 : 0,
-        })),
-      },
-    ],
-  };
-
-  const wifiReport: LocalWifiReport = {
-    checkedAt: new Date().toISOString(),
-    platform: "macos",
-    gatewayIp: "192.168.0.1",
-    routerBrand: "Tenda (腾达)",
-    routerAdminUrl: "http://192.168.0.1",
-    wifiServiceRank: 1,
-    serviceOrder: ["Wi-Fi", "Thunderbolt Bridge"],
-    tunActive: true,
-    radio: {
-      interface: "en0",
-      connected: true,
-      phyMode: "802.11ax",
-      band: "5GHz",
-      channel: 52,
-      channelWidthMhz: 160,
-      isDfs: true,
-      rssiDbm: -36,
-      noiseDbm: -96,
-      snrDb: 60,
-      txRateMbps: 1921,
-      mcsIndex: 9,
-      security: "WPA2 Personal",
-    },
-    congestion5ghz: [
-      { bandLabel: "36–48 低频", channels: "36, 40, 44, 48", neighborCount: 2, coChannelStrong: 0, isCurrent: false, recommended: false },
-      { bandLabel: "52–64 DFS", channels: "52, 56, 60, 64", neighborCount: 0, coChannelStrong: 0, isCurrent: true, recommended: true },
-      { bandLabel: "149–161 高频", channels: "149, 153, 157, 161", neighborCount: 4, coChannelStrong: 1, isCurrent: false, recommended: false },
-    ],
-    recommendedChannel: "52 (DFS · 160MHz)",
-    hops: [
-      { key: "gateway", label: "路由器网关", target: "192.168.0.1", sent: 10, received: 10, lossPct: 0, minMs: 1.4, avgMs: 2.3, maxMs: 4.1, jitterMs: 0.6 },
-      { key: "cn_dns", label: "国内基准", target: "223.5.5.5", sent: 8, received: 8, lossPct: 0, minMs: 10.2, avgMs: 11.8, maxMs: 14.1, jitterMs: 1.1 },
-      { key: "intl_dns", label: "海外基准", target: "1.1.1.1:443", sent: 6, received: 6, lossPct: 0, minMs: 132.0, avgMs: 135.4, maxMs: 141.2, jitterMs: 2.4 },
-    ],
-    bufferbloat: {
-      downlinkMbps: 786.4,
-      uplinkMbps: 142.8,
-      idleLatencyMs: 14.2,
-      loadedLatencyMs: 56.4,
-      rpm: 1064,
-      responsivenessGrade: "High",
-      interfaceName: "en0",
-      testEndpoint: "uslax1-edge.aaplimg.com",
-    },
-    score: 100,
-    attribution: "全链路状态极佳：本机 Wi-Fi 网关 2.3ms + 跨洋 VPS 132ms，射频与代理通道均处于黄金状态。",
-    attributionSource: "optimal",
-    findings: [
-      {
-        severity: "OK",
-        code: "ALL_OPTIMAL",
-        title: "本机 Wi-Fi 与第一跳网络状态极佳",
-        evidence: "5GHz · 信道 52 (160MHz) · SNR 60 dB",
-        action: "保持当前 5GHz 配置与代理 TUN 状态即可，无需改动任何设置。",
-        aiRiskSafe: true,
-      },
-    ],
-    error: null,
-  };
-
-  return { snapshot, probes, audit, history24h, carrierQuality, wifiReport };
-}
-
-export function useTelemetry() {
   const [nodes, setNodes] = useState<NodeConfig[]>([]);
   const [activeNodeId, setActiveNodeId] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<TelemetrySnapshot | null>(null);
@@ -297,6 +70,13 @@ export function useTelemetry() {
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
+  const isDemo = Boolean(settings?.demoMode || nodes.length === 0);
+  const activeNode: NodeConfig = isDemo
+    ? DEMO_FALLBACK_NODE
+    : nodes.find((n) => n.id === activeNodeId) ?? nodes[0] ?? DEMO_FALLBACK_NODE;
+  const activeNodeIdRef = useRef<string>(activeNode.id);
+  activeNodeIdRef.current = activeNode.id;
+
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     if (toastTimerRef.current !== null) {
@@ -312,21 +92,24 @@ export function useTelemetry() {
     if (!isTauriRuntime()) {
       const params = new URLSearchParams(window.location.search);
       const urlTheme = params.get("theme") === "obsidian" ? "obsidian" : "titanium";
+      const { DEMO_NODE, buildBrowserPreviewData } = await import("../lib/preview");
       const preview = buildBrowserPreviewData();
       setNodes([DEMO_NODE]);
       setActiveNodeId(DEMO_NODE.id);
       setSnapshot(preview.snapshot);
-      setAiProbes(preview.probes);
-      setAuditReport(preview.audit);
-      setCarrierQuality(preview.carrierQuality);
-      setWifiReport(preview.wifiReport);
-      setHistory24h(preview.history24h);
-      setLeakResult({
-        exitIpv4: "38.55.142.88",
-        ipv6Leak: false,
-        matchesVpsIp: true,
-        checkedAt: new Date().toISOString(),
-      });
+      if (!lightweight) {
+        setAiProbes(preview.probes);
+        setAuditReport(preview.audit);
+        setCarrierQuality(preview.carrierQuality);
+        setWifiReport(preview.wifiReport);
+        setHistory24h(preview.history24h);
+        setLeakResult({
+          exitIpv4: "38.55.142.88",
+          ipv6Leak: false,
+          matchesVpsIp: true,
+          checkedAt: new Date().toISOString(),
+        });
+      }
       setSettings({
         trayDisplay: "speed-rtt",
         pollActiveSecs: 2,
@@ -344,26 +127,31 @@ export function useTelemetry() {
         api.getActiveNodeId(),
         api.getLatestTelemetry(),
         api.getSettings(),
-        api.getCachedDiagnostics(),
+        lightweight ? Promise.resolve(null) : api.getCachedDiagnostics(),
       ]);
       setNodes(n);
       setActiveNodeId(active);
       setSettings(cfg);
-      if (diag.aiProbes.length > 0) setAiProbes(diag.aiProbes);
-      if (diag.leakResult) setLeakResult(diag.leakResult);
-      if (diag.auditReport) setAuditReport(diag.auditReport);
-      if (diag.carrierQuality) setCarrierQuality(diag.carrierQuality);
-      if (diag.wifiReport) setWifiReport(diag.wifiReport);
+      const resolvedActiveId =
+        cfg.demoMode || n.length === 0
+          ? DEMO_NODE_ID
+          : n.find((item) => item.id === active)?.id ?? n[0]?.id ?? DEMO_NODE_ID;
+      if (diag) {
+        if (diag.aiProbes.length > 0) setAiProbes(diag.aiProbes);
+        if (diag.leakResult) setLeakResult(diag.leakResult);
+        if (diag.auditReport) setAuditReport(diag.auditReport);
+        if (diag.carrierQuality && diag.carrierQuality.nodeId === resolvedActiveId) {
+          setCarrierQuality(diag.carrierQuality);
+        }
+        if (diag.wifiReport) setWifiReport(diag.wifiReport);
+      }
       if (snap) {
         setSnapshot(snap);
-      } else {
-        const fresh = await api.triggerRefresh();
-        if (fresh) setSnapshot(fresh);
       }
     } catch {
       showToast("初始化遥测状态失败，请稍后重试");
     }
-  }, [showToast]);
+  }, [lightweight, showToast]);
 
   useEffect(() => {
     hydrate();
@@ -396,51 +184,55 @@ export function useTelemetry() {
       })
     );
     register(
-      subscribeEvent<NodeConfig>("cockpit://node-imported", (node) => {
-        setActiveNodeId(node.id);
-        showToast(`已自动纳管新节点：${node.name}`);
-      })
-    );
-    register(
       subscribeEvent<AppSettings>("cockpit://settings-updated", (cfg) => {
         setSettings(cfg);
       })
     );
-    register(
-      subscribeEvent<AiProbeResult[]>("cockpit://ai-probes-updated", (probes) => {
-        setAiProbes(probes);
-      })
-    );
-    register(
-      subscribeEvent<LeakCheckResult>("cockpit://leak-updated", (leak) => {
-        setLeakResult(leak);
-      })
-    );
-    register(
-      subscribeEvent<AuditReport | null>("cockpit://audit-updated", (report) => {
-        setAuditReport(report);
-      })
-    );
-    register(
-      subscribeEvent<AuditStatusEvent>("cockpit://audit-status", (status) => {
-        setIsAuditing(status.running);
-      })
-    );
-    register(
-      subscribeEvent<CarrierQualitySnapshot>("cockpit://carrier-quality-updated", (quality) => {
-        setCarrierQuality(quality);
-      })
-    );
-    register(
-      subscribeEvent<LocalWifiReport>("cockpit://wifi-diag-updated", (report) => {
-        setWifiReport(report);
-      })
-    );
-    register(
-      subscribeEvent<WifiDiagProgress>("cockpit://wifi-diag-progress", (progress) => {
-        setWifiProgress(progress);
-      })
-    );
+
+    if (!lightweight) {
+      register(
+        subscribeEvent<NodeConfig>("cockpit://node-imported", (node) => {
+          setActiveNodeId(node.id);
+          showToast(`已自动纳管新节点：${node.name}`);
+        })
+      );
+      register(
+        subscribeEvent<AiProbeResult[]>("cockpit://ai-probes-updated", (probes) => {
+          setAiProbes(probes);
+        })
+      );
+      register(
+        subscribeEvent<LeakCheckResult>("cockpit://leak-updated", (leak) => {
+          setLeakResult(leak);
+        })
+      );
+      register(
+        subscribeEvent<AuditReport | null>("cockpit://audit-updated", (report) => {
+          setAuditReport(report);
+        })
+      );
+      register(
+        subscribeEvent<AuditStatusEvent>("cockpit://audit-status", (status) => {
+          setIsAuditing(status.running);
+        })
+      );
+      register(
+        subscribeEvent<CarrierQualitySnapshot | null>("cockpit://carrier-quality-updated", (quality) => {
+          if (quality && quality.nodeId !== activeNodeIdRef.current) return;
+          setCarrierQuality(quality);
+        })
+      );
+      register(
+        subscribeEvent<LocalWifiReport>("cockpit://wifi-diag-updated", (report) => {
+          setWifiReport(report);
+        })
+      );
+      register(
+        subscribeEvent<WifiDiagProgress>("cockpit://wifi-diag-progress", (progress) => {
+          setWifiProgress(progress);
+        })
+      );
+    }
 
     return () => {
       cancelled = true;
@@ -450,7 +242,7 @@ export function useTelemetry() {
         toastTimerRef.current = null;
       }
     };
-  }, [hydrate, showToast]);
+  }, [hydrate, lightweight, showToast]);
 
   const selectNode = useCallback(
     async (id: string) => {
@@ -520,7 +312,9 @@ export function useTelemetry() {
     setIsProbingCarriers(true);
     try {
       const result = await api.probeCarrierQuality();
-      if (result) setCarrierQuality(result);
+      if (result && result.nodeId === activeNodeIdRef.current) {
+        setCarrierQuality(result);
+      }
       showToast(result?.error ? "三网探测遇到异常，请查看提示" : "三网回程延迟与丢包采样已更新");
     } catch {
       showToast("三网探测调用失败");
@@ -613,35 +407,32 @@ export function useTelemetry() {
   );
 
   const saveSettings = useCallback(
-    async (patch: Partial<AppSettings>) => {
-      if (!settings) return;
-      const merged = { ...settings, ...patch };
+    async (patch: AppSettingsPatch) => {
+      // Functional merge + patch IPC: quick successive toggles never resend stale fields.
+      setSettings((prev) => (prev ? { ...prev, ...patch } : prev));
       if (!isTauriRuntime()) {
-        setSettings(merged);
         showToast("偏好设置已更新");
         return;
       }
       try {
-        const saved = await api.updateSettings(merged);
+        const saved = await api.updateSettings(patch);
         setSettings(saved);
         showToast("偏好设置已更新");
       } catch {
         showToast("保存偏好设置失败");
       }
     },
-    [settings, showToast]
+    [showToast]
   );
 
-  const isDemo = Boolean(settings?.demoMode || nodes.length === 0);
   const theme: ThemeId = settings ? normalizeTheme(settings.theme) : readCachedTheme();
 
   useEffect(() => {
     applyTheme(theme);
   }, [theme]);
 
-  const activeNode: NodeConfig = isDemo
-    ? DEMO_NODE
-    : nodes.find((n) => n.id === activeNodeId) ?? nodes[0] ?? DEMO_NODE;
+  const activeCarrierQuality =
+    carrierQuality && carrierQuality.nodeId === activeNode.id ? carrierQuality : null;
 
   return {
     nodes,
@@ -654,7 +445,7 @@ export function useTelemetry() {
     aiProbes,
     leakResult,
     auditReport,
-    carrierQuality,
+    carrierQuality: activeCarrierQuality,
     wifiReport,
     prevWifiReport,
     wifiProgress,

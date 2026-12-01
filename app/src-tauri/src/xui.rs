@@ -476,6 +476,10 @@ pub async fn fetch_xui_telemetry(
         }
     };
 
+    // A transient `inbounds/list` failure must not blank the Users tab / quota / HUD.
+    if inbounds_res.is_err() {
+        return (status, last_known_clients(&node.id));
+    }
     let clients = parse_clients(node, online_res, inbounds_res);
     if !clients.is_empty() {
         if let Ok(mut m) = CLIENTS_CACHE

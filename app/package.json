@@ -1,7 +1,7 @@
 {
   "name": "native-isp-cockpit",
   "private": true,
-  "version": "0.3.3",
+  "version": "0.3.4",
   "type": "module",
   "description": "Local flagship telemetry cockpit & menu bar HUD for native-isp-vps",
   "scripts": {

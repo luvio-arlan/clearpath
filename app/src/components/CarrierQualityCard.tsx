@@ -3,6 +3,7 @@ import { Activity, RefreshCw } from "lucide-react";
 import type { CarrierLineMetrics, CarrierQualitySnapshot, CarrierSample } from "../types/telemetry";
 
 interface CarrierQualityCardProps {
+  activeNodeId?: string;
   quality: CarrierQualitySnapshot | null;
   isProbing: boolean;
   onProbe: () => void;
@@ -57,9 +58,13 @@ function buildPaddedSlots(samples: CarrierSample[]): Array<CarrierSample | null>
 }
 
 export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
-  ({ quality, isProbing, onProbe, compact = false }) => {
+  ({ activeNodeId, quality, isProbing, onProbe, compact = false }) => {
+    const matchedQuality =
+      quality && (!activeNodeId || quality.nodeId === activeNodeId) ? quality : null;
     const carriers =
-      quality && quality.carriers.length > 0 ? quality.carriers : FALLBACK_CARRIERS;
+      matchedQuality && matchedQuality.carriers.length > 0
+        ? matchedQuality.carriers
+        : FALLBACK_CARRIERS;
 
     return (
       <div className={`glass-card glass-card-hover rounded-2xl ${compact ? "px-4 py-3.5" : "p-5"}`}>
@@ -69,9 +74,9 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
               <Activity className="h-3.5 w-3.5 text-emerald-400" />
               三网回程质量
             </div>
-            {quality?.updatedAt ? (
+            {matchedQuality?.updatedAt ? (
               <span className="font-mono-num text-[10.5px] text-zinc-500">
-                更新于 {formatClock(quality.updatedAt)}
+                更新于 {formatClock(matchedQuality.updatedAt)}
               </span>
             ) : null}
           </div>
@@ -172,9 +177,9 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
           })}
         </div>
 
-        {quality?.error ? (
+        {matchedQuality?.error ? (
           <div className="mt-3 rounded-xl border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-[11.5px] text-amber-300">
-            最近一次三网探测提示：{quality.error}
+            最近一次三网探测提示：{matchedQuality.error}
           </div>
         ) : null}
       </div>

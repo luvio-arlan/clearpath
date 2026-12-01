@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Bot, Check, Copy, FileJson, KeyRound, Server, Sparkles, X } from "lucide-react";
 import type { HandoffPayload } from "../types/telemetry";
 import { buildAiDeployPrompt } from "../lib/diagnostic";
@@ -40,10 +40,36 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
   // JSON import
   const [rawJson, setRawJson] = useState("");
 
-  useEffect(() => {
-    if (!open) return;
+  const resetForm = useCallback(() => {
     setError(null);
-  }, [open]);
+    setCopiedPrompt(false);
+    setHost("");
+    setCity("");
+    setFlag("");
+    setIspTag("Dual ISP");
+    setPanelUrl("");
+    setApiToken("");
+    setPanelUsername("");
+    setPanelPassword("");
+    setSubUrl("");
+    setMonthlyTotalGb("2000");
+    setResetDay("25");
+    setSshKeyPath("~/.ssh/id_ed25519_native_isp");
+    setRawJson("");
+  }, []);
+
+  const handleClose = useCallback(() => {
+    resetForm();
+    onClose();
+  }, [onClose, resetForm]);
+
+  useEffect(() => {
+    if (!open) {
+      resetForm();
+    } else {
+      setError(null);
+    }
+  }, [open, resetForm]);
 
   const deployPrompt = buildAiDeployPrompt();
 
@@ -80,6 +106,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
         sshKeyPath: sshKeyPath.trim() || undefined,
         source: "manual",
       });
+      resetForm();
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -98,6 +125,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
       }
       setSubmitting(true);
       await onSubmit({ ...parsed, source: parsed.source ?? "ai-handoff" });
+      resetForm();
       onClose();
     } catch (err) {
       setError(`JSON 解析或保存失败：${err instanceof Error ? err.message : String(err)}`);
@@ -107,11 +135,11 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
   };
 
   return (
-    <AnimatedModal open={open} onClose={onClose} panelClassName="max-w-xl">
+    <AnimatedModal open={open} onClose={handleClose} panelClassName="max-w-xl">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-[16px] font-semibold text-zinc-100">接入 VPS 节点</h2>
           <button
-            onClick={onClose}
+            onClick={handleClose}
             aria-label="关闭"
             className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-white/8 hover:text-zinc-100"
           >
@@ -314,7 +342,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
             <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
-                onClick={onClose}
+                onClick={handleClose}
                 className="rounded-lg border border-white/10 px-4 py-2 text-[12px] text-zinc-300 hover:bg-white/6"
               >
                 取消
@@ -346,7 +374,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
             )}
             <div className="flex justify-end gap-2">
               <button
-                onClick={onClose}
+                onClick={handleClose}
                 className="rounded-lg border border-white/10 px-4 py-2 text-[12px] text-zinc-300 hover:bg-white/6"
               >
                 取消

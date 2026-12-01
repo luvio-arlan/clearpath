@@ -334,6 +334,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
 
       {/* Row 3: Komari-style 3-Carrier Return Quality */}
       <CarrierQualityCard
+        activeNodeId={node.id}
         quality={carrierQuality}
         isProbing={isProbingCarriers}
         onProbe={onProbeCarriers}

@@ -90,19 +90,19 @@ pub fn run() {
             commands::update_settings,
             commands::check_github_release_cmd,
             commands::open_main_window,
+            commands::open_main_tab,
             commands::collapse_to_tray,
-            commands::hide_popover
+            commands::hide_popover,
+            commands::quit_app
         ])
         .build(tauri::generate_context!())
         .expect("error while building Native ISP Cockpit")
-        .run(move |app_handle, event| match event {
+        .run(move |_app_handle, event| match event {
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Reopen { .. } => {
-                tray::show_main_window_internal(app_handle, &event_state);
+                tray::show_main_window_internal(_app_handle, &event_state);
             }
             tauri::RunEvent::Exit => persist_on_exit(&event_state),
-            _ => {
-                let _ = app_handle;
-            }
+            _ => {}
         });
 }

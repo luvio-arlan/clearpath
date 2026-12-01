@@ -3,10 +3,12 @@ use crate::models::{
 };
 use crate::validate;
 use chrono::Utc;
+use serde::de::DeserializeOwned;
 use std::collections::{HashMap, VecDeque};
 use std::fs;
-use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use uuid::Uuid;
 
 // NOTE: Do NOT use macOS Keychain (`keyring`) for ad-hoc / unsigned desktop builds.
@@ -14,6 +16,53 @@ use uuid::Uuid;
 // causing repeated password prompts on every poll tick. Keep secrets in an in-memory
 // cache backed by a 0600 local file (`~/.config/native-isp-vps/secrets.json`).
 static SECRETS_CACHE: OnceLock<Mutex<HashMap<String, NodeSecrets>>> = OnceLock::new();
+/// Serializes secrets writers (clone + persist) without blocking `load_secrets` readers on fsync.
+static SECRETS_WRITE_LOCK: Mutex<()> = Mutex::new(());
+/// Held across `nodes.json` load -> modify -> save so concurrent imports never lose an update.
+static NODES_LOCK: Mutex<()> = Mutex::new(());
+/// One writer at a time per target file (temp names are unique as well).
+static FILE_LOCKS: OnceLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = OnceLock::new();
+static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+fn lock_ignoring_poison<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn file_lock(path: &Path) -> Arc<Mutex<()>> {
+    let locks = FILE_LOCKS.get_or_init(|| Mutex::new(HashMap::new()));
+    Arc::clone(lock_ignoring_poison(locks).entry(path.to_path_buf()).or_default())
+}
+
+/// `nodes.json` -> `nodes.corrupt-<ts>.json` next to the original.
+fn corrupt_backup_path(path: &Path) -> PathBuf {
+    let stem = path.file_stem().map_or_else(|| "data".into(), |s| s.to_string_lossy().to_string());
+    let ts = Utc::now().format("%Y%m%dT%H%M%S%.3f");
+    path.with_file_name(format!("{stem}.corrupt-{ts}.json"))
+}
+
+/// Strict loader for write paths: a missing file is `Ok(None)`; an unreadable file is an error;
+/// an unparsable file is moved aside to `<name>.corrupt-<ts>.json` and reported as an error, so a
+/// read-modify-write never silently replaces user data with an empty collection.
+fn load_json_for_write<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, String> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().to_string());
+    let raw = fs::read_to_string(path).map_err(|e| format!("读取 {name} 失败，已中止写入以免覆盖: {e}"))?;
+    match serde_json::from_str::<T>(&raw) {
+        Ok(value) => Ok(Some(value)),
+        Err(parse_err) => {
+            let backup = corrupt_backup_path(path);
+            fs::rename(path, &backup)
+                .or_else(|_| fs::copy(path, &backup).map(|_| ()))
+                .map_err(|e| format!("{name} 已损坏且备份失败，已中止写入: {e}"))?;
+            Err(format!(
+                "{name} 已损坏（{parse_err}），原文件已备份为 {}；本次未写入，请检查后重试",
+                backup.display()
+            ))
+        }
+    }
+}
 
 pub fn config_dir() -> PathBuf {
     let base = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
@@ -131,8 +180,24 @@ pub fn load_nodes() -> Vec<NodeConfig> {
     }
 }
 
-fn write_atomic_file(path: &std::path::Path, content: &[u8], restricted_0600: bool) -> Result<(), String> {
-    let tmp_path = path.with_extension("tmp");
+fn write_atomic_file(path: &Path, content: &[u8], restricted_0600: bool) -> Result<(), String> {
+    let lock = file_lock(path);
+    let _guard = lock_ignoring_poison(&lock);
+    let stem = path.file_stem().map_or_else(|| "data".into(), |s| s.to_string_lossy().to_string());
+    let tmp_path = path.with_file_name(format!(
+        ".{stem}.{}.{}.tmp",
+        std::process::id(),
+        TMP_COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    let result = write_tmp(&tmp_path, content, restricted_0600)
+        .and_then(|()| fs::rename(&tmp_path, path).map_err(|e| format!("atomic rename failed: {e}")));
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp_path);
+    }
+    result
+}
+
+fn write_tmp(tmp_path: &Path, content: &[u8], restricted_0600: bool) -> Result<(), String> {
     #[cfg(unix)]
     {
         use std::io::Write;
@@ -140,23 +205,22 @@ fn write_atomic_file(path: &std::path::Path, content: &[u8], restricted_0600: bo
         let mode = if restricted_0600 { 0o600 } else { 0o644 };
         let mut file = fs::OpenOptions::new()
             .write(true)
-            .create(true)
-            .truncate(true)
+            .create_new(true)
             .mode(mode)
-            .open(&tmp_path)
+            .open(tmp_path)
             .map_err(|e| format!("open temp file failed: {e}"))?;
         file.write_all(content)
             .map_err(|e| format!("write temp file failed: {e}"))?;
         file.sync_all()
             .map_err(|e| format!("sync temp file failed: {e}"))?;
-        let _ = fs::set_permissions(&tmp_path, fs::Permissions::from_mode(mode));
+        let _ = fs::set_permissions(tmp_path, fs::Permissions::from_mode(mode));
     }
     #[cfg(not(unix))]
     {
         let _ = restricted_0600;
-        fs::write(&tmp_path, content).map_err(|e| format!("write temp file failed: {e}"))?;
+        fs::write(tmp_path, content).map_err(|e| format!("write temp file failed: {e}"))?;
     }
-    fs::rename(&tmp_path, path).map_err(|e| format!("atomic rename failed: {e}"))
+    Ok(())
 }
 
 pub fn save_nodes(nodes: &[NodeConfig]) -> Result<(), String> {
@@ -206,31 +270,40 @@ fn secrets_cache() -> &'static Mutex<HashMap<String, NodeSecrets>> {
     SECRETS_CACHE.get_or_init(|| Mutex::new(load_secrets_map_from_disk()))
 }
 
+/// Applies `mutate` to the cache and persists a clone outside the cache lock (readers on the
+/// poll path never wait for fsync). Refuses to write over a corrupt `secrets.json`.
+fn update_secrets(mutate: impl FnOnce(&mut HashMap<String, NodeSecrets>) -> bool) -> Result<(), String> {
+    let _writer = lock_ignoring_poison(&SECRETS_WRITE_LOCK);
+    load_json_for_write::<HashMap<String, NodeSecrets>>(&secrets_file())?;
+    let snapshot = {
+        let mut cache = lock_ignoring_poison(secrets_cache());
+        if !mutate(&mut cache) {
+            return Ok(());
+        }
+        cache.clone()
+    };
+    write_secrets_map_to_disk(&snapshot)
+}
+
 pub fn save_secrets(node_id: &str, secrets: &NodeSecrets) -> Result<(), String> {
     if secrets.api_token.is_none() && secrets.panel_password.is_none() {
         return Ok(());
     }
-    let mut cache = secrets_cache()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    cache.insert(node_id.to_string(), secrets.clone());
-    write_secrets_map_to_disk(&cache)
+    update_secrets(|cache| {
+        cache.insert(node_id.to_string(), secrets.clone());
+        true
+    })
 }
 
 pub fn load_secrets(node_id: &str) -> NodeSecrets {
-    let cache = secrets_cache()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    cache.get(node_id).cloned().unwrap_or_default()
+    lock_ignoring_poison(secrets_cache())
+        .get(node_id)
+        .cloned()
+        .unwrap_or_default()
 }
 
 pub fn delete_secrets(node_id: &str) {
-    let mut cache = secrets_cache()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if cache.remove(node_id).is_some() {
-        let _ = write_secrets_map_to_disk(&cache);
-    }
+    let _ = update_secrets(|cache| cache.remove(node_id).is_some());
 }
 
 /// Non-empty, trimmed optional string.
@@ -313,8 +386,10 @@ fn merge_handoff(payload: &HandoffPayload, existing: Option<&NodeConfig>) -> Res
     })
 }
 
-pub fn upsert_from_handoff(payload: HandoffPayload) -> Result<NodeConfig, String> {
-    let mut nodes = load_nodes();
+/// Returns the stored node together with the full, freshly saved node list.
+pub fn upsert_from_handoff(payload: HandoffPayload) -> Result<(NodeConfig, Vec<NodeConfig>), String> {
+    let _nodes_guard = lock_ignoring_poison(&NODES_LOCK);
+    let mut nodes: Vec<NodeConfig> = load_json_for_write(&nodes_file())?.unwrap_or_default();
     let host = validate::host(&payload.host)?;
     let existing = nodes.iter().find(|n| n.host == host);
     let node = merge_handoff(&payload, existing)?;
@@ -339,11 +414,12 @@ pub fn upsert_from_handoff(payload: HandoffPayload) -> Result<NodeConfig, String
         nodes.push(node.clone());
     }
     save_nodes(&nodes)?;
-    Ok(node)
+    Ok((node, nodes))
 }
 
 pub fn remove_node(node_id: &str) -> Result<Vec<NodeConfig>, String> {
-    let mut nodes = load_nodes();
+    let _nodes_guard = lock_ignoring_poison(&NODES_LOCK);
+    let mut nodes: Vec<NodeConfig> = load_json_for_write(&nodes_file())?.unwrap_or_default();
     nodes.retain(|n| n.id != node_id);
     save_nodes(&nodes)?;
     delete_secrets(node_id);
@@ -376,6 +452,73 @@ mod tests {
             reset_day: None,
             source: None,
         }
+    }
+
+    fn scratch_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "native-isp-storage-{tag}-{}-{}",
+            std::process::id(),
+            TMP_COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn corrupt_json_is_backed_up_and_never_overwritten() {
+        let dir = scratch_dir("corrupt");
+        let path = dir.join("nodes.json");
+        let garbage = "[{\"id\": \"a\", \"host\": ";
+        fs::write(&path, garbage).unwrap();
+
+        let err = load_json_for_write::<Vec<NodeConfig>>(&path).unwrap_err();
+        assert!(err.contains("nodes.json"));
+        assert!(!path.exists(), "corrupt original must be moved aside, not reused");
+        let backups: Vec<PathBuf> = fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.to_string_lossy().contains("nodes.corrupt-"))
+            .collect();
+        assert_eq!(backups.len(), 1);
+        assert_eq!(fs::read_to_string(&backups[0]).unwrap(), garbage);
+
+        // After the backup, a write path starts clean and the backup stays untouched.
+        assert!(load_json_for_write::<Vec<NodeConfig>>(&path).unwrap().is_none());
+        write_atomic_file(&path, b"[]", true).unwrap();
+        assert_eq!(fs::read_to_string(&backups[0]).unwrap(), garbage);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn partial_node_records_still_load() {
+        let dir = scratch_dir("partial");
+        let path = dir.join("nodes.json");
+        fs::write(&path, r#"[{"id":"n1","host":"1.2.3.4"},{"id":"n2","host":"5.6.7.8","name":"x"}]"#).unwrap();
+        let nodes: Vec<NodeConfig> = load_json_for_write(&path).unwrap().unwrap();
+        assert_eq!(nodes.len(), 2);
+        assert_eq!(nodes[0].ssh_port, 22);
+        assert_eq!(nodes[1].name, "x");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn concurrent_atomic_writes_never_collide() {
+        let dir = scratch_dir("atomic");
+        let path = dir.join("settings.json");
+        let handles: Vec<_> = (0..8)
+            .map(|i| {
+                let p = path.clone();
+                std::thread::spawn(move || write_atomic_file(&p, format!("{{\"v\":{i}}}").as_bytes(), false))
+            })
+            .collect();
+        for h in handles {
+            h.join().unwrap().unwrap();
+        }
+        let parsed: serde_json::Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(parsed.get("v").is_some());
+        let leftovers = fs::read_dir(&dir).unwrap().count();
+        assert_eq!(leftovers, 1, "no temp files may be left behind");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

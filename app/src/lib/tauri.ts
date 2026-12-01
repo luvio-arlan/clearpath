@@ -3,6 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AiProbeResult,
   AppSettings,
+  AppSettingsPatch,
   AuditReport,
   CachedDiagnostics,
   CarrierQualitySnapshot,
@@ -42,12 +43,14 @@ export const api = {
   runWifiSafeFix: (action: WifiFixAction): Promise<WifiQuickFixResult> =>
     invoke("run_wifi_safe_fix_cmd", { action }),
   getSettings: (): Promise<AppSettings> => invoke("get_settings"),
-  updateSettings: (newSettings: AppSettings): Promise<AppSettings> =>
-    invoke("update_settings", { newSettings }),
+  updateSettings: (patch: AppSettingsPatch): Promise<AppSettings> =>
+    invoke("update_settings", { patch }),
   checkGitHubRelease: (): Promise<GitHubReleaseInfo> => invoke("check_github_release_cmd"),
   openMainWindow: (): Promise<void> => invoke("open_main_window"),
+  openMainTab: (tab: string): Promise<void> => invoke("open_main_tab", { tab }),
   collapseToTray: (): Promise<void> => invoke("collapse_to_tray"),
   hidePopover: (): Promise<void> => invoke("hide_popover"),
+  quitApp: (): Promise<void> => invoke("quit_app"),
 };
 
 export async function subscribeEvent<T>(

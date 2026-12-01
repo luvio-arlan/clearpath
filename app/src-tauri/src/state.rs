@@ -102,6 +102,14 @@ impl CockpitState {
                 &snap,
             );
         }
+        // Carrier updates are only pushed to visible windows; resync a re-shown window so it
+        // never keeps the previous probe's timestamps (or the previous node's carriers).
+        let carrier = self.latest_carrier_quality.read().await.clone();
+        let _ = app.emit_to(
+            EventTarget::webview_window(label),
+            "cockpit://carrier-quality-updated",
+            &carrier,
+        );
     }
 }
 

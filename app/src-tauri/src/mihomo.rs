@@ -144,7 +144,7 @@ fn update_live_traffic_line(line: &str) {
 }
 
 #[cfg(unix)]
-async fn stream_unix_traffic(sock_path: &PathBuf) -> Result<(), String> {
+async fn stream_unix_traffic(sock_path: &PathBuf, connected: &mut bool) -> Result<(), String> {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     use tokio::net::UnixStream;
 
@@ -184,12 +184,13 @@ async fn stream_unix_traffic(sock_path: &PathBuf) -> Result<(), String> {
             return Err("unix traffic closed".to_string());
         }
         if line.contains('{') {
+            *connected = true;
             update_live_traffic_line(&line);
         }
     }
 }
 
-async fn stream_http_traffic() -> Result<(), String> {
+async fn stream_http_traffic(connected: &mut bool) -> Result<(), String> {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
     let mut stream =
@@ -231,26 +232,41 @@ async fn stream_http_traffic() -> Result<(), String> {
             return Err("http traffic closed".to_string());
         }
         if line.contains('{') {
+            *connected = true;
             update_live_traffic_line(&line);
         }
     }
 }
 
+const RECONNECT_MIN: Duration = Duration::from_secs(2);
+const RECONNECT_MAX: Duration = Duration::from_secs(30);
+
 pub fn ensure_traffic_stream() {
     TRAFFIC_STREAM_STARTED.get_or_init(|| {
         let _ = live_traffic_tx();
         tokio::spawn(async move {
+            let mut backoff = RECONNECT_MIN;
             loop {
+                let mut connected = false;
                 #[cfg(unix)]
-                {
-                    if let Some(sock) = find_mihomo_socket().await {
-                        let _ = stream_unix_traffic(&sock).await;
-                        tokio::time::sleep(Duration::from_secs(1)).await;
-                        continue;
+                let via_socket = match find_mihomo_socket().await {
+                    Some(sock) => {
+                        let _ = stream_unix_traffic(&sock, &mut connected).await;
+                        true
                     }
+                    None => false,
+                };
+                #[cfg(not(unix))]
+                let via_socket = false;
+                if !via_socket {
+                    let _ = stream_http_traffic(&mut connected).await;
                 }
-                let _ = stream_http_traffic().await;
-                tokio::time::sleep(Duration::from_secs(2)).await;
+                // Exponential backoff (2s → 4s → 8s → 16s → 30s), reset once a stream was established.
+                if connected {
+                    backoff = RECONNECT_MIN;
+                }
+                tokio::time::sleep(backoff).await;
+                backoff = (backoff * 2).min(RECONNECT_MAX);
             }
         });
     });
@@ -271,18 +287,29 @@ fn mihomo_http_client() -> Result<&'static Client, String> {
         .ok_or_else(|| "mihomo http client unavailable".to_string())
 }
 
+/// Current user id without spawning `id -u` (which would block a Tokio worker).
+#[cfg(target_os = "macos")]
+async fn current_uid() -> Option<u32> {
+    // SAFETY: `getuid` takes no arguments, never fails and has no side effects.
+    Some(unsafe { libc::getuid() })
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+async fn current_uid() -> Option<u32> {
+    use std::os::unix::fs::MetadataExt;
+    let home = dirs::home_dir()?;
+    tokio::fs::metadata(home).await.ok().map(|m| m.uid())
+}
+
 #[cfg(unix)]
 async fn find_mihomo_socket() -> Option<PathBuf> {
-    let uid = CURRENT_UID.get_or_init(|| {
-        std::process::Command::new("id")
-            .arg("-u")
-            .output()
-            .ok()
-            .and_then(|o| String::from_utf8(o.stdout).ok())
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "501".to_string())
-    });
+    let uid = match CURRENT_UID.get() {
+        Some(uid) => uid,
+        None => {
+            let uid = current_uid().await.unwrap_or(501).to_string();
+            CURRENT_UID.get_or_init(|| uid)
+        }
+    };
 
     let candidates = [
         PathBuf::from(format!(
@@ -430,7 +457,9 @@ async fn refresh_slow_shield_cache() -> Option<CachedSlowShield> {
     Some(entry)
 }
 
-pub async fn probe_local_shield(force_slow: bool) -> LocalShieldStatus {
+/// `with_connections = false` (no window visible) skips the potentially large `/connections`
+/// payload; the tray speed comes from the `/traffic` stream and the counters are not shown.
+pub async fn probe_local_shield(force_slow: bool, with_connections: bool) -> LocalShieldStatus {
     let mut shield = LocalShieldStatus {
         mihomo_source: "offline".to_string(),
         mode: "unknown".to_string(),
@@ -448,21 +477,25 @@ pub async fn probe_local_shield(force_slow: bool) -> LocalShieldStatus {
         None
     };
 
-    let (slow_opt, conns_res) = if let Some(cached) = cached_slow {
-        let conns = mihomo_get_typed::<MihomoConnectionsResp>("/connections").await;
-        if conns.is_ok() {
-            (Some(cached), conns)
+    let conns_fut = async {
+        if with_connections {
+            Some(mihomo_get_typed::<MihomoConnectionsResp>("/connections").await)
         } else {
-            if let Ok(mut g) = SLOW_SHIELD_CACHE.get_or_init(|| Mutex::new(None)).lock() {
-                *g = None;
+            None
+        }
+    };
+    let (slow_opt, conns_res) = if let Some(cached) = cached_slow {
+        match conns_fut.await {
+            Some(Err(e)) => {
+                if let Ok(mut g) = SLOW_SHIELD_CACHE.get_or_init(|| Mutex::new(None)).lock() {
+                    *g = None;
+                }
+                (None, Some(Err(e)))
             }
-            (None, conns)
+            conns => (Some(cached), conns),
         }
     } else {
-        tokio::join!(
-            refresh_slow_shield_cache(),
-            mihomo_get_typed::<MihomoConnectionsResp>("/connections")
-        )
+        tokio::join!(refresh_slow_shield_cache(), conns_fut)
     };
 
     if let Some(slow) = slow_opt {
@@ -488,7 +521,7 @@ pub async fn probe_local_shield(force_slow: bool) -> LocalShieldStatus {
             shield.local_down_total = s.down_total;
         }
 
-        if let Ok((conns, _)) = conns_res {
+        if let Some(Ok((conns, _))) = conns_res {
             if shield.local_up_total == 0 {
                 shield.local_up_total = conns.upload_total;
             }

@@ -47,7 +47,7 @@ function resetDateFor(year: number, month: number, resetDay: number): Date {
 }
 
 /** Current monthly billing cycle `[start, end)` in local time, matching 3x-ui `reset` semantics. */
-export function billingCycle(resetDay: number, now: Date = new Date()): { start: Date; end: Date } {
+function billingCycle(resetDay: number, now: Date = new Date()): { start: Date; end: Date } {
   const y = now.getFullYear();
   const m = now.getMonth();
   const thisMonth = resetDateFor(y, m, resetDay);

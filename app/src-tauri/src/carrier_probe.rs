@@ -32,10 +32,10 @@ pub const DEFAULT_CARRIERS: [CarrierTarget; 3] = [
     },
 ];
 
-/// Zero-dependency POSIX shell script executed over multiplexed SSH.
+/// Shared POSIX helper of the zero-dependency carrier probe executed over multiplexed SSH.
 /// Sends 3 lightweight 64-byte ICMP probes per carrier in parallel (~576 bytes total, ~1s wall time),
 /// leaving zero resident processes or open ports on the VPS.
-const CARRIER_PROBE_SCRIPT: &str = r#"
+const CARRIER_PROBE_FN: &str = r#"
 probe_one() {
   k="$1"; ip="$2"
   out=$(ping -4 -n -c 3 -i 0.35 -W 2 "$ip" 2>/dev/null)
@@ -45,11 +45,17 @@ probe_one() {
   [ -z "$avg" ] && avg="NA"
   printf 'CARRIER=%s|LOSS=%s|RTT=%s\n' "$k" "$loss" "$avg"
 }
-probe_one ct 202.96.209.133 &
-probe_one cu 119.6.6.6 &
-probe_one cm 211.136.112.50 &
-wait
 "#;
+
+/// Builds the probe script from `DEFAULT_CARRIERS` so target IPs live in exactly one place.
+fn carrier_probe_script(targets: &[CarrierTarget]) -> String {
+    let mut script = String::from(CARRIER_PROBE_FN);
+    for t in targets {
+        script.push_str(&format!("probe_one {} {} &\n", t.key, t.host));
+    }
+    script.push_str("wait\n");
+    script
+}
 
 #[derive(Debug, Default)]
 pub struct CarrierHistoryStore {
@@ -208,7 +214,7 @@ pub async fn probe_node_carriers(
         node,
         SshMode::Multiplexed { persist_secs: 180 },
         &[],
-        CARRIER_PROBE_SCRIPT,
+        &carrier_probe_script(&DEFAULT_CARRIERS),
     )?;
     let output = tokio::time::timeout(std::time::Duration::from_secs(10), cmd.output())
         .await
@@ -263,7 +269,7 @@ pub fn build_demo_carrier_quality(tick: u64) -> CarrierQualitySnapshot {
         .collect();
 
     CarrierQualitySnapshot {
-        node_id: "demo-la".to_string(),
+        node_id: crate::demo::DEMO_NODE_ID.to_string(),
         updated_at: now_ms,
         carriers,
         error: None,
@@ -273,6 +279,17 @@ pub fn build_demo_carrier_quality(tick: u64) -> CarrierQualitySnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn probe_script_is_generated_from_default_carriers() {
+        let script = carrier_probe_script(&DEFAULT_CARRIERS);
+        assert!(script.contains("probe_one() {"));
+        for c in DEFAULT_CARRIERS {
+            assert!(script.contains(&format!("probe_one {} {} &\n", c.key, c.host)));
+        }
+        assert_eq!(script.matches(" &\n").count(), DEFAULT_CARRIERS.len());
+        assert!(script.trim_end().ends_with("wait"));
+    }
 
     #[test]
     fn parses_mixed_carrier_probe_lines() {

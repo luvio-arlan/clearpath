@@ -2,7 +2,7 @@ import type { ClientQuota, NodeConfig } from "../types/telemetry";
 
 const GIB = 1024 ** 3;
 
-export interface QuotaSummary {
+interface QuotaSummary {
   usedBytes: number;
   totalBytes: number;
   /** Label for the quota owner: the single shared client's email, or null for multi-member nodes. */
@@ -11,8 +11,9 @@ export interface QuotaSummary {
 
 /**
  * Single source of truth for the node-level monthly quota shown in Overview, HUD and Users:
- * a single shared 3x-ui client with its own `total` wins; otherwise sum members' explicit
- * totals, falling back to the node's configured monthly allowance.
+ * `usedBytes` always sums all clients; for a single shared 3x-ui client with an explicit
+ * `totalBytes > 0`, that client's quota wins; for multi-client nodes (or when the client has
+ * no explicit limit), the node's configured `monthlyTotalGb` allowance is used.
  */
 export function summarizeQuota(node: NodeConfig, clients: ClientQuota[]): QuotaSummary {
   const usedBytes = clients.reduce((acc, c) => acc + c.upBytes + c.downBytes, 0);

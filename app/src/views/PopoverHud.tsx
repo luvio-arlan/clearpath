@@ -13,6 +13,7 @@ import {
 import { useTelemetry } from "../hooks/useTelemetry";
 import { SparklineChart } from "../components/SparklineChart";
 import { StatusBadge } from "../components/StatusBadge";
+import { TrayContextMenu } from "./TrayContextMenu";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import { copyText } from "../lib/clipboard";
 import { summarizeQuota } from "../lib/quota";
@@ -24,18 +25,38 @@ import {
 } from "../lib/format";
 
 type PopoverMotionPhase = "idle" | "open" | "closing";
+type PopoverMode = "hud" | "menu";
 
 interface PopoverVisibilityPayload {
   open: boolean;
   anchorX?: number;
+  mode?: string;
+}
+
+function resolveInitialMode(): PopoverMode {
+  const m = new URLSearchParams(window.location.search).get("mode");
+  return m === "menu" ? "menu" : "hud";
 }
 
 export const PopoverHud: React.FC = () => {
-  const { activeNode, snapshot, isDemo, isProbing, runFullProbe } = useTelemetry();
+  const {
+    nodes,
+    activeNode,
+    isDemo,
+    theme,
+    snapshot,
+    settings,
+    isProbing,
+    selectNode,
+    runFullProbe,
+    saveSettings,
+    refreshNow,
+  } = useTelemetry({ lightweight: true });
   const [channel, setChannel] = useState<"local" | "vps">("local");
   const [copied, setCopied] = useState(false);
   const [motionPhase, setMotionPhase] = useState<PopoverMotionPhase>("idle");
   const [anchorX, setAnchorX] = useState(50);
+  const [mode, setMode] = useState<PopoverMode>(resolveInitialMode);
 
   useEffect(() => {
     let active = true;
@@ -81,6 +102,17 @@ export const PopoverHud: React.FC = () => {
       if (!active) return;
       const open = typeof payload === "boolean" ? payload : payload.open;
       const nextAnchor = typeof payload === "boolean" ? undefined : payload.anchorX;
+      const nextMode =
+        typeof payload === "boolean"
+          ? undefined
+          : payload.mode === "menu"
+            ? "menu"
+            : payload.mode === "hud"
+              ? "hud"
+              : undefined;
+      if (nextMode) {
+        setMode(nextMode);
+      }
       if (open) {
         scheduleEnter(nextAnchor);
       } else {
@@ -157,6 +189,30 @@ export const PopoverHud: React.FC = () => {
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
   };
+
+  if (mode === "menu") {
+    return (
+      <div className="h-screen w-screen bg-transparent px-3.5 pt-2 pb-5">
+        <div
+          data-state={motionPhase}
+          style={{ transformOrigin: `${anchorX.toFixed(1)}% 0%` }}
+          className="popover-shell popover-motion flex h-full w-full flex-col rounded-2xl p-2.5 text-zinc-100"
+        >
+          <TrayContextMenu
+            nodes={nodes}
+            activeNode={activeNode}
+            isDemo={isDemo}
+            theme={theme}
+            snapshot={snapshot}
+            settings={settings}
+            onSelectNode={selectNode}
+            onRefresh={refreshNow}
+            onSaveSettings={saveSettings}
+          />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="h-screen w-screen bg-transparent px-5 pt-2.5 pb-7">

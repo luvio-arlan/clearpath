@@ -18,8 +18,9 @@ echo "KEEPALIVE=$(sysctl -n net.ipv4.tcp_keepalive_time 2>/dev/null)"
 echo "XUI=$(systemctl is-active x-ui 2>/dev/null)"
 echo "UFW=$(ufw status 2>/dev/null | head -n 1)"
 echo "SWAP=$(swapon --show --noheadings 2>/dev/null | wc -l)"
-echo "F2B_CUR=$(fail2ban-client status sshd 2>/dev/null | awk -F: '/Currently banned/ {gsub(/ /,"",$2); print $2}')"
-echo "F2B_TOT=$(fail2ban-client status sshd 2>/dev/null | awk -F: '/Total banned/ {gsub(/ /,"",$2); print $2}')"
+F2B=$(fail2ban-client status sshd 2>/dev/null)
+echo "F2B_CUR=$(printf '%s\n' "$F2B" | awk -F: '/Currently banned/ {gsub(/ /,"",$2); print $2}')"
+echo "F2B_TOT=$(printf '%s\n' "$F2B" | awk -F: '/Total banned/ {gsub(/ /,"",$2); print $2}')"
 DNS_BAD=""; DNS_TOTAL=0
 for ns in $(awk '/^nameserver/ {print $2}' /etc/resolv.conf 2>/dev/null); do
   DNS_TOTAL=$((DNS_TOTAL + 1))

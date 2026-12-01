@@ -43,8 +43,10 @@ async fn quarantine(path: &Path, reason: &str, out: &mut InboxDrain) {
 
 /// Async scanner for `~/.local/share/native-isp-vps/inbox/` using non-blocking `tokio::fs`.
 pub async fn drain_inbox_async() -> InboxDrain {
-    if !INBOX_DIR_READY.swap(true, Ordering::Relaxed) {
-        let _ = tokio::task::spawn_blocking(storage::ensure_dirs).await;
+    if !INBOX_DIR_READY.load(Ordering::Relaxed)
+        && matches!(tokio::task::spawn_blocking(storage::ensure_dirs).await, Ok(Ok(())))
+    {
+        INBOX_DIR_READY.store(true, Ordering::Relaxed);
     }
     let mut out = InboxDrain::default();
     let Ok(mut entries) = tokio::fs::read_dir(storage::inbox_dir()).await else {
@@ -71,8 +73,13 @@ pub async fn drain_inbox_async() -> InboxDrain {
             .ok()
             .and_then(|m| m.elapsed().ok())
             .is_some_and(|age| age >= PARSE_GRACE);
-        let Ok(raw) = tokio::fs::read_to_string(&path).await else {
-            continue;
+        let raw = match tokio::fs::read_to_string(&path).await {
+            Ok(raw) => raw,
+            Err(_) if settled => {
+                quarantine(&path, "文件无法读取", &mut out).await;
+                continue;
+            }
+            Err(_) => continue,
         };
         let payload = match serde_json::from_str::<HandoffPayload>(&raw) {
             Ok(p) => p,
@@ -83,11 +90,12 @@ pub async fn drain_inbox_async() -> InboxDrain {
             Err(_) => continue, // possibly still being written by a non-atomic writer
         };
         match tokio::task::spawn_blocking(move || storage::upsert_from_handoff(payload)).await {
-            Ok(Ok(node)) => {
+            Ok(Ok((node, _))) => {
                 shred_file_async(&path).await;
                 out.imported.push(node);
             }
             Ok(Err(reason)) => quarantine(&path, &reason, &mut out).await,
+            Err(_) if settled => quarantine(&path, "导入任务异常中止", &mut out).await,
             Err(_) => {}
         }
     }

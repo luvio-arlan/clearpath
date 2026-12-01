@@ -11,7 +11,15 @@ if [[ "${1:-}" == "--quick" ]]; then
 fi
 
 GW="$(/sbin/route -n get default 2>/dev/null | awk '/gateway:/{print $2; exit}')"
-GW="${GW:-192.168.0.1}"
+WIFI_SERVICE="$(networksetup -listallhardwareports 2>/dev/null | awk -F': ' '
+  /^Hardware Port:/ {
+    port = $2
+    if (tolower(port) ~ /wi-fi|airport/) {
+      print port
+      exit
+    }
+  }
+')"
 
 echo "=================================================="
 echo "  Native ISP · macOS Serial Wi-Fi Doctor ($(date '+%Y-%m-%d %H:%M:%S'))"
@@ -30,8 +38,12 @@ echo "[2/4] 路由、代理 TUN 与服务顺序（只读校验）"
 ifconfig | grep -E "^(en0|utun)|inet |mtu |status:" | head -n 40
 echo "--- Service Order ---"
 networksetup -listnetworkserviceorder
-echo "--- Wi-Fi DNS ---"
-networksetup -getdnsservers Wi-Fi
+echo "--- Wi-Fi DNS (${WIFI_SERVICE:-未检测到}) ---"
+if [[ -n "$WIFI_SERVICE" ]]; then
+  networksetup -getdnsservers "$WIFI_SERVICE"
+else
+  echo "未检测到 Wi-Fi 网络服务，跳过 DNS 查询"
+fi
 if [[ "$QUICK" -eq 0 ]]; then
   echo "--- IPv4 Default & TUN Routes ---"
   netstat -rn -f inet | head -n 30
@@ -41,13 +53,20 @@ fi
 
 echo ""
 echo "[3/4] 串行 30 包 Ping + DNS 解析测速"
-for target in "$GW" 223.5.5.5 1.1.1.1 8.8.8.8; do
+TARGETS=(223.5.5.5 1.1.1.1 8.8.8.8)
+if [[ -n "$GW" ]]; then
+  TARGETS=("$GW" "${TARGETS[@]}")
+else
+  echo "--- 未检测到默认网关，跳过路由器网关探测 ---"
+fi
+
+for target in "${TARGETS[@]}"; do
   echo "--- Ping $target (30 pkts, serial) ---"
   ping -c 30 -i 0.2 -W 1000 "$target" | tail -n 3
 done
 
 if [[ "$QUICK" -eq 0 ]]; then
-  for srv in "$GW" 223.5.5.5 1.1.1.1 8.8.8.8; do
+  for srv in "${TARGETS[@]}"; do
     echo "--- dig @$srv (baidu / google) ---"
     dig +tries=1 +time=2 @"$srv" www.baidu.com | grep -E "Query time:|IN[[:space:]]+A|timed out" | head -n 3
     dig +tries=1 +time=2 @"$srv" www.google.com | grep -E "Query time:|IN[[:space:]]+A|timed out" | head -n 3

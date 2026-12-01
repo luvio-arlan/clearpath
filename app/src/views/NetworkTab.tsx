@@ -30,6 +30,8 @@ function formatClock(ts: number): string {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
+const formatMs = (v: number): string => `${Math.round(v)} ms`;
+
 export const NetworkTab: React.FC<NetworkTabProps> = React.memo(({
   node,
   snapshot,
@@ -173,7 +175,7 @@ export const NetworkTab: React.FC<NetworkTabProps> = React.memo(({
             secondaryColor="#f59e0b"
             primaryLabel={windowRange === "24h" ? "均值" : "RTT"}
             secondaryLabel="P95"
-            formatValue={(v) => `${Math.round(v)} ms`}
+            formatValue={formatMs}
             formatTime={windowRange === "24h" ? formatClock : undefined}
           />
         </div>
@@ -181,6 +183,7 @@ export const NetworkTab: React.FC<NetworkTabProps> = React.memo(({
 
       {/* 3-Carrier Return Latency & Loss Matrix */}
       <CarrierQualityCard
+        activeNodeId={node.id}
         quality={carrierQuality}
         isProbing={isProbingCarriers}
         onProbe={onProbeCarriers}

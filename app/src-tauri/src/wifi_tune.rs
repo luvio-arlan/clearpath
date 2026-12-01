@@ -8,9 +8,22 @@ use crate::local_wifi::{check_tun_active, emit_step, run_cmd};
 use crate::models::{WifiDiagProgress, WifiFixStep, WifiQuickFixResult};
 #[cfg(target_os = "macos")]
 use crate::wifi_parse::{parse_macos_airport_output, parse_macos_service_order};
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use std::time::Duration;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use tokio::process::Command;
+
+/// Runs a tuning subprocess with a hard deadline; the child is killed if the deadline passes
+/// (e.g. an unanswered admin prompt), so `wifi_diag_lock` is never held indefinitely.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+async fn run_status(program: &str, args: &[&str], timeout_secs: u64) -> bool {
+    let mut cmd = Command::new(program);
+    cmd.args(args).kill_on_drop(true);
+    matches!(
+        tokio::time::timeout(Duration::from_secs(timeout_secs), cmd.status()).await,
+        Ok(Ok(status)) if status.success()
+    )
+}
 
 #[cfg(target_os = "macos")]
 fn sanitize_service_name(name: &str) -> Option<&str> {
@@ -70,12 +83,7 @@ async fn run_prioritize_wifi_macos(mihomo_tun_hint: bool) -> WifiFixStep {
     for svc in &reordered {
         args.push(svc.as_str());
     }
-    let direct_ok = Command::new("/usr/sbin/networksetup")
-        .args(&args)
-        .status()
-        .await
-        .map(|s| s.success())
-        .unwrap_or(false);
+    let direct_ok = run_status("/usr/sbin/networksetup", &args, 10).await;
 
     let final_ok = if direct_ok {
         true
@@ -90,12 +98,7 @@ async fn run_prioritize_wifi_macos(mihomo_tun_hint: bool) -> WifiFixStep {
                 "do shell script \"{}\" with administrator privileges",
                 shell_cmd.replace('\\', "\\\\").replace('"', "\\\"")
             );
-            Command::new("/usr/bin/osascript")
-                .args(["-e", &apple_script])
-                .status()
-                .await
-                .map(|s| s.success())
-                .unwrap_or(false)
+            run_status("/usr/bin/osascript", &["-e", &apple_script], 60).await
         } else {
             false
         }
@@ -156,17 +159,9 @@ async fn run_reconnect_5ghz_macos(force: bool) -> (WifiFixStep, Option<String>, 
     } else {
         "en0".to_string()
     };
-    let _ = Command::new("/usr/sbin/networksetup")
-        .args(["-setairportpower", &iface, "off"])
-        .status()
-        .await;
+    let _ = run_status("/usr/sbin/networksetup", &["-setairportpower", &iface, "off"], 10).await;
     tokio::time::sleep(Duration::from_secs(2)).await;
-    let on_ok = Command::new("/usr/sbin/networksetup")
-        .args(["-setairportpower", &iface, "on"])
-        .status()
-        .await
-        .map(|s| s.success())
-        .unwrap_or(false);
+    let on_ok = run_status("/usr/sbin/networksetup", &["-setairportpower", &iface, "on"], 10).await;
     if !on_ok {
         return (
             WifiFixStep {
@@ -209,19 +204,9 @@ async fn run_reconnect_5ghz_macos(force: bool) -> (WifiFixStep, Option<String>, 
 
 async fn run_flush_dns_cache() -> WifiFixStep {
     #[cfg(target_os = "macos")]
-    let ok = Command::new("/usr/bin/dscacheutil")
-        .arg("-flushcache")
-        .status()
-        .await
-        .map(|s| s.success())
-        .unwrap_or(false);
+    let ok = run_status("/usr/bin/dscacheutil", &["-flushcache"], 10).await;
     #[cfg(target_os = "windows")]
-    let ok = Command::new("ipconfig")
-        .arg("/flushdns")
-        .status()
-        .await
-        .map(|s| s.success())
-        .unwrap_or(false);
+    let ok = run_status("ipconfig", &["/flushdns"], 10).await;
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let ok = false;
 

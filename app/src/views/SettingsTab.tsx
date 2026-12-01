@@ -10,13 +10,13 @@ import {
   Sliders,
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import type { AppSettings, GitHubReleaseInfo } from "../types/telemetry";
+import type { AppSettings, AppSettingsPatch, GitHubReleaseInfo } from "../types/telemetry";
 import type { UpdateStage } from "../hooks/useUpdater";
 import pkg from "../../package.json";
 
 interface SettingsTabProps {
   settings: AppSettings | null;
-  onSaveSettings: (patch: Partial<AppSettings>) => Promise<void>;
+  onSaveSettings: (patch: AppSettingsPatch) => Promise<void>;
   updateStage: UpdateStage;
   releaseInfo: GitHubReleaseInfo | null;
   hasNativeUpdater: boolean;
@@ -127,6 +127,25 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             />
           </div>
         )}
+
+        <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-white/7 bg-black/30 px-4 py-3">
+          <div className="text-[12.5px] font-medium text-zinc-100">启动时自动检查更新</div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={settings.autoCheckUpdates}
+            onClick={() => onSaveSettings({ autoCheckUpdates: !settings.autoCheckUpdates })}
+            className={`relative h-6 w-11 shrink-0 rounded-full transition ${
+              settings.autoCheckUpdates ? "bg-emerald-500" : "bg-white/15"
+            }`}
+          >
+            <span
+              className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
+                settings.autoCheckUpdates ? "left-[22px]" : "left-0.5"
+              }`}
+            />
+          </button>
+        </div>
       </div>
 
       {/* Menu Bar & Polling */}

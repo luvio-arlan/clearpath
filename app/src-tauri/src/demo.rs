@@ -7,6 +7,9 @@ use crate::state::CockpitState;
 use chrono::Utc;
 use std::collections::VecDeque;
 
+/// Stable node id for the built-in demo snapshot / audit / carrier data.
+pub const DEMO_NODE_ID: &str = "demo-la";
+
 pub async fn build_demo_snapshot(
     state: &CockpitState,
     real_shield: LocalShieldStatus,
@@ -37,7 +40,7 @@ pub async fn build_demo_snapshot(
     };
 
     let now_ms = Utc::now().timestamp_millis();
-    let seed = {
+    let seed = move || {
         let mut init = VecDeque::with_capacity(MAX_FINE_HISTORY);
         for i in (1..=36).rev() {
             let p = (36 - i) as f64 * 0.45;
@@ -58,7 +61,7 @@ pub async fn build_demo_snapshot(
     let (history_vec, _, _) = {
         let mut store = state.history.write().await;
         store.push_fine_only(
-            "demo-la",
+            DEMO_NODE_ID,
             TelemetryPoint {
                 ts: now_ms,
                 rtt_ms: Some(rtt),
@@ -67,7 +70,7 @@ pub async fn build_demo_snapshot(
                 local_down_bps: local_down,
                 local_up_bps: local_up,
             },
-            Some(seed),
+            seed,
         )
     };
 
@@ -128,7 +131,7 @@ pub async fn build_demo_snapshot(
     }];
 
     TelemetrySnapshot {
-        node_id: "demo-la".to_string(),
+        node_id: DEMO_NODE_ID.to_string(),
         timestamp: now_ms,
         health_score: 98,
         health_status: "demo".to_string(),
@@ -168,7 +171,7 @@ pub fn build_demo_history_24h() -> Vec<HistoryBucket> {
 
 pub fn build_demo_audit_report() -> AuditReport {
     AuditReport {
-        node_id: "demo-la".into(),
+        node_id: DEMO_NODE_ID.into(),
         checked_at: Utc::now().to_rfc3339(),
         score: 100,
         fail2ban_banned_total: Some(148),
@@ -228,6 +231,14 @@ pub fn build_demo_audit_report() -> AuditReport {
                 passed: true,
                 actual: "Status: active".into(),
                 expected: "Status: active".into(),
+                severity: "critical".into(),
+            },
+            AuditItem {
+                key: "dns".into(),
+                label: "DNS 上游可达性 (防握手 2s 卡顿)".into(),
+                passed: true,
+                actual: "2 个上游均可达".into(),
+                expected: "仅保留可达上游 · timeout:1".into(),
                 severity: "critical".into(),
             },
             AuditItem {

@@ -7,7 +7,7 @@ import type {
 } from "../types/telemetry";
 import { formatBytes } from "./format";
 
-export interface PanelTransportInfo {
+interface PanelTransportInfo {
   label: string;
   secure: boolean;
   hint: string;
