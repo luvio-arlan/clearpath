@@ -13,6 +13,7 @@ import type {
   LeakCheckResult,
   LocalWifiReport,
   NodeConfig,
+  PlatformInfo,
   TelemetrySnapshot,
   WifiFixAction,
   WifiQuickFixResult,
@@ -45,6 +46,7 @@ export const api = {
   getSettings: (): Promise<AppSettings> => invoke("get_settings"),
   updateSettings: (patch: AppSettingsPatch): Promise<AppSettings> =>
     invoke("update_settings", { patch }),
+  getPlatformInfo: (): Promise<PlatformInfo> => invoke("get_platform_info"),
   checkGitHubRelease: (): Promise<GitHubReleaseInfo> => invoke("check_github_release_cmd"),
   openMainWindow: (): Promise<void> => invoke("open_main_window"),
   openMainTab: (tab: string): Promise<void> => invoke("open_main_tab", { tab }),

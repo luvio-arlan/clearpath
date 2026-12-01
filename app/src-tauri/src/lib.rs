@@ -3,11 +3,11 @@ mod commands;
 mod demo;
 mod inbox;
 mod local_probe;
-mod local_wifi;
 mod metrics;
 mod mihomo;
 mod models;
 mod panel_tunnel;
+mod platform;
 mod poller;
 mod ssh;
 mod ssh_audit;
@@ -16,8 +16,8 @@ mod storage;
 mod tray;
 mod updater;
 mod validate;
-mod wifi_parse;
-mod wifi_tune;
+mod wifi;
+use tauri::Manager;
 mod xui;
 
 use state::CockpitState;
@@ -60,12 +60,23 @@ pub fn run() {
     let event_state = Arc::clone(&shared_state);
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(state) = app.try_state::<Arc<CockpitState>>() {
+                tray::show_main_window_internal(app, &state);
+            }
+        }))
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .manage(shared_state)
         .setup(move |app| {
+            let initial_theme = tray_state.settings.try_read()?.theme.clone();
+            platform::window::configure_main_window(app, &initial_theme);
             tray::setup_tray_and_windows(app, tray_state)?;
             poller::spawn_background_loops(app.handle().clone(), bg_state);
             Ok(())
@@ -86,6 +97,7 @@ pub fn run() {
             commands::run_ssh_audit_cmd,
             commands::run_local_wifi_diag_cmd,
             commands::run_wifi_safe_fix_cmd,
+            commands::get_platform_info,
             commands::get_settings,
             commands::update_settings,
             commands::check_github_release_cmd,

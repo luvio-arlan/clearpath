@@ -219,7 +219,7 @@ pub async fn probe_node_carriers(
     let output = tokio::time::timeout(std::time::Duration::from_secs(10), cmd.output())
         .await
         .map_err(|_| "SSH 三网探测超时".to_string())?
-        .map_err(|e| format!("SSH 进程启动失败: {e}"))?;
+        .map_err(crate::ssh::spawn_error)?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();

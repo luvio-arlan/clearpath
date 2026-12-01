@@ -85,7 +85,6 @@ pub fn compute_smoothed_rtt(history: &[TelemetryPoint], latest: Option<f64>) -> 
     if recent.is_empty() {
         return latest;
     }
-    // If the last two consecutive probes timed out, surface offline immediately
     let last_two_missing = history.len() >= 2
         && history.iter().rev().take(2).all(|p| p.rtt_ms.is_none());
     if last_two_missing {
@@ -154,14 +153,12 @@ pub fn compute_health_score_with_streak(
         if xui.xray_state != "running" {
             score -= 25;
         }
-        // Smooth CPU ramp (75%..95% -> 0..-10) instead of a 10-point cliff at 85%
         if xui.cpu_percent > 75.0 {
             let cpu_pen = (((xui.cpu_percent - 75.0) / 20.0) * 10.0)
                 .clamp(0.0, 10.0)
                 .round() as i32;
             score -= cpu_pen;
         }
-        // Smooth RAM ramp (82%..96% -> 0..-10) instead of a 10-point cliff at 90%
         if xui.mem_total > 0 {
             let mem_ratio = xui.mem_used as f64 / xui.mem_total as f64;
             if mem_ratio > 0.82 {
@@ -505,7 +502,6 @@ mod tests {
     #[test]
     fn minute_bucket_aggregates_p95_and_caps_24h() {
         let mut store = HistoryStore::empty();
-        // Minute 1: 4 samples (100, 120, 140, None)
         for (i, rtt) in [Some(100.0), Some(120.0), Some(140.0), None].into_iter().enumerate() {
             store.record_real(
                 "n1",
@@ -519,7 +515,6 @@ mod tests {
                 },
             );
         }
-        // Minute 2 triggers rollover
         store.record_real(
             "n1",
             TelemetryPoint {
@@ -552,7 +547,6 @@ mod tests {
         let mut store = HistoryStore::empty();
         let day = WINDOW_24H_MS;
         let base = 10 * day;
-        // One stale sample ~25h ago, then 10 consecutive live minutes
         let stale_ts = base - day - 3_600_000;
         let mut push = |ts: i64, rtt: Option<f64>| {
             store.record_real(
@@ -603,7 +597,6 @@ mod tests {
             ..Default::default()
         };
 
-        // Realistic US residential ISP RTT series with periodic spikes (213ms baseline, 338ms spike)
         let samples = [
             213.0, 224.0, 236.0, 306.0, 232.0, 218.0, 338.0, 226.0, 215.0, 295.0, 220.0,
         ];
@@ -620,7 +613,6 @@ mod tests {
                     local_up_bps: 15_000,
                 },
             );
-            // Inject a 1-tick transient 3x-ui hiccup on tick 5
             let xui = if idx == 5 { &offline_xui } else { &healthy_xui };
             let streak = store.record_xui_connectivity("n1", xui.connected);
             let smoothed_rtt = compute_smoothed_rtt(&hist, Some(rtt));

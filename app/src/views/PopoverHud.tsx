@@ -15,6 +15,7 @@ import { SparklineChart } from "../components/SparklineChart";
 import { StatusBadge } from "../components/StatusBadge";
 import { TrayContextMenu } from "./TrayContextMenu";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
+import { isWindowsPlatform } from "../lib/platform";
 import { copyText } from "../lib/clipboard";
 import { summarizeQuota } from "../lib/quota";
 import {
@@ -26,11 +27,13 @@ import {
 
 type PopoverMotionPhase = "idle" | "open" | "closing";
 type PopoverMode = "hud" | "menu";
+type PopoverPlacement = "top" | "bottom";
 
 interface PopoverVisibilityPayload {
   open: boolean;
   anchorX?: number;
   mode?: string;
+  placement?: "top" | "bottom" | string;
 }
 
 function resolveInitialMode(): PopoverMode {
@@ -44,6 +47,7 @@ export const PopoverHud: React.FC = () => {
     activeNode,
     isDemo,
     theme,
+    platformInfo,
     snapshot,
     settings,
     isProbing,
@@ -57,6 +61,15 @@ export const PopoverHud: React.FC = () => {
   const [motionPhase, setMotionPhase] = useState<PopoverMotionPhase>("idle");
   const [anchorX, setAnchorX] = useState(50);
   const [mode, setMode] = useState<PopoverMode>(resolveInitialMode);
+  const [placement, setPlacement] = useState<PopoverPlacement>(() =>
+    isWindowsPlatform(platformInfo) ? "bottom" : "top"
+  );
+
+  useEffect(() => {
+    setPlacement((prev) =>
+      isWindowsPlatform(platformInfo) && prev === "top" ? "bottom" : prev
+    );
+  }, [platformInfo]);
 
   useEffect(() => {
     let active = true;
@@ -110,8 +123,19 @@ export const PopoverHud: React.FC = () => {
             : payload.mode === "hud"
               ? "hud"
               : undefined;
+      const nextPlacement =
+        typeof payload === "boolean"
+          ? undefined
+          : payload.placement === "bottom"
+            ? "bottom"
+            : payload.placement === "top"
+              ? "top"
+              : undefined;
       if (nextMode) {
         setMode(nextMode);
+      }
+      if (nextPlacement) {
+        setPlacement(nextPlacement);
       }
       if (open) {
         scheduleEnter(nextAnchor);
@@ -190,12 +214,20 @@ export const PopoverHud: React.FC = () => {
     setTimeout(() => setCopied(false), 1800);
   };
 
+  const originY = placement === "bottom" ? "100%" : "0%";
+  const transformOrigin = `${anchorX.toFixed(1)}% ${originY}`;
+
   if (mode === "menu") {
     return (
-      <div className="h-screen w-screen bg-transparent px-3.5 pt-2 pb-5">
+      <div
+        className={`h-screen w-screen bg-transparent px-3.5 ${
+          placement === "bottom" ? "pt-5 pb-2" : "pt-2 pb-5"
+        }`}
+      >
         <div
           data-state={motionPhase}
-          style={{ transformOrigin: `${anchorX.toFixed(1)}% 0%` }}
+          data-placement={placement}
+          style={{ transformOrigin }}
           className="popover-shell popover-motion flex h-full w-full flex-col rounded-2xl p-2.5 text-zinc-100"
         >
           <TrayContextMenu
@@ -203,6 +235,7 @@ export const PopoverHud: React.FC = () => {
             activeNode={activeNode}
             isDemo={isDemo}
             theme={theme}
+            supportsTrayTitle={platformInfo.supportsTrayTitle}
             snapshot={snapshot}
             settings={settings}
             onSelectNode={selectNode}
@@ -215,10 +248,15 @@ export const PopoverHud: React.FC = () => {
   }
 
   return (
-    <div className="h-screen w-screen bg-transparent px-5 pt-2.5 pb-7">
+    <div
+      className={`h-screen w-screen bg-transparent px-5 ${
+        placement === "bottom" ? "pt-7 pb-2.5" : "pt-2.5 pb-7"
+      }`}
+    >
       <div
         data-state={motionPhase}
-        style={{ transformOrigin: `${anchorX.toFixed(1)}% 0%` }}
+        data-placement={placement}
+        style={{ transformOrigin }}
         className="popover-shell popover-motion flex h-full w-full flex-col justify-between rounded-2xl p-3.5 text-zinc-100"
       >
         {/* Top Node Header */}

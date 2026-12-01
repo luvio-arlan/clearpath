@@ -1,0 +1,72 @@
+[CmdletBinding()]
+param(
+    [Parameter(Position = 0)]
+    [string]$File
+)
+
+$ErrorActionPreference = "Stop"
+
+if ($File) {
+    $raw = Get-Content -LiteralPath $File -Raw -Encoding UTF8
+} else {
+    $raw = [Console]::In.ReadToEnd()
+}
+
+if ([string]::IsNullOrWhiteSpace($raw)) {
+    [Console]::Error.WriteLine("Handoff payload is empty; nothing was staged.")
+    exit 1
+}
+
+try {
+    $null = $raw | ConvertFrom-Json
+} catch {
+    [Console]::Error.WriteLine("Handoff payload is not valid JSON; nothing was staged.")
+    exit 1
+}
+
+$inboxDir = Join-Path $env:USERPROFILE ".local\share\native-isp-vps\inbox"
+New-Item -ItemType Directory -Path $inboxDir -Force | Out-Null
+
+function Restrict-ToCurrentUser([string]$TargetPath, [bool]$IsDirectory) {
+    $acl = New-Object System.Security.AccessControl.FileSecurity
+    if ($IsDirectory) {
+        $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    }
+    $acl.SetAccessRuleProtection($true, $false)
+    $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+    $inheritance = if ($IsDirectory) {
+        [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit
+    } else {
+        [System.Security.AccessControl.InheritanceFlags]::None
+    }
+    $rule = New-Object System.Security.AccessControl.FileSystemAccessRule(
+        $sid,
+        [System.Security.AccessControl.FileSystemRights]::FullControl,
+        $inheritance,
+        [System.Security.AccessControl.PropagationFlags]::None,
+        [System.Security.AccessControl.AccessControlType]::Allow
+    )
+    $acl.AddAccessRule($rule)
+    Set-Acl -LiteralPath $TargetPath -AclObject $acl
+}
+
+Restrict-ToCurrentUser -TargetPath $inboxDir -IsDirectory $true
+
+$ts = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+$stamp = "node-$ts-$PID"
+$tmpFile = Join-Path $inboxDir ".$stamp.partial"
+$outFile = Join-Path $inboxDir "$stamp.json"
+
+try {
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText($tmpFile, $raw, $utf8NoBom)
+    Restrict-ToCurrentUser -TargetPath $tmpFile -IsDirectory $false
+    Move-Item -LiteralPath $tmpFile -Destination $outFile -Force
+} catch {
+    if (Test-Path -LiteralPath $tmpFile) {
+        Remove-Item -LiteralPath $tmpFile -Force -ErrorAction SilentlyContinue
+    }
+    throw
+}
+
+Write-Output "Handoff payload staged at $outFile (current-user ACL). Native ISP Cockpit will import secrets into local storage and shred the file automatically."

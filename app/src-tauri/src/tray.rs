@@ -4,9 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{
-    App, AppHandle, Emitter, EventTarget, LogicalSize, Manager, PhysicalPosition, WindowEvent,
-};
+use tauri::{App, AppHandle, Emitter, EventTarget, Manager, PhysicalPosition, WindowEvent};
 
 const POPOVER_EXIT_DURATION_MS: u64 = 215;
 const HUD_LOGICAL_WIDTH: f64 = 420.0;
@@ -51,48 +49,63 @@ impl PopoverMode {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PopoverPlacement {
+    Top,
+    Bottom,
+}
+impl PopoverPlacement {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Top => "top",
+            Self::Bottom => "bottom",
+        }
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PopoverGeometry {
     pub x: i32,
     pub y: i32,
     pub anchor_x: f64,
+    pub placement: PopoverPlacement,
 }
-
+#[allow(clippy::too_many_arguments)]
 pub fn compute_popover_geometry(
     tray_x: f64,
     tray_y: f64,
     tray_w: f64,
     tray_h: f64,
     logical_w: f64,
+    logical_h: f64,
     scale: f64,
-    monitor_bounds: Option<(f64, f64)>,
+    monitor_bounds: Option<(f64, f64, f64, f64)>,
 ) -> PopoverGeometry {
-    let pop_w = logical_w * scale;
-    let mut x = tray_x + tray_w / 2.0 - pop_w / 2.0;
-
-    if let Some((min_x, monitor_w)) = monitor_bounds {
-        let max_x = min_x + monitor_w - pop_w;
-        if max_x >= min_x {
-            x = x.clamp(min_x, max_x);
-        }
+    let (width, height) = (logical_w * scale, logical_h * scale);
+    let center = tray_x + tray_w / 2.;
+    let (min_x, min_y, w, h) = monitor_bounds.unwrap_or((0., 0., f64::INFINITY, f64::INFINITY));
+    let x = (center - width / 2.).clamp(min_x, (min_x + w - width).max(min_x));
+    let bottom = tray_y + tray_h / 2. > min_y + h / 2.;
+    let y = if bottom {
+        tray_y - height
     } else {
-        x = x.max(0.0);
-    }
-
-    let tray_center_x = tray_x + tray_w / 2.0;
-    let anchor_x = (((tray_center_x - x) / pop_w) * 100.0).clamp(14.0, 86.0);
-    let y = (tray_y + tray_h) as i32;
-
+        tray_y + tray_h
+    };
     PopoverGeometry {
-        x: x as i32,
-        y,
-        anchor_x,
+        x: x.round() as i32,
+        y: y.clamp(min_y, (min_y + h - height).max(min_y)).round() as i32,
+        anchor_x: ((center - x) * 100. / width).clamp(14., 86.),
+        placement: if bottom {
+            PopoverPlacement::Bottom
+        } else {
+            PopoverPlacement::Top
+        },
     }
 }
 
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PopoverVisibilityPayload {
+    placement: String,
     open: bool,
     anchor_x: f64,
     mode: String,
@@ -101,6 +114,7 @@ struct PopoverVisibilityPayload {
 static LAST_POPOVER_BLUR: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
 static LAST_TRAY_TITLE: OnceLock<Mutex<String>> = OnceLock::new();
 static LAST_TRAY_MODE: OnceLock<Mutex<String>> = OnceLock::new();
+static LAST_POPOVER_PLACEMENT: AtomicBool = AtomicBool::new(false);
 static POPOVER_OPEN: AtomicBool = AtomicBool::new(false);
 static POPOVER_MODE: AtomicU8 = AtomicU8::new(0);
 static POPOVER_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -189,7 +203,11 @@ pub fn update_tray_title_values(
     tray_display: &str,
 ) {
     let rtt_str = format_compact_rtt(rtt_ms);
-    let title = match tray_display {
+    let title = match if cfg!(windows) {
+        "speed-rtt"
+    } else {
+        tray_display
+    } {
         "dot-only" => String::new(),
         "rtt-only" => format!(" {}", rtt_str),
         _ => format!(" ↓{} · {}", format_compact_bps(down_bps), rtt_str),
@@ -233,6 +251,9 @@ pub fn update_tray_title_values(
             apply_macos_tray_layout(&tray, tray_display);
         }
         if title_changed || mode_changed {
+            #[cfg(windows)]
+            let _ = tray.set_tooltip(Some(format!("Native ISP Cockpit\n{}", title.trim())));
+            #[cfg(not(windows))]
             let _ = tray.set_title(Some(&title));
         }
     }
@@ -258,6 +279,12 @@ pub fn hide_popover_animated(app: &AppHandle) {
             EventTarget::webview_window("popover"),
             "cockpit://popover-visibility",
             PopoverVisibilityPayload {
+                placement: if LAST_POPOVER_PLACEMENT.load(Ordering::SeqCst) {
+                    "bottom"
+                } else {
+                    "top"
+                }
+                .into(),
                 open: false,
                 anchor_x,
                 mode: mode.as_str().to_string(),
@@ -291,7 +318,9 @@ pub fn show_main_window_internal(app: &AppHandle, state: &Arc<CockpitState>) {
         let app_clone = app.clone();
         let state_clone = Arc::clone(state);
         tauri::async_runtime::spawn(async move {
-            state_clone.push_snapshot_to_window(&app_clone, "main").await;
+            state_clone
+                .push_snapshot_to_window(&app_clone, "main")
+                .await;
         });
     }
 }
@@ -345,24 +374,50 @@ pub fn toggle_popover_at(
         let (logical_w, logical_h) = mode.logical_size();
         let monitor_bounds = target_monitor
             .or_else(|| pop.current_monitor().ok().flatten())
-            .map(|m| (m.position().x as f64, m.size().width as f64));
+            .map(|m| {
+                let area = m.work_area();
+                let pos = m.position();
+                let size = m.size();
+                if cfg!(windows) {
+                    (
+                        area.position.x as f64,
+                        area.position.y as f64,
+                        area.size.width as f64,
+                        area.size.height as f64,
+                    )
+                } else {
+                    (
+                        pos.x as f64,
+                        pos.y as f64,
+                        size.width as f64,
+                        size.height as f64,
+                    )
+                }
+            });
         let geom = compute_popover_geometry(
             tray_x,
             tray_y,
             tray_w,
             tray_h,
             logical_w,
+            logical_h,
             scale,
             monitor_bounds,
         );
 
-        LAST_POPOVER_ANCHOR_X_TENTHS
-            .store((geom.anchor_x * 10.0).round() as u32, Ordering::SeqCst);
+        LAST_POPOVER_PLACEMENT.store(geom.placement == PopoverPlacement::Bottom, Ordering::SeqCst);
+        LAST_POPOVER_ANCHOR_X_TENTHS.store((geom.anchor_x * 10.0).round() as u32, Ordering::SeqCst);
         POPOVER_SEQ.fetch_add(1, Ordering::SeqCst);
         POPOVER_MODE.store(mode.to_u8(), Ordering::SeqCst);
         POPOVER_OPEN.store(true, Ordering::SeqCst);
 
-        let _ = pop.set_size(LogicalSize::new(logical_w, logical_h));
+        let phys_size = tauri::PhysicalSize::new(
+            (logical_w * scale).round() as u32,
+            (logical_h * scale).round() as u32,
+        );
+        let _ = pop.set_position(PhysicalPosition::new(geom.x, geom.y));
+        let _ = pop.set_size(phys_size);
+        #[cfg(windows)]
         let _ = pop.set_position(PhysicalPosition::new(geom.x, geom.y));
         let _ = pop.show();
         let _ = pop.set_focus();
@@ -370,6 +425,7 @@ pub fn toggle_popover_at(
             EventTarget::webview_window("popover"),
             "cockpit://popover-visibility",
             PopoverVisibilityPayload {
+                placement: geom.placement.as_str().into(),
                 open: true,
                 anchor_x: geom.anchor_x,
                 mode: mode.as_str().to_string(),
@@ -379,26 +435,23 @@ pub fn toggle_popover_at(
         let app_clone = app.clone();
         let state_clone = Arc::clone(state);
         tauri::async_runtime::spawn(async move {
-            state_clone.push_snapshot_to_window(&app_clone, "popover").await;
+            state_clone
+                .push_snapshot_to_window(&app_clone, "popover")
+                .await;
         });
         state.poll_wake.notify_one();
     }
 }
 
 pub fn setup_tray_and_windows(app: &App, state: Arc<CockpitState>) -> tauri::Result<()> {
-    let tray_icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray-icon.png"))
-        .ok()
-        .or_else(|| app.default_window_icon().cloned())
-        .ok_or_else(|| tauri::Error::AssetNotFound("tray-icon.png".into()))?;
-
+    let (tray_icon, template) = crate::platform::window::load_tray_icon(app)?;
     let state_for_tray = Arc::clone(&state);
 
-    let initial_mode = state
-        .settings
-        .try_read()
-        .map(|s| s.tray_display.clone())
-        .unwrap_or_else(|_| "speed-rtt".to_string());
-    let initial_title = match initial_mode.as_str() {
+    let settings = state.settings.try_read().ok();
+    let initial_mode = settings
+        .as_ref()
+        .map_or("speed-rtt", |s| s.tray_display.as_str());
+    let initial_title = match initial_mode {
         "dot-only" => "",
         "rtt-only" => "  ··· ",
         _ => " ↓0.0K ·  ··· ",
@@ -406,7 +459,7 @@ pub fn setup_tray_and_windows(app: &App, state: Arc<CockpitState>) -> tauri::Res
 
     let tray = TrayIconBuilder::with_id("main-tray")
         .icon(tray_icon)
-        .icon_as_template(true)
+        .icon_as_template(template)
         .title(initial_title)
         .tooltip("Native ISP Cockpit")
         .on_tray_icon_event(move |tray, event| {
@@ -422,15 +475,38 @@ pub fn setup_tray_and_windows(app: &App, state: Arc<CockpitState>) -> tauri::Res
                     MouseButton::Right => PopoverMode::Menu,
                     _ => return,
                 };
-                let scale = tray
-                    .app_handle()
+                let app_handle = tray.app_handle();
+                let fallback_scale = app_handle
                     .get_webview_window("popover")
                     .and_then(|w| w.scale_factor().ok())
-                    .unwrap_or(2.0);
+                    .or_else(|| {
+                        app_handle
+                            .primary_monitor()
+                            .ok()
+                            .flatten()
+                            .map(|m| m.scale_factor())
+                    })
+                    .unwrap_or(if cfg!(target_os = "macos") { 2.0 } else { 1.0 });
+                let raw_pos = rect.position.to_physical::<f64>(fallback_scale);
+                let scale = app_handle
+                    .available_monitors()
+                    .ok()
+                    .and_then(|monitors| {
+                        monitors.into_iter().find(|m| {
+                            let p = m.position();
+                            let s = m.size();
+                            raw_pos.x >= p.x as f64
+                                && raw_pos.x < (p.x + s.width as i32) as f64
+                                && raw_pos.y >= p.y as f64
+                                && raw_pos.y < (p.y + s.height as i32) as f64
+                        })
+                    })
+                    .map(|m| m.scale_factor())
+                    .unwrap_or(fallback_scale);
                 let pos = rect.position.to_physical::<f64>(scale);
                 let size = rect.size.to_physical::<f64>(scale);
                 toggle_popover_at(
-                    tray.app_handle(),
+                    app_handle,
                     pos.x,
                     pos.y,
                     size.width,
@@ -442,10 +518,14 @@ pub fn setup_tray_and_windows(app: &App, state: Arc<CockpitState>) -> tauri::Res
         })
         .build(app)?;
 
-    if let Ok(mut last_mode) = LAST_TRAY_MODE.get_or_init(|| Mutex::new(String::new())).lock() {
-        *last_mode = initial_mode.clone();
+    if let Ok(mut last_mode) = LAST_TRAY_MODE
+        .get_or_init(|| Mutex::new(String::new()))
+        .lock()
+    {
+        initial_mode.clone_into(&mut last_mode);
     }
-    apply_macos_tray_layout(&tray, &initial_mode);
+    apply_macos_tray_layout(&tray, initial_mode);
+    drop(settings);
 
     if let Some(main_win) = app.get_webview_window("main") {
         let handle = app.handle().clone();
@@ -523,11 +603,13 @@ mod tests {
             280.0,
             48.0,
             menu_w,
+            488.,
             2.0,
-            Some((0.0, 3024.0)),
+            Some((0.0, 0., 3024.0, 1964.)),
         );
         assert_eq!(centered.x, 1664);
         assert_eq!(centered.y, 48);
+        assert_eq!(centered.placement.as_str(), "top");
         assert!((centered.anchor_x - 50.0).abs() < 0.01);
 
         // Near right edge: clamped within monitor width, anchor shifts toward right side
@@ -537,10 +619,30 @@ mod tests {
             80.0,
             48.0,
             menu_w,
+            488.,
             2.0,
-            Some((0.0, 3024.0)),
+            Some((0.0, 0., 3024.0, 1964.)),
         );
         assert_eq!(right_edge.x, 2472);
         assert!(right_edge.anchor_x > 80.0 && right_edge.anchor_x <= 86.0);
+    }
+    #[test]
+    fn bottom_taskbar_and_negative_origin() {
+        for (left, width, height, scale) in [(0., 1920., 1080., 1.), (-3840., 3840., 2160., 1.5)] {
+            let g = compute_popover_geometry(
+                left,
+                height - 40.,
+                24.,
+                24.,
+                420.,
+                520.,
+                scale,
+                Some((left, 0., width, height)),
+            );
+            assert_eq!(g.y, (height - 40. - 520. * scale) as i32);
+            assert_eq!(g.x, left as i32);
+            assert_eq!(g.anchor_x, 14.);
+            assert_eq!(g.placement.as_str(), "bottom");
+        }
     }
 }

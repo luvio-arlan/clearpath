@@ -1,18 +1,3 @@
-//! Encrypted transport for the 3x-ui panel API.
-//!
-//! Panels deployed by SKILL.md listen on plain `http://`, so the admin Bearer token (and the
-//! cookie-login password) would otherwise cross the public internet in cleartext on every poll.
-//! When the node has an SSH key we keep one dedicated `ssh -L` child per node and talk to the panel
-//! through `127.0.0.1:<local_port>`. Policy:
-//! - `https://` panels → direct TLS.
-//! - tunnel up → `ssh-tunnel`.
-//! - tunnel never worked this session (no key / auth refused) → `plaintext` (UI shows a warning).
-//! - tunnel worked before but is down → `paused`: credentials are never downgraded to plaintext.
-//!
-//! The child's stdin is a pipe owned by this process and the remote command is `cat >/dev/null`:
-//! if the app dies, the remote side sees EOF and the tunnel tears itself down (no orphaned ssh,
-//! no resident VPS agent).
-
 use crate::models::NodeConfig;
 use crate::ssh::{self, SshMode};
 use std::collections::{HashMap, HashSet};
@@ -49,6 +34,7 @@ pub struct PanelRoute {
     /// Base URL to prefix API paths with (empty when `Paused`).
     pub base: String,
     pub transport: PanelTransport,
+    pub error: Option<String>,
 }
 
 struct Tunnel {
@@ -62,7 +48,7 @@ struct Tunnel {
 #[derive(Default)]
 struct Registry {
     tunnels: HashMap<String, Tunnel>,
-    retry_after: HashMap<String, Instant>,
+    retry_after: HashMap<String, (Instant, Option<String>)>,
     /// Nodes whose tunnel came up at least once this session (enables fail-closed `Paused`).
     proven: HashSet<String>,
     /// Per-node spawn serialization so the registry lock is never held across `spawn_tunnel`.
@@ -87,7 +73,6 @@ fn registry() -> &'static Mutex<Registry> {
     REGISTRY.get_or_init(|| Mutex::new(Registry::default()))
 }
 
-/// Splits `http://host:port/base` into `(panel_port, "/base")`; `None` for non-`http` schemes.
 fn split_http_panel(panel_url: &str) -> Option<(u16, String)> {
     let url = reqwest::Url::parse(panel_url).ok()?;
     if url.scheme() != "http" {
@@ -100,16 +85,17 @@ fn split_http_panel(panel_url: &str) -> Option<(u16, String)> {
 fn tunneled(local_port: u16, path: &str) -> PanelRoute {
     PanelRoute {
         base: format!("http://127.0.0.1:{local_port}{path}"),
+        error: None,
         transport: PanelTransport::SshTunnel,
     }
 }
 
-/// Resolves how the panel API for `node` should be reached right now.
 pub async fn resolve(node: &NodeConfig) -> PanelRoute {
     let direct = node.panel_url.trim().trim_end_matches('/').to_string();
     if direct.starts_with("https://") {
         return PanelRoute {
             base: direct,
+            error: None,
             transport: PanelTransport::Tls,
         };
     }
@@ -120,6 +106,7 @@ pub async fn resolve(node: &NodeConfig) -> PanelRoute {
     let Some((panel_port, path)) = split_http_panel(&direct).filter(|_| has_key) else {
         return PanelRoute {
             base: direct,
+            error: None,
             transport: PanelTransport::Plaintext,
         };
     };
@@ -130,6 +117,7 @@ pub async fn resolve(node: &NodeConfig) -> PanelRoute {
 
     let degraded = || PanelRoute {
         base: direct.clone(),
+        error: None,
         transport: PanelTransport::Plaintext,
     };
 
@@ -137,8 +125,6 @@ pub async fn resolve(node: &NodeConfig) -> PanelRoute {
         let mut reg = registry().lock().await;
         Arc::clone(reg.spawn_locks.entry(node.id.clone()).or_default())
     };
-    // Serializes concurrent resolves of the same node; other nodes, `forget` and `shutdown_all`
-    // only ever wait for the short registry critical sections below.
     let _spawn_guard = spawn_lock.lock().await;
 
     let (proven, epoch) = {
@@ -152,12 +138,19 @@ pub async fn resolve(node: &NodeConfig) -> PanelRoute {
         }
         reg.tunnels.remove(&node.id);
         let proven = reg.proven.contains(&node.id);
-        if reg
+        if let Some((_, reason)) = reg
             .retry_after
             .get(&node.id)
-            .is_some_and(|until| Instant::now() < *until)
+            .filter(|(until, _)| Instant::now() < *until)
         {
-            return if proven { paused() } else { degraded() };
+            return if proven {
+                PanelRoute {
+                    error: reason.clone(),
+                    ..paused()
+                }
+            } else {
+                degraded()
+            };
         }
         (proven, reg.epoch(&node.id))
     };
@@ -179,16 +172,20 @@ pub async fn resolve(node: &NodeConfig) -> PanelRoute {
             reg.tunnels.insert(node.id.clone(), tunnel);
             tunneled(port, &path)
         }
-        Err(_) => {
+        Err(reason) => {
+            let reason = proven.then_some(reason);
             let backoff = if proven {
                 RECONNECT_BACKOFF
             } else {
                 FIRST_FAILURE_BACKOFF
             };
             reg.retry_after
-                .insert(node.id.clone(), Instant::now() + backoff);
+                .insert(node.id.clone(), (Instant::now() + backoff, reason.clone()));
             if proven {
-                paused()
+                PanelRoute {
+                    error: reason,
+                    ..paused()
+                }
             } else {
                 degraded()
             }
@@ -199,6 +196,7 @@ pub async fn resolve(node: &NodeConfig) -> PanelRoute {
 fn paused() -> PanelRoute {
     PanelRoute {
         base: String::new(),
+        error: None,
         transport: PanelTransport::Paused,
     }
 }
@@ -236,7 +234,7 @@ async fn spawn_tunnel(node: &NodeConfig, panel_port: u16, path: &str) -> Result<
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    let mut child = cmd.spawn().map_err(|e| format!("ssh 隧道启动失败: {e}"))?;
+    let mut child = cmd.spawn().map_err(crate::ssh::spawn_error)?;
     let stdin = child.stdin.take();
 
     let deadline = Instant::now() + READY_TIMEOUT;
@@ -250,7 +248,6 @@ async fn spawn_tunnel(node: &NodeConfig, panel_port: u16, path: &str) -> Result<
         )
         .await;
         if let Ok(Ok(stream)) = probe {
-            // Local bind is up (ssh authenticated); now verify the panel answers end to end.
             return if panel_answers(stream, path).await {
                 Ok(Tunnel {
                     child,
@@ -269,7 +266,6 @@ async fn spawn_tunnel(node: &NodeConfig, panel_port: u16, path: &str) -> Result<
     }
 }
 
-/// Drops the node's tunnel (node deleted or its SSH settings changed).
 pub async fn forget(node_id: &str) {
     let mut reg = registry().lock().await;
     reg.bump_epoch(node_id);
@@ -287,7 +283,6 @@ pub async fn release(node_id: &str) {
 }
 
 /// Best-effort synchronous teardown for `RunEvent::Exit` (stdin EOF covers the crash path).
-/// The registry lock is only held for short map operations, so a brief retry always wins.
 pub fn shutdown_all() {
     let Some(lock) = REGISTRY.get() else {
         return;
@@ -313,7 +308,10 @@ mod tests {
             split_http_panel("http://1.2.3.4:2053/AbCd"),
             Some((2053, "/AbCd".to_string()))
         );
-        assert_eq!(split_http_panel("http://1.2.3.4/"), Some((80, String::new())));
+        assert_eq!(
+            split_http_panel("http://1.2.3.4/"),
+            Some((80, String::new()))
+        );
         assert_eq!(split_http_panel("https://panel.example.com:8443/x"), None);
         assert_eq!(split_http_panel(""), None);
     }

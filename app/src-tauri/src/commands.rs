@@ -1,10 +1,9 @@
 use crate::demo;
 use crate::local_probe;
-use crate::local_wifi;
 use crate::models::{
-    AiProbeResult, AppSettings, AppSettingsPatch, AuditReport, CachedDiagnostics, CarrierQualitySnapshot,
-    GitHubReleaseInfo, HandoffPayload, HistoryBucket, LeakCheckResult, LocalWifiReport, NodeConfig,
-    TelemetrySnapshot, WifiQuickFixResult,
+    AiProbeResult, AppSettings, AppSettingsPatch, AuditReport, CachedDiagnostics,
+    CarrierQualitySnapshot, GitHubReleaseInfo, HandoffPayload, HistoryBucket, LeakCheckResult,
+    LocalWifiReport, NodeConfig, TelemetrySnapshot, WifiQuickFixResult,
 };
 use crate::panel_tunnel;
 use crate::poller;
@@ -12,7 +11,9 @@ use crate::state::{self, CockpitState};
 use crate::storage;
 use crate::tray;
 use crate::updater;
-use crate::wifi_tune;
+use crate::wifi;
+use tauri_plugin_autostart::ManagerExt;
+
 use crate::xui;
 use chrono::Utc;
 use std::sync::Arc;
@@ -137,7 +138,7 @@ pub async fn delete_node(
         poller::set_demo_mode(&app, &state, true).await;
     }
     if nodes.is_empty() || current.as_deref() == Some(node_id.as_str()) {
-        let next_active = nodes.first().map(|n| n.id.clone());
+        let next_active = nodes.first().map(|n| &n.id).cloned();
         poller::activate_node_state(&app, &state, next_active).await;
     }
     poller::spawn_forced_poll(&app, &state);
@@ -221,7 +222,8 @@ pub async fn run_leak_check_cmd(
         active_id
             .as_deref()
             .and_then(|id| nodes.iter().find(|n| n.id == id))
-            .map(|n| n.host.clone())
+            .map(|n| &n.host)
+            .cloned()
     };
     let result = local_probe::run_leak_check(host.as_deref()).await;
     {
@@ -266,7 +268,7 @@ pub async fn run_local_wifi_diag_cmd(
         }
     };
     let progress_app = app.clone();
-    let report = local_wifi::run_serial_wifi_diag(include_speed_test, vps_rtt_ms, tun_hint, move |p| {
+    let report = wifi::run_serial_wifi_diag(include_speed_test, vps_rtt_ms, tun_hint, move |p| {
         state::emit_to_visible_windows(&progress_app, "cockpit://wifi-diag-progress", &p);
     })
     .await;
@@ -292,14 +294,31 @@ pub async fn run_wifi_safe_fix_cmd(
             .unwrap_or(false)
     };
     let progress_app = app.clone();
-    wifi_tune::run_safe_fix(&action, tun_hint, move |p| {
+    wifi::run_safe_fix(&action, tun_hint, move |p| {
         state::emit_to_visible_windows(&progress_app, "cockpit://wifi-diag-progress", &p);
     })
     .await
 }
 
 #[tauri::command]
-pub async fn get_settings(state: State<'_, Arc<CockpitState>>) -> Result<AppSettings, String> {
+pub fn get_platform_info() -> crate::models::PlatformInfo {
+    crate::platform::platform_info()
+}
+
+#[tauri::command]
+pub async fn get_settings(
+    app: AppHandle,
+    state: State<'_, Arc<CockpitState>>,
+) -> Result<AppSettings, String> {
+    let os_enabled = tokio::task::spawn_blocking(move || app.autolaunch().is_enabled())
+        .await
+        .ok()
+        .and_then(Result::ok);
+    if let Some(enabled) = os_enabled {
+        let mut settings = state.settings.write().await;
+        settings.launch_at_login = enabled;
+        return Ok(settings.clone());
+    }
     Ok(state.settings.read().await.clone())
 }
 
@@ -309,13 +328,33 @@ pub async fn update_settings(
     app: AppHandle,
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<AppSettings, String> {
+    if let Some(enabled) = patch.launch_at_login {
+        let handle = app.clone();
+        tokio::task::spawn_blocking(move || {
+            if enabled {
+                handle.autolaunch().enable()
+            } else {
+                handle.autolaunch().disable()
+            }
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("系统拒绝更改登录启动设置: {e}"))?;
+    }
     let (prev_demo, updated) = {
         let mut guard = state.settings.write().await;
         let prev_demo = guard.demo_mode;
         patch.apply_to(&mut guard);
         guard.inbox_dir = storage::inbox_dir().to_string_lossy().to_string();
+        if patch.theme.is_some() {
+            crate::platform::window::sync_window_theme(&app, &guard.theme);
+        }
         (prev_demo, guard.clone())
     };
+    let to_save = updated.clone();
+    tokio::task::spawn_blocking(move || storage::save_settings(&to_save))
+        .await
+        .map_err(|e| format!("保存设置失败: {e}"))??;
     let _ = app.emit("cockpit://settings-updated", &updated);
     if prev_demo != updated.demo_mode {
         let state = Arc::clone(&state);
@@ -327,10 +366,6 @@ pub async fn update_settings(
     }
     // One wake of the adaptive loop refreshes telemetry and the tray title (no second poll).
     state.poll_wake.notify_one();
-    let to_save = updated.clone();
-    tokio::task::spawn_blocking(move || storage::save_settings(&to_save))
-        .await
-        .map_err(|e| format!("保存设置失败: {e}"))??;
     Ok(updated)
 }
 

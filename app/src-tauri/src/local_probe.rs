@@ -149,16 +149,11 @@ async fn probe_panel_head_rtt(trimmed_panel: &str) -> Option<f64> {
     Some(measured)
 }
 
-/// Measures true network RTT to the node.
-///
-/// macOS first tries a TCP handshake bound to the physical uplink (bypasses the Clash/Mihomo TUN
-/// stack, which would otherwise answer the SYN locally in <1ms) against the panel / subscription
-/// HTTP ports, so the probe never touches the Reality port (each Reality accept makes Xray dial
-/// its camouflage target). Falls back to the adaptive TUN-aware strategy everywhere else.
+/// Prefer a physical-uplink handshake before the TUN-aware fallback.
 pub async fn probe_real_rtt(node: &NodeConfig) -> Option<f64> {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     if let Ok(ip) = node.host.parse::<std::net::IpAddr>() {
-        if let Some(ms) = uplink::probe_candidates(&node.host, ip, &uplink_probe_ports(node)).await {
+        if let Some(ms) = crate::platform::uplink::probe_candidates(&node.host, ip, &uplink_probe_ports(node)).await {
             return Some(ms);
         }
     }
@@ -180,94 +175,6 @@ fn uplink_probe_ports(node: &NodeConfig) -> Vec<u16> {
         }
     }
     ports
-}
-
-#[cfg(target_os = "macos")]
-mod uplink {
-    //! TCP handshake RTT over the physical uplink (`IP_BOUND_IF`), bypassing any local TUN.
-    use std::collections::HashMap;
-    use std::net::{IpAddr, SocketAddr};
-    use std::num::NonZeroU32;
-    use std::sync::Mutex;
-    use std::time::{Duration, Instant};
-
-    const UPLINK_TTL: Duration = Duration::from_secs(30);
-    static UPLINK: Mutex<Option<(Instant, Option<NonZeroU32>)>> = Mutex::new(None);
-    /// Last port that answered per host, so steady-state polling costs exactly one handshake.
-    static GOOD_PORT: Mutex<Option<HashMap<String, u16>>> = Mutex::new(None);
-
-    /// Interface index of the default route (e.g. `en0`); `None` when the default is a tunnel.
-    async fn uplink_index() -> Option<NonZeroU32> {
-        if let Some((at, idx)) = UPLINK.lock().ok().and_then(|g| *g) {
-            if at.elapsed() < UPLINK_TTL {
-                return idx;
-            }
-        }
-        let mut cmd = tokio::process::Command::new("/sbin/route");
-        cmd.args(["-n", "get", "default"]).kill_on_drop(true);
-        let output = tokio::time::timeout(Duration::from_secs(2), cmd.output())
-            .await
-            .ok()
-            .and_then(Result::ok);
-        let iface = output
-            .and_then(|o| String::from_utf8(o.stdout).ok())
-            .and_then(|text| {
-                text.lines()
-                    .find_map(|l| l.trim().strip_prefix("interface:").map(|v| v.trim().to_string()))
-            });
-        let idx = iface
-            .filter(|name| !name.starts_with("utun") && !name.starts_with("lo"))
-            .and_then(|name| std::ffi::CString::new(name).ok())
-            // SAFETY: `name` is a valid NUL-terminated C string that outlives the call.
-            .and_then(|name| NonZeroU32::new(unsafe { libc::if_nametoindex(name.as_ptr()) }));
-        if let Ok(mut guard) = UPLINK.lock() {
-            *guard = Some((Instant::now(), idx));
-        }
-        idx
-    }
-
-    async fn tcping_bound(ip: IpAddr, port: u16, index: NonZeroU32) -> Option<f64> {
-        let IpAddr::V4(v4) = ip else {
-            return None;
-        };
-        let socket = socket2::Socket::new(
-            socket2::Domain::IPV4,
-            socket2::Type::STREAM,
-            Some(socket2::Protocol::TCP),
-        )
-        .ok()?;
-        socket.bind_device_by_index_v4(Some(index)).ok()?;
-        socket.set_nonblocking(true).ok()?;
-        let tcp = tokio::net::TcpSocket::from_std_stream(socket.into());
-        let start = Instant::now();
-        let connected = tokio::time::timeout(
-            Duration::from_secs(3),
-            tcp.connect(SocketAddr::new(IpAddr::V4(v4), port)),
-        )
-        .await;
-        matches!(connected, Ok(Ok(_)))
-            .then(|| (start.elapsed().as_secs_f64() * 1000.0 * 10.0).round() / 10.0)
-    }
-
-    pub async fn probe_candidates(host: &str, ip: IpAddr, ports: &[u16]) -> Option<f64> {
-        let index = uplink_index().await?;
-        let remembered = GOOD_PORT
-            .lock()
-            .ok()
-            .and_then(|g| g.as_ref().and_then(|m| m.get(host).copied()));
-        let ordered = remembered
-            .into_iter()
-            .chain(ports.iter().copied().filter(|p| Some(*p) != remembered));
-        for port in ordered {
-            if let Some(ms) = tcping_bound(ip, port, index).await {
-                if let Ok(mut guard) = GOOD_PORT.lock() {
-                    guard.get_or_insert_with(HashMap::new).insert(host.to_string(), port);
-                }
-                return Some(ms);
-            }
-        }
-        None
-    }
 }
 
 /// TUN-aware fallback: adaptively bypasses Clash TUN's local SYN-ACK hijack via panel `HEAD`
@@ -420,7 +327,7 @@ pub async fn probe_ai_endpoints() -> Vec<AiProbeResult> {
 
     let mut handles = Vec::with_capacity(targets.len());
     for (name, host, url) in targets {
-        let c = client.clone();
+        let c = client;
         handles.push(tokio::spawn(async move {
             // 1) Warmup HEAD opens TCP + proxy tunnel + TLS 1.3 + HTTP/2 connection
             //    so cold handshake overhead does not inflate interactive 1-RTT latency.

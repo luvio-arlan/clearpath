@@ -8,6 +8,7 @@ import { copyText } from "../lib/clipboard";
 interface AddNodeModalProps {
   open: boolean;
   inboxDir: string;
+  platform?: string;
   onClose: () => void;
   onSubmit: (payload: HandoffPayload) => Promise<void>;
 }
@@ -15,6 +16,7 @@ interface AddNodeModalProps {
 export const AddNodeModal: React.FC<AddNodeModalProps> = ({
   open,
   inboxDir,
+  platform,
   onClose,
   onSubmit,
 }) => {
@@ -71,7 +73,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
     }
   }, [open, resetForm]);
 
-  const deployPrompt = buildAiDeployPrompt();
+  const deployPrompt = buildAiDeployPrompt(platform);
 
   const handleCopyPrompt = async () => {
     if (!(await copyText(deployPrompt))) {

@@ -173,7 +173,7 @@ pub async fn run_ssh_audit(node: &NodeConfig) -> AuditReport {
     };
     let output = match tokio::time::timeout(Duration::from_secs(20), cmd.output()).await {
         Ok(Ok(out)) => out,
-        Ok(Err(e)) => return failed_report(node, format!("SSH 启动失败: {e}")),
+        Ok(Err(e)) => return failed_report(node, crate::ssh::spawn_error(e)),
         Err(_) => {
             return failed_report(
                 node,

@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import type {
   LocalWifiReport,
+  PlatformInfo,
   TelemetrySnapshot,
   WifiDiagProgress,
   WifiFixAction,
@@ -34,6 +35,7 @@ import { copyText } from "../lib/clipboard";
 import { isTauriRuntime } from "../lib/tauri";
 
 interface WifiDoctorTabProps {
+  platformInfo: PlatformInfo;
   report: LocalWifiReport | null;
   prevReport: LocalWifiReport | null;
   progress: WifiDiagProgress | null;
@@ -64,6 +66,7 @@ function severityStyle(sev: string): string {
 }
 
 export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
+  platformInfo,
   report,
   prevReport,
   progress,
@@ -79,7 +82,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
   const busy = isRunningDiag || isRunningFix;
 
   const handleCopyPrompt = async () => {
-    const prompt = buildWifiOptimizePrompt(report, snapshot);
+    const prompt = buildWifiOptimizePrompt(report, snapshot, platformInfo.os);
     if (!(await copyText(prompt))) {
       onToast("复制失败，请先点击窗口后重试");
       return;

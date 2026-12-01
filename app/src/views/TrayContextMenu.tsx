@@ -26,6 +26,7 @@ interface TrayContextMenuProps {
   activeNode: NodeConfig;
   isDemo: boolean;
   theme: ThemeId;
+  supportsTrayTitle?: boolean;
   snapshot: TelemetrySnapshot | null;
   settings: AppSettings | null;
   onSelectNode: (id: string) => Promise<void>;
@@ -68,6 +69,7 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
   activeNode,
   isDemo,
   theme,
+  supportsTrayTitle = true,
   snapshot,
   settings,
   onSelectNode,
@@ -292,36 +294,40 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
         >
           <span className="flex items-center gap-2">
             <Minimize2 className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
-            <span className="whitespace-nowrap">收缩到状态栏</span>
+            <span className="whitespace-nowrap">
+              {supportsTrayTitle ? "收缩到状态栏" : "收起至系统托盘"}
+            </span>
           </span>
         </button>
       </div>
 
       {/* Inline Quick Toggles */}
       <div className="glass-card space-y-1.5 rounded-xl px-2.5 py-2">
-        <div className="flex items-center justify-between gap-2">
-          <span className="shrink-0 whitespace-nowrap text-[10.5px] font-medium text-zinc-400">
-            状态栏
-          </span>
-          <div className="flex rounded-lg bg-black/30 p-0.5 text-[10px]">
-            {TRAY_OPTIONS.map((opt) => {
-              const active = currentTrayMode === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  onClick={() => onSaveSettings({ trayDisplay: opt.value })}
-                  className={`shrink-0 whitespace-nowrap rounded-md px-1.5 py-0.5 font-medium transition ${
-                    active
-                      ? "bg-white/12 text-zinc-100"
-                      : "text-zinc-500 hover:text-zinc-300"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
+        {supportsTrayTitle && (
+          <div className="flex items-center justify-between gap-2">
+            <span className="shrink-0 whitespace-nowrap text-[10.5px] font-medium text-zinc-400">
+              状态栏
+            </span>
+            <div className="flex rounded-lg bg-black/30 p-0.5 text-[10px]">
+              {TRAY_OPTIONS.map((opt) => {
+                const active = currentTrayMode === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    onClick={() => onSaveSettings({ trayDisplay: opt.value })}
+                    className={`shrink-0 whitespace-nowrap rounded-md px-1.5 py-0.5 font-medium transition ${
+                      active
+                        ? "bg-white/12 text-zinc-100"
+                        : "text-zinc-500 hover:text-zinc-300"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        )}
 
         <div className="flex items-center justify-between gap-2">
           <span className="shrink-0 whitespace-nowrap text-[10.5px] font-medium text-zinc-400">

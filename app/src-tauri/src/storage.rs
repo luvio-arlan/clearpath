@@ -155,18 +155,8 @@ pub fn save_carrier_history(map: &PersistedCarrierMap) -> Result<(), String> {
 }
 
 pub fn ensure_dirs() -> Result<(), String> {
-    let cfg = config_dir();
-    let inbox = inbox_dir();
-    fs::create_dir_all(&cfg).map_err(|e| format!("create config dir failed: {e}"))?;
-    fs::create_dir_all(&inbox).map_err(|e| format!("create inbox dir failed: {e}"))?;
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&cfg, fs::Permissions::from_mode(0o700));
-        let _ = fs::set_permissions(&inbox, fs::Permissions::from_mode(0o700));
-    }
-    Ok(())
+    crate::platform::fs_sec::ensure_dir_restricted(&config_dir())?;
+    crate::platform::fs_sec::ensure_dir_restricted(&inbox_dir())
 }
 
 pub fn load_nodes() -> Vec<NodeConfig> {
@@ -189,38 +179,7 @@ fn write_atomic_file(path: &Path, content: &[u8], restricted_0600: bool) -> Resu
         std::process::id(),
         TMP_COUNTER.fetch_add(1, Ordering::Relaxed)
     ));
-    let result = write_tmp(&tmp_path, content, restricted_0600)
-        .and_then(|()| fs::rename(&tmp_path, path).map_err(|e| format!("atomic rename failed: {e}")));
-    if result.is_err() {
-        let _ = fs::remove_file(&tmp_path);
-    }
-    result
-}
-
-fn write_tmp(tmp_path: &Path, content: &[u8], restricted_0600: bool) -> Result<(), String> {
-    #[cfg(unix)]
-    {
-        use std::io::Write;
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        let mode = if restricted_0600 { 0o600 } else { 0o644 };
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(mode)
-            .open(tmp_path)
-            .map_err(|e| format!("open temp file failed: {e}"))?;
-        file.write_all(content)
-            .map_err(|e| format!("write temp file failed: {e}"))?;
-        file.sync_all()
-            .map_err(|e| format!("sync temp file failed: {e}"))?;
-        let _ = fs::set_permissions(tmp_path, fs::Permissions::from_mode(mode));
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = restricted_0600;
-        fs::write(tmp_path, content).map_err(|e| format!("write temp file failed: {e}"))?;
-    }
-    Ok(())
+    crate::platform::fs_sec::write_atomic_restricted(path, &tmp_path, content, restricted_0600)
 }
 
 pub fn save_nodes(nodes: &[NodeConfig]) -> Result<(), String> {
@@ -307,10 +266,8 @@ pub fn delete_secrets(node_id: &str) {
 }
 
 /// Non-empty, trimmed optional string.
-fn present(value: Option<String>) -> Option<String> {
-    value
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
+fn present(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim).filter(|s| !s.is_empty())
 }
 
 /// Validates a handoff payload and merges it over the existing node with the same host:
@@ -319,13 +276,13 @@ fn present(value: Option<String>) -> Option<String> {
 fn merge_handoff(payload: &HandoffPayload, existing: Option<&NodeConfig>) -> Result<NodeConfig, String> {
     let host = validate::host(&payload.host)?;
     let panel_url = if payload.panel_url.trim().is_empty() {
-        existing.map(|n| n.panel_url.clone()).unwrap_or_default()
+        existing.map(|n| &n.panel_url).cloned().unwrap_or_default()
     } else {
         validate::http_url(&payload.panel_url, "panelUrl")?
     };
     let pick_label = |incoming: &Option<String>, stored: Option<&String>, fallback: &str| {
-        present(incoming.clone())
-            .map(|s| validate::label(&s))
+        present(incoming.as_deref())
+            .map(validate::label)
             .filter(|s| !s.is_empty())
             .or_else(|| stored.cloned())
             .unwrap_or_else(|| fallback.to_string())
@@ -335,12 +292,12 @@ fn merge_handoff(payload: &HandoffPayload, existing: Option<&NodeConfig>) -> Res
     let isp_tag = pick_label(&payload.isp_tag, existing.map(|n| &n.isp_tag), "Dual ISP");
     let default_name = format!("{flag} {city} · {isp_tag}");
     let name = pick_label(&payload.name, existing.map(|n| &n.name), &default_name);
-    let ssh_user = match present(payload.ssh_user.clone()) {
-        Some(user) => validate::ssh_user(&user)?,
+    let ssh_user = match present(payload.ssh_user.as_deref()) {
+        Some(user) => validate::ssh_user(user)?,
         None => existing.map_or_else(|| "root".to_string(), |n| n.ssh_user.clone()),
     };
-    let ssh_key_path = match present(payload.ssh_key_path.clone()) {
-        Some(path) => Some(validate::file_path(&path)?),
+    let ssh_key_path = match present(payload.ssh_key_path.as_deref()) {
+        Some(path) => Some(validate::file_path(path)?),
         None => existing.and_then(|n| n.ssh_key_path.clone()),
     };
     let sub_url = validate::optional_http_url(payload.sub_url.as_deref(), "subUrl")?
@@ -362,16 +319,16 @@ fn merge_handoff(payload: &HandoffPayload, existing: Option<&NodeConfig>) -> Res
         host,
         vless_port: payload.vless_port.or(existing.map(|n| n.vless_port)).unwrap_or(443),
         panel_url,
-        panel_username: present(payload.panel_username.clone())
-            .map(|u| validate::label(&u))
+        panel_username: present(payload.panel_username.as_deref())
+            .map(validate::label)
             .or_else(|| existing.and_then(|n| n.panel_username.clone())),
         sub_url,
         mihomo_sub_url,
         ssh_port: payload.ssh_port.or(existing.map(|n| n.ssh_port)).unwrap_or(22),
         ssh_user,
         ssh_key_path,
-        reality_target: present(payload.reality_target.clone())
-            .map(|t| validate::label(&t))
+        reality_target: present(payload.reality_target.as_deref())
+            .map(validate::label)
             .or_else(|| existing.and_then(|n| n.reality_target.clone())),
         monthly_total_gb,
         reset_day: payload
@@ -380,8 +337,8 @@ fn merge_handoff(payload: &HandoffPayload, existing: Option<&NodeConfig>) -> Res
             .unwrap_or(1)
             .clamp(1, 31),
         created_at: existing.map_or_else(|| Utc::now().to_rfc3339(), |n| n.created_at.clone()),
-        source: present(payload.source.clone())
-            .map(|s| validate::label(&s))
+        source: present(payload.source.as_deref())
+            .map(validate::label)
             .unwrap_or_else(|| "ai-handoff".to_string()),
     })
 }

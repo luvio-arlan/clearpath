@@ -1,0 +1,73 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  daysUntilReset,
+  forecastCycleUsage,
+  formatBytes,
+  formatCheckedAt,
+  formatSpeed,
+  formatSpeedInline,
+  formatUptime,
+} from "./format.ts";
+
+test("formatSpeed handles zero, KB/s, MB/s, GB/s, and non-finite inputs", () => {
+  assert.deepEqual(formatSpeed(0), { value: "0.0", unit: "KB/s" });
+  assert.deepEqual(formatSpeed(Number.NaN), { value: "0.0", unit: "KB/s" });
+  assert.deepEqual(formatSpeed(5120), { value: "5.0", unit: "KB/s" });
+  assert.deepEqual(formatSpeed(20 * 1024), { value: "20", unit: "KB/s" });
+  assert.deepEqual(formatSpeed(2.5 * 1024 * 1024), { value: "2.50", unit: "MB/s" });
+  assert.deepEqual(formatSpeed(15 * 1024 * 1024), { value: "15.0", unit: "MB/s" });
+  assert.deepEqual(formatSpeed(1.5 * 1024 ** 3), { value: "1.50", unit: "GB/s" });
+  assert.equal(formatSpeedInline(20 * 1024), "20 KB/s");
+});
+
+test("formatBytes formats across B/KB/MB/GB/TB boundaries", () => {
+  assert.equal(formatBytes(0), "0 B");
+  assert.equal(formatBytes(-5), "0 B");
+  assert.equal(formatBytes(1024), "1.00 KB");
+  assert.equal(formatBytes(512 * 1024 * 1024), "512 MB");
+  assert.equal(formatBytes(1.25 * 1024 ** 3), "1.25 GB");
+});
+
+test("formatUptime formats minutes, hours, and days", () => {
+  assert.equal(formatUptime(0), "--");
+  assert.equal(formatUptime(180), "3m");
+  assert.equal(formatUptime(3 * 3600 + 12 * 60), "3h 12m");
+  assert.equal(formatUptime(2 * 86400 + 5 * 3600), "2d 5h");
+});
+
+test("daysUntilReset clamps month length and never returns 0", () => {
+  const febNow = new Date(2026, 1, 20, 12, 0, 0);
+  assert.equal(daysUntilReset(31, febNow), 8);
+  const sameDay = new Date(2026, 5, 25, 1, 0, 0);
+  assert.ok(daysUntilReset(25, sameDay) >= 29);
+});
+
+test("forecastCycleUsage caps first-day extrapolation and flags overages", () => {
+  const now = new Date(2026, 5, 16, 0, 0, 0);
+  const halfMonth = forecastCycleUsage(1500, 2000, 1, now);
+  assert.equal(halfMonth.pct, 75);
+  assert.equal(halfMonth.willExceed, true);
+  assert.ok(halfMonth.projectedBytes > 2500);
+
+  const safe = forecastCycleUsage(100, 2000, 1, now);
+  assert.equal(safe.willExceed, false);
+});
+
+test("formatCheckedAt handles invalid input, today, yesterday, and relative ages", () => {
+  const now = new Date(2026, 11, 1, 15, 30, 0);
+  assert.equal(formatCheckedAt(null, now), null);
+  assert.equal(formatCheckedAt("not-a-date", now), null);
+
+  const justNow = new Date(2026, 11, 1, 15, 29, 40).toISOString();
+  const r1 = formatCheckedAt(justNow, now);
+  assert.ok(r1);
+  assert.equal(r1.label, "今天 15:29");
+  assert.equal(r1.relative, "刚刚");
+
+  const yesterday = new Date(2026, 10, 30, 10, 5, 0).toISOString();
+  const r2 = formatCheckedAt(yesterday, now);
+  assert.ok(r2);
+  assert.equal(r2.label, "昨天 10:05");
+  assert.equal(r2.relative, "1 天前");
+});

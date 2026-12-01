@@ -1,8 +1,4 @@
 #!/usr/bin/env node
-/**
- * AI-Native Garden Architecture & Static Guardrail Gate (zero external dependencies).
- * Enforces L1/L2/L3 invariants with Error-Driven messages so AI agents fix violations on the first try.
- */
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,10 +20,9 @@ function walk(dir, exts) {
 }
 
 function rel(file) {
-  return path.relative(ROOT, file);
+  return path.relative(ROOT, file).split(path.sep).join("/");
 }
 
-// 1. Hard ban on `keyring` crate in unsigned macOS desktop builds (enforces AGENTS.md #1)
 for (const manifest of ["app/src-tauri/Cargo.toml", "app/src-tauri/Cargo.lock"]) {
   const full = path.join(ROOT, manifest);
   if (!fs.existsSync(full)) continue;
@@ -41,7 +36,6 @@ for (const manifest of ["app/src-tauri/Cargo.toml", "app/src-tauri/Cargo.lock"])
   }
 }
 
-// 2. Frontend TypeScript & architecture checks
 const feFiles = walk(path.join(ROOT, "app/src"), [".ts", ".tsx"]);
 const escapeHatchRe = /\b(as\s+any|as\s+never|as\s+unknown\s+as)\b|@ts-ignore|@ts-expect-error/;
 const rawInvokeRe = /from\s+["']@tauri-apps\/api\/core["']/;
@@ -102,19 +96,22 @@ for (const file of feFiles) {
   });
 }
 
-// 3. Rust file size, async hot-path hygiene & targeted telemetry emission
 const rsFiles = walk(path.join(ROOT, "app/src-tauri/src"), [".rs"]);
 const hotAsyncFiles = new Set([
   "app/src-tauri/src/carrier_probe.rs",
   "app/src-tauri/src/local_probe.rs",
-  "app/src-tauri/src/local_wifi.rs",
-  "app/src-tauri/src/wifi_tune.rs",
+  "app/src-tauri/src/wifi/mod.rs",
+  "app/src-tauri/src/wifi/macos.rs",
+  "app/src-tauri/src/wifi/windows.rs",
+  "app/src-tauri/src/wifi/speedtest.rs",
+  "app/src-tauri/src/platform/uplink.rs",
   "app/src-tauri/src/mihomo.rs",
   "app/src-tauri/src/panel_tunnel.rs",
   "app/src-tauri/src/poller.rs",
   "app/src-tauri/src/inbox.rs",
 ]);
 const SSH_BUILDER = "app/src-tauri/src/ssh.rs";
+const PROCESS_HELPER = "app/src-tauri/src/platform/process.rs";
 
 for (const file of rsFiles) {
   const text = fs.readFileSync(file, "utf8");
@@ -140,12 +137,38 @@ for (const file of rsFiles) {
       );
     }
 
-    if (r !== SSH_BUILDER && /Command::new\(\s*"ssh"\s*\)/.test(line)) {
+    if (r !== PROCESS_HELPER && /\bCommand::new\(/.test(line)) {
       failures.push(
-        `[SSH_BUILDER_ONLY] ${r}:${idx + 1}: raw 'Command::new("ssh")' outside ${SSH_BUILDER}.\n` +
+        `[NO_RAW_COMMAND_NEW] ${r}:${idx + 1}: raw 'Command::new(' outside ${PROCESS_HELPER}.\n` +
+          `  Why: Unwrapped subprocesses flash console windows on Windows (missing CREATE_NO_WINDOW).\n` +
+          `  Fix: Use 'platform::process::silent_command' (or 'silent_std_command') from ${PROCESS_HELPER}.`
+      );
+    }
+
+    if (
+      r !== SSH_BUILDER &&
+      r !== PROCESS_HELPER &&
+      /(?:Command::new|silent_(?:std_)?command)\(\s*"ssh"\s*\)/.test(line)
+    ) {
+      failures.push(
+        `[SSH_BUILDER_ONLY] ${r}:${idx + 1}: direct ssh command construction outside ${SSH_BUILDER}.\n` +
           `  Why: Node fields come from AI handoff JSON; only the central builder validates host/user and inserts '--' so values like '-oProxyCommand=...' can never become ssh options.\n` +
           `  Fix: Use 'ssh::command(node, SshMode::..., &extra_args, remote_cmd)' from ${SSH_BUILDER}.`
       );
+    }
+
+    if (line.includes("Library/Application Support")) {
+      const inPlatform = r.startsWith("app/src-tauri/src/platform/");
+      const inMihomo = r === "app/src-tauri/src/mihomo.rs";
+      const nearby = lines.slice(Math.max(0, idx - 25), idx + 1).join("\n");
+      const hasMacCfg = /#\[cfg\(target_os\s*=\s*"macos"\)\]/.test(nearby);
+      if (!inPlatform && !(inMihomo && hasMacCfg)) {
+        failures.push(
+          `[NO_HARDCODED_OS_PATH] ${r}:${idx + 1}: hardcoded macOS path 'Library/Application Support'.\n` +
+            `  Why: Hardcoded OS paths break Windows portability.\n` +
+            `  Fix: Move OS-specific paths into app/src-tauri/src/platform/ or guard with #[cfg(target_os = "macos")].`
+        );
+      }
     }
 
     if (/\.emit\(\s*"cockpit:\/\/(telemetry|carrier-quality-updated)"/.test(line)) {
@@ -158,7 +181,6 @@ for (const file of rsFiles) {
   });
 }
 
-// 4. Cross-end IPC contract parity check (app/src/lib/tauri.ts <-> app/src-tauri/src/lib.rs)
 const tauriTsPath = path.join(ROOT, "app/src/lib/tauri.ts");
 const rustLibPath = path.join(ROOT, "app/src-tauri/src/lib.rs");
 if (fs.existsSync(tauriTsPath) && fs.existsSync(rustLibPath)) {
@@ -194,7 +216,6 @@ if (fs.existsSync(tauriTsPath) && fs.existsSync(rustLibPath)) {
   }
 }
 
-// 4b. Event contract parity: every event the frontend subscribes to must be emitted by Rust
 const rustSources = rsFiles.map((f) => fs.readFileSync(f, "utf8")).join("\n");
 for (const file of feFiles) {
   const text = fs.readFileSync(file, "utf8");
@@ -208,7 +229,6 @@ for (const file of feFiles) {
   }
 }
 
-// 4c. WebView hardening: a strict CSP must stay configured
 const tauriConf = JSON.parse(fs.readFileSync(path.join(ROOT, "app/src-tauri/tauri.conf.json"), "utf8"));
 const csp = tauriConf?.app?.security?.csp;
 const scriptSrc = typeof csp === "string" ? csp : csp?.["script-src"] ?? csp?.["default-src"] ?? "";
@@ -220,7 +240,6 @@ if (!csp || /unsafe-inline|unsafe-eval/.test(scriptSrc)) {
   );
 }
 
-// 4d. Network doc invariant: never recommend `rotate` for VPS resolvers (one dead upstream ⇒ ~1/3 lookups stall)
 for (const doc of ["SKILL.md", ...walk(path.join(ROOT, "references"), [".md", ".conf", ".yaml"]).map(rel)]) {
   const full = path.join(ROOT, doc);
   if (!fs.existsSync(full)) continue;
@@ -237,7 +256,6 @@ for (const doc of ["SKILL.md", ...walk(path.join(ROOT, "references"), [".md", ".
     });
 }
 
-// 5. Proxy routing invariant: Fake-IP GEOIP rules must always carry `,no-resolve`
 const mihomoRulesPath = path.join(ROOT, "references/mihomo-rules.yaml");
 if (fs.existsSync(mihomoRulesPath)) {
   const ruleLines = fs.readFileSync(mihomoRulesPath, "utf8").split("\n");
@@ -254,11 +272,8 @@ if (fs.existsSync(mihomoRulesPath)) {
   });
 }
 
-// 6. Release version parity across package.json, Cargo.toml, and tauri.conf.json
 const pkgVer = JSON.parse(fs.readFileSync(path.join(ROOT, "app/package.json"), "utf8")).version;
-const tauriVer = JSON.parse(
-  fs.readFileSync(path.join(ROOT, "app/src-tauri/tauri.conf.json"), "utf8")
-).version;
+const tauriVer = tauriConf.version;
 const cargoToml = fs.readFileSync(path.join(ROOT, "app/src-tauri/Cargo.toml"), "utf8");
 const cargoVer = cargoToml.match(/^version\s*=\s*"([^"]+)"/m)?.[1];
 if (!(pkgVer && tauriVer && cargoVer && pkgVer === tauriVer && tauriVer === cargoVer)) {
@@ -269,7 +284,6 @@ if (!(pkgVer && tauriVer && cargoVer && pkgVer === tauriVer && tauriVer === carg
   );
 }
 
-// 6b. Release notes parity: the release workflow publishes CHANGELOG.md's section for the tag
 const changelogPath = path.join(ROOT, "CHANGELOG.md");
 const changelog = fs.existsSync(changelogPath) ? fs.readFileSync(changelogPath, "utf8") : "";
 if (!new RegExp(`^## v${pkgVer.replace(/\./g, "\\.")}\\b`, "m").test(changelog)) {
@@ -280,7 +294,31 @@ if (!new RegExp(`^## v${pkgVer.replace(/\./g, "\\.")}\\b`, "m").test(changelog))
   );
 }
 
-// 7. Prevent accidental tracking of private credential files or real Bearer tokens in repo docs
+const ciPath = path.join(ROOT, ".github/workflows/ci.yml");
+const ciText = fs.existsSync(ciPath) ? fs.readFileSync(ciPath, "utf8") : "";
+if (!ciText.includes("windows-latest") || !ciText.includes("scripts/check.mjs")) {
+  failures.push(
+    `[WINDOWS_CI_PARITY] .github/workflows/ci.yml must test 'windows-latest' via 'node scripts/check.mjs'.\n` +
+      `  Why: Cross-platform regressions must be blocked in CI before merge.\n` +
+      `  Fix: Include 'windows-latest' in quality-gate matrix and run 'node scripts/check.mjs'.`
+  );
+}
+
+const distAssetsDir = path.join(ROOT, "app/dist/assets");
+if (fs.existsSync(distAssetsDir)) {
+  const MAX_DIST_BYTES = 1_500_000;
+  let totalBytes = 0;
+  for (const file of walk(distAssetsDir, [".js", ".css"])) {
+    totalBytes += fs.statSync(file).size;
+  }
+  if (totalBytes > MAX_DIST_BYTES) {
+    failures.push(
+      `[BUDGET_CHECK] app/dist/assets JS+CSS size ${totalBytes} bytes exceeds budget ${MAX_DIST_BYTES} bytes.\n` +
+        `  Fix: Keep heavy preview/optional code lazy-loaded and avoid bloated frontend dependencies.`
+    );
+  }
+}
+
 const forbiddenSecretFiles = walk(ROOT, [".key", ".pem", "secrets.json", "nodes.json"]);
 for (const file of forbiddenSecretFiles) {
   failures.push(
@@ -296,5 +334,5 @@ if (failures.length > 0) {
 }
 
 console.log(
-  `lint-arch PASS (${feFiles.length} TS/TSX files, ${rsFiles.length} Rust files, IPC/version parity v${pkgVer} & Mihomo rules verified, 0 violations)`
+  `lint-arch PASS (${feFiles.length} TS/TSX files, ${rsFiles.length} Rust files, IPC/version/Windows CI parity v${pkgVer} verified, 0 violations)`
 );

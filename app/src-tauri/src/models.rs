@@ -240,8 +240,19 @@ pub struct TelemetrySnapshot {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlatformInfo {
+    pub os: String,
+    pub arch: String,
+    pub frameless_window: bool,
+    pub supports_tray_title: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppSettings {
+    #[serde(default)]
+    pub launch_at_login: bool,
     pub tray_display: String,
     pub poll_active_secs: u64,
     pub poll_idle_secs: u64,
@@ -258,10 +269,9 @@ fn default_theme() -> String {
 
 impl Default for AppSettings {
     fn default() -> Self {
-        let inbox = crate::storage::inbox_dir()
-            .to_string_lossy()
-            .to_string();
+        let inbox = crate::storage::inbox_dir().to_string_lossy().to_string();
         Self {
+            launch_at_login: false,
             tray_display: "speed-rtt".to_string(),
             poll_active_secs: 2,
             poll_idle_secs: 15,
@@ -283,6 +293,7 @@ pub const THEMES: [&str; 2] = ["titanium", "obsidian"];
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettingsPatch {
+    pub launch_at_login: Option<bool>,
     pub tray_display: Option<String>,
     pub poll_active_secs: Option<u64>,
     pub poll_idle_secs: Option<u64>,
@@ -294,6 +305,9 @@ pub struct AppSettingsPatch {
 impl AppSettingsPatch {
     /// Merges the patch into `settings`, clamping intervals and ignoring unknown enum values.
     pub fn apply_to(&self, settings: &mut AppSettings) {
+        if let Some(enabled) = self.launch_at_login {
+            settings.launch_at_login = enabled;
+        }
         if let Some(mode) = self.tray_display.as_deref() {
             if TRAY_DISPLAY_MODES.contains(&mode) {
                 settings.tray_display = mode.to_string();
@@ -371,6 +385,10 @@ pub struct CarrierQualitySnapshot {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct WifiRadioInfo {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rx_rate_mbps: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signal_quality: Option<u32>,
     pub interface: String,
     pub connected: bool,
     pub phy_mode: Option<String>,
@@ -526,6 +544,7 @@ mod tests {
         };
         let patch: AppSettingsPatch = serde_json::from_str(r#"{"theme":"obsidian"}"#).unwrap();
         patch.apply_to(&mut cfg);
+        assert!(!cfg.launch_at_login);
         assert_eq!(cfg.theme, "obsidian");
         assert!(cfg.demo_mode, "absent fields must keep their current value");
         assert_eq!(cfg.tray_display, "speed-rtt");
@@ -535,6 +554,7 @@ mod tests {
             poll_active_secs: Some(0),
             poll_idle_secs: Some(9999),
             theme: Some("neon".into()),
+            launch_at_login: Some(true),
             demo_mode: Some(false),
             ..AppSettingsPatch::default()
         }
@@ -543,6 +563,7 @@ mod tests {
         assert_eq!(cfg.poll_active_secs, 1);
         assert_eq!(cfg.poll_idle_secs, 120);
         assert_eq!(cfg.theme, "obsidian");
+        assert!(cfg.launch_at_login);
         assert!(!cfg.demo_mode);
     }
 }

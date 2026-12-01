@@ -173,12 +173,20 @@ export interface TelemetrySnapshot {
   history: TelemetryPoint[];
 }
 
+export interface PlatformInfo {
+  os: "macos" | "windows" | "linux" | string;
+  arch: string;
+  framelessWindow: boolean;
+  supportsTrayTitle: boolean;
+}
+
 export interface AppSettings {
   trayDisplay: "speed-rtt" | "rtt-only" | "dot-only" | string;
   pollActiveSecs: number;
   pollIdleSecs: number;
   demoMode: boolean;
   autoCheckUpdates: boolean;
+  launchAtLogin: boolean;
   inboxDir: string;
   theme: "titanium" | "obsidian" | string;
 }
@@ -237,6 +245,8 @@ export interface WifiRadioInfo {
   noiseDbm?: number | null;
   snrDb?: number | null;
   txRateMbps?: number | null;
+  rxRateMbps?: number | null;
+  signalQuality?: number | null;
   mcsIndex?: number | null;
   security?: string | null;
 }

@@ -1,9 +1,3 @@
-//! Single source of truth for spawning OpenSSH (`lint-arch` forbids `Command::new("ssh")` elsewhere).
-//!
-//! Every invocation is non-interactive (`BatchMode`), re-validates host/user (defence in depth for
-//! legacy `nodes.json`) and terminates option parsing with `--`, so a crafted handoff value such as
-//! `-oProxyCommand=...` can never be interpreted as an ssh option.
-
 use crate::models::NodeConfig;
 use crate::{storage, validate};
 use std::path::PathBuf;
@@ -31,12 +25,19 @@ pub fn control_path() -> PathBuf {
 /// Expands a leading `~/` to the current user's home directory.
 pub fn expand_key_path(raw: &str) -> String {
     let trimmed = raw.trim();
-    match trimmed.strip_prefix("~/") {
-        Some(rest) => dirs::home_dir()
-            .map(|home| home.join(rest).to_string_lossy().to_string())
-            .unwrap_or_else(|| trimmed.to_string()),
-        None => trimmed.to_string(),
-    }
+    let relative = trimmed
+        .strip_prefix("~/")
+        .map(std::borrow::Cow::Borrowed)
+        .or_else(|| {
+            trimmed
+                .strip_prefix(r"~\")
+                .map(|rest| std::borrow::Cow::Owned(rest.replace('\\', "/")))
+        });
+    relative
+        .and_then(|rest| {
+            dirs::home_dir().map(|home| home.join(rest.as_ref()).to_string_lossy().into_owned())
+        })
+        .unwrap_or_else(|| trimmed.into())
 }
 
 /// Builds `ssh [hardened opts] [extra_args] -- user@host remote_cmd` for `node`.
@@ -46,54 +47,73 @@ pub fn command(
     extra_args: &[String],
     remote_cmd: &str,
 ) -> Result<Command, String> {
+    let args = build_ssh_args(node, mode, extra_args, remote_cmd, cfg!(windows))?;
+    let mut cmd = crate::platform::process::silent_command("ssh");
+    cmd.args(args);
+    Ok(cmd)
+}
+
+pub fn spawn_error(e: std::io::Error) -> String {
+    if cfg!(windows) && e.kind() == std::io::ErrorKind::NotFound {
+        "未找到 ssh，请在 Windows 设置 → 可选功能中启用 OpenSSH 客户端".into()
+    } else {
+        format!("SSH 启动失败: {e}")
+    }
+}
+
+pub fn build_ssh_args(
+    node: &NodeConfig,
+    mode: SshMode,
+    extra_args: &[String],
+    remote_cmd: &str,
+    is_windows: bool,
+) -> Result<Vec<String>, String> {
     let host = validate::host(&node.host)?;
     let user = validate::ssh_user(&node.ssh_user)?;
-
-    let mut cmd = Command::new("ssh");
-    cmd.kill_on_drop(true);
-    for opt in [
+    let mut args = Vec::new();
+    let mut option = |value: String| args.extend(["-o".into(), value]);
+    for value in [
         "BatchMode=yes",
         "ConnectTimeout=6",
         "StrictHostKeyChecking=accept-new",
         "LogLevel=ERROR",
     ] {
-        cmd.arg("-o").arg(opt);
+        option(value.into());
     }
     match mode {
         SshMode::Multiplexed { persist_secs } => {
-            cmd.args(["-o", "ServerAliveInterval=5", "-o", "ControlMaster=auto"])
-                .arg("-o")
-                .arg(format!("ControlPersist={persist_secs}s"))
-                .arg("-o")
-                .arg(format!("ControlPath={}", control_path().to_string_lossy()));
+            option("ServerAliveInterval=5".into());
+            if !is_windows {
+                option("ControlMaster=auto".into());
+                option(format!("ControlPersist={persist_secs}s"));
+                option(format!("ControlPath={}", control_path().display()));
+            }
         }
         SshMode::Dedicated => {
-            cmd.args([
-                "-o",
-                "ControlMaster=no",
-                "-o",
-                "ControlPath=none",
-                "-o",
+            if !is_windows {
+                option("ControlMaster=no".into());
+                option("ControlPath=none".into());
+            }
+            for value in [
                 "ServerAliveInterval=15",
-                "-o",
                 "ServerAliveCountMax=3",
-                "-o",
                 "ExitOnForwardFailure=yes",
-            ]);
+            ] {
+                option(value.into());
+            }
         }
     }
-    cmd.arg("-p").arg(node.ssh_port.to_string());
+    args.extend(["-p".into(), node.ssh_port.to_string()]);
     if let Some(key) = node
         .ssh_key_path
         .as_deref()
-        .map(str::trim)
-        .filter(|k| !k.is_empty())
+        .filter(|key| !key.trim().is_empty())
     {
-        cmd.arg("-i").arg(expand_key_path(key));
+        args.extend(["-i".into(), expand_key_path(key)]);
     }
-    cmd.args(extra_args);
-    cmd.arg("--").arg(format!("{user}@{host}")).arg(remote_cmd);
-    Ok(cmd)
+    args.extend_from_slice(extra_args);
+    args.extend(["--".into(), format!("{user}@{host}"), remote_cmd.into()]);
+    Ok(args)
 }
 
 #[cfg(test)]
@@ -139,8 +159,38 @@ mod tests {
     }
 
     #[test]
+    fn platform_options_and_home_paths() {
+        let node = node("root", "1.2.3.4");
+        for windows in [false, true] {
+            for mode in [
+                SshMode::Dedicated,
+                SshMode::Multiplexed { persist_secs: 30 },
+            ] {
+                let args = build_ssh_args(&node, mode, &[], "true", windows).unwrap();
+                assert_eq!(args.iter().any(|s| s.starts_with("Control")), !windows);
+            }
+        }
+        assert_eq!(
+            expand_key_path(r"~\.ssh\id_ed25519"),
+            expand_key_path("~/.ssh/id_ed25519")
+        );
+    }
+
+    #[test]
     fn command_rejects_injected_user_or_host() {
-        assert!(command(&node("-oProxyCommand=id", "1.2.3.4"), SshMode::Dedicated, &[], "x").is_err());
-        assert!(command(&node("root", "-oProxyCommand=id"), SshMode::Dedicated, &[], "x").is_err());
+        assert!(command(
+            &node("-oProxyCommand=id", "1.2.3.4"),
+            SshMode::Dedicated,
+            &[],
+            "x"
+        )
+        .is_err());
+        assert!(command(
+            &node("root", "-oProxyCommand=id"),
+            SshMode::Dedicated,
+            &[],
+            "x"
+        )
+        .is_err());
     }
 }

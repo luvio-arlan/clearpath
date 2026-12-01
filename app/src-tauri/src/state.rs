@@ -39,7 +39,7 @@ impl CockpitState {
     pub fn new() -> Self {
         let _ = storage::ensure_dirs();
         let nodes = storage::load_nodes();
-        let active = nodes.first().map(|n| n.id.clone());
+        let active = nodes.first().map(|n| &n.id).cloned();
         let mut settings = storage::load_settings();
         if nodes.is_empty() {
             settings.demo_mode = true;

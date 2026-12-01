@@ -5,7 +5,7 @@ import type {
   PanelTransport,
   TelemetrySnapshot,
 } from "../types/telemetry";
-import { formatBytes } from "./format";
+import { formatBytes } from "./format.ts";
 
 interface PanelTransportInfo {
   label: string;
@@ -39,8 +39,12 @@ export function describePanelTransport(
   }
 }
 
-export function buildAiDeployPrompt(): string {
-  return `请使用 native-isp-vps skill 帮我全自动部署并调优海外 VPS（纯 TCP VLESS+Reality+Vision + BBR/FQ 内核加固 + 本机 Clash Verge Rev 优化），完成后按 Stage 5.5 将节点信息自动写入本地看板收件箱（~/.local/share/native-isp-vps/inbox/）实现免密自动接入。`;
+export function buildAiDeployPrompt(platform?: string): string {
+  const isWin = platform?.toLowerCase() === "windows";
+  const handoffHint = isWin
+    ? "本地看板收件箱（`%USERPROFILE%\\.local\\share\\native-isp-vps\\inbox\\`，可经 `scripts/cockpit-handoff.ps1` 原子投递）"
+    : "本地看板收件箱（`~/.local/share/native-isp-vps/inbox/`，可经 `scripts/cockpit-handoff.sh` 原子投递）";
+  return `请使用 native-isp-vps skill 帮我全自动部署并调优海外 VPS（纯 TCP VLESS+Reality+Vision + BBR/FQ 内核加固 + 本机 Clash Verge Rev 优化），完成后按 Stage 5.5 将节点信息自动写入${handoffHint}实现免密自动接入。`;
 }
 
 export function buildAiRepairPrompt(
@@ -112,8 +116,11 @@ export function buildAiRepairPrompt(
 
 export function buildWifiOptimizePrompt(
   report: LocalWifiReport | null,
-  snap: TelemetrySnapshot | null
+  snap: TelemetrySnapshot | null,
+  platform?: string
 ): string {
+  const effectivePlatform = (report?.platform ?? platform ?? "").toLowerCase();
+  const isWin = effectivePlatform.includes("win");
   const lines: string[] = [
     "请使用 `native-isp-vps` skill 的 **Stage 6 · 本机 Wi-Fi 与路由器深度调优（AI 风控零改动）** 帮我优化本机 Wi-Fi 与路由器配置。",
     "",
@@ -172,7 +179,12 @@ export function buildWifiOptimizePrompt(
       lines.push(`- [${f.severity}] ${f.title}：${f.evidence} → ${f.action}`);
     }
   } else {
-    lines.push("", "（尚未在看板运行基线体检，请直接先按 Stage 6 运行严格串行体检脚本 `scripts/mac-wifi-diag.sh` 采集基线。）");
+    lines.push(
+      "",
+      isWin
+        ? "（尚未在看板运行基线体检，请直接在看板点击「快速体检」或按 Stage 6 使用 Windows 原生 WLAN / `netsh wlan show interfaces` + `ping` 串行采集基线。）"
+        : "（尚未在看板运行基线体检，请直接先按 Stage 6 运行严格串行体检脚本 `scripts/mac-wifi-diag.sh` 采集基线。）"
+    );
   }
 
   lines.push(

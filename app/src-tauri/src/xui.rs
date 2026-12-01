@@ -74,7 +74,7 @@ fn get_or_create_client(node_id: &str, cache_key: &str) -> Result<Client, String
 fn last_known_clients(node_id: &str) -> Vec<ClientQuota> {
     CLIENTS_CACHE
         .get()
-        .and_then(|m| m.lock().ok().and_then(|g| g.get(node_id).map(|(_, v)| v.clone())))
+        .and_then(|m| m.lock().ok().and_then(|g| g.get(node_id).map(|(_, v)| v).cloned()))
         .unwrap_or_default()
 }
 
@@ -344,7 +344,7 @@ pub async fn fetch_xui_telemetry(
     status.panel_transport = route.transport.as_str().to_string();
     if route.transport == PanelTransport::Paused {
         status.error =
-            Some("SSH 加密隧道重连中：为防面板 Token 明文泄露，已暂停面板 API".to_string());
+            Some(route.error.unwrap_or_else(||"SSH 加密隧道重连中：为防面板 Token 明文泄露，已暂停面板 API".to_string()));
         return (status, last_known_clients(&node.id));
     }
 
@@ -383,9 +383,7 @@ pub async fn fetch_xui_telemetry(
             .get_or_init(|| Mutex::new(HashMap::new()))
             .lock()
             .ok()
-            .and_then(|m| m.get(&node.id).cloned())
-            .filter(|(ts, _)| ts.elapsed() < CLIENTS_CACHE_TTL)
-            .map(|(_, list)| list)
+            .and_then(|m| m.get(&node.id).filter(|(ts, _)| ts.elapsed() < CLIENTS_CACHE_TTL).map(|(_, list)| list).cloned())
     } else {
         None
     };

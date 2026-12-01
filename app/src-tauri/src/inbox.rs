@@ -6,7 +6,6 @@ use std::time::Duration;
 
 static INBOX_DIR_READY: AtomicBool = AtomicBool::new(false);
 
-/// Handoff manifests are tiny; anything bigger is rejected without being parsed.
 const MAX_HANDOFF_BYTES: u64 = 64 * 1024;
 /// Grace period for writers that do not stage atomically before an unparsable file is quarantined.
 const PARSE_GRACE: Duration = Duration::from_secs(20);
@@ -14,7 +13,6 @@ const PARSE_GRACE: Duration = Duration::from_secs(20);
 #[derive(Default)]
 pub struct InboxDrain {
     pub imported: Vec<NodeConfig>,
-    /// File names quarantined as `*.invalid` (kept 0600 for the user to inspect or delete).
     pub rejected: Vec<String>,
 }
 
@@ -41,7 +39,6 @@ async fn quarantine(path: &Path, reason: &str, out: &mut InboxDrain) {
     }
 }
 
-/// Async scanner for `~/.local/share/native-isp-vps/inbox/` using non-blocking `tokio::fs`.
 pub async fn drain_inbox_async() -> InboxDrain {
     if !INBOX_DIR_READY.load(Ordering::Relaxed)
         && matches!(tokio::task::spawn_blocking(storage::ensure_dirs).await, Ok(Ok(())))

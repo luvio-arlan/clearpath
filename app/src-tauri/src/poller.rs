@@ -5,7 +5,7 @@ use crate::local_probe;
 use crate::metrics::{compute_health_score_with_streak, compute_smoothed_rtt};
 use crate::mihomo;
 use crate::models::{
-    AppSettings, AuditReport, AuditStatusEvent, CarrierQualitySnapshot, TelemetryPoint,
+    AuditReport, AuditStatusEvent, CarrierQualitySnapshot, TelemetryPoint,
     TelemetrySnapshot,
 };
 use crate::panel_tunnel;
@@ -23,12 +23,6 @@ use tauri_plugin_notification::NotificationExt;
 /// A cached carrier snapshot younger than this is shown as-is on node activation.
 const CARRIER_FRESH_MS: i64 = 60_000;
 
-/// Writes settings off the async runtime; failures are non-fatal (in-memory state stays authoritative).
-/// Callers must clone the settings and drop the `RwLock` guard first (never hold it across fsync).
-pub async fn persist_settings(cfg: AppSettings) {
-    let _ = tokio::task::spawn_blocking(move || storage::save_settings(&cfg)).await;
-}
-
 /// Sets `demo_mode`, persisting and broadcasting only when it actually changed.
 pub async fn set_demo_mode(app: &AppHandle, state: &CockpitState, demo: bool) {
     let changed = {
@@ -40,9 +34,9 @@ pub async fn set_demo_mode(app: &AppHandle, state: &CockpitState, demo: bool) {
             Some(cfg.clone())
         }
     };
-    if let Some(cfg) = changed {
-        let _ = app.emit("cockpit://settings-updated", &cfg);
-        persist_settings(cfg).await;
+    if let Some(snapshot) = changed {
+        let _ = app.emit("cockpit://settings-updated", &snapshot);
+        let _ = tokio::task::spawn_blocking(move || storage::save_settings(&snapshot)).await;
     }
 }
 
@@ -76,7 +70,7 @@ pub async fn activate_node_state(app: &AppHandle, state: &Arc<CockpitState>, nod
     let _ = app.emit("cockpit://audit-updated", &cached_audit);
     let _ = app.emit("cockpit://active-node-updated", &node_id);
 
-    let carrier_stale = cached_carrier.as_ref().map_or(true, |c| {
+    let carrier_stale = cached_carrier.as_ref().is_none_or(|c| {
         Utc::now().timestamp_millis() - c.updated_at > CARRIER_FRESH_MS
     });
     if carrier_stale {
@@ -266,7 +260,7 @@ pub async fn poll_once(
             .read()
             .await
             .as_deref()
-            .map_or(true, |id| id == snapshot.node_id);
+            .is_none_or(|id| id == snapshot.node_id);
         if !still_active {
             return;
         }
@@ -342,7 +336,7 @@ pub async fn poll_carriers_once(
         if snapshot.node_id == demo::DEMO_NODE_ID {
             demo_now || active.is_none()
         } else {
-            !demo_now && active.as_deref().map_or(true, |id| id == snapshot.node_id)
+            !demo_now && active.as_deref().is_none_or(|id| id == snapshot.node_id)
         }
     };
     if !still_target {
@@ -394,7 +388,7 @@ pub async fn run_audit_once(
                     .read()
                     .await
                     .as_deref()
-                    .map_or(true, |id| id == node.id);
+                    .is_none_or(|id| id == node.id);
                 if still_active {
                     let mut cache = state.latest_audit.write().await;
                     if cache.as_ref().map(|r| r.node_id.as_str()) != Some(node.id.as_str()) {
@@ -451,7 +445,7 @@ pub async fn run_audit_once(
         .read()
         .await
         .as_deref()
-        .map_or(true, |id| id == node.id);
+        .is_none_or(|id| id == node.id);
     if still_active {
         let should_surface = !is_auto
             || report.error.is_none()
@@ -494,7 +488,6 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
         }
     });
 
-    // 2. 1Hz live traffic stream -> real-time macOS menu bar speed with zero extra VPS polling
     let tray_app = app_handle.clone();
     let tray_state = Arc::clone(&state);
     tauri::async_runtime::spawn(async move {
@@ -513,7 +506,7 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
                 // Borrow the mode under the read guard instead of cloning all settings every second.
                 let settings = tray_state.settings.read().await;
                 let mode = settings.tray_display.as_str();
-                if mode == "dot-only" || mode == "rtt-only" {
+                if !cfg!(windows) && (mode == "dot-only" || mode == "rtt-only") {
                     continue;
                 }
                 tray::update_tray_title_values(&tray_app, s.down_bps, rtt_opt, mode);
@@ -540,7 +533,6 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
     // 3b. Run kernel compliance audit automatically once per unrecorded node and persist its timestamp
     spawn_auto_audit_if_needed(app_handle.clone(), Arc::clone(&state), None, 3);
 
-    // 4. Adaptive tiered telemetry loop (2s active / 15s collapsed)
     tauri::async_runtime::spawn(async move {
         poll_once(&app_handle, &state, false, true).await;
         loop {

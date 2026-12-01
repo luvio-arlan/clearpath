@@ -21,6 +21,7 @@ import { AddNodeModal } from "../components/AddNodeModal";
 import { QrModal } from "../components/QrModal";
 import { ConfirmModal, useAnimatedPresence } from "../components/AnimatedModal";
 import { UpdateBanner } from "../components/UpdateBanner";
+import { WindowControls } from "../components/WindowControls";
 import { OverviewTab } from "./OverviewTab";
 import { NetworkTab } from "./NetworkTab";
 import { UsersTab } from "./UsersTab";
@@ -97,6 +98,7 @@ export const CockpitApp: React.FC = () => {
     activeNode,
     isDemo,
     theme,
+    platformInfo,
     snapshot,
     settings,
     aiProbes,
@@ -157,36 +159,59 @@ export const CockpitApp: React.FC = () => {
     <div className="cockpit-shell flex h-screen w-screen overflow-hidden">
       {/* Left Fleet & Navigation Rail */}
       <aside className="cockpit-rail flex w-[238px] shrink-0 flex-col">
-        {/* macOS Overlay Traffic Light Safe Drag Area */}
-        <div
-          data-tauri-drag-region
-          onMouseDown={handleDragMouseDown}
-          onDoubleClick={handleTitlebarDoubleClick}
-          className="titlebar-drag flex h-12 items-center justify-end px-4 pt-2"
-        >
-          <span className="pointer-events-none rounded-md border border-white/8 bg-white/[0.04] px-2 py-0.5 font-mono-num text-[10px] tracking-wider text-zinc-400">
-            v{updater.releaseInfo?.currentVersion ?? pkg.version}
-          </span>
-        </div>
-
-        {/* Brand */}
-        <div
-          data-tauri-drag-region
-          onMouseDown={handleDragMouseDown}
-          onDoubleClick={handleTitlebarDoubleClick}
-          className="titlebar-drag px-4 pb-3 pt-1"
-        >
-          <div className="pointer-events-none flex items-center gap-2.5">
-            <img
-              src="/brand-icon.png"
-              alt="Native ISP"
-              className="h-8 w-8 rounded-[9px] shadow-md"
-            />
-            <div className="text-[14px] font-semibold tracking-tight text-zinc-100">
-              Native ISP
+        {platformInfo.framelessWindow ? (
+          <div
+            data-tauri-drag-region
+            onMouseDown={handleDragMouseDown}
+            onDoubleClick={handleTitlebarDoubleClick}
+            className="titlebar-drag flex h-14 items-center justify-between px-4"
+          >
+            <div className="pointer-events-none flex min-w-0 items-center gap-2.5">
+              <img
+                src="/brand-icon.png"
+                alt="Native ISP"
+                className="h-8 w-8 shrink-0 rounded-[9px] shadow-md"
+              />
+              <div className="truncate text-[14px] font-semibold tracking-tight text-zinc-100">
+                Native ISP
+              </div>
             </div>
+            <span className="pointer-events-none shrink-0 whitespace-nowrap rounded-md border border-white/8 bg-white/[0.04] px-2 py-0.5 font-mono-num text-[10px] tracking-wider text-zinc-400">
+              v{updater.releaseInfo?.currentVersion ?? pkg.version}
+            </span>
           </div>
-        </div>
+        ) : (
+          <>
+            <div
+              data-tauri-drag-region
+              onMouseDown={handleDragMouseDown}
+              onDoubleClick={handleTitlebarDoubleClick}
+              className="titlebar-drag flex h-12 items-center justify-end px-4 pt-2"
+            >
+              <span className="pointer-events-none rounded-md border border-white/8 bg-white/[0.04] px-2 py-0.5 font-mono-num text-[10px] tracking-wider text-zinc-400">
+                v{updater.releaseInfo?.currentVersion ?? pkg.version}
+              </span>
+            </div>
+
+            <div
+              data-tauri-drag-region
+              onMouseDown={handleDragMouseDown}
+              onDoubleClick={handleTitlebarDoubleClick}
+              className="titlebar-drag px-4 pb-3 pt-1"
+            >
+              <div className="pointer-events-none flex items-center gap-2.5">
+                <img
+                  src="/brand-icon.png"
+                  alt="Native ISP"
+                  className="h-8 w-8 rounded-[9px] shadow-md"
+                />
+                <div className="text-[14px] font-semibold tracking-tight text-zinc-100">
+                  Native ISP
+                </div>
+              </div>
+            </div>
+          </>
+        )}
 
         {/* Fleet Nodes Section */}
         <div className="px-3 py-2">
@@ -320,14 +345,14 @@ export const CockpitApp: React.FC = () => {
           ))}
         </nav>
 
-        {/* Bottom Collapse to Menu Bar Button */}
+        {/* Bottom Collapse Button */}
         <div className="border-t border-white/[0.07] p-3">
           <button
             onClick={() => api.collapseToTray()}
             className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/8 bg-white/[0.04] py-2 text-[12px] font-medium text-zinc-300 transition hover:border-white/15 hover:bg-white/[0.08] hover:text-zinc-100"
           >
             <Minimize2 className="h-3.5 w-3.5 text-emerald-400" />
-            收起至状态栏
+            {platformInfo.supportsTrayTitle ? "收起至状态栏" : "收起至托盘"}
           </button>
         </div>
       </aside>
@@ -391,6 +416,12 @@ export const CockpitApp: React.FC = () => {
               <Plus className="h-3.5 w-3.5" />
               接入节点
             </button>
+            {platformInfo.framelessWindow && (
+              <>
+                <span aria-hidden className="mx-1 h-4 w-px bg-white/10" />
+                <WindowControls />
+              </>
+            )}
           </div>
         </header>
 
@@ -410,6 +441,7 @@ export const CockpitApp: React.FC = () => {
           {nav === "network" && (
             <NetworkTab
               node={activeNode}
+              platformInfo={platformInfo}
               snapshot={snapshot}
               history24h={history24h}
               aiProbes={aiProbes}
@@ -424,6 +456,7 @@ export const CockpitApp: React.FC = () => {
           )}
           {nav === "wifi" && (
             <WifiDoctorTab
+              platformInfo={platformInfo}
               report={wifiReport}
               prevReport={prevWifiReport}
               progress={wifiProgress}
@@ -458,6 +491,7 @@ export const CockpitApp: React.FC = () => {
           {nav === "shield" && <ShieldTab shield={snapshot?.localShield ?? null} />}
           {nav === "settings" && (
             <SettingsTab
+              platformInfo={platformInfo}
               settings={settings}
               onSaveSettings={saveSettings}
               updateStage={updater.stage}
@@ -488,6 +522,7 @@ export const CockpitApp: React.FC = () => {
       <AddNodeModal
         open={addModalOpen}
         inboxDir={settings?.inboxDir ?? "~/.local/share/native-isp-vps/inbox"}
+        platform={platformInfo.os}
         onClose={() => setAddModalOpen(false)}
         onSubmit={async (payload) => {
           await addNode(payload);

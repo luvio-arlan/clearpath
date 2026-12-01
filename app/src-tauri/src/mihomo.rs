@@ -1,10 +1,14 @@
 use crate::models::LocalShieldStatus;
+use crate::platform::clash_verge_config_dir;
+use http_body_util::BodyExt;
 use reqwest::Client;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
+#[cfg(unix)]
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio::sync::watch;
 
@@ -139,103 +143,180 @@ fn update_live_traffic_line(line: &str) {
             up_total: frame.up_total,
             down_total: frame.down_total,
         };
-        let _ = live_traffic_tx().send(Some(sample));
+        live_traffic_tx().send_replace(Some(sample));
+    }
+}
+
+async fn ipc_response(
+    stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    endpoint: &str,
+    host: &str,
+    secret: Option<&str>,
+) -> Result<hyper::body::Incoming, String> {
+    let (mut sender, conn) =
+        hyper::client::conn::http1::handshake(hyper_util::rt::TokioIo::new(stream))
+            .await
+            .map_err(|e| e.to_string())?;
+    tokio::spawn(async move {
+        let _ = conn.await;
+    });
+    let mut request = hyper::Request::get(endpoint).header("Host", host);
+    if let Some(secret) = secret {
+        request = request.header("Authorization", format!("Bearer {secret}"));
+    }
+    let request = request
+        .body(http_body_util::Empty::<bytes::Bytes>::new())
+        .map_err(|e| e.to_string())?;
+    let response = tokio::time::timeout(Duration::from_secs(3), sender.send_request(request))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("controller HTTP {}", response.status()));
+    }
+    Ok(response.into_body())
+}
+
+async fn stream_traffic(
+    mut body: hyper::body::Incoming,
+    connected: &mut bool,
+) -> Result<(), String> {
+    let mut pending = Vec::new();
+    loop {
+        let frame = tokio::time::timeout(Duration::from_secs(5), body.frame())
+            .await
+            .map_err(|e| e.to_string())?
+            .ok_or("traffic EOF")?
+            .map_err(|e| e.to_string())?;
+        if let Ok(bytes) = frame.into_data() {
+            for piece in bytes.split_inclusive(|b| *b == b'\n') {
+                if pending.len() + piece.len() > 65536 {
+                    return Err("traffic frame too large".into());
+                }
+                pending.extend_from_slice(piece);
+                if pending.ends_with(b"\n") {
+                    if let Ok(line) = std::str::from_utf8(&pending) {
+                        update_live_traffic_line(line);
+                        *connected = true;
+                    }
+                    pending.clear();
+                }
+            }
+        }
     }
 }
 
 #[cfg(unix)]
-async fn stream_unix_traffic(sock_path: &PathBuf, connected: &mut bool) -> Result<(), String> {
-    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-    use tokio::net::UnixStream;
+async fn stream_unix_traffic(path: &PathBuf, connected: &mut bool) -> Result<(), String> {
+    let stream = tokio::time::timeout(
+        Duration::from_secs(2),
+        tokio::net::UnixStream::connect(path),
+    )
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
+    stream_traffic(
+        ipc_response(stream, "/traffic", "localhost", None).await?,
+        connected,
+    )
+    .await
+}
 
-    let mut stream = tokio::time::timeout(Duration::from_secs(2), UnixStream::connect(sock_path))
-        .await
-        .map_err(|_| "unix traffic connect timeout".to_string())?
-        .map_err(|e| e.to_string())?;
+#[cfg(windows)]
+const PIPE_PATH: &str = r"\\.\pipe\verge-mihomo";
 
-    stream
-        .write_all(b"GET /traffic HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n")
-        .await
-        .map_err(|e| e.to_string())?;
-
-    let mut reader = BufReader::new(stream);
-    let mut line = String::new();
-    loop {
-        line.clear();
-        let n = tokio::time::timeout(Duration::from_secs(3), reader.read_line(&mut line))
-            .await
-            .map_err(|_| "unix traffic header timeout".to_string())?
-            .map_err(|e| e.to_string())?;
-        if n == 0 {
-            return Err("unix traffic eof".to_string());
-        }
-        if line == "\r\n" || line == "\n" {
-            break;
+#[cfg(windows)]
+async fn open_mihomo_pipe() -> Option<tokio::net::windows::named_pipe::NamedPipeClient> {
+    const ERROR_PIPE_BUSY: i32 = 231;
+    for attempt in 0..6u32 {
+        match tokio::net::windows::named_pipe::ClientOptions::new().open(PIPE_PATH) {
+            Ok(client) => return Some(client),
+            Err(err) if err.raw_os_error() == Some(ERROR_PIPE_BUSY) => {
+                tokio::time::sleep(Duration::from_millis(25 * u64::from(attempt + 1))).await;
+            }
+            Err(_) => return None,
         }
     }
+    None
+}
 
-    loop {
-        line.clear();
-        let n = tokio::time::timeout(Duration::from_secs(5), reader.read_line(&mut line))
-            .await
-            .map_err(|_| "unix traffic read timeout".to_string())?
-            .map_err(|e| e.to_string())?;
-        if n == 0 {
-            return Err("unix traffic closed".to_string());
-        }
-        if line.contains('{') {
-            *connected = true;
-            update_live_traffic_line(&line);
+#[cfg(windows)]
+async fn stream_pipe_traffic(connected: &mut bool) {
+    let (_, secret) = controller().await;
+    if let Some(stream) = open_mihomo_pipe().await {
+        if let Ok(body) = ipc_response(stream, "/traffic", "localhost", secret.as_deref()).await {
+            let _ = stream_traffic(body, connected).await;
         }
     }
 }
 
+pub fn parse_clash_controller_yaml(content: &str) -> (Option<String>, Option<String>) {
+    #[derive(Default, Deserialize)]
+    struct Config {
+        #[serde(rename = "external-controller")]
+        controller: Option<String>,
+        secret: Option<String>,
+    }
+    let cfg = serde_yaml::from_str::<Config>(content).unwrap_or_default();
+    (
+        cfg.controller.and_then(|s| {
+            let url = reqwest::Url::parse(&format!("http://{s}")).ok()?;
+            if url.path() != "/"
+                || url.query().is_some()
+                || url.fragment().is_some()
+                || !url.username().is_empty()
+                || url.password().is_some()
+            {
+                return None;
+            }
+            let host = match url.host_str()? {
+                "0.0.0.0" => "127.0.0.1",
+                "[::]" => "[::1]",
+                other => other,
+            };
+            Some(format!("{host}:{}", url.port_or_known_default()?))
+        }),
+        cfg.secret.filter(|s| !s.is_empty()),
+    )
+}
+async fn controller() -> (String, Option<String>) {
+    static CACHE: tokio::sync::Mutex<Option<(Instant, String, Option<String>)>> =
+        tokio::sync::Mutex::const_new(None);
+    let mut cache = CACHE.lock().await;
+    if let Some((_, host, secret)) = cache
+        .as_ref()
+        .filter(|(at, _, _)| at.elapsed() < Duration::from_secs(5))
+    {
+        return (host.clone(), secret.clone());
+    }
+    let (mut address, mut secret) = (None, None);
+    if let Some(dir) = clash_verge_config_dir().await {
+        for file in ["clash-verge.yaml", "verge.yaml", "config.yaml"] {
+            if let Ok(text) = tokio::fs::read_to_string(dir.join(file)).await {
+                let (host, token) = parse_clash_controller_yaml(&text);
+                if host.is_some() || token.is_some() {
+                    address = host;
+                    secret = token;
+                    break;
+                }
+            }
+        }
+    }
+    let address = address.unwrap_or_else(|| "127.0.0.1:9097".into());
+    *cache = Some((Instant::now(), address.clone(), secret.clone()));
+    (address, secret)
+}
 async fn stream_http_traffic(connected: &mut bool) -> Result<(), String> {
-    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-
-    let mut stream =
-        tokio::time::timeout(Duration::from_secs(2), TcpStream::connect("127.0.0.1:9097"))
-            .await
-            .map_err(|_| "http traffic connect timeout".to_string())?
-            .map_err(|e| e.to_string())?;
-
-    stream
-        .write_all(
-            b"GET /traffic HTTP/1.1\r\nHost: 127.0.0.1:9097\r\nConnection: keep-alive\r\n\r\n",
-        )
+    let (host, secret) = controller().await;
+    let stream = tokio::time::timeout(Duration::from_secs(2), TcpStream::connect(&host))
         .await
+        .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
-
-    let mut reader = BufReader::new(stream);
-    let mut line = String::new();
-    loop {
-        line.clear();
-        let n = tokio::time::timeout(Duration::from_secs(3), reader.read_line(&mut line))
-            .await
-            .map_err(|_| "http traffic header timeout".to_string())?
-            .map_err(|e| e.to_string())?;
-        if n == 0 {
-            return Err("http traffic eof".to_string());
-        }
-        if line == "\r\n" || line == "\n" {
-            break;
-        }
-    }
-
-    loop {
-        line.clear();
-        let n = tokio::time::timeout(Duration::from_secs(5), reader.read_line(&mut line))
-            .await
-            .map_err(|_| "http traffic read timeout".to_string())?
-            .map_err(|e| e.to_string())?;
-        if n == 0 {
-            return Err("http traffic closed".to_string());
-        }
-        if line.contains('{') {
-            *connected = true;
-            update_live_traffic_line(&line);
-        }
-    }
+    stream_traffic(
+        ipc_response(stream, "/traffic", &host, secret.as_deref()).await?,
+        connected,
+    )
+    .await
 }
 
 const RECONNECT_MIN: Duration = Duration::from_secs(2);
@@ -252,12 +333,15 @@ pub fn ensure_traffic_stream() {
                 let via_socket = match find_mihomo_socket().await {
                     Some(sock) => {
                         let _ = stream_unix_traffic(&sock, &mut connected).await;
-                        true
+                        connected
                     }
                     None => false,
                 };
-                #[cfg(not(unix))]
-                let via_socket = false;
+                #[cfg(windows)]
+                let via_socket = {
+                    stream_pipe_traffic(&mut connected).await;
+                    connected
+                };
                 if !via_socket {
                     let _ = stream_http_traffic(&mut connected).await;
                 }
@@ -331,53 +415,48 @@ async fn unix_http_get_typed<T: DeserializeOwned>(
     sock_path: &PathBuf,
     endpoint: &str,
 ) -> Result<T, String> {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    use tokio::net::UnixStream;
+    let stream = tokio::time::timeout(
+        Duration::from_secs(2),
+        tokio::net::UnixStream::connect(sock_path),
+    )
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
+    ipc_get_typed(stream, endpoint, None).await
+}
 
-    let mut stream = tokio::time::timeout(Duration::from_secs(2), UnixStream::connect(sock_path))
-        .await
-        .map_err(|_| "unix socket connect timeout".to_string())?
-        .map_err(|e| format!("unix socket connect err: {e}"))?;
-
-    let req = format!(
-        "GET {} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
-        endpoint
-    );
-    stream
-        .write_all(req.as_bytes())
-        .await
-        .map_err(|e| e.to_string())?;
-
-    let mut buf = Vec::with_capacity(16384);
-    tokio::time::timeout(Duration::from_secs(2), stream.read_to_end(&mut buf))
-        .await
-        .map_err(|_| "unix socket read timeout".to_string())?
-        .map_err(|e| e.to_string())?;
-
-    let raw = String::from_utf8_lossy(&buf);
-    let body = raw
-        .split_once("\r\n\r\n")
-        .map(|(_, b)| b)
-        .unwrap_or(raw.as_ref());
-
-    let trimmed = body.trim();
-    let json_slice = if let Some(idx) = trimmed.find('{') {
-        if let Some(end) = trimmed.rfind('}') {
-            &trimmed[idx..=end]
-        } else {
-            trimmed
-        }
-    } else {
-        trimmed
-    };
-
-    serde_json::from_str(json_slice).map_err(|e| format!("mihomo json parse err: {e}"))
+async fn ipc_get_typed<T: DeserializeOwned>(
+    stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    endpoint: &str,
+    secret: Option<&str>,
+) -> Result<T, String> {
+    let body = ipc_response(stream, endpoint, "localhost", secret).await?;
+    let data = tokio::time::timeout(
+        Duration::from_secs(2),
+        http_body_util::Limited::new(body, 32 * 1024 * 1024).collect(),
+    )
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?
+    .to_bytes();
+    serde_json::from_slice(&data).map_err(|e| e.to_string())
+}
+#[cfg(windows)]
+async fn pipe_http_get_typed<T: DeserializeOwned>(endpoint: &str) -> Option<(T, String)> {
+    let (_, secret) = controller().await;
+    let stream = open_mihomo_pipe().await?;
+    let value = ipc_get_typed(stream, endpoint, secret.as_deref()).await.ok()?;
+    Some((value, "named-pipe".into()))
 }
 
 async fn http_mihomo_get_typed<T: DeserializeOwned>(endpoint: &str) -> Result<T, String> {
     let client = mihomo_http_client()?;
-    let url = format!("http://127.0.0.1:9097{}", endpoint);
-    let resp = client.get(&url).send().await.map_err(|e| e.to_string())?;
+    let (host, secret) = controller().await;
+    let mut request = client.get(format!("http://{host}{endpoint}"));
+    if let Some(secret) = secret {
+        request = request.bearer_auth(secret);
+    }
+    let resp = request.send().await.map_err(|e| e.to_string())?;
     resp.json::<T>().await.map_err(|e| e.to_string())
 }
 
@@ -390,15 +469,16 @@ async fn mihomo_get_typed<T: DeserializeOwned>(endpoint: &str) -> Result<(T, Str
             }
         }
     }
+    #[cfg(windows)]
+    if let Some(value) = pipe_http_get_typed(endpoint).await {
+        return Ok(value);
+    }
     let val = http_mihomo_get_typed(endpoint).await?;
     Ok((val, "http-api".to_string()))
 }
 
 async fn check_fake_ip_config_async() -> Option<bool> {
-    let home = dirs::home_dir()?;
-    let dns_path = home.join(
-        "Library/Application Support/io.github.clash-verge-rev.clash-verge-rev/dns_config.yaml",
-    );
+    let dns_path = clash_verge_config_dir().await?.join("dns_config.yaml");
     let mtime = tokio::fs::metadata(&dns_path).await.ok()?.modified().ok();
 
     {
@@ -565,4 +645,62 @@ pub async fn probe_local_shield(force_slow: bool, with_connections: bool) -> Loc
     }
 
     shield
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn authenticated_stream_decodes_http_chunks_before_json_lines() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let (client, server) = tokio::io::duplex(2048);
+        let peer = tokio::spawn(async move {
+            let mut reader = BufReader::new(server);
+            let mut headers = String::new();
+            while !headers.ends_with("\r\n\r\n") {
+                assert_ne!(reader.read_line(&mut headers).await.unwrap(), 0);
+            }
+            assert!(headers.starts_with("GET /traffic HTTP/1.1\r\n"));
+            assert!(headers
+                .to_ascii_lowercase()
+                .contains("authorization: bearer test\r\n"));
+            let writer = reader.get_mut();
+            writer
+                .write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+                .await
+                .unwrap();
+            for part in ["{\"up\":12,", "\"down\":34}\n"] {
+                writer
+                    .write_all(format!("{:x}\r\n{part}\r\n", part.len()).as_bytes())
+                    .await
+                    .unwrap();
+            }
+            writer.write_all(b"0\r\n\r\n").await.unwrap();
+        });
+        let body = ipc_response(client, "/traffic", "localhost", Some("test"))
+            .await
+            .unwrap();
+        let mut connected = false;
+        assert_eq!(
+            stream_traffic(body, &mut connected).await.unwrap_err(),
+            "traffic EOF"
+        );
+        peer.await.unwrap();
+        assert!(connected);
+        let sample = latest_live_traffic().unwrap();
+        assert_eq!((sample.up_bps, sample.down_bps), (12, 34));
+    }
+
+    #[test]
+    fn controller_yaml() {
+        let (host, secret) = parse_clash_controller_yaml(
+            "external-controller: '0.0.0.0:7890' # comment\nsecret: 'a#b:c'",
+        );
+        assert_eq!(host.as_deref(), Some("127.0.0.1:7890"));
+        assert_eq!(secret.as_deref(), Some("a#b:c"));
+        assert_eq!(
+            parse_clash_controller_yaml("nested: {secret: nope}"),
+            (None, None)
+        );
+    }
 }

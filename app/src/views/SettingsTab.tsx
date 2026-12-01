@@ -10,11 +10,17 @@ import {
   Sliders,
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import type { AppSettings, AppSettingsPatch, GitHubReleaseInfo } from "../types/telemetry";
+import type {
+  AppSettings,
+  AppSettingsPatch,
+  GitHubReleaseInfo,
+  PlatformInfo,
+} from "../types/telemetry";
 import type { UpdateStage } from "../hooks/useUpdater";
 import pkg from "../../package.json";
 
 interface SettingsTabProps {
+  platformInfo: PlatformInfo;
   settings: AppSettings | null;
   onSaveSettings: (patch: AppSettingsPatch) => Promise<void>;
   updateStage: UpdateStage;
@@ -27,6 +33,7 @@ interface SettingsTabProps {
 }
 
 export const SettingsTab: React.FC<SettingsTabProps> = ({
+  platformInfo,
   settings,
   onSaveSettings,
   updateStage,
@@ -148,11 +155,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         </div>
       </div>
 
-      {/* Menu Bar & Polling */}
+      {/* Menu Bar / System Tray & Polling */}
       <div className="glass-card rounded-2xl p-5">
         <div className="mb-4 flex items-center gap-2 text-[14px] font-semibold text-zinc-100">
           <Sliders className="h-4 w-4 text-sky-400" />
-          外观与状态栏
+          {platformInfo.supportsTrayTitle ? "外观与状态栏" : "外观与系统托盘"}
         </div>
 
         <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/7 bg-black/30 px-4 py-3">
@@ -165,7 +172,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               <button
                 key={opt.id}
                 onClick={() => onSaveSettings({ theme: opt.id })}
-                className={`rounded-lg px-3 py-1.5 text-[11.5px] font-medium transition ${
+                className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-[11.5px] font-medium transition ${
                   (settings.theme || "titanium") === opt.id
                     ? "bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-500/40"
                     : "text-zinc-400 hover:bg-white/10"
@@ -177,33 +184,67 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3.5">
-          <div className="rounded-xl border border-white/7 bg-black/30 p-4">
-            <div className="text-[12.5px] font-medium text-zinc-100">状态栏显示</div>
-            <div className="mt-3 grid grid-cols-3 gap-1.5">
-              {[
-                { id: "speed-rtt", label: "网速+延迟" },
-                { id: "rtt-only", label: "仅延迟" },
-                { id: "dot-only", label: "极简图标" },
-              ].map((opt) => (
-                <button
-                  key={opt.id}
-                  onClick={() => onSaveSettings({ trayDisplay: opt.id })}
-                  className={`rounded-lg py-1.5 text-[11.5px] font-medium transition ${
-                    settings.trayDisplay === opt.id
-                      ? "bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-500/40"
-                      : "bg-white/5 text-zinc-400 hover:bg-white/10"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
+        {platformInfo.supportsTrayTitle ? (
+          <div className="grid grid-cols-2 gap-3.5">
+            <div className="rounded-xl border border-white/7 bg-black/30 p-4">
+              <div className="text-[12.5px] font-medium text-zinc-100">状态栏显示</div>
+              <div className="mt-3 grid grid-cols-3 gap-1.5">
+                {[
+                  { id: "speed-rtt", label: "网速+延迟" },
+                  { id: "rtt-only", label: "仅延迟" },
+                  { id: "dot-only", label: "极简图标" },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    onClick={() => onSaveSettings({ trayDisplay: opt.id })}
+                    className={`shrink-0 whitespace-nowrap rounded-lg py-1.5 text-[11.5px] font-medium transition ${
+                      settings.trayDisplay === opt.id
+                        ? "bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-500/40"
+                        : "bg-white/5 text-zinc-400 hover:bg-white/10"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-white/7 bg-black/30 p-4">
+              <div className="text-[12.5px] font-medium text-zinc-100">刷新频率</div>
+              <div className="mt-3 flex items-center gap-3 font-mono-num text-[12px]">
+                <label className="flex items-center gap-1.5 text-zinc-300">
+                  <span>活跃</span>
+                  <select
+                    value={settings.pollActiveSecs}
+                    onChange={(e) => onSaveSettings({ pollActiveSecs: Number(e.target.value) })}
+                    className="rounded-lg border border-white/10 bg-[#0d1018] px-2 py-1 text-zinc-100"
+                  >
+                    <option value={1}>1s</option>
+                    <option value={2}>2s</option>
+                    <option value={3}>3s</option>
+                    <option value={5}>5s</option>
+                  </select>
+                </label>
+                <label className="flex items-center gap-1.5 text-zinc-300">
+                  <span>后台</span>
+                  <select
+                    value={settings.pollIdleSecs}
+                    onChange={(e) => onSaveSettings({ pollIdleSecs: Number(e.target.value) })}
+                    className="rounded-lg border border-white/10 bg-[#0d1018] px-2 py-1 text-zinc-100"
+                  >
+                    <option value={10}>10s</option>
+                    <option value={15}>15s</option>
+                    <option value={30}>30s</option>
+                    <option value={60}>60s</option>
+                  </select>
+                </label>
+              </div>
             </div>
           </div>
-
-          <div className="rounded-xl border border-white/7 bg-black/30 p-4">
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/7 bg-black/30 px-4 py-3">
             <div className="text-[12.5px] font-medium text-zinc-100">刷新频率</div>
-            <div className="mt-3 flex items-center gap-3 font-mono-num text-[12px]">
+            <div className="flex items-center gap-3 font-mono-num text-[12px]">
               <label className="flex items-center gap-1.5 text-zinc-300">
                 <span>活跃</span>
                 <select
@@ -232,22 +273,46 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               </label>
             </div>
           </div>
-        </div>
+        )}
 
-        <div className="mt-3.5 flex items-center justify-between gap-3 rounded-xl border border-white/7 bg-black/30 px-4 py-3">
-          <div className="text-[12.5px] font-medium text-zinc-100">演示模式</div>
-          <button
-            onClick={() => onSaveSettings({ demoMode: !settings.demoMode })}
-            className={`relative h-6 w-11 rounded-full transition ${
-              settings.demoMode ? "bg-emerald-500" : "bg-white/15"
-            }`}
-          >
-            <span
-              className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
-                settings.demoMode ? "left-[22px]" : "left-0.5"
+        <div className="mt-3.5 grid grid-cols-2 gap-3.5">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-white/7 bg-black/30 px-4 py-3">
+            <div className="text-[12.5px] font-medium text-zinc-100">开机自启</div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.launchAtLogin}
+              onClick={() => onSaveSettings({ launchAtLogin: !settings.launchAtLogin })}
+              className={`relative h-6 w-11 shrink-0 rounded-full transition ${
+                settings.launchAtLogin ? "bg-emerald-500" : "bg-white/15"
               }`}
-            />
-          </button>
+            >
+              <span
+                className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
+                  settings.launchAtLogin ? "left-[22px]" : "left-0.5"
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-white/7 bg-black/30 px-4 py-3">
+            <div className="text-[12.5px] font-medium text-zinc-100">演示模式</div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.demoMode}
+              onClick={() => onSaveSettings({ demoMode: !settings.demoMode })}
+              className={`relative h-6 w-11 shrink-0 rounded-full transition ${
+                settings.demoMode ? "bg-emerald-500" : "bg-white/15"
+              }`}
+            >
+              <span
+                className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
+                  settings.demoMode ? "left-[22px]" : "left-0.5"
+                }`}
+              />
+            </button>
+          </div>
         </div>
       </div>
 

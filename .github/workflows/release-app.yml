@@ -11,8 +11,12 @@ permissions:
 
 jobs:
   quality-gate:
-    name: AI-Native Quality Gate (scripts/check.sh)
-    runs-on: macos-latest
+    name: AI-Native Quality Gate (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -44,7 +48,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Run single-source-of-truth quality gate
-        run: bash scripts/check.sh
+        run: node scripts/check.mjs
 
   publish-tauri:
     needs: quality-gate
@@ -59,7 +63,7 @@ jobs:
           - platform: macos-latest
             args: "--target x86_64-apple-darwin"
           - platform: windows-latest
-            args: ""
+            args: "--bundles nsis"
 
     runs-on: ${{ matrix.platform }}
 
@@ -108,7 +112,7 @@ jobs:
             echo "body<<__NISP_RELEASE_NOTES__"
             echo "$NOTES"
             echo ""
-            echo "> 已安装用户可在 App 内「设置与更新」或顶部更新胶囊一键静默更新并重启；macOS (Apple Silicon / Intel) 与 Windows 安装包见下方 Assets。"
+            echo "> 已安装用户可在 App 内「设置与更新」或顶部更新胶囊一键静默更新并重启；macOS (Apple Silicon / Intel) 与 Windows (NSIS) 安装包见下方 Assets。"
             echo "__NISP_RELEASE_NOTES__"
           } >> "$GITHUB_OUTPUT"
 

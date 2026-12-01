@@ -1,6 +1,3 @@
-//! Input validation for every externally supplied node field (AI handoff JSON, manual form,
-//! legacy `nodes.json`). These values reach `ssh` argv, request URLs and the UI, so anything that
-//! could be parsed as a CLI option or smuggle control characters is rejected up front.
 
 use std::net::IpAddr;
 
@@ -63,7 +60,6 @@ pub fn http_url(raw: &str, field: &str) -> Result<String, String> {
     Ok(trimmed.to_string())
 }
 
-/// Empty / missing values map to `None`; anything else must pass [`http_url`].
 pub fn optional_http_url(raw: Option<&str>, field: &str) -> Result<Option<String>, String> {
     match raw.map(str::trim) {
         None | Some("") => Ok(None),
@@ -71,7 +67,6 @@ pub fn optional_http_url(raw: Option<&str>, field: &str) -> Result<Option<String
     }
 }
 
-/// Local filesystem path (e.g. SSH private key) without control characters.
 pub fn file_path(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.len() > MAX_PATH_LEN || trimmed.chars().any(char::is_control) {

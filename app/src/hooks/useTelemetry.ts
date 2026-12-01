@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
+import { detectBrowserPlatform } from "../lib/platform";
 import { applyTheme, normalizeTheme, readCachedTheme, type ThemeId } from "../lib/theme";
 import {
   DEMO_NODE_ID,
@@ -14,6 +15,7 @@ import {
   type LeakCheckResult,
   type LocalWifiReport,
   type NodeConfig,
+  type PlatformInfo,
   type TelemetrySnapshot,
   type WifiDiagProgress,
   type WifiFixAction,
@@ -53,6 +55,7 @@ export function useTelemetry(options?: UseTelemetryOptions) {
   const [activeNodeId, setActiveNodeId] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<TelemetrySnapshot | null>(null);
   const [settings, setSettings] = useState<AppSettings | null>(null);
+  const [platformInfo, setPlatformInfo] = useState<PlatformInfo>(() => detectBrowserPlatform());
   const [aiProbes, setAiProbes] = useState<AiProbeResult[]>([]);
   const [leakResult, setLeakResult] = useState<LeakCheckResult | null>(null);
   const [auditReport, setAuditReport] = useState<AuditReport | null>(null);
@@ -110,28 +113,32 @@ export function useTelemetry(options?: UseTelemetryOptions) {
           checkedAt: new Date().toISOString(),
         });
       }
+      setPlatformInfo(detectBrowserPlatform());
       setSettings({
         trayDisplay: "speed-rtt",
         pollActiveSecs: 2,
         pollIdleSecs: 15,
         demoMode: false,
         autoCheckUpdates: true,
+        launchAtLogin: false,
         inboxDir: "~/.local/share/native-isp-vps/inbox",
         theme: urlTheme,
       });
       return;
     }
     try {
-      const [n, active, snap, cfg, diag] = await Promise.all([
+      const [n, active, snap, cfg, pInfo, diag] = await Promise.all([
         api.listNodes(),
         api.getActiveNodeId(),
         api.getLatestTelemetry(),
         api.getSettings(),
+        api.getPlatformInfo().catch(() => detectBrowserPlatform()),
         lightweight ? Promise.resolve(null) : api.getCachedDiagnostics(),
       ]);
       setNodes(n);
       setActiveNodeId(active);
       setSettings(cfg);
+      setPlatformInfo(pInfo);
       const resolvedActiveId =
         cfg.demoMode || n.length === 0
           ? DEMO_NODE_ID
@@ -440,6 +447,7 @@ export function useTelemetry(options?: UseTelemetryOptions) {
     activeNodeId,
     isDemo,
     theme,
+    platformInfo,
     snapshot,
     settings,
     aiProbes,

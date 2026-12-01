@@ -1,0 +1,349 @@
+#[cfg(any(target_os = "macos", windows))]
+use std::collections::HashMap;
+#[cfg(any(target_os = "macos", windows))]
+use std::net::{IpAddr, SocketAddr};
+#[cfg(any(target_os = "macos", windows))]
+use std::num::NonZeroU32;
+#[cfg(any(target_os = "macos", windows))]
+use std::sync::Mutex;
+#[cfg(any(target_os = "macos", windows))]
+use std::time::{Duration, Instant};
+
+#[cfg(any(windows, test))]
+pub fn is_virtual_tunnel_adapter(name: &str, desc: &str) -> bool {
+    [name, desc].iter().any(|text| {
+        let s = text.to_lowercase();
+        [
+            "wintun",
+            "mihomo",
+            "clash",
+            "tailscale",
+            "hyper-v",
+            "vethernet",
+            "virtualbox host-only",
+            "vmware network adapter vmnet",
+            "loopback",
+            "wireguard",
+            "openvpn",
+            "zerotier",
+            "tunnel",
+            "utun",
+            "tap-windows",
+            "tun adapter",
+            "teredo",
+            "isatap",
+        ]
+        .iter()
+        .any(|word| s.contains(word))
+            || s.split(|c: char| !c.is_alphanumeric())
+                .any(|w| matches!(w, "tap" | "tun" | "meta"))
+    })
+}
+
+#[cfg(windows)]
+fn bind_interface(socket: &socket2::Socket, index: NonZeroU32) -> Option<()> {
+    use std::os::windows::io::AsRawSocket;
+    use windows_sys::Win32::Networking::WinSock::{setsockopt, IPPROTO_IP, IP_UNICAST_IF};
+    let network_index = index.get().to_be();
+    (unsafe {
+        setsockopt(
+            socket.as_raw_socket() as usize,
+            IPPROTO_IP,
+            IP_UNICAST_IF,
+            (&network_index as *const u32).cast(),
+            4,
+        )
+    } == 0)
+        .then_some(())
+}
+
+#[cfg(windows)]
+async fn uplink_index() -> Option<NonZeroU32> {
+    if let Some((at, idx)) = UPLINK.lock().ok().and_then(|g| *g) {
+        if at.elapsed() < UPLINK_TTL {
+            return idx;
+        }
+    }
+    let idx = network()
+        .await
+        .ok()
+        .and_then(|n| n.route)
+        .and_then(|(i, _)| NonZeroU32::new(i));
+    if let Ok(mut guard) = UPLINK.lock() {
+        *guard = Some((Instant::now(), idx));
+    }
+    idx
+}
+
+#[cfg(windows)]
+pub use native::network;
+#[cfg(windows)]
+mod native {
+    use super::is_virtual_tunnel_adapter;
+    use std::{
+        io,
+        net::Ipv4Addr,
+        ptr::{null, null_mut},
+    };
+    use windows_sys::Win32::{
+        Foundation::ERROR_BUFFER_OVERFLOW,
+        NetworkManagement::{IpHelper::*, Ndis::IfOperStatusUp},
+        Networking::WinSock::{AF_INET, SOCKADDR_IN},
+    };
+
+    pub struct Adapter {
+        pub index: u32,
+        pub alias: String,
+        pub metric: u32,
+        pub wifi: bool,
+    }
+    #[derive(Default)]
+    pub struct Network {
+        pub adapters: Vec<Adapter>,
+        pub route: Option<(u32, Ipv4Addr)>,
+        pub tun_active: bool,
+    }
+
+    unsafe fn wide(ptr: *const u16) -> String {
+        if ptr.is_null() {
+            return String::new();
+        }
+        let mut len = 0;
+        while *ptr.add(len) != 0 {
+            len += 1;
+        }
+        String::from_utf16_lossy(std::slice::from_raw_parts(ptr, len))
+    }
+    fn adapters() -> io::Result<Network> {
+        let mut size = 15 * 1024;
+        for _ in 0..4 {
+            if size > 16 * 1024 * 1024 {
+                return Err(io::Error::other("adapter table too large"));
+            }
+            let mut buf = vec![0u64; (size as usize).div_ceil(8)];
+            let mut ptr = buf.as_mut_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
+            let status = unsafe {
+                GetAdaptersAddresses(
+                    u32::from(AF_INET),
+                    GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER,
+                    null(),
+                    ptr,
+                    &mut size,
+                )
+            };
+            if status == ERROR_BUFFER_OVERFLOW {
+                continue;
+            }
+            if status != 0 {
+                return Err(io::Error::from_raw_os_error(status as i32));
+            }
+            let mut net = Network::default();
+            // All returned nodes and strings are owned by the aligned buffer until traversal ends.
+            unsafe {
+                while let Some(a) = ptr.as_ref() {
+                    ptr = a.Next;
+                    if a.OperStatus != IfOperStatusUp {
+                        continue;
+                    }
+                    let alias = wide(a.FriendlyName);
+                    let desc = wide(a.Description);
+                    let mut addr = a.FirstUnicastAddress;
+                    let mut benchmark = false;
+                    while let Some(ip) = addr.as_ref() {
+                        addr = ip.Next;
+                        if let Some(s) = ip.Address.lpSockaddr.as_ref() {
+                            if s.sa_family == AF_INET {
+                                let bytes = (*ip.Address.lpSockaddr.cast::<SOCKADDR_IN>())
+                                    .sin_addr
+                                    .S_un
+                                    .S_addr
+                                    .to_ne_bytes();
+                                benchmark |= bytes[0] == 198 && matches!(bytes[1], 18 | 19);
+                            }
+                        }
+                    }
+                    let name = format!("{alias} {desc}").to_lowercase();
+                    net.tun_active |= benchmark
+                        || ["mihomo", "meta", "clash", "wintun"]
+                            .iter()
+                            .any(|s| name.contains(s));
+                    if benchmark
+                        || matches!(a.IfType, IF_TYPE_SOFTWARE_LOOPBACK | IF_TYPE_TUNNEL)
+                        || is_virtual_tunnel_adapter(&alias, &desc)
+                    {
+                        continue;
+                    }
+                    net.adapters.push(Adapter {
+                        index: a.Anonymous1.Anonymous.IfIndex,
+                        alias,
+                        metric: a.Ipv4Metric,
+                        wifi: a.IfType == IF_TYPE_IEEE80211,
+                    });
+                }
+            }
+            return Ok(net);
+        }
+        Err(io::Error::other("adapter table changed during query"))
+    }
+    struct Routes(*mut MIB_IPFORWARD_TABLE2);
+    impl Drop for Routes {
+        fn drop(&mut self) {
+            unsafe {
+                FreeMibTable(self.0.cast());
+            }
+        }
+    }
+    fn snapshot() -> io::Result<Network> {
+        let mut net = adapters()?;
+        unsafe {
+            let mut p = null_mut();
+            let status = GetIpForwardTable2(AF_INET, &mut p);
+            if status != 0 {
+                return Err(io::Error::from_raw_os_error(status as i32));
+            }
+            if p.is_null() {
+                return Ok(net);
+            }
+            let table = Routes(p);
+            let routes = std::slice::from_raw_parts(
+                std::ptr::addr_of!((*table.0).Table).cast::<MIB_IPFORWARD_ROW2>(),
+                (*table.0).NumEntries as usize,
+            );
+            net.route = routes
+                .iter()
+                .filter(|r| {
+                    r.DestinationPrefix.PrefixLength == 0
+                        && r.DestinationPrefix.Prefix.Ipv4.sin_addr.S_un.S_addr == 0
+                })
+                .filter_map(|r| {
+                    let a = net.adapters.iter().find(|a| a.index == r.InterfaceIndex)?;
+                    Some((
+                        u64::from(a.metric) + u64::from(r.Metric),
+                        a.index,
+                        Ipv4Addr::from(r.NextHop.Ipv4.sin_addr.S_un.S_addr.to_ne_bytes()),
+                    ))
+                })
+                .min()
+                .map(|(_, idx, ip)| (idx, ip));
+        }
+        Ok(net)
+    }
+    pub async fn network() -> Result<Network, String> {
+        tokio::task::spawn_blocking(snapshot)
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(any(target_os = "macos", windows))]
+const UPLINK_TTL: Duration = Duration::from_secs(30);
+#[cfg(any(target_os = "macos", windows))]
+static UPLINK: Mutex<Option<(Instant, Option<NonZeroU32>)>> = Mutex::new(None);
+/// Last port that answered per host, so steady-state polling costs exactly one handshake.
+#[cfg(any(target_os = "macos", windows))]
+static GOOD_PORT: Mutex<Option<HashMap<String, u16>>> = Mutex::new(None);
+
+/// Interface index of the default route (e.g. `en0`); `None` when the default is a tunnel.
+#[cfg(target_os = "macos")]
+async fn uplink_index() -> Option<NonZeroU32> {
+    if let Some((at, idx)) = UPLINK.lock().ok().and_then(|g| *g) {
+        if at.elapsed() < UPLINK_TTL {
+            return idx;
+        }
+    }
+    let mut cmd = super::process::silent_command("/sbin/route");
+    cmd.args(["-n", "get", "default"]).kill_on_drop(true);
+    let output = tokio::time::timeout(Duration::from_secs(2), cmd.output())
+        .await
+        .ok()
+        .and_then(Result::ok);
+    let iface = output
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .and_then(|text| {
+            text.lines().find_map(|l| {
+                l.trim()
+                    .strip_prefix("interface:")
+                    .map(|v| v.trim().to_string())
+            })
+        });
+    let idx = iface
+        .filter(|name| !name.starts_with("utun") && !name.starts_with("lo"))
+        .and_then(|name| std::ffi::CString::new(name).ok())
+        // SAFETY: `name` is a valid NUL-terminated C string that outlives the call.
+        .and_then(|name| NonZeroU32::new(unsafe { libc::if_nametoindex(name.as_ptr()) }));
+    if let Ok(mut guard) = UPLINK.lock() {
+        *guard = Some((Instant::now(), idx));
+    }
+    idx
+}
+
+#[cfg(any(target_os = "macos", windows))]
+async fn tcping_bound(ip: IpAddr, port: u16, index: NonZeroU32) -> Option<f64> {
+    let IpAddr::V4(v4) = ip else {
+        return None;
+    };
+    let socket = socket2::Socket::new(
+        socket2::Domain::IPV4,
+        socket2::Type::STREAM,
+        Some(socket2::Protocol::TCP),
+    )
+    .ok()?;
+    #[cfg(target_os = "macos")]
+    socket.bind_device_by_index_v4(Some(index)).ok()?;
+    #[cfg(windows)]
+    bind_interface(&socket, index)?;
+    socket.set_nonblocking(true).ok()?;
+    let tcp = tokio::net::TcpSocket::from_std_stream(socket.into());
+    let start = Instant::now();
+    let connected = tokio::time::timeout(
+        Duration::from_secs(3),
+        tcp.connect(SocketAddr::new(IpAddr::V4(v4), port)),
+    )
+    .await;
+    matches!(connected, Ok(Ok(_)))
+        .then(|| (start.elapsed().as_secs_f64() * 1000.0 * 10.0).round() / 10.0)
+}
+
+#[cfg(any(target_os = "macos", windows))]
+pub async fn probe_candidates(host: &str, ip: IpAddr, ports: &[u16]) -> Option<f64> {
+    let index = uplink_index().await?;
+    let remembered = GOOD_PORT
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().and_then(|m| m.get(host).copied()));
+    let ordered = remembered
+        .into_iter()
+        .chain(ports.iter().copied().filter(|p| Some(*p) != remembered));
+    for port in ordered {
+        if let Some(ms) = tcping_bound(ip, port, index).await {
+            if let Ok(mut guard) = GOOD_PORT.lock() {
+                guard
+                    .get_or_insert_with(HashMap::new)
+                    .insert(host.to_string(), port);
+            }
+            return Some(ms);
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn excludes_virtual_not_physical() {
+        for name in [
+            "Wintun",
+            "Clash",
+            "vEthernet (Default Switch)",
+            "TAP-Windows Adapter",
+            "tailscale",
+        ] {
+            assert!(is_virtual_tunnel_adapter("Ethernet", name));
+        }
+        assert!(!is_virtual_tunnel_adapter("WLAN", "Intel Wi-Fi 6E"));
+        assert!(!is_virtual_tunnel_adapter("Ethernet", "Parallels Virtual Network"));
+        assert!(!is_virtual_tunnel_adapter("Ethernet", "Red Hat VirtIO Ethernet Adapter"));
+    }
+}

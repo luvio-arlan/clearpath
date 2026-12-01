@@ -3,6 +3,17 @@
 All notable changes to Native ISP VPS & Cockpit. The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v0.4.0 — 2026-12-01
+
+### 🪟 Windows 全特性对齐与 Win32 原生引擎
+- **无边框旗舰窗体与自下而上托盘动效**（`WindowControls` / `PopoverHud` / `TrayContextMenu`）：Windows 端启用无边框拖动标题栏 + 曜石黑 / 钛合金双皮肤精雕最小化/最大化/托盘收起控件，消除顶部空白红绿灯留白；托盘 HUD 与右键菜单贴合任务栏自下而上阻尼弹射展开，自动隐藏 macOS 专属状态栏文字选项，杜绝死控件。
+- **Win32 原生遥测与 Wi-Fi 深度医生对齐**（`platform/` & `wifi/` 模块化拆分）：补齐 Windows `IP_UNICAST_IF` 绕过 TUN 直测物理网卡 TCP RTT、Clash Verge Rev Named Pipe 透视、`CREATE_NO_WINDOW` 零闪黑框子进程封装、原生 WLAN 射频/5GHz 拥堵/网关探测与一键自动调优。
+- **开机自启、单实例与 PowerShell 零接触交接**：新增跨平台「开机自启」开关（`launchAtLogin` + `autostart` 插件）、单实例防重复拉起，以及 `scripts/cockpit-handoff.ps1`（当前用户 ACL + 原子重命名投递收件箱）；NSIS 安装包配置中英语言、`currentUser` 免提权安装与 WebView2 引导。
+
+### 🛡️ AI-Native Garden v3.0 工程门禁与跨平台 CI
+- **统一跨平台质量门禁**（`scripts/check.mjs` + `scripts/check.sh`）：接入前端自动化单测（`node --test`，覆盖 `quota` / `format` / `platform` / `diagnostic`）、独立 `tsc --noEmit` 门禁与可选本地 `cargo-xwin` Windows 交叉检查。
+- **静态护栏扩容与双平台 CI 矩阵**（`scripts/lint-arch.mjs` / `ci.yml` / `release-app.yml`）：新增 `[NO_RAW_COMMAND_NEW]`、`[NO_HARDCODED_OS_PATH]`、`[WINDOWS_CI_PARITY]` 与前端产物 `[BUDGET_CHECK]`；CI 与发版门禁全面在 `macos-latest` + `windows-latest` 双平台并行验证。
+
 ## v0.3.4 — 2026-12-01
 
 ### ✨ 液态玻璃右键菜单与快捷控制台
