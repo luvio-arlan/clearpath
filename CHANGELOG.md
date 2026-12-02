@@ -3,6 +3,11 @@
 All notable changes to Native ISP VPS & Cockpit. The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v0.4.2 — 2026-12-02
+
+### 📡 三网回程探测粒度优化
+- **平滑单包抖动误报**（`carrier_probe.rs`）：三网回程单次采样由 `ping -c 3 -i 0.35`（单包丢包即跳变 `33.3%`）升级为 `ping -c 5 -i 0.2`（总耗时保持 ~1s，单包分辨率细化至 `20%`，兼容非 root 最小发包间隔），有效降低偶发单包丢包带来的折线尖峰与红柱误报。
+
 ## v0.4.1 — 2026-12-02
 
 ### 🎨 托盘右键菜单紧致重构（苹果控制中心比例）

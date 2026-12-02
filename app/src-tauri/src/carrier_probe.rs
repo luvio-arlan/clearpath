@@ -33,12 +33,12 @@ pub const DEFAULT_CARRIERS: [CarrierTarget; 3] = [
 ];
 
 /// Shared POSIX helper of the zero-dependency carrier probe executed over multiplexed SSH.
-/// Sends 3 lightweight 64-byte ICMP probes per carrier in parallel (~576 bytes total, ~1s wall time),
-/// leaving zero resident processes or open ports on the VPS.
+/// Sends 5 lightweight 64-byte ICMP probes per carrier in parallel (~960 bytes total, ~1s wall time),
+/// refining single-packet loss granularity from 33.3% to 20% while leaving zero resident processes or open ports on the VPS.
 const CARRIER_PROBE_FN: &str = r#"
 probe_one() {
   k="$1"; ip="$2"
-  out=$(ping -4 -n -c 3 -i 0.35 -W 2 "$ip" 2>/dev/null)
+  out=$(ping -4 -n -c 5 -i 0.2 -W 2 "$ip" 2>/dev/null)
   loss=$(printf '%s\n' "$out" | awk -F',' '/packet loss/ {for(i=1;i<=NF;i++) if($i ~ /packet loss/) {gsub(/[^0-9.]/,"",$i); print $i; exit}}')
   avg=$(printf '%s\n' "$out" | awk -F'/' '/rtt|round-trip/ {print $5; exit}')
   [ -z "$loss" ] && loss="100"
@@ -256,7 +256,7 @@ pub fn build_demo_carrier_quality(tick: u64) -> CarrierQualitySnapshot {
                     let rtt = ((base + phase.sin() * amp + (phase * 1.6).cos() * 2.1) * 10.0)
                         .round()
                         / 10.0;
-                    let loss = if loss_slot == Some(idx) { 33.3 } else { 0.0 };
+                    let loss = if loss_slot == Some(idx) { 20.0 } else { 0.0 };
                     CarrierSample {
                         ts: now_ms - rev * 60_000,
                         rtt_ms: Some(rtt),
@@ -284,6 +284,7 @@ mod tests {
     fn probe_script_is_generated_from_default_carriers() {
         let script = carrier_probe_script(&DEFAULT_CARRIERS);
         assert!(script.contains("probe_one() {"));
+        assert!(script.contains("ping -4 -n -c 5 -i 0.2 -W 2"));
         for c in DEFAULT_CARRIERS {
             assert!(script.contains(&format!("probe_one {} {} &\n", c.key, c.host)));
         }
