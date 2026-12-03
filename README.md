@@ -186,6 +186,7 @@ clearpath/
 │   └── images/                       # 高清 2x Retina 产品实机截图与图标
 ├── references/
 │   ├── vps-guide.md                  # 主流海外 VPS 客观选型与实战避坑速查
+│   ├── server-routing-pitfalls.md    # 服务端解耦分流（SS2022 + 3x-ui）与 AI / Google 防风控实战避坑指南（AI 友好）
 │   ├── sysctl-bbr-tuning.conf        # 1GB 友好跨洋 TCP 内核调优（FQ + BBR + 抗断流）
 │   ├── mihomo-rules.yaml             # 禁 QUIC UDP/443 + 海外 AI 防泄露 + GEOIP no-resolve 分流规则
 │   ├── clash-verge-dns.yaml          # Clash Verge Rev 防 IPv6 / DNS 污染 Fake-IP 配置
