@@ -153,10 +153,10 @@ description: >-
      }
      ```
    - **流量配额与自动重置**：按用户提供的月总流量或面板已有配置以字节写入 `totalGB`（如 `2000GB = 2147483648000`），同步更新 `inbounds`、`clients`（`total_gb`, `traffic_reset='monthly'`, `traffic_reset_day`）与 `client_traffics`（`total`, `reset_day`）。
-   - **强化 `settings.xrayTemplateConfig`**：
+   - **强化 `settings.xrayTemplateConfig`**（**防断流红线**：新装 3x-ui v3.12+ 首次启动时 `settings` 表可能尚未写入 `xrayTemplateConfig`，**严禁从 `{}` 局部拼装写回**，否则会丢失 `outbounds`、`api`、`stats` 与 `inbounds[tag=api]`，出现 `xray run -test` 通过但实际 100% 断流的隐蔽故障；若查询为空必须先完整初始化标准模板，包含 `direct` / `blocked` 出站、`api`、`stats` 与 `dokodemo-door` API 入站）：
      1. 内置缓存 DNS：`"dns": {"servers": ["1.1.1.1", "8.8.8.8"], "queryStrategy": "UseIPv4", "disableCache": false}`（`servers` 必须替换为 Stage 1 实测可达的 `GOOD_DNS` 前两个上游）
      2. 长连接 Policy：`policy.levels.0` 写入 `"handshake": 4, "connIdle": 600, "uplinkOnly": 2, "downlinkOnly": 5`（保留 `statsUser*`）
-     3. 路由防 BT：`{"type":"field","protocol":["bittorrent"],"outboundTag":"blocked"}`
+     3. 路由防 BT：`{"type":"field","protocol":["bittorrent"],"outboundTag":"blocked"}`（保留 `api` 与 `geoip:private` 规则）
      4. 纯 IPv4 出站保活：无 IPv6 出口的 VPS 在 `direct`（`freedom`）出站的 `streamSettings.sockopt` 中配置 `"domainStrategy": "UseIPv4"`、`tcpNoDelay: true`、`tcpKeepAliveIdle: 60`、`tcpKeepAliveInterval: 15`（切勿写在已废弃的 `settings.domainStrategy` 中，确保 Xray 26+ 零警告）
 5. **最小暴露安全加固（UFW + Fail2ban）**：
    - 安装 `ufw` 与 `fail2ban`，仅放行 SSH 端口、`443/tcp`、订阅端口（`2096/tcp`）、面板端口（`<PANEL_PORT>/tcp`），再执行 `ufw --force enable && systemctl enable ufw`。
@@ -164,6 +164,7 @@ description: >-
    - （可选进阶 · 面板零公网暴露）看板在配置 SSH 体检私钥后会自动经 `ssh -L` 加密隧道访问面板 API，因此面板端口可以不对公网放行：执行 `ufw delete allow <PANEL_PORT>/tcp`，浏览器管理时先 `ssh -N -L 2053:127.0.0.1:<PANEL_PORT> root@<VPS_IP>`，再打开 `http://127.0.0.1:2053/<WEB_BASE_PATH>`。仅在用户同意改变浏览器访问方式时执行。
 6. **服务端核验**：
    - `/usr/local/x-ui/bin/xray-linux-amd64 run -test -c /usr/local/x-ui/bin/config.json` → `Configuration OK`
+   - **必查出站非空**：`jq -e '.outbounds | map(.tag) | index("direct") != null and index("blocked") != null' /usr/local/x-ui/bin/config.json`（拦截 `outbounds: []` 静默黑洞）
    - 确认 `tc qdisc show` 为 `fq`、`ss -tulpn` 监听 `443/tcp`、`ufw status` 与 `fail2ban-client status sshd` 正常。
 
 ---
@@ -208,6 +209,7 @@ description: >-
      2. 将 [clash-verge-merge.yaml](./references/clash-verge-merge.yaml) 写入当前订阅绑定的 `profiles/<merge_uid>.yaml`（永久开启 `tcp-concurrent`、15s 保活与 `sniffer`）；
      3. 在 `verge.yaml` 开启 `enable_dns_settings: true`，按 [clash-verge-dns.yaml](./references/clash-verge-dns.yaml) 写入 `dns_config.yaml`；
      4. 执行 `dscacheutil -flushcache` 并 `open -a "Clash Verge"`。
+   - **切换新主订阅防断网护栏（必做）**：向已有 Clash Verge Rev 添加并切换新主订阅时，必须先在断网前拉取新订阅 YAML，随后在**单条脚本内**完成「退出 → 备份 `profiles.yaml` → 写入新 profile 并切换 `current` → 刷新 DNS 并重启 → 等待 5s 校验 `curl -4 --max-time 8 https://ipinfo.io/ip` 等于新 `<VPS_IP>`；**若不匹配则立即自动回滚至原 `current` UID 并重启**」，确保绝不把用户留在断网状态。
    - **端到端验真**：经 Mihomo Unix Socket（`/var/run/clash-verge-service/users/<UID>/verge-mihomo.sock`）核验配置生效；验证 `curl -4 https://ipinfo.io/ip` 为 VPS IP、`curl -6 --max-time 3 https://ipinfo.io/ip` 无 IPv6 泄露、`https://www.baidu.com` 直连 `200 OK`、`https://api.anthropic.com` 稳定连通。
    - **日常最优开关**：TUN ✅开（`Mixed`）、系统代理 ❌关、DNS 覆写 ✅开、IPv6 ❌关、统一延迟 ✅开、模式 **规则（Rule）**。
 3. **Stage 5.5 · 本地领航看板一键安装、免密体检与自动纳管（Zero-Touch Handoff）**：
@@ -251,6 +253,7 @@ description: >-
        open "/Applications/Clearpath.app"
        ```
      - 看板会在 1 秒内捕获该文件、将 `apiToken`/`panelPassword` 以 `0600` 权限原子保存至本地 `~/.config/clearpath/secrets.json` 并**覆零粉碎临时文件**，随后立即点亮状态栏实时网速、延迟与月度配额监控（原色钛合金 / 曜石黑双皮肤可一键切换）。
+     - **多节点置顶为主网络环境**：Clearpath 启动时默认将 `~/.config/clearpath/nodes.json` 中第 1 项（索引 `0`）设为当前活跃主节点。若新增节点需作为主环境，待 Handoff 自动导入完成后，可将其在 `nodes.json` 中调整至索引 `0` 并重启看板，即可持久化默认置顶。
    - **④ 反向自愈闭环**：当用户从 Clearpath「内核深度体检」「Wi-Fi 医生」或「IP 养护」页复制「脱敏 AI 修复/调优诊断包」发来时，自动区分归因：VPS 侧漂移项（如 `qdisc != fq`、`DNS 上游不可达`、`Xray 路由未防 BT`、`ipv6Leak=true`、`Swap 未配置`、`面板 API 明文 HTTP`）执行 Stage 1 / Stage 3 / Stage 5 / Stage 5.5 定点修复；本机 Wi-Fi / 路由器问题严格遵守 AI 风控零改动红线执行 Stage 6；IP 送中 / DNSBL 黑名单 / AI 风控盾异常执行 Stage 7。
 4. **3 步断流/超时速查**：
    1. 查本机第一跳（Wi-Fi）：确认未掉回 `2.4GHz`、网关 Ping 抖动正常（< 5ms）、无贴脸光猫同频干扰（看板「Wi-Fi 医生」可 6 秒一键验真）；
