@@ -90,78 +90,62 @@
   border-color: rgba(255, 255, 255, 0.14);
 }
 
-/* ==================== BRUSHED NATURAL TITANIUM LIGHT THEME ==================== */
+/* ==================== APPLE CLEAN WHITE & FROSTED GLASS LIGHT THEME ==================== */
 [data-theme="titanium"] .cockpit-shell {
   background:
-    repeating-linear-gradient(
-      0deg,
-      rgba(255, 255, 255, 0.24) 0px,
-      rgba(255, 255, 255, 0.24) 1px,
-      transparent 1px,
-      transparent 3px
-    ),
-    radial-gradient(960px 440px at 18% -12%, rgba(255, 255, 255, 0.82), transparent 62%),
-    radial-gradient(760px 380px at 88% -8%, rgba(16, 185, 129, 0.08), transparent 60%),
-    linear-gradient(160deg, #efeee9 0%, #e4e3dd 48%, #d9d8d0 100%);
+    radial-gradient(960px 460px at 14% -10%, rgba(255, 255, 255, 0.96), transparent 62%),
+    radial-gradient(720px 420px at 88% -8%, rgba(56, 189, 248, 0.075), transparent 60%),
+    radial-gradient(640px 380px at 78% 96%, rgba(16, 185, 129, 0.055), transparent 62%),
+    linear-gradient(180deg, #f8f9fb 0%, #f3f5f8 52%, #eef1f5 100%);
   color: #15171c;
 }
 
 [data-theme="titanium"] .cockpit-rail {
-  background:
-    repeating-linear-gradient(
-      0deg,
-      rgba(255, 255, 255, 0.2) 0px,
-      rgba(255, 255, 255, 0.2) 1px,
-      transparent 1px,
-      transparent 3px
-    ),
-    linear-gradient(180deg, rgba(248, 248, 245, 0.84) 0%, rgba(235, 234, 228, 0.88) 100%);
-  border-right: 1px solid rgba(24, 27, 34, 0.09);
-  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.55);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.78) 0%, rgba(248, 250, 253, 0.72) 100%);
+  backdrop-filter: blur(26px) saturate(180%);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  border-right: 1px solid rgba(15, 23, 42, 0.065);
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.85);
 }
 
 [data-theme="titanium"] .cockpit-header {
-  background: rgba(246, 246, 242, 0.58);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  border-bottom: 1px solid rgba(24, 27, 34, 0.08);
-  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.5);
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.82);
 }
 
 [data-theme="titanium"] .popover-shell {
   background:
-    repeating-linear-gradient(
-      0deg,
-      rgba(255, 255, 255, 0.22) 0px,
-      rgba(255, 255, 255, 0.22) 1px,
-      transparent 1px,
-      transparent 3px
-    ),
-    radial-gradient(280px 180px at 85% 0%, rgba(16, 185, 129, 0.1), transparent 65%),
-    linear-gradient(180deg, rgba(249, 249, 246, 0.97) 0%, rgba(234, 233, 227, 0.98) 100%);
-  border: 1px solid rgba(24, 27, 34, 0.14);
+    radial-gradient(280px 180px at 86% 0%, rgba(56, 189, 248, 0.08), transparent 65%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(246, 248, 252, 0.88) 100%);
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  border: 1px solid rgba(15, 23, 42, 0.09);
   box-shadow:
-    0 10px 20px -6px rgba(15, 18, 26, 0.24),
-    0 2px 8px -2px rgba(15, 18, 26, 0.14),
-    0 0 0 0.5px rgba(255, 255, 255, 0.75) inset,
-    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    0 18px 40px -12px rgba(15, 23, 42, 0.18),
+    0 4px 12px -2px rgba(15, 23, 42, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
   color: #15171c;
 }
 
 [data-theme="titanium"] .glass-card {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(244, 243, 238, 0.86) 100%);
-  border: 1px solid rgba(24, 27, 34, 0.095);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(252, 253, 255, 0.78) 100%);
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  border: 1px solid rgba(15, 23, 42, 0.068);
   box-shadow:
-    0 1px 2px rgba(15, 23, 42, 0.05),
-    0 10px 26px -14px rgba(24, 27, 34, 0.16),
-    inset 0 1px 0 rgba(255, 255, 255, 0.96);
+    0 1px 2px rgba(15, 23, 42, 0.035),
+    0 10px 28px -14px rgba(15, 23, 42, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
 }
 
 [data-theme="titanium"] .glass-card-hover:hover {
-  border-color: rgba(24, 27, 34, 0.17);
+  border-color: rgba(15, 23, 42, 0.115);
   box-shadow:
-    0 2px 4px rgba(15, 23, 42, 0.06),
-    0 14px 30px -14px rgba(24, 27, 34, 0.2),
+    0 2px 6px rgba(15, 23, 42, 0.05),
+    0 14px 32px -14px rgba(15, 23, 42, 0.14),
     inset 0 1px 0 rgba(255, 255, 255, 1);
 }
 

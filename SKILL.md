@@ -1,9 +1,9 @@
 ---
 name: clearpath
 description: >-
-  澄径 Clearpath（原 `native-isp-vps`）——面向海外 AI 开发者的 VPS 全自动部署、本机 Wi-Fi 深度串行调优、独享 IP 科学养护与防送中合规纠偏 Agent Skill。
-  闭环覆盖「需求引导 → VPS 选型 → SSH 内核调优（FQ+BBR+1GB 友好缓冲+禁 TFO/ECN+120s 保活+可达 DNS）→ 3x-ui 非交互部署 → 纯 TCP VLESS+Reality+Vision 与 Xray sockopt/DNS 缓存/防 BT 加固 → 全平台防泄露/禁 QUIC 万能订阅 → 本机 Clash Verge Rev 加固与 Clearpath 看板自动接入 → 本机 Wi-Fi 串行体检与路由器 5GHz/160MHz/OFDMA 优化（AI 风控零改动）→ 独享 IP 科学养护、防“送中”与官方合规纠偏 SOP」。
-  在以下场景主动激活：自建独享海外节点、优化现有 VPS 断流/延迟、稳定使用海外 AI 工具、一键生成全平台防泄露订阅、排查本机 Wi-Fi 慢/抖动/信道拥堵并零风控优化路由器、或养护独享双 ISP IP / 排查 Google 送中与 AI 平台风控盾时。
+  澄径 Clearpath（原 `native-isp-vps`）——面向海外 AI 开发者的 VPS 选配决策与全自动部署、本机 Wi-Fi 深度串行调优、独享 IP 科学养护与防送中合规纠偏 Agent Skill。
+  闭环覆盖「数据驱动 VPS 选型与线路/落地架构决策 → SSH 内核调优（FQ+BBR+1GB 友好缓冲+禁 TFO/ECN+120s 保活+可达 DNS）→ 3x-ui 非交互部署 → 纯 TCP VLESS+Reality+Vision 与 Xray sockopt/DNS 缓存/防 BT 加固 → 全平台防泄露/禁 QUIC 万能订阅 → 本机 Clash Verge Rev 加固与 Clearpath 看板自动接入 → 本机 Wi-Fi 串行体检与路由器 5GHz/160MHz/OFDMA 优化（AI 风控零改动）→ 独享 IP 科学养护、防“送中”与官方合规纠偏 SOP」。
+  在以下场景主动激活：挑选/对比海外 VPS 套餐与补货监控、评估是否加配 CN2 GIA 线路机或独享静态家宽/ISP 落地、自建独享海外节点、优化现有 VPS 断流/延迟、稳定使用海外 AI 工具、一键生成全平台防泄露订阅、排查本机 Wi-Fi 慢/抖动/信道拥堵并零风控优化路由器、或养护独享双 ISP IP / 排查 Google 送中与 AI 平台风控盾时。
 ---
 
 # 澄径 Clearpath · 海外 VPS 全自动部署、本机 Wi-Fi 调优与独享 IP 科学养护
@@ -11,19 +11,34 @@ description: >-
 > **核心方案**：纯 TCP `VLESS + Reality + Vision (443/tcp)` + 跨洋 TCP/BBR/FQ 内核调优 + Xray `sockopt`/DNS 缓存/路由防 BT + 禁代理内 QUIC UDP/443 + 全平台防泄露万能订阅 + 本机 Clash Verge Rev 并发保活加固 + **本机 Wi-Fi 深度串行体检与路由器 5GHz/160MHz/OFDMA 调优（AI 风控零改动）** + **独享 IP 科学养护与防“送中”合规纠偏（零刷量反噬）**。零手工踩坑，从路由器第一跳到海外独享 IP 全链路高稳纯净。
 
 > **按需直达**：
+> - 若正在挑选 / 对比海外 VPS、评估某家补货监控或纠结是否加配 CN2 GIA 线路机 / 静态家宽 IP，直接进入 **[Stage 0 · 数据驱动选型与交互式需求引导](#stage-0--数据驱动选型与交互式需求引导)** 并阅读 [vps-guide.md](./references/vps-guide.md)。
 > - 若仅需排查本机 Wi-Fi 慢/卡顿/信道拥堵并优化路由器（无需新建 VPS），直接进入 **[Stage 6 · 本机 Wi-Fi 与路由器深度调优（AI 风控零改动）](#stage-6--本机-wi-fi-与路由器深度调优ai-风控零改动)**。
 > - 若已有独享节点，需排查 Google 送中、DNSBL 黑名单、AI 平台风控盾或做源头防污染加固，直接进入 **[Stage 7 · 独享 IP 科学养护、防“送中”与官方合规纠偏 SOP](#stage-7--独享-ip-科学养护防送中与官方合规纠偏-sop)**。
 
 ---
 
-## Stage 0 · 交互式需求引导（未提供完整信息时先问清）
+## Stage 0 · 数据驱动选型与交互式需求引导
 
-一次性向用户确认以下信息：
+### 0.1 选型 / 升级评估 SOP（当用户问“买哪家 / 需不需要加配 / 这个套餐行不行”时执行）
+
+1. **先查本机实测数据再定论（零拍脑袋）**：
+   - 若本机存在 Clearpath 遥测目录（`~/.config/clearpath/` 或旧 `~/.config/native-isp-vps/`），先只读核查 `audit_reports.json`、`carrier_history.json` 与 `history.json`（**严禁读取或回显 `secrets.json` 中的明文凭据**）：
+     - 先看内核体检是否已满分，排除软件与 Wi-Fi 瓶颈；
+     - 再量化三网回程丢包率（特别是电信走 `9929` 的跨网丢包）与本机真实 RTT 中位数/P95，客观告知用户升级后的实际体感收益。
+2. **对照 [vps-guide.md](./references/vps-guide.md) 执行 5 项硬核把关**：
+   - **路线决策**：在「单机美西双 ISP 省心流」与「美西 CN2 GIA 线路机 + 同城独享静态 ISP SOCKS5 落地」之间按预算与痛点做算账对比；**若现有双 ISP IP 已养熟且干净够用，明确告知无需为了折腾盲目换机**。
+   - **三网与机房防坑**：电信必认 `CN2 GIA`（拆穿搬瓦工 `USCA_2` / DC2 普通直连、DC3 CN2 GT 与 `9929` 换 `9929` 无效平替）；避开 384MB–512MB 超售小机与廉价香港/亚太小鸡。
+   - **广播 IP 边界**：向用户讲清广播 IP 不影响 CN2 GIA 速度（适合做中转/大带宽直出），但严禁直接裸连高风控 AI 账号。
+   - **静态家宽/ISP 落地避坑**：明确其为 `IP:Port:User:Pass`（非 VPS），必须选美西独享静态（Dedicated Static），**坦诚告知“独享 ≠ 处女 IP”**（先月付买 1 颗用 Clearpath 验货，脏则 24h 换/弃，净则长期续费锁死）；且 AI 域名必须死锁单一落地，严禁 `url-test` / `load-balance` 横跳。
+   - **反溢价识破**：对比性价比时主动拆穿带 `aff=` 返佣的 ¥150–¥250/月高客单价常驻款与限速高价家宽，给出同线路 1/3 成本的平替方案。
+
+### 0.2 部署前信息确认（准备上机时一次性问清）
 
 1. **是否已购买 VPS？**
-   - **未购买**：读取并分享 [vps-guide.md](./references/vps-guide.md)，建议直接选择 **单台靠谱的美西原生双 ISP（9929 / CMIN2 / CN2 GIA）** + **Debian 11 / 12 (x86_64)** + 独立公网 IPv4（避开 384MB–512MB 廉价香港/亚太小机，晚高峰极易抖动丢包且徒增双机分流复杂度），买好后提供登录凭证即可。
+   - **未购买**：结合 [vps-guide.md](./references/vps-guide.md) 推荐 **美西原生双 ISP 单机** 或 **美西 CN2 GIA 线路机 + 静态 ISP 落地** + **Debian 11 / 12 (x86_64)** + 独立公网 IPv4 + 至少 1GB 内存，买好后提供登录凭证即可。
    - **已购买**：收集（能自动读取的优先自动读取，未知项向用户确认）：
      - **SSH 凭证**：IP、端口（默认 22）、用户名（通常 `root`）、密码或私钥路径
+     - **是否配置链式 AI 落地**：若为纯 IDC / 广播 IP 线路机，确认是否需要将 Claude / OpenAI / Gemini 固定路由至现有双 ISP 节点或独享静态 ISP SOCKS5 出站
      - **月度流量与重置日**：VPS 月总流量（如 `1TB` / `2TB`）与账单重置日（如每月 `25` 号），用于 Clash 卡片与看板展示剩余流量进度条；**默认单机单订阅全员共享全部流量（不限设备数、最纯净省心），除非用户明确要求拆分为多用户独立配额**
      - **本机加固、看板与 Wi-Fi 优化**：是否顺手自动优化本机 Clash Verge Rev（禁 IPv6、Fake-IP DoH、TUN `Mixed` + `Merge` 并发保活）、一键安装并接入本地 **澄径 Clearpath** 领航看板，以及在 **零 AI 风控影响** 的前提下做一次本机 Wi-Fi / 路由器 5GHz 信道与频宽体检调优
 

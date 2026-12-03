@@ -7,6 +7,7 @@ import {
 import type { IpCareNodeState, IpCareReport, IpIntelKeysStatus, NodeConfig } from "../types/telemetry";
 import { GaugeRing } from "../components/GaugeRing";
 import { SparklineChart } from "../components/SparklineChart";
+import { AiBrandIcon } from "../components/AiBrandIcon";
 import { copyText } from "../lib/clipboard";
 import { buildIpCareAppealSummary, buildIpCarePrompt, ipCareScore } from "../lib/diagnostic";
 import { formatCheckedAt } from "../lib/format";
@@ -459,13 +460,22 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
                     className="flex items-center justify-between gap-3 rounded-xl border border-white/7 bg-black/25 px-3.5 py-2.5"
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
-                      <Bot className="h-4 w-4 shrink-0 text-emerald-400" />
+                      <AiBrandIcon brand={item.key} className="h-[18px] w-[18px] shrink-0" />
                       <span className="truncate text-[12.5px] font-medium text-zinc-100">{item.name}</span>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
                       {(item.region || item.httpCode != null) && (
                         <span className="shrink-0 whitespace-nowrap rounded-md border border-white/8 bg-black/30 px-2 py-0.5 font-mono-num text-[10.5px] text-zinc-300">
-                          {[item.region, item.httpCode != null ? `HTTP ${item.httpCode}` : null].filter(Boolean).join(" · ")}
+                          {[
+                            item.region,
+                            item.httpCode != null
+                              ? item.key === "claude" && item.status === "clean" && item.httpCode >= 400
+                                ? "API 正常"
+                                : `HTTP ${item.httpCode}`
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
                         </span>
                       )}
                       <span className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${badge.cls}`}>

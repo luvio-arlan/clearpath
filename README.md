@@ -110,7 +110,7 @@
 ## 核心特性全景
 
 ### 一、AI Agent Skill（[SKILL.md](./SKILL.md) · `clearpath` · Stage 0–7）
-- **Stage 0–1 · 客观选型与跨洋内核调优**：[vps-guide.md](./references/vps-guide.md) 选型避坑；一键落盘 `fq + BBR`（含 systemd 持久化防止重启回退）、1GB 友好缓冲（`256KB / 16MB`）、禁 `tcp_fastopen` & `tcp_ecn`、120s 保活、1GB Swap，以及**先探测后写入的可达 DNS 模板（严禁 `rotate`）**。
+- **Stage 0–1 · 数据驱动选配与跨洋内核调优**：[vps-guide.md](./references/vps-guide.md) 实战选配手册（结合本机遥测归因、单机双 ISP vs CN2 GIA＋独享静态 ISP 解耦架构、三网/机房/广播 IP/高价返佣避坑）；一键落盘 `fq + BBR`（含 systemd 持久化防止重启回退）、1GB 友好缓冲（`256KB / 16MB`）、禁 `tcp_fastopen` & `tcp_ecn`、120s 保活、1GB Swap，以及**先探测后写入的可达 DNS 模板（严禁 `rotate`）**。
 - **Stage 2–4 · 纯 TCP Reality Vision + 万能防泄露订阅**：非交互部署 3x-ui 与纯 TCP `VLESS + Reality + Vision (443/tcp)` + Xray `sockopt`（`tcpUserTimeout=20000`）+ 路由阻断 BitTorrent + UFW / Fail2ban 最小暴露；3x-ui 原生 UA 识别一条链通吃 Clash Verge Rev / FlClash / Stash / Shadowrocket / v2rayNG，内置禁代理内 QUIC UDP/443 与全系 `GEOIP,*,no-resolve` 秒发分流。
 - **Stage 5 & 5.5 · 本机加固与 Zero-Touch 看板纳管**：一键加固本机 Clash Verge Rev（禁 IPv6、Fake-IP DoH、TUN `Mixed`、`Merge` 并发保活），生成专用免密 SSH 体检公钥，通过 [cockpit-handoff.sh](./scripts/cockpit-handoff.sh) / [cockpit-handoff.ps1](./scripts/cockpit-handoff.ps1) 以 `0600` / 当前用户 ACL 原子交接至 Clearpath 并自动覆零粉碎临时清单。
 - **Stage 6 · 本机 Wi-Fi 与路由器零风控调优**：严格串行 4 阶段诊断、5GHz 信道 / 160MHz / OFDMA 决策树与 DFS 60–90s 防回落复测，**绝不关代理 TUN、绝不改落地节点与 WAN/IPv6**，100% 保护 AI 风控环境。

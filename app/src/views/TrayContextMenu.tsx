@@ -81,7 +81,7 @@ const THEME_OPTIONS: Array<{
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   { value: "obsidian", label: "曜石黑", icon: Moon },
-  { value: "titanium", label: "钛空银", icon: Sun },
+  { value: "titanium", label: "简洁白", icon: Sun },
 ];
 
 export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({

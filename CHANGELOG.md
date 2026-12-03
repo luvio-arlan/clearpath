@@ -3,6 +3,13 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v0.5.2 — 2026-12-03
+
+### 🎨 浅色皮肤焕新与 IP 养护界面细节打磨
+- **浅色皮肤升级为 Apple 简洁白 + 高级磨砂玻璃质感**（`index.css` / `SettingsTab` / `TrayContextMenu`）：全面移除旧版钛合金水平金属拉丝纹与暖灰底色，重构为纯净苹果冷白画布（`#f8f9fb → #eef1f5`）搭配 `backdrop-filter: blur + saturate` 通透玻璃卡片、侧边栏与微 HUD 浮窗。
+- **AI 平台风控盾矩阵接入三家原生品牌 Logo**（`AiBrandIcon.tsx` / `IpCareTab.tsx`）：将 ChatGPT（OpenAI）、Claude（Anthropic）、Gemini（Google）的通用图标替换为各自精致矢量 SVG Logo（零外链、双皮肤自适应）。
+- **优化 Claude API 正常态展示**（`IpCareTab.tsx`）：当 `api.anthropic.com` 根路径正常返回 `404` 且地区合规时，状态胶囊由易引起误解的 `HTTP 404` 改为直观的 `API 正常`（悬停提示保留原始 `API HTTP 404 · trace=XX · warp=...` 详情；发生 `403/451` 等异常时仍精确展示原始状态码）。
+
 ## v0.5.1 — 2026-12-03
 
 ### 🩺 IP 养护雷达实机排查修复（消除误报与信息空白）

@@ -229,7 +229,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           <div className="text-[12.5px] font-medium text-zinc-100">外观主题</div>
           <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-black/35 p-1">
             {[
-              { id: "titanium", label: "钛合金 · 浅色" },
+              { id: "titanium", label: "简洁白 · 浅色" },
               { id: "obsidian", label: "曜石黑 · 暗夜" },
             ].map((opt) => (
               <button
