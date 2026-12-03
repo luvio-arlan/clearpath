@@ -47,6 +47,7 @@ const ispHeadline = (report: IpCareReport | null) => {
   if (!report) return { label: "待检测", cls: "text-zinc-400" };
   if (report.isDualIsp === true) return { label: "原生双 ISP", cls: "text-emerald-300" };
   if (report.isDatacenter === true) return { label: "数据中心", cls: "text-amber-300" };
+  if (report.isDatacenter === false) return { label: "原生 ISP", cls: "text-emerald-300" };
   if (report.asnType?.toLowerCase() === "isp" || report.companyType?.toLowerCase() === "isp") {
     return { label: "单 ISP", cls: "text-sky-300" };
   }
@@ -168,10 +169,14 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
     setTimeout(() => setFlag(false), 2000);
   };
 
-  const appealLinks = [
+  const appealLinks: Array<{ label: string; url: string; title?: string }> = [
     { label: "Google 位置纠偏表单", url: "https://support.google.com/websearch/workflow/9308722" },
     { label: "Scamalytics 图谱", url: `https://scamalytics.com/ip/${encodedIp}` },
-    { label: "Spamhaus 核查", url: `https://check.spamhaus.org/listed/?searchterm=${encodedIp}` },
+    {
+      label: "Spamhaus 核查",
+      url: `https://check.spamhaus.org/listed/?searchterm=${encodedIp}`,
+      title: "Spamhaus 限制公共 DoH 解析器，点击直达官网核查",
+    },
     { label: "AbuseIPDB 记录", url: `https://www.abuseipdb.com/check/${encodedIp}` },
   ];
 
@@ -308,13 +313,16 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
             >
               {report ? `${report.asn ?? "--"} · ${report.org ?? "未知运营商"}` : "点击右上角开始体检"}
             </div>
-          </div>
-          <div className="flex items-center justify-between gap-2 border-t border-white/6 pt-2.5 text-[11px]">
-            <span className="truncate font-mono-num text-zinc-400">
+            <div
+              className="mt-0.5 truncate font-mono-num text-[11px] text-zinc-400"
+              title={report ? [report.countryCode, report.city].filter(Boolean).join(" · ") || undefined : undefined}
+            >
               {report ? [report.countryCode, report.city].filter(Boolean).join(" · ") || "--" : "--"}
-            </span>
-            <div className="flex shrink-0 items-center gap-1">
-              {proxyFlags.map((flag) => (
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-white/6 pt-2.5 text-[11px]">
+            {proxyFlags.length > 0 ? (
+              proxyFlags.map((flag) => (
                 <span
                   key={flag.label}
                   className={`shrink-0 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${
@@ -323,8 +331,10 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
                 >
                   {flag.label}
                 </span>
-              ))}
-            </div>
+              ))
+            ) : (
+              <span className="text-zinc-500">--</span>
+            )}
           </div>
         </div>
 
@@ -350,9 +360,11 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
                 const mismatch =
                   Boolean(pill.gl && report?.expectedCountry) &&
                   pill.gl?.toUpperCase() !== report?.expectedCountry?.toUpperCase();
+                const isJumpDirect = pill.label === "Jump" && pill.gl == null && report?.googleRadar.status === "ok";
                 return (
                   <span
                     key={pill.label}
+                    title={isJumpDirect ? "Google HTTP 200 直达，未重定向至其他国家域" : undefined}
                     className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-0.5 font-mono-num text-[10.5px] font-medium ${
                       isCn
                         ? "border-rose-500/35 bg-rose-500/12 text-rose-300"
@@ -362,7 +374,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
                     }`}
                   >
                     <span className="text-zinc-400">{pill.label}</span>
-                    <span>{pill.gl ?? "--"}</span>
+                    <span>{isJumpDirect ? "直达" : (pill.gl ?? "--")}</span>
                   </span>
                 );
               })}
@@ -397,7 +409,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
             </div>
             <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono-num text-[11px] text-zinc-300">
               <span className="shrink-0 whitespace-nowrap">
-                ipapi {report?.ipapiAbuserScore != null ? `${(report.ipapiAbuserScore * 100).toFixed(2)}%` : "--"}
+                风险分 {report?.ipapiAbuserScore != null ? `${Math.round(report.ipapiAbuserScore * 100)}%` : "--"}
               </span>
               <span className="shrink-0 whitespace-nowrap">
                 AbuseIPDB {report?.abuseipdbScore != null ? `${report.abuseipdbScore}%` : intelKeysStatus.abuseipdbConfigured ? "--" : "未配"}
@@ -560,6 +572,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
           {appealLinks.map((link) => (
             <button
               key={link.label}
+              title={link.title}
               onClick={() => handleOpenExternal(link.url, link.label)}
               className="flex items-center justify-between gap-2 rounded-xl border border-white/8 bg-black/25 px-3 py-2 text-[11.5px] font-medium text-zinc-200 transition hover:bg-white/10"
             >

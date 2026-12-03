@@ -53,7 +53,7 @@
 │                                                                            │
 │                    ④ 独享 IP 科学养护雷达 (零刷量反噬)                      │
 │   ──────────────────────────────────────────────────────────────────────   │
-│   • ipapi.is 双 ISP 验真 + 多源 Geo 交叉校验 + DNSBL 原生 DoH 查询         │
+│   • ipquery.io 风险属性 + 多源 Geo 交叉校验 + 5 大活跃 DoH DNSBL 查询       │
 │   • Google 防“送中”三核 + Claude/ChatGPT/Gemini 风控盾 + 出站 25 端口探测  │
 │   • 每日后台静默巡检 · 30 次纯净度曲线 · 漂移通知 · 官方合规纠偏一键复制   │
 └────────────────────────────────────┬───────────────────────────────────────┘
@@ -121,7 +121,7 @@
 - **液态玻璃右键控制台 & 跨平台精致交互**：零额外 WebView 内存开销，右键即弹 `360×416` 快捷控制中心（实时节点卡、多节点快切、核心页直达、一键复制订阅/地址、皮肤与托盘模式切换、安全退出）；Windows 端原生无边框窗体 + 自下而上托盘动效 + 开机自启与单实例守护。
 - **全链路真实测速与三网回程**：macOS `IP_BOUND_IF` / Windows `IP_UNICAST_IF` 绑定物理网卡绕过 TUN 直测 VPS 真实 TCP RTT（绝不触碰 Reality 端口）；SSH `ControlMaster` 复用探测电信/联通/移动三网回程质量与海外 AI 端点 HTTP/2 延迟。
 - **本机 Wi-Fi 深度医生（AI 风控零改动）**：实时分阶段流式进度条、周边 5GHz 三频段块拥堵与贴脸光猫干扰识别、本机→网关→国内→海外→VPS 全链路延迟阶梯、Bufferbloat RPM、常见路由器品牌自动识别，以及真正可用的一键自动调优（Wi-Fi 优先级置顶 / DFS 重连 5GHz / 清理过期缓存 + 调优前后对比）。
-- **独享 IP 科学养护雷达**：`ipapi.is` 双 ISP 验真、多源 Geo 交叉检查与 DNSBL 查询；停服的 SORBS 和 Spamhaus `127.255.255.*` 策略响应不计入已核验数。通过 SSH 或经验证的本机代理探测 Google 防“送中”三核、Claude/ChatGPT/Gemini 风控状态，另经 SSH 检查出站 25 端口；支持每日静默巡检、30 次评分趋势、漂移通知、可选 AbuseIPDB/IPQS Key（本地文件权限保护）及官方纠偏与申诉摘要复制。
+- **独享 IP 科学养护雷达**：免 Key HTTPS 源 `ipquery.io`（代理/VPN/Tor/机房属性与综合风险分）联合 `ipwho.is` / `ipinfo.io` 三源 Geo 交叉验真，叠加 5 大活跃 DoH DNSBL（Barracuda / SpamCop / UCEPROTECT L1 / DroneBL / Blocklist.de，并内置 `127.255.255.*` 策略码防误报）；通过 SSH 或经验证的本机代理只读探测 Google 防“送中”三核、ChatGPT / Claude（`api.anthropic.com` + `cdn-cgi/trace` 防 CF 误报）/ Gemini 风控状态与出站 25 端口；支持每日静默巡检、30 次评分趋势、漂移通知、可选 AbuseIPDB/IPQS Key（本地 `0600` 文件保护）及官方纠偏与申诉摘要复制。
 - **SSH 内核 11 项深度体检**：一键只读验真 `FQ / BBR / 缓冲 / TFO / ECN / 保活 / UFW / Fail2ban / Swap / DNS 上游可达性 / Xray 路由防 BT 污染`，按节点持久化检测记录并自动汇入脱敏 AI 诊断修复包。
 - **安全边界与自动热更新**：面板 API 强制走 SSH `-L` 加密隧道（fail-closed）；凭据与可选情报 Key 仅以 `0600` / 当前用户 ACL 原子落盘于 `~/.config/clearpath/`（`secrets.json` / `intel_keys.json`）并走 `OnceLock` 内存缓存（无 Keychain 无限弹窗、绝不进 Git）；WebView 严格 CSP；推送 Tag 后由 GitHub Actions 自动构建 macOS + Windows (NSIS) 签名包与 `latest.json`，支持应用内一键验签热更新。
 
@@ -208,8 +208,8 @@ clearpath/
 │   ├── src-tauri/src/
 │   │   ├── platform/                 # process.rs (唯一 Command::new + CREATE_NO_WINDOW) / uplink.rs / fs_sec.rs / window.rs
 │   │   ├── wifi/                     # 跨平台 Wi-Fi 深度串行体检与零风控自动调优引擎
-│   │   ├── ip_care.rs                # 独享 IP 科学养护雷达探测引擎（ipapi.is / DoH DNSBL / SSH 防送中 & AI 风控盾）
-│   │   ├── ip_care_eval.rs           # IP 纯净度评分、Spamhaus 策略码过滤、多源 Geo 一致性与漂移评估
+│   │   ├── ip_care.rs                # 独享 IP 科学养护雷达探测引擎（ipquery.io / 5 大活跃 DoH DNSBL / SSH 防送中 & AI 风控盾）
+│   │   ├── ip_care_eval.rs           # IP 纯净度评分、策略码防误报、多源 Geo 一致性与漂移评估
 │   │   ├── ip_care_models.rs         # IP 养护数据模型
 │   │   ├── ssh.rs / panel_tunnel.rs  # 唯一 SSH 构建器 + 面板 API SSH -L fail-closed 加密隧道
 │   │   ├── ssh_audit.rs / carrier_probe.rs # 11 项内核/BT/DNS 合规体检 + 零 Agent 三网回程探测

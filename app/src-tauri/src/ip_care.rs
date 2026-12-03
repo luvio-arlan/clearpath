@@ -1,7 +1,7 @@
 use crate::ip_care_eval::{
     build_ai_risk_items, classify_dnsbl_answer, compute_geo_consistency, compute_score_and_findings,
     detect_drift, evaluate_google_radar, extract_youtube_gl, flag_to_country_code, merge_bool_flag,
-    normalize_cc, parse_google_jump_gl, parse_ipapi_json, IpapiData,
+    normalize_cc, parse_google_jump_gl, parse_ipapi_json, parse_ipquery_json, IpapiData,
 };
 use crate::models::{
     IpCareAiRiskItem, IpCareDnsblItem, IpCareGeoCrossCheck, IpCareGoogleRadar, IpCareHistoryPoint,
@@ -18,11 +18,11 @@ use std::time::Duration;
 const BROWSER_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 const DNSBL_ZONES: [(&str, &str); 5] = [
-    ("zen.spamhaus.org", "Spamhaus ZEN"),
     ("b.barracudacentral.org", "Barracuda"),
     ("bl.spamcop.net", "SpamCop"),
-    ("dnsbl.sorbs.net", "SORBS"),
     ("dnsbl-1.uceprotect.net", "UCEPROTECT L1"),
+    ("dnsbl.dronebl.org", "DroneBL"),
+    ("bl.blocklist.de", "Blocklist.de"),
 ];
 
 const SSH_EXIT_PROBE_SCRIPT: &str = r#"
@@ -46,11 +46,12 @@ printf 'GPT_WARP=%s\n' "$(printf '%s\n' "$GPT_TR" | awk -F= '/^warp=/{print $2; 
 GPT_HDR=$(curl_probe -4 -sI -m 5 -A "$UA" "https://chatgpt.com/" 2>/dev/null | tr -d '\r')
 printf 'GPT_CODE=%s\n' "$(printf '%s\n' "$GPT_HDR" | awk 'NR==1{print $2}')"
 printf 'GPT_CF=%s\n' "$(printf '%s\n' "$GPT_HDR" | grep -i '^cf-mitigated:' | head -n 1 | cut -d: -f2-)"
-CL_HDR=$(curl_probe -4 -sI -m 5 -A "$UA" "https://claude.ai/" 2>/dev/null | tr -d '\r')
-printf 'CLAUDE_CODE=%s\n' "$(printf '%s\n' "$CL_HDR" | awk 'NR==1{print $2}')"
-printf 'CLAUDE_CF=%s\n' "$(printf '%s\n' "$CL_HDR" | grep -i '^cf-mitigated:' | head -n 1 | cut -d: -f2-)"
+CL_TR=$(curl_probe -4 -fs -m 5 "https://claude.ai/cdn-cgi/trace" 2>/dev/null | head -c 4096)
+printf 'CLAUDE_LOC=%s\n' "$(printf '%s\n' "$CL_TR" | awk -F= '/^loc=/{print $2; exit}' | tr -d '\r')"
+printf 'CLAUDE_WARP=%s\n' "$(printf '%s\n' "$CL_TR" | awk -F= '/^warp=/{print $2; exit}' | tr -d '\r')"
 CA_HDR=$(curl_probe -4 -sI -m 5 -A "$UA" "https://api.anthropic.com/" 2>/dev/null | tr -d '\r')
 printf 'CLAUDE_API_CODE=%s\n' "$(printf '%s\n' "$CA_HDR" | awk 'NR==1{print $2}')"
+printf 'CLAUDE_API_CF=%s\n' "$(printf '%s\n' "$CA_HDR" | grep -i '^cf-mitigated:' | head -n 1 | cut -d: -f2-)"
 GM_HDR=$(curl_probe -4 -sI -m 5 -A "$UA" "https://gemini.google.com/" 2>/dev/null | tr -d '\r')
 printf 'GEMINI_CODE=%s\n' "$(printf '%s\n' "$GM_HDR" | awk 'NR==1{print $2}')"
 printf 'GEMINI_LOC=%s\n' "$(printf '%s\n' "$GM_HDR" | grep -i '^location:' | head -n 1 | cut -d: -f2-)"
@@ -158,7 +159,8 @@ pub async fn run_ip_care_check(
     let ip_str = ip.to_string();
     let expected_from_flag = flag_to_country_code(&node.flag).map(str::to_string);
 
-    let (ipapi, geo_ipwho, geo_ipinfo, third_party, dnsbl_items, exit_data) = tokio::join!(
+    let (ipquery, ipapi, geo_ipwho, geo_ipinfo, third_party, dnsbl_items, exit_data) = tokio::join!(
+        fetch_ipquery(&ip_str),
         fetch_ipapi(&ip_str),
         fetch_ipwho(&ip_str),
         fetch_ipinfo(&ip_str),
@@ -166,12 +168,13 @@ pub async fn run_ip_care_check(
         query_all_dnsbl(ip),
         probe_exit_perspective(node, &ip_str),
     );
+    let intel = merge_ip_intel(ipquery, ipapi);
 
-    let geo_checks = vec![ipapi.geo.clone(), geo_ipwho, geo_ipinfo];
-    let country_code = ipapi.country_code.or_else(|| geo_checks.iter().find_map(|g| g.country_code.clone()));
-    let city = ipapi.city.or_else(|| geo_checks.iter().find_map(|g| g.city.clone()));
-    let asn = ipapi.asn.or_else(|| geo_checks.iter().find_map(|g| g.asn.clone()));
-    let org = ipapi.org.or_else(|| geo_checks.iter().find_map(|g| g.org.clone()));
+    let geo_checks = vec![intel.geo.clone(), geo_ipwho, geo_ipinfo];
+    let country_code = intel.country_code.or_else(|| geo_checks.iter().find_map(|g| g.country_code.clone()));
+    let city = intel.city.or_else(|| geo_checks.iter().find_map(|g| g.city.clone()));
+    let asn = intel.asn.or_else(|| geo_checks.iter().find_map(|g| g.asn.clone()));
+    let org = intel.org.or_else(|| geo_checks.iter().find_map(|g| g.org.clone()));
     let expected_country = expected_from_flag.or_else(|| country_code.clone());
     let geo_consistent = compute_geo_consistency(&geo_checks);
 
@@ -190,15 +193,15 @@ pub async fn run_ip_care_check(
         org,
         country_code,
         city,
-        asn_type: ipapi.asn_type,
-        company_type: ipapi.company_type,
-        is_dual_isp: ipapi.is_dual_isp,
-        is_datacenter: ipapi.is_datacenter,
-        is_proxy: merge_bool_flag(ipapi.is_proxy, third_party.ipqs_proxy),
-        is_vpn: merge_bool_flag(ipapi.is_vpn, third_party.ipqs_vpn),
-        is_tor: merge_bool_flag(ipapi.is_tor, third_party.ipqs_tor),
-        is_abuser: ipapi.is_abuser,
-        ipapi_abuser_score: ipapi.abuser_score,
+        asn_type: intel.asn_type,
+        company_type: intel.company_type,
+        is_dual_isp: intel.is_dual_isp,
+        is_datacenter: intel.is_datacenter,
+        is_proxy: merge_bool_flag(intel.is_proxy, third_party.ipqs_proxy),
+        is_vpn: merge_bool_flag(intel.is_vpn, third_party.ipqs_vpn),
+        is_tor: merge_bool_flag(intel.is_tor, third_party.ipqs_tor),
+        is_abuser: intel.is_abuser,
+        ipapi_abuser_score: intel.abuser_score,
         abuseipdb_score: third_party.abuseipdb_score,
         abuseipdb_reports: third_party.abuseipdb_reports,
         ipqs_score: third_party.ipqs_score,
@@ -270,6 +273,38 @@ async fn resolve_target_ipv4(host: &str) -> Option<Ipv4Addr> {
         IpAddr::V4(v4) => Some(v4),
         IpAddr::V6(_) => None,
     })
+}
+
+fn merge_ip_intel(primary: IpapiData, supplemental: IpapiData) -> IpapiData {
+    IpapiData {
+        asn: primary.asn.or(supplemental.asn),
+        org: primary.org.or(supplemental.org),
+        country_code: primary.country_code.or(supplemental.country_code),
+        city: primary.city.or(supplemental.city),
+        asn_type: supplemental.asn_type.or(primary.asn_type),
+        company_type: supplemental.company_type.or(primary.company_type),
+        is_dual_isp: supplemental.is_dual_isp.or(primary.is_dual_isp),
+        is_datacenter: primary.is_datacenter.or(supplemental.is_datacenter),
+        is_proxy: primary.is_proxy.or(supplemental.is_proxy),
+        is_vpn: primary.is_vpn.or(supplemental.is_vpn),
+        is_tor: primary.is_tor.or(supplemental.is_tor),
+        is_abuser: supplemental.is_abuser.or(primary.is_abuser),
+        abuser_score: primary.abuser_score.or(supplemental.abuser_score),
+        geo: primary.geo,
+    }
+}
+
+async fn fetch_ipquery(ip: &str) -> IpapiData {
+    let mut fallback = IpapiData::default();
+    fallback.geo.provider = "ipquery.io".into();
+    let Some(client) = http_client() else { return fallback };
+    let Ok(resp) = client.get(format!("https://api.ipquery.io/{ip}")).send().await else {
+        return fallback;
+    };
+    if !resp.status().is_success() {
+        return fallback;
+    }
+    resp.json::<Value>().await.map(|v| parse_ipquery_json(&v)).unwrap_or(fallback)
 }
 
 async fn fetch_ipapi(ip: &str) -> IpapiData {
@@ -456,12 +491,7 @@ fn parse_doh_answer(v: &Value) -> Result<Vec<String>, String> {
 
 async fn query_dnsbl_zone(ip: Ipv4Addr, zone: &str, label: &str) -> IpCareDnsblItem {
     let [a, b, c, d] = ip.octets();
-    let answers = if zone == "dnsbl.sorbs.net" {
-        Err("SORBS 已停止服务".into())
-    } else {
-        doh_query_a(&format!("{d}.{c}.{b}.{a}.{zone}")).await
-    };
-    match answers {
+    match doh_query_a(&format!("{d}.{c}.{b}.{a}.{zone}")).await {
         Ok(answers) => classify_dnsbl_answer(zone, label, &answers),
         Err(err) => IpCareDnsblItem {
             zone: zone.into(), label: label.into(), error: Some(err), ..Default::default()
@@ -532,7 +562,8 @@ async fn probe_via_ssh(node: &NodeConfig) -> Option<ExitProbeData> {
 fn parse_exit_probe(stdout: &[u8]) -> Option<ExitProbeData> {
     let kv = crate::ssh_audit::parse_probe_fields(stdout, &[
         "G_JUMP", "YT_PREM", "YT_MUSIC", "GPT_LOC", "GPT_WARP", "GPT_CODE", "GPT_CF",
-        "CLAUDE_CODE", "CLAUDE_CF", "CLAUDE_API_CODE", "GEMINI_CODE", "GEMINI_LOC", "PORT25",
+        "CLAUDE_LOC", "CLAUDE_WARP", "CLAUDE_API_CODE", "CLAUDE_API_CF",
+        "GEMINI_CODE", "GEMINI_LOC", "PORT25",
     ])?;
     let get = |k: &str| kv.get(k).map(String::as_str).unwrap_or("");
     let ai_risks = build_ai_risk_items(
@@ -540,9 +571,10 @@ fn parse_exit_probe(stdout: &[u8]) -> Option<ExitProbeData> {
         normalize_cc(Some(get("GPT_LOC"))),
         (!get("GPT_WARP").is_empty()).then(|| get("GPT_WARP").to_string()),
         get("GPT_CF"),
-        get("CLAUDE_CODE").parse().ok(),
-        get("CLAUDE_CF"),
+        normalize_cc(Some(get("CLAUDE_LOC"))),
+        (!get("CLAUDE_WARP").is_empty()).then(|| get("CLAUDE_WARP").to_string()),
         get("CLAUDE_API_CODE").parse().ok(),
+        get("CLAUDE_API_CF"),
         get("GEMINI_CODE").parse().ok(),
         get("GEMINI_LOC"),
     );
@@ -554,15 +586,18 @@ fn parse_exit_probe(stdout: &[u8]) -> Option<ExitProbeData> {
     .to_string();
 
     let google_radar = IpCareGoogleRadar {
-            source: "ssh".into(),
-            google_jump_gl: parse_google_jump_gl(get("G_JUMP")),
-            youtube_premium_gl: normalize_cc(Some(get("YT_PREM"))),
-            youtube_music_gl: normalize_cc(Some(get("YT_MUSIC"))),
-            status: "unavailable".into(),
-            summary: String::new(),
+        source: "ssh".into(),
+        google_jump_gl: parse_google_jump_gl(get("G_JUMP")),
+        youtube_premium_gl: normalize_cc(Some(get("YT_PREM"))),
+        youtube_music_gl: normalize_cc(Some(get("YT_MUSIC"))),
+        status: "unavailable".into(),
+        summary: String::new(),
     };
-    if google_radar.google_jump_gl.is_none() && google_radar.youtube_premium_gl.is_none()
-        && google_radar.youtube_music_gl.is_none() && ai_risks.iter().all(|r| r.http_code.is_none()) {
+    if google_radar.google_jump_gl.is_none()
+        && google_radar.youtube_premium_gl.is_none()
+        && google_radar.youtube_music_gl.is_none()
+        && ai_risks.iter().all(|r| r.http_code.is_none() && r.region.is_none())
+    {
         return None;
     }
     Some(ExitProbeData {
@@ -574,7 +609,7 @@ fn parse_exit_probe(stdout: &[u8]) -> Option<ExitProbeData> {
 }
 
 async fn probe_via_local_proxy(client: &Client) -> ExitProbeData {
-    let (g_jump, yt_prem, yt_music, gpt_trace, gpt_hdr, claude_hdr, claude_api, gemini_hdr) = tokio::join!(
+    let (g_jump, yt_prem, yt_music, gpt_trace, gpt_hdr, claude_trace, claude_api, gemini_hdr) = tokio::join!(
         async {
             client
                 .head("http://www.google.com/")
@@ -585,13 +620,14 @@ async fn probe_via_local_proxy(client: &Client) -> ExitProbeData {
         },
         fetch_yt_gl(client, "https://www.youtube.com/premium"),
         fetch_yt_gl(client, "https://music.youtube.com/"),
-        fetch_gpt_trace(client),
+        fetch_cf_trace(client, "https://chatgpt.com/cdn-cgi/trace"),
         head_status_and_header(client, "https://chatgpt.com/", "cf-mitigated"),
-        head_status_and_header(client, "https://claude.ai/", "cf-mitigated"),
+        fetch_cf_trace(client, "https://claude.ai/cdn-cgi/trace"),
         head_status_and_header(client, "https://api.anthropic.com/", "cf-mitigated"),
         head_status_and_header(client, "https://gemini.google.com/", "location"),
     );
     let (gpt_loc, gpt_warp) = gpt_trace.unwrap_or((None, None));
+    let (claude_loc, claude_warp) = claude_trace.unwrap_or((None, None));
     ExitProbeData {
         probe_mode: "proxy+local".into(),
         google_radar: IpCareGoogleRadar {
@@ -603,7 +639,8 @@ async fn probe_via_local_proxy(client: &Client) -> ExitProbeData {
             summary: String::new(),
         },
         ai_risks: build_ai_risk_items(
-            gpt_hdr.0, gpt_loc, gpt_warp, &gpt_hdr.1, claude_hdr.0, &claude_hdr.1, claude_api.0,
+            gpt_hdr.0, gpt_loc, gpt_warp, &gpt_hdr.1,
+            claude_loc, claude_warp, claude_api.0, &claude_api.1,
             gemini_hdr.0, &gemini_hdr.1,
         ),
         port25_outbound: "unknown".into(),
@@ -615,8 +652,8 @@ async fn fetch_yt_gl(client: &Client, url: &str) -> Option<String> {
     extract_youtube_gl(&body)
 }
 
-async fn fetch_gpt_trace(client: &Client) -> Option<(Option<String>, Option<String>)> {
-    let text = probe_text(client, "https://chatgpt.com/cdn-cgi/trace", 4096).await?;
+async fn fetch_cf_trace(client: &Client, url: &str) -> Option<(Option<String>, Option<String>)> {
+    let text = probe_text(client, url, 4096).await?;
     let (mut loc, mut warp) = (None, None);
     for line in text.lines() {
         if let Some(v) = line.strip_prefix("loc=") {
@@ -661,13 +698,50 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    #[tokio::test]
-    async fn retired_sorbs_remains_visible_but_not_checked() {
+    #[test]
+    fn active_dnsbl_zones_and_merge_ip_intel_work() {
         assert_eq!(DNSBL_ZONES.len(), 5);
-        let (zone, label) = DNSBL_ZONES.iter().find(|(_, l)| *l == "SORBS").unwrap();
-        let item = query_dnsbl_zone(Ipv4Addr::LOCALHOST, zone, label).await;
-        assert_eq!(item.error.as_deref(), Some("SORBS 已停止服务"));
-        assert!(!item.listed);
+        assert_eq!(
+            DNSBL_ZONES.map(|(z, _)| z),
+            [
+                "b.barracudacentral.org",
+                "bl.spamcop.net",
+                "dnsbl-1.uceprotect.net",
+                "dnsbl.dronebl.org",
+                "bl.blocklist.de",
+            ]
+        );
+        let primary = parse_ipquery_json(&json!({
+            "isp": { "asn": "AS174", "org": "Cogent" },
+            "location": { "country_code": "US", "city": "Los Angeles" },
+            "risk": { "is_datacenter": false, "is_proxy": false, "is_vpn": false, "is_tor": false, "risk_score": 12 }
+        }));
+        let supplemental = parse_ipapi_json(&json!({
+            "asn": { "asn": 174, "org": "Cogent Alt", "type": "isp" },
+            "company": { "name": "Home ISP", "type": "isp" },
+            "is_abuser": false,
+            "is_datacenter": true
+        }));
+        let merged = merge_ip_intel(primary, supplemental);
+        assert_eq!(merged.geo.provider, "ipquery.io");
+        assert_eq!(merged.org.as_deref(), Some("Cogent"));
+        assert_eq!(merged.is_datacenter, Some(false));
+        assert_eq!(merged.is_dual_isp, Some(true));
+        assert_eq!(merged.company_type.as_deref(), Some("isp"));
+        assert_eq!(merged.is_abuser, Some(false));
+        assert!((merged.abuser_score.unwrap() - 0.12).abs() < 1e-9);
+    }
+
+    #[test]
+    fn parse_exit_probe_uses_claude_trace_and_api() {
+        let out = b"G_JUMP=https://www.google.com/?gl=US\nYT_PREM=US\nYT_MUSIC=US\nGPT_LOC=US\nGPT_WARP=off\nGPT_CODE=200\nGPT_CF=\nCLAUDE_LOC=US\nCLAUDE_WARP=off\nCLAUDE_API_CODE=404\nCLAUDE_API_CF=\nGEMINI_CODE=200\nGEMINI_LOC=\nPORT25=blocked\n";
+        let data = parse_exit_probe(out).unwrap();
+        let claude = data.ai_risks.iter().find(|r| r.key == "claude").unwrap();
+        assert_eq!(claude.status, "clean");
+        assert_eq!(claude.http_code, Some(404));
+        assert_eq!(claude.region.as_deref(), Some("US"));
+        assert_eq!(claude.detail, "API HTTP 404 · trace=US · warp=off");
+        assert!(!SSH_EXIT_PROBE_SCRIPT.contains("\"https://claude.ai/\""));
     }
 
     #[test]

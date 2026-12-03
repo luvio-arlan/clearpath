@@ -302,7 +302,7 @@ pub fn build_demo_ip_care_state() -> IpCareNodeState {
         geo_consistent: true,
         geo_checks: vec![
             IpCareGeoCrossCheck {
-                provider: "ipapi.is".into(),
+                provider: "ipquery.io".into(),
                 country_code: Some("US".into()),
                 city: Some("Los Angeles".into()),
                 asn: Some("AS174".into()),
@@ -326,16 +326,9 @@ pub fn build_demo_ip_care_state() -> IpCareNodeState {
                 ok: true,
             },
         ],
-        dnsbl_checked: 4,
+        dnsbl_checked: 5,
         dnsbl_listed: 0,
         dnsbl_items: vec![
-            IpCareDnsblItem {
-                zone: "zen.spamhaus.org".into(),
-                label: "Spamhaus ZEN".into(),
-                listed: false,
-                return_code: None,
-                error: None,
-            },
             IpCareDnsblItem {
                 zone: "b.barracudacentral.org".into(),
                 label: "Barracuda".into(),
@@ -351,15 +344,22 @@ pub fn build_demo_ip_care_state() -> IpCareNodeState {
                 error: None,
             },
             IpCareDnsblItem {
-                zone: "dnsbl.sorbs.net".into(),
-                label: "SORBS".into(),
-                listed: false,
-                return_code: None,
-                error: Some("SORBS 已停止服务".into()),
-            },
-            IpCareDnsblItem {
                 zone: "dnsbl-1.uceprotect.net".into(),
                 label: "UCEPROTECT L1".into(),
+                listed: false,
+                return_code: None,
+                error: None,
+            },
+            IpCareDnsblItem {
+                zone: "dnsbl.dronebl.org".into(),
+                label: "DroneBL".into(),
+                listed: false,
+                return_code: None,
+                error: None,
+            },
+            IpCareDnsblItem {
+                zone: "bl.blocklist.de".into(),
+                label: "Blocklist.de".into(),
                 listed: false,
                 return_code: None,
                 error: None,
@@ -386,9 +386,9 @@ pub fn build_demo_ip_care_state() -> IpCareNodeState {
                 key: "claude".into(),
                 name: "Claude".into(),
                 status: "clean".into(),
-                http_code: Some(200),
-                region: None,
-                detail: "Web HTTP 200 · API HTTP 404".into(),
+                http_code: Some(404),
+                region: Some("US".into()),
+                detail: "API HTTP 404 · trace=US · warp=off".into(),
             },
             IpCareAiRiskItem {
                 key: "gemini".into(),

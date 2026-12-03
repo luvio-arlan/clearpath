@@ -1,7 +1,7 @@
 {
   "name": "native-isp-cockpit",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.5.1",
   "type": "module",
   "description": "Clearpath — Cross-platform native desktop cockpit, menu bar HUD, Wi-Fi doctor, and dedicated IP care radar for overseas AI developers",
   "scripts": {

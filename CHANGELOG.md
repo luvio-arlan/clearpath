@@ -3,6 +3,14 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v0.5.1 — 2026-12-03
+
+### 🩺 IP 养护雷达实机排查修复（消除误报与信息空白）
+- **消除 Claude「出盾」误报**（`ip_care.rs` / `ip_care_eval.rs`）：不再用裸 `curl` 探测 `https://claude.ai/` 网页首页（Cloudflare 会因 OpenSSL TLS 指纹对所有裸 `curl` 返回 403 质询导致误扣 12 分），改用 `https://api.anthropic.com/` 返回码与 `https://claude.ai/cdn-cgi/trace` 地区信号联合判定，并为 ChatGPT / Claude 补齐受限地区（`CN/HK/MO/RU/BY/KP/IR/SY/CU`）精确拦截识别。
+- **接入免 Key HTTPS `api.ipquery.io` 补齐属性与风控字段**：解决 `api.ipapi.is` 匿名免费层裁撤 `country_code / is_proxy / is_vpn / is_tor / is_datacenter / abuser_score` 导致的界面一片「未知」与多源 Geo 退化问题；现以 `ipquery.io` 为主力属性/风险源，联合 `ipwho.is` 与 `ipinfo.io` 完成三源 HTTPS Geo 交叉一致验真，非数据中心纯净 IP 准确标示「原生 ISP」。
+- **DNSBL 升级为 5 个全通活跃黑名单**：移除永久停服的 `SORBS` 与公共 DoH 必撞策略码的 `Spamhaus`（保留官方网页直查按钮与 `127.255.255.*` 防误报守卫），换用实测 DoH 畅通且贴合 VPS 场景的 **Barracuda / SpamCop / UCEPROTECT L1 / DroneBL / Blocklist.de** 实现真 `5/5` 实时核验。
+- **修复卡片排版截断与 Google 直达态展示**（`IpCareTab.tsx`）：将「物理属性」卡片中的归属地 `国家 · 城市` 独立成行，彻底消除 `US · Los...` 截断；美区等 Google `HTTP 200` 无跳转直达时 `Jump` 胶囊改显「直达」；「风险库」卡片展示归一化综合 `风险分`。
+
 ## v0.5.0 — 2026-12-03
 
 ### ✨ 品牌升维 · 澄径 Clearpath 与无损迁移

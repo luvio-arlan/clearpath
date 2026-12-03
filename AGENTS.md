@@ -21,7 +21,7 @@ node scripts/check.mjs   # 或 bash scripts/check.sh
 | `xui.rs` | 3x-ui API 遥测（Token 优先 + Cookie 兜底、分层缓存） |
 | `local_probe.rs` | 真实 RTT（macOS `IP_BOUND_IF` / Windows `IP_UNICAST_IF` 绕 TUN）、AI 端点测速、防泄露验真 |
 | `wifi/` | 本机 Wi-Fi 深度串行体检（`mod.rs` / `macos.rs` / `windows.rs` / `speedtest.rs` / `parse.rs` / `tune.rs`）与 AI 风控零改动一键自动调优 |
-| `ip_care.rs` / `ip_care_eval.rs` / `ip_care_models.rs` | 零 Agent 独享 IP 科学养护与防“送中”雷达（`ipapi.is` 双 ISP + 多源 Geo、DoH 5 大 DNSBL + Spamhaus 策略码过滤、SSH/代理双通道探测 Google 防送中三核与 AI 风控盾、纯净度评分与漂移告警） |
+| `ip_care.rs` / `ip_care_eval.rs` / `ip_care_models.rs` | 零 Agent 独享 IP 科学养护与防“送中”雷达（`ipquery.io` + 多源 Geo、5 大活跃 DoH DNSBL + `127.255.255.*` 策略码防误报、SSH/代理双通道探测 Google 防送中三核与 AI 风控盾、纯净度评分与漂移告警） |
 | `carrier_probe.rs` / `ssh_audit.rs` | 零 Agent 三网回程探测 / 内核 + DNS + Xray 防 BT 11 项只读体检（复用 ControlMaster） |
 | `mihomo.rs` | 本机 Clash Verge Rev / Mihomo IPC（Unix Socket / Windows Named Pipe）防护透视与 `/traffic` 流 |
 | `metrics.rs` | 健康分（平滑曲线 + 7 点中位数 + EWMA）与 24h 多分辨率历史 |

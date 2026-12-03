@@ -84,6 +84,60 @@ pub fn parse_abuser_score(val: Option<&Value>) -> Option<f64> {
         .filter(|n| n.is_finite())
 }
 
+pub(crate) fn parse_ipquery_json(v: &Value) -> IpapiData {
+    let trim_str = |p: &str| {
+        v.pointer(p)
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    let asn = v.pointer("/isp/asn").and_then(|a| {
+        a.as_u64().map(|n| format!("AS{n}")).or_else(|| {
+            let t = a.as_str()?.trim();
+            if t.is_empty() {
+                return None;
+            }
+            let digits = t.strip_prefix("AS").unwrap_or(t);
+            digits.parse::<u32>().ok().map(|n| format!("AS{n}"))
+        })
+    });
+    let org = trim_str("/isp/org").or_else(|| trim_str("/isp/isp"));
+    let country_code = normalize_cc(v.pointer("/location/country_code").and_then(Value::as_str));
+    let city = trim_str("/location/city");
+    let is_datacenter = v.pointer("/risk/is_datacenter").and_then(Value::as_bool);
+    let asn_type = (is_datacenter == Some(false)).then(|| "isp".to_string());
+    let abuser_score = v
+        .pointer("/risk/risk_score")
+        .and_then(Value::as_f64)
+        .filter(|n| n.is_finite())
+        .map(|n| n.clamp(0.0, 100.0) / 100.0);
+
+    let geo = IpCareGeoCrossCheck {
+        provider: "ipquery.io".into(),
+        country_code: country_code.clone(),
+        city: city.clone(),
+        asn: asn.clone(),
+        org: org.clone(),
+        ok: country_code.is_some(),
+    };
+    IpapiData {
+        asn,
+        org,
+        country_code,
+        city,
+        asn_type,
+        company_type: None,
+        is_dual_isp: None,
+        is_datacenter,
+        is_proxy: v.pointer("/risk/is_proxy").and_then(Value::as_bool),
+        is_vpn: v.pointer("/risk/is_vpn").and_then(Value::as_bool),
+        is_tor: v.pointer("/risk/is_tor").and_then(Value::as_bool),
+        is_abuser: None,
+        abuser_score,
+        geo,
+    }
+}
+
 pub(crate) fn parse_ipapi_json(v: &Value) -> IpapiData {
     let asn = v.pointer("/asn/asn").and_then(|a| {
         a.as_u64().map(|n| format!("AS{n}")).or_else(|| {
@@ -229,55 +283,72 @@ pub fn extract_youtube_gl(body: &str) -> Option<String> {
     None
 }
 
+const AI_RESTRICTED_REGIONS: &[&str] = &["CN", "HK", "MO", "RU", "BY", "KP", "IR", "SY", "CU"];
+
+fn is_restricted_region(cc: Option<&str>) -> bool {
+    cc.is_some_and(|c| AI_RESTRICTED_REGIONS.iter().any(|r| r.eq_ignore_ascii_case(c)))
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_ai_risk_items(
     gpt_code: Option<u16>,
     gpt_loc: Option<String>,
     gpt_warp: Option<String>,
     gpt_cf: &str,
-    claude_code: Option<u16>,
-    claude_cf: &str,
+    claude_loc: Option<String>,
+    claude_warp: Option<String>,
     claude_api_code: Option<u16>,
+    claude_api_cf: &str,
     gemini_code: Option<u16>,
     gemini_loc: &str,
 ) -> Vec<IpCareAiRiskItem> {
     let final_code = |code: Option<u16>| code.filter(|c| (200..600).contains(c));
-    let (gpt_code, claude_code, claude_api_code, gemini_code) = (
-        final_code(gpt_code), final_code(claude_code), final_code(claude_api_code), final_code(gemini_code),
+    let (gpt_code, claude_api_code, gemini_code) = (
+        final_code(gpt_code), final_code(claude_api_code), final_code(gemini_code),
     );
     let is_cf = |hdr: &str| hdr.trim().eq_ignore_ascii_case("challenge");
-    let (gpt_status, gpt_detail) = match gpt_code {
-        None => ("unavailable", "未收到 ChatGPT 响应".to_string()),
-        Some(c) if is_cf(gpt_cf) => ("challenge", format!("HTTP {c} · 触发 Cloudflare 盾质询")),
-        Some(c @ (403 | 451)) => ("blocked", format!("HTTP {c} · 区域或 IP 受限")),
-        Some(c) if c < 400 => (
-            "clean",
-            format!(
-                "HTTP {c} · trace={} · warp={}",
-                gpt_loc.as_deref().unwrap_or("未知"),
-                gpt_warp.as_deref().filter(|v| matches!(*v, "on" | "off" | "plus")).unwrap_or("未知")
+    fn clean_warp(w: &Option<String>) -> &str {
+        w.as_deref().filter(|v| matches!(*v, "on" | "off" | "plus")).unwrap_or("未知")
+    }
+    let (gpt_status, gpt_detail) = if is_restricted_region(gpt_loc.as_deref()) {
+        ("blocked", format!("trace={} · 地区不受支持", gpt_loc.as_deref().unwrap_or("未知")))
+    } else {
+        match gpt_code {
+            None => ("unavailable", "未收到 ChatGPT 响应".to_string()),
+            Some(c) if is_cf(gpt_cf) => ("challenge", format!("HTTP {c} · 触发 Cloudflare 盾质询")),
+            Some(c @ (403 | 451)) => ("blocked", format!("HTTP {c} · 区域或 IP 受限")),
+            Some(c) if c < 400 => (
+                "clean",
+                format!(
+                    "HTTP {c} · trace={} · warp={}",
+                    gpt_loc.as_deref().unwrap_or("未知"),
+                    clean_warp(&gpt_warp),
+                ),
             ),
-        ),
-        Some(c) => ("unavailable", format!("服务端返回 HTTP {c}")),
-    };
-    let (cl_status, cl_detail) = match (claude_code, claude_api_code) {
-        (None, None) => ("unavailable", "未收到 Claude / Anthropic 响应".to_string()),
-        (Some(c), _) if is_cf(claude_cf) => ("challenge", format!("Web HTTP {c} · Cloudflare 质询")),
-        (Some(403 | 451), Some(403 | 451)) => ("blocked", "Web 与 API 均返回 403/451 拒绝".into()),
-        (Some(451), _) | (_, Some(451)) => ("blocked", "HTTP 451 地区不可用".into()),
-        (Some(403), Some(api)) if api < 500 && api != 403 => {
-            ("challenge", format!("Web 403 盾拦截 · API HTTP {api} 正常"))
+            Some(c) => ("unavailable", format!("服务端返回 HTTP {c}")),
         }
-        (Some(403), _) | (_, Some(403)) => ("blocked", "Web 或 API 返回 HTTP 403 拒绝".into()),
-        (Some(429 | 500..=599), _) | (_, Some(429 | 500..=599)) => ("unavailable", "服务端限流或异常".into()),
-        (web, api) => (
-            "clean",
-            format!(
-                "Web HTTP {} · API HTTP {}",
-                web.map_or_else(|| "-".into(), |c| c.to_string()),
-                api.map_or_else(|| "-".into(), |c| c.to_string())
+    };
+    let (cl_status, cl_detail) = if is_restricted_region(claude_loc.as_deref()) {
+        ("blocked", format!("trace={} · 地区不受支持", claude_loc.as_deref().unwrap_or("未知")))
+    } else {
+        match claude_api_code {
+            Some(c) if is_cf(claude_api_cf) => ("challenge", format!("API HTTP {c} · Cloudflare 质询")),
+            Some(c @ (403 | 451)) => ("blocked", format!("API HTTP {c} · IP 或地区受限")),
+            Some(c @ (429 | 500..=599)) => ("unavailable", format!("API HTTP {c} · 服务端限流或异常")),
+            Some(c) if c < 500 => (
+                "clean",
+                format!(
+                    "API HTTP {c} · trace={} · warp={}",
+                    claude_loc.as_deref().unwrap_or("未知"),
+                    clean_warp(&claude_warp),
+                ),
             ),
-        ),
+            Some(c) => ("unavailable", format!("API HTTP {c}")),
+            None => match claude_loc.as_deref() {
+                Some(loc) => ("unavailable", format!("API 无响应 · trace={loc}")),
+                None => ("unavailable", "未收到 Claude / Anthropic 响应".to_string()),
+            },
+        }
     };
     let loc_low = gemini_loc.to_ascii_lowercase();
     let (gm_status, gm_detail) = match gemini_code {
@@ -303,8 +374,8 @@ pub(crate) fn build_ai_risk_items(
             key: "claude".into(),
             name: "Claude".into(),
             status: cl_status.into(),
-            http_code: claude_code.or(claude_api_code),
-            region: None,
+            http_code: claude_api_code,
+            region: claude_loc,
             detail: cl_detail,
         },
         IpCareAiRiskItem {
@@ -374,45 +445,19 @@ pub fn compute_score_and_findings(report: &IpCareReport) -> (u32, String, Vec<Ip
     match report.google_radar.status.as_str() {
         "cn_locked" => {
             score -= 45;
-            push_finding(
-                &mut f,
-                "P0",
-                "google_cn_locked",
-                "Google 归属已送中 (CN)",
-                report.google_radar.summary.clone(),
-                "立刻停用该 IP 上所有开启定位的移动设备，避免登录国内 Google 账号并等待冷却或换 IP",
-            );
+            push_finding(&mut f, "P0", "google_cn_locked", "Google 归属已送中 (CN)", report.google_radar.summary.clone(), "立刻停用该 IP 上所有开启定位的移动设备，避免登录国内 Google 账号并等待冷却或换 IP");
         }
         "drifted" => {
             score -= 15;
-            push_finding(
-                &mut f,
-                "P1",
-                "google_drifted",
-                "Google / YouTube 区域漂移",
-                report.google_radar.summary.clone(),
-                "核查代理分流规则，避免定位/广告流量误走本节点并持续观察",
-            );
+            push_finding(&mut f, "P1", "google_drifted", "Google / YouTube 区域漂移", report.google_radar.summary.clone(), "核查代理分流规则，避免定位/广告流量误走本节点并持续观察");
         }
         _ => {}
     }
 
     if report.dnsbl_listed > 0 {
         score -= (report.dnsbl_listed as i32) * 25;
-        let zones: Vec<&str> = report
-            .dnsbl_items
-            .iter()
-            .filter(|d| d.listed)
-            .map(|d| d.label.as_str())
-            .collect();
-        push_finding(
-            &mut f,
-            "P0",
-            "dnsbl_listed",
-            "命中 DNSBL 反垃圾黑名单",
-            format!("命中 {} 项：{}", report.dnsbl_listed, zones.join("、")),
-            "确认 VPS 封堵 25 端口且无异常发信进程，必要时申诉除名或更换 IP",
-        );
+        let zones: Vec<&str> = report.dnsbl_items.iter().filter(|d| d.listed).map(|d| d.label.as_str()).collect();
+        push_finding(&mut f, "P0", "dnsbl_listed", "命中 DNSBL 反垃圾黑名单", format!("命中 {} 项：{}", report.dnsbl_listed, zones.join("、")), "确认 VPS 封堵 25 端口且无异常发信进程，必要时申诉除名或更换 IP");
     }
 
     if report.is_tor == Some(true) {
@@ -425,40 +470,19 @@ pub fn compute_score_and_findings(report: &IpCareReport) -> (u32, String, Vec<Ip
     }
     if report.is_proxy == Some(true) || report.is_vpn == Some(true) {
         score -= 15;
-        push_finding(
-            &mut f,
-            "P1",
-            "proxy_vpn_flag",
-            "被情报库识别为 Proxy / VPN",
-            format!("is_proxy={:?}, is_vpn={:?}", report.is_proxy, report.is_vpn),
-            "保持严格个人独享与零 BT/爬虫习惯，降低二次降权风险",
-        );
+        push_finding(&mut f, "P1", "proxy_vpn_flag", "被情报库识别为 Proxy / VPN", format!("is_proxy={:?}, is_vpn={:?}", report.is_proxy, report.is_vpn), "保持严格个人独享与零 BT/爬虫习惯，降低二次降权风险");
     }
     if report.is_datacenter == Some(true) {
         score -= 12;
         push_finding(
-            &mut f,
-            "P1",
-            "datacenter_ip",
-            "机房数据中心属性 (非双 ISP)",
-            format!(
-                "asn_type={}, company_type={}",
-                report.asn_type.as_deref().unwrap_or("-"),
-                report.company_type.as_deref().unwrap_or("-")
-            ),
+            &mut f, "P1", "datacenter_ip", "机房数据中心属性 (非双 ISP)",
+            format!("asn_type={}, company_type={}", report.asn_type.as_deref().unwrap_or("-"), report.company_type.as_deref().unwrap_or("-")),
             "机房段在 AI 平台容忍度较低，高敏场景优先双 ISP 原生段",
         );
     } else if report.is_dual_isp == Some(false) {
         push_finding(
-            &mut f,
-            "P2",
-            "non_dual_isp",
-            "单边非 ISP 属性",
-            format!(
-                "asn_type={}, company_type={}",
-                report.asn_type.as_deref().unwrap_or("-"),
-                report.company_type.as_deref().unwrap_or("-")
-            ),
+            &mut f, "P2", "non_dual_isp", "单边非 ISP 属性",
+            format!("asn_type={}, company_type={}", report.asn_type.as_deref().unwrap_or("-"), report.company_type.as_deref().unwrap_or("-")),
             "可正常使用，关注 AI 平台是否出现 Cloudflare 盾质询",
         );
     }
@@ -466,24 +490,10 @@ pub fn compute_score_and_findings(report: &IpCareReport) -> (u32, String, Vec<Ip
     if let Some(s) = report.abuseipdb_score {
         if s >= 50 {
             score -= 25;
-            push_finding(
-                &mut f,
-                "P0",
-                "abuseipdb_high",
-                "AbuseIPDB 滥用置信度高危",
-                format!("滥用分 {s}/100（举报 {} 次）", report.abuseipdb_reports.unwrap_or(0)),
-                "建议更换 IP 或严格隔离高价值账号",
-            );
+            push_finding(&mut f, "P0", "abuseipdb_high", "AbuseIPDB 滥用置信度高危", format!("滥用分 {s}/100（举报 {} 次）", report.abuseipdb_reports.unwrap_or(0)), "建议更换 IP 或严格隔离高价值账号");
         } else if s >= 15 {
             score -= 10;
-            push_finding(
-                &mut f,
-                "P1",
-                "abuseipdb_watch",
-                "AbuseIPDB 存在轻度举报",
-                format!("滥用分 {s}/100（举报 {} 次）", report.abuseipdb_reports.unwrap_or(0)),
-                "开启 Fail2ban 与 Xray BT 阻断，观察 90 天衰减趋势",
-            );
+            push_finding(&mut f, "P1", "abuseipdb_watch", "AbuseIPDB 存在轻度举报", format!("滥用分 {s}/100（举报 {} 次）", report.abuseipdb_reports.unwrap_or(0)), "开启 Fail2ban 与 Xray BT 阻断，观察 90 天衰减趋势");
         }
     }
     if let Some(s) = report.ipqs_score {
@@ -496,9 +506,12 @@ pub fn compute_score_and_findings(report: &IpCareReport) -> (u32, String, Vec<Ip
         }
     }
     if let Some(s) = report.ipapi_abuser_score {
-        if s >= 0.05 {
-            score -= 12;
-            push_finding(&mut f, "P1", "ipapi_abuser_score", "所属网段滥用率偏高", format!("abuser_score={s:.4}"), "同段邻居存在滥用行为，注意保护自身出口不被连坐");
+        if s >= 0.50 {
+            score -= 20;
+            push_finding(&mut f, "P0", "ipapi_abuser_score", "IP 综合风险分高危", format!("risk_score={:.0}%", s * 100.0), "当前 IP 风险库分值偏高，建议排查滥用并评估更换纯净原生段");
+        } else if s >= 0.25 {
+            score -= 10;
+            push_finding(&mut f, "P1", "ipapi_abuser_score", "IP 综合风险分偏高", format!("risk_score={:.0}%", s * 100.0), "同段存在轻度风控信号，保持独享低噪使用并持续观察");
         }
     }
 
@@ -516,14 +529,7 @@ pub fn compute_score_and_findings(report: &IpCareReport) -> (u32, String, Vec<Ip
         push_finding(&mut f, "P2", "port25_open", "出站 25 端口处于开放状态", "VPS 可直连外部 SMTP 25 端口".into(), "建议防火墙或联系服务商封堵 25 出站防垃圾邮件牵连 IP");
     }
     if f.is_empty() {
-        push_finding(
-            &mut f,
-            "OK",
-            "ip_clean",
-            "IP 纯净度与风控状态良好",
-            format!("双 ISP={:?} · DNSBL 零命中 · Google={}", report.is_dual_isp, report.google_radar.status),
-            "继续保持独享、关闭定位与防 BT 规则的日常养护习惯",
-        );
+        push_finding(&mut f, "OK", "ip_clean", "IP 纯净度与风控状态良好", format!("双 ISP={:?} · DNSBL 零命中 · Google={}", report.is_dual_isp, report.google_radar.status), "继续保持独享、关闭定位与防 BT 规则的日常养护习惯");
     }
 
     let final_score = score.clamp(0, 100) as u32;
@@ -585,10 +591,55 @@ mod tests {
 
     #[test]
     fn malformed_status_and_trace_do_not_become_clean_or_echo_remote_text() {
-        let risks = build_ai_risk_items(Some(0), None, None, "", Some(503), "", None, Some(429), "");
+        let risks = build_ai_risk_items(Some(0), None, None, "", None, None, Some(503), "", Some(429), "");
         assert!(risks.iter().all(|r| r.status == "unavailable"));
-        let risks = build_ai_risk_items(Some(200), None, Some("private-value".into()), "", None, "", None, None, "");
+        let risks = build_ai_risk_items(
+            Some(200), None, Some("private-value".into()), "",
+            Some("US".into()), Some("off".into()), Some(404), "",
+            Some(200), "",
+        );
         assert!(!risks[0].detail.contains("private-value"));
+        assert_eq!(risks[1].status, "clean");
+        assert_eq!(risks[1].region.as_deref(), Some("US"));
+        assert_eq!(risks[1].http_code, Some(404));
+
+        let cn = build_ai_risk_items(
+            Some(200), Some("HK".into()), Some("off".into()), "",
+            Some("CN".into()), Some("off".into()), Some(404), "",
+            Some(200), "",
+        );
+        assert_eq!(cn[0].status, "blocked");
+        assert_eq!(cn[1].status, "blocked");
+
+        let api_cf = build_ai_risk_items(
+            None, None, None, "",
+            Some("US".into()), Some("off".into()), Some(403), "challenge",
+            None, "",
+        );
+        assert_eq!(api_cf[1].status, "challenge");
+    }
+
+    #[test]
+    fn parses_ipquery_datacenter_and_residential_isp() {
+        let dc = parse_ipquery_json(&serde_json::json!({
+            "isp": { "asn": "AS15169", "org": "Google LLC", "isp": "Google LLC" },
+            "location": { "country_code": "US", "city": "Mountain View" },
+            "risk": { "is_vpn": false, "is_tor": false, "is_proxy": false, "is_datacenter": true, "risk_score": 0 }
+        }));
+        assert_eq!(dc.asn.as_deref(), Some("AS15169"));
+        assert_eq!(dc.is_datacenter, Some(true));
+        assert_eq!(dc.is_proxy, Some(false));
+        assert_eq!(dc.asn_type, None);
+        assert_eq!(dc.abuser_score, Some(0.0));
+
+        let res = parse_ipquery_json(&serde_json::json!({
+            "isp": { "asn": "AS7922", "org": "Comcast", "isp": "Comcast" },
+            "location": { "country_code": "US", "city": "San Jose" },
+            "risk": { "is_vpn": false, "is_tor": false, "is_proxy": false, "is_datacenter": false, "risk_score": 25 }
+        }));
+        assert_eq!(res.is_datacenter, Some(false));
+        assert_eq!(res.asn_type.as_deref(), Some("isp"));
+        assert_eq!(res.abuser_score, Some(0.25));
     }
 
     #[test]
