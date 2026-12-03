@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
-  Bot,
   Check,
   CheckCircle2,
   Clock,
@@ -20,6 +19,7 @@ import type {
   TelemetrySnapshot,
 } from "../types/telemetry";
 import { GaugeRing } from "../components/GaugeRing";
+import { AiMark } from "../components/AiBrandIcon";
 import { auditOutcome, buildAiRepairPrompt, summarizeAudit } from "../lib/diagnostic";
 import { copyText } from "../lib/clipboard";
 import { formatCheckedAt } from "../lib/format";
@@ -131,7 +131,7 @@ export const AuditTab: React.FC<AuditTabProps> = ({
             {copiedPrompt ? (
               <Check className="h-3.5 w-3.5 text-emerald-400" />
             ) : (
-              <Bot className="h-3.5 w-3.5 text-sky-400" />
+              <AiMark className="text-sky-400" />
             )}
             {copiedPrompt ? "已复制" : "复制诊断包"}
           </button>

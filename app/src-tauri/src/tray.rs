@@ -116,6 +116,7 @@ static LAST_TRAY_TITLE: OnceLock<Mutex<String>> = OnceLock::new();
 static LAST_TRAY_MODE: OnceLock<Mutex<String>> = OnceLock::new();
 static LAST_POPOVER_PLACEMENT: AtomicBool = AtomicBool::new(false);
 static POPOVER_OPEN: AtomicBool = AtomicBool::new(false);
+static SUPPRESS_NEXT_UP_OPEN: AtomicBool = AtomicBool::new(false);
 static POPOVER_MODE: AtomicU8 = AtomicU8::new(0);
 static POPOVER_SEQ: AtomicU64 = AtomicU64::new(0);
 /// Anchor horizontal percentage in tenths (500 == 50.0%) so suction-in always targets the tray icon.
@@ -136,7 +137,21 @@ fn was_just_blurred() -> bool {
         .lock()
         .ok()
         .and_then(|g| *g)
-        .is_some_and(|t| t.elapsed() < Duration::from_millis(280))
+        .is_some_and(|t| t.elapsed() < Duration::from_millis(450))
+}
+
+/// Pure toggle decision evaluated on `MouseButtonState::Down`:
+/// on macOS, clicking the menu bar icon blurs the popover on MouseDown, and a slow click
+/// (>280ms) used to outlast `was_just_blurred()` and re-open the popover on MouseUp.
+/// Remembering suppression on MouseDown guarantees that clicking the tray icon while
+/// the same popover mode is open (or just blurred by this press) always dismisses cleanly.
+fn should_suppress_on_down(
+    is_open: bool,
+    just_blurred: bool,
+    current_mode: PopoverMode,
+    clicked_mode: PopoverMode,
+) -> bool {
+    current_mode == clicked_mode && (is_open || just_blurred)
 }
 
 /// Fixed 4-character compact throughput string (`0.0K`, ` 48K`, `512K`, `6.4M`, ` 24M`)
@@ -465,7 +480,7 @@ pub fn setup_tray_and_windows(app: &App, state: Arc<CockpitState>) -> tauri::Res
         .on_tray_icon_event(move |tray, event| {
             if let TrayIconEvent::Click {
                 button,
-                button_state: MouseButtonState::Up,
+                button_state,
                 rect,
                 ..
             } = event
@@ -476,6 +491,26 @@ pub fn setup_tray_and_windows(app: &App, state: Arc<CockpitState>) -> tauri::Res
                     _ => return,
                 };
                 let app_handle = tray.app_handle();
+
+                match button_state {
+                    MouseButtonState::Down => {
+                        let is_open = POPOVER_OPEN.load(Ordering::SeqCst);
+                        let current_mode = PopoverMode::from_u8(POPOVER_MODE.load(Ordering::SeqCst));
+                        let suppress =
+                            should_suppress_on_down(is_open, was_just_blurred(), current_mode, mode);
+                        SUPPRESS_NEXT_UP_OPEN.store(suppress, Ordering::SeqCst);
+                        if suppress && is_open {
+                            hide_popover_animated(app_handle);
+                        }
+                        return;
+                    }
+                    MouseButtonState::Up => {
+                        if SUPPRESS_NEXT_UP_OPEN.swap(false, Ordering::SeqCst) {
+                            return;
+                        }
+                    }
+                }
+
                 let fallback_scale = app_handle
                     .get_webview_window("popover")
                     .and_then(|w| w.scale_factor().ok())
@@ -553,7 +588,10 @@ pub fn setup_tray_and_windows(app: &App, state: Arc<CockpitState>) -> tauri::Res
 
 #[cfg(test)]
 mod tests {
-    use super::{compute_popover_geometry, format_compact_bps, format_compact_rtt, PopoverMode};
+    use super::{
+        compute_popover_geometry, format_compact_bps, format_compact_rtt, should_suppress_on_down,
+        PopoverMode,
+    };
 
     #[test]
     fn formats_fixed_width_compact_bandwidth_and_rtt() {
@@ -644,5 +682,37 @@ mod tests {
             assert_eq!(g.anchor_x, 14.);
             assert_eq!(g.placement.as_str(), "bottom");
         }
+    }
+
+    #[test]
+    fn tray_click_down_suppresses_bounce_back_reopen() {
+        // Clicking tray while same popover is open -> suppress reopen on Up
+        assert!(should_suppress_on_down(
+            true,
+            false,
+            PopoverMode::Hud,
+            PopoverMode::Hud
+        ));
+        // Clicking tray right after macOS Focus(false) fired on MouseDown -> suppress reopen on Up
+        assert!(should_suppress_on_down(
+            false,
+            true,
+            PopoverMode::Hud,
+            PopoverMode::Hud
+        ));
+        // Clicking tray when closed and not just blurred -> allow open on Up
+        assert!(!should_suppress_on_down(
+            false,
+            false,
+            PopoverMode::Hud,
+            PopoverMode::Hud
+        ));
+        // Switching modes (Right-click Menu -> Left-click Hud) -> allow switching on Up
+        assert!(!should_suppress_on_down(
+            true,
+            true,
+            PopoverMode::Menu,
+            PopoverMode::Hud
+        ));
     }
 }

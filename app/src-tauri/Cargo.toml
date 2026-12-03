@@ -1,6 +1,6 @@
 [package]
 name = "native-isp-cockpit"
-version = "0.5.2"
+version = "0.5.3"
 description = "Clearpath — Cross-platform native desktop cockpit, menu bar HUD, Wi-Fi doctor, and dedicated IP care radar"
 authors = ["luvio-arlan"]
 license = "MIT"

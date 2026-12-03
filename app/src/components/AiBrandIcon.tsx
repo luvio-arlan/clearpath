@@ -1,18 +1,40 @@
-import React from "react";
-import { Bot } from "lucide-react";
+import React, { useId } from "react";
 
 interface AiBrandIconProps {
   brand: string;
   className?: string;
 }
 
-/** Crisp inline SVG brand marks for ChatGPT (OpenAI), Claude (Anthropic), and Gemini (Google). */
-export const AiBrandIcon: React.FC<AiBrandIconProps> = ({ brand, className = "h-4 w-4 shrink-0" }) => {
+interface AiMarkProps {
+  className?: string;
+}
+
+/** Refined typographic AI monogram used instead of cartoon robot icons. */
+export const AiMark: React.FC<AiMarkProps> = ({ className = "" }) => (
+  <span
+    aria-hidden="true"
+    className={`inline-flex h-[17px] shrink-0 items-center justify-center rounded-[5px] border border-current/25 bg-current/[0.08] px-1 font-mono-num text-[9.5px] font-semibold leading-none tracking-[0.06em] ${className}`}
+  >
+    AI
+  </span>
+);
+
+/** Official brand marks for ChatGPT (OpenAI), Claude (Anthropic), and Gemini (Google). */
+export const AiBrandIcon: React.FC<AiBrandIconProps> = ({
+  brand,
+  className = "h-[18px] w-[18px] shrink-0",
+}) => {
   const key = brand.toLowerCase();
+  const gradId = useId();
 
   if (key === "chatgpt" || key === "openai") {
     return (
-      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={`${className} text-emerald-500`}>
+      <svg
+        viewBox="0 0 24 24"
+        fill="currentColor"
+        aria-hidden="true"
+        className={`${className} text-zinc-100`}
+      >
         <path d="M22.282 9.821a5.985 5.985 0 0 0-.516-4.91 6.046 6.046 0 0 0-6.51-2.9A6.065 6.065 0 0 0 4.981 4.18a5.985 5.985 0 0 0-3.998 2.9 6.046 6.046 0 0 0 .743 7.097 5.98 5.98 0 0 0 .51 4.911 6.051 6.051 0 0 0 6.515 2.9A5.985 5.985 0 0 0 13.26 24a6.056 6.056 0 0 0 5.772-4.206 5.99 5.99 0 0 0 3.997-2.9 6.056 6.056 0 0 0-.747-7.073zM13.26 22.43a4.476 4.476 0 0 1-2.876-1.04l.141-.081 4.779-2.758a.795.795 0 0 0 .392-.681v-6.737l2.02 1.168a.071.071 0 0 1 .038.052v5.583a4.504 4.504 0 0 1-4.494 4.494zM3.6 18.304a4.47 4.47 0 0 1-.535-3.014l.142.085 4.783 2.759a.771.771 0 0 0 .78 0l5.843-3.369v2.332a.08.08 0 0 1-.033.062L9.74 19.95a4.5 4.5 0 0 1-6.14-1.646zM2.34 7.896a4.485 4.485 0 0 1 2.366-1.973V11.6a.766.766 0 0 0 .388.676l5.815 3.355-2.02 1.168a.076.076 0 0 1-.071 0l-4.83-2.786A4.504 4.504 0 0 1 2.34 7.872zm16.597 3.855l-5.833-3.387L15.119 7.2a.076.076 0 0 1 .071 0l4.83 2.791a4.494 4.494 0 0 1-.676 8.105v-5.678a.79.79 0 0 0-.407-.667zm2.01-3.023l-.141-.085-4.774-2.782a.776.776 0 0 0-.785 0L9.409 9.23V6.897a.066.066 0 0 1 .028-.061l4.83-2.787a4.5 4.5 0 0 1 6.68 4.66zm-12.64 4.135l-2.02-1.164a.08.08 0 0 1-.038-.057V6.075a4.5 4.5 0 0 1 7.375-3.453l-.142.08L8.704 5.46a.795.795 0 0 0-.393.681zm1.097-2.365l2.602-1.5 2.607 1.5v2.999l-2.597 1.5-2.607-1.5z" />
       </svg>
     );
@@ -22,10 +44,8 @@ export const AiBrandIcon: React.FC<AiBrandIconProps> = ({ brand, className = "h-
     return (
       <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
         <path
-          d="M12 2.2v19.6M4.2 6.8l15.6 10.4M19.8 6.8L4.2 17.2M7.2 3.3l9.6 17.4M16.8 3.3L7.2 20.7M2.4 12h19.2"
-          stroke="#D97757"
-          strokeWidth="2.15"
-          strokeLinecap="round"
+          fill="#D97757"
+          d="m4.714 15.956l4.718-2.648l.079-.23l-.08-.128h-.23l-.79-.048l-2.695-.073l-2.337-.097l-2.265-.122l-.57-.121l-.535-.704l.055-.353l.48-.321l.685.06l1.518.104l2.277.157l1.651.098l2.447.255h.389l.054-.158l-.133-.097l-.103-.098l-2.356-1.596l-2.55-1.688l-1.336-.972l-.722-.491L2 6.223l-.158-1.008l.656-.722l.88.06l.224.061l.893.686l1.906 1.476l2.49 1.833l.364.304l.146-.104l.018-.072l-.164-.274l-1.354-2.446l-1.445-2.49l-.644-1.032l-.17-.619a3 3 0 0 1-.103-.729L6.287.133L6.7 0l.995.134l.42.364l.619 1.415L9.735 4.14l1.555 3.03l.455.898l.243.832l.09.255h.159V9.01l.127-1.706l.237-2.095l.23-2.695l.08-.76l.376-.91l.747-.492l.583.28l.48.685l-.067.444l-.286 1.851l-.558 2.903l-.365 1.942h.213l.243-.242l.983-1.306l1.652-2.064l.728-.82l.85-.904l.547-.431h1.032l.759 1.129l-.34 1.166l-1.063 1.347l-.88 1.142l-1.263 1.7l-.79 1.36l.074.11l.188-.02l2.853-.606l1.542-.28l1.84-.315l.832.388l.09.395l-.327.807l-1.967.486l-2.307.462l-3.436.813l-.043.03l.049.061l1.548.146l.662.036h1.62l3.018.225l.79.522l.473.638l-.08.485l-1.213.62l-1.64-.389l-3.825-.91l-1.31-.329h-.183v.11l1.093 1.068l2.003 1.81l2.508 2.33l.127.578l-.321.455l-.34-.049l-2.204-1.657l-.85-.747l-1.925-1.62h-.127v.17l.443.649l2.343 3.521l.122 1.08l-.17.353l-.607.213l-.668-.122l-1.372-1.924l-1.415-2.168l-1.141-1.943l-.14.08l-.674 7.254l-.316.37l-.728.28l-.607-.461l-.322-.747l.322-1.476l.388-1.924l.316-1.53l.285-1.9l.17-.632l-.012-.042l-.14.018l-1.432 1.967l-2.18 2.945l-1.724 1.845l-.413.164l-.716-.37l.066-.662l.401-.589l2.386-3.036l1.439-1.882l.929-1.086l-.006-.158h-.055L4.138 18.56l-1.13.146l-.485-.456l.06-.746l.231-.243l1.907-1.312Z"
         />
       </svg>
     );
@@ -35,19 +55,20 @@ export const AiBrandIcon: React.FC<AiBrandIconProps> = ({ brand, className = "h-
     return (
       <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
         <defs>
-          <linearGradient id="cp-gemini-brand" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#4285F4" />
-            <stop offset="52%" stopColor="#8E6CEF" />
+          <linearGradient id={gradId} x1="0" y1="24" x2="24" y2="0" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#1C7EFF" />
+            <stop offset="48%" stopColor="#5B86FF" />
+            <stop offset="78%" stopColor="#9B72CB" />
             <stop offset="100%" stopColor="#D96570" />
           </linearGradient>
         </defs>
         <path
-          d="M12 2C12.7 7.4 16.6 11.3 22 12C16.6 12.7 12.7 16.6 12 22C11.3 16.6 7.4 12.7 2 12C7.4 11.3 11.3 7.4 12 2Z"
-          fill="url(#cp-gemini-brand)"
+          d="M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81"
+          fill={`url(#${gradId})`}
         />
       </svg>
     );
   }
 
-  return <Bot className={`${className} text-emerald-400`} />;
+  return <AiMark className="text-sky-400" />;
 };

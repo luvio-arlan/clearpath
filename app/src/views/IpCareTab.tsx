@@ -1,13 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
-  AlertTriangle, Bot, Check, CheckCircle2, Clock, Copy, ExternalLink, Globe,
+  AlertTriangle, Check, CheckCircle2, Clock, Copy, ExternalLink, Globe,
   KeyRound, Radar, RefreshCw, Server, ShieldAlert, ShieldCheck, Sparkles, TrendingUp,
 } from "lucide-react";
 import type { IpCareNodeState, IpCareReport, IpIntelKeysStatus, NodeConfig } from "../types/telemetry";
 import { GaugeRing } from "../components/GaugeRing";
 import { SparklineChart } from "../components/SparklineChart";
-import { AiBrandIcon } from "../components/AiBrandIcon";
+import { AiBrandIcon, AiMark } from "../components/AiBrandIcon";
 import { copyText } from "../lib/clipboard";
 import { buildIpCareAppealSummary, buildIpCarePrompt, ipCareScore } from "../lib/diagnostic";
 import { formatCheckedAt } from "../lib/format";
@@ -63,7 +63,7 @@ const googleHeadline = (status?: string | null) => {
 };
 
 const aiStatusMeta = (status: string) => {
-  if (status === "clean") return { label: "干净", cls: "border-emerald-500/30 bg-emerald-500/12 text-emerald-300" };
+  if (status === "clean") return { label: "纯净", cls: "border-emerald-500/30 bg-emerald-500/12 text-emerald-300" };
   if (status === "challenge") return { label: "出盾", cls: "border-amber-500/35 bg-amber-500/12 text-amber-300" };
   if (status === "blocked") return { label: "受限", cls: "border-rose-500/35 bg-rose-500/12 text-rose-300" };
   return { label: "未测", cls: "border-white/10 bg-white/5 text-zinc-400" };
@@ -235,7 +235,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
             }
             className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 bg-white/6 px-3.5 py-2 text-[12px] font-medium text-zinc-200 transition hover:bg-white/12"
           >
-            {copiedPrompt ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Bot className="h-3.5 w-3.5 text-sky-400" />}
+            {copiedPrompt ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <AiMark className="text-sky-400" />}
             {copiedPrompt ? "已复制" : "复制诊断包"}
           </button>
           <button
@@ -446,7 +446,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
               AI 平台风控盾矩阵
             </span>
             <span className="shrink-0 whitespace-nowrap font-mono-num text-[11px] text-zinc-400">
-              {report?.aiRisks.some((a) => a.status !== "unavailable") ? `${report.aiRisks.filter((a) => a.status === "clean").length}/${report.aiRisks.length} 干净` : "未测"}
+              {report?.aiRisks.some((a) => a.status !== "unavailable") ? `${report.aiRisks.filter((a) => a.status === "clean").length}/${report.aiRisks.length} 纯净` : "未测"}
             </span>
           </div>
           {report && report.aiRisks.length > 0 ? (
@@ -463,25 +463,9 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
                       <AiBrandIcon brand={item.key} className="h-[18px] w-[18px] shrink-0" />
                       <span className="truncate text-[12.5px] font-medium text-zinc-100">{item.name}</span>
                     </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      {(item.region || item.httpCode != null) && (
-                        <span className="shrink-0 whitespace-nowrap rounded-md border border-white/8 bg-black/30 px-2 py-0.5 font-mono-num text-[10.5px] text-zinc-300">
-                          {[
-                            item.region,
-                            item.httpCode != null
-                              ? item.key === "claude" && item.status === "clean" && item.httpCode >= 400
-                                ? "API 正常"
-                                : `HTTP ${item.httpCode}`
-                              : null,
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </span>
-                      )}
-                      <span className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${badge.cls}`}>
-                        {badge.label}
-                      </span>
-                    </div>
+                    <span className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${badge.cls}`}>
+                      {badge.label}
+                    </span>
                   </div>
                 );
               })}

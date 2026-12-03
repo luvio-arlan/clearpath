@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Bot, Check, Copy, FileJson, KeyRound, Server, Sparkles, X } from "lucide-react";
+import { Check, Copy, FileJson, KeyRound, Server, Sparkles, X } from "lucide-react";
 import type { HandoffPayload } from "../types/telemetry";
 import { buildAiDeployPrompt } from "../lib/diagnostic";
 import { AnimatedModal } from "./AnimatedModal";
+import { AiMark } from "./AiBrandIcon";
 import { copyText } from "../lib/clipboard";
 
 interface AddNodeModalProps {
@@ -182,7 +183,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
           <div key="tab-ai" className="animate-modal-tab space-y-3.5">
             <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/[0.06] p-3.5">
               <div className="flex items-center gap-2 text-[12px] font-medium text-emerald-300">
-                <Bot className="h-4 w-4" />
+                <AiMark className="text-emerald-400" />
                 Zero-Touch 自动收件箱正在后台实时监听
               </div>
               <p className="mt-1.5 text-[12px] leading-relaxed text-zinc-300">

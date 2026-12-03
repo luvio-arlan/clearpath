@@ -3,6 +3,14 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v0.5.3 — 2026-12-03
+
+### ✨ 视觉审美精修与菜单栏交互修复
+- **修复菜单栏微 HUD 点击收起后回弹复现**（`tray.rs`）：新增 `MouseButtonState::Down` 与 `Up` 联合防抖状态机（`should_suppress_on_down` + 单元测试），彻底解决在 macOS 上点击菜单栏图标展开浮窗后，再次点击因 `Focused(false)` 与松手间隔导致浮窗弹回的交互 Bug。
+- **三家 AI 平台替换官方原版品牌 Logo 并极简展示**（`AiBrandIcon.tsx` / `IpCareTab.tsx`）：ChatGPT（OpenAI 官方黑白单色花瓣）、Claude（Anthropic 官方 12 瓣有机太阳星 `#D97757`）、Gemini（Google 官方四角星与蓝紫渐变）全部替换为原版矢量路径；AI 平台风控盾矩阵移除冗余 `US · HTTP 200` / `API 正常` 胶囊，仅保留简洁直观的 `纯净` / `出盾` / `受限` 状态标签（原始技术详情保留在悬停提示中）。
+- **全面移除卡通机器人图标，升级极简 `AI` 字母徽章**（`AiBrandIcon.tsx` / `IpCareTab.tsx` / `WifiDoctorTab.tsx` / `WifiRouterGuideCard.tsx` / `AuditTab.tsx` / `AddNodeModal.tsx`）：将全站所有 `Bot` 机器人图标替换为克制精致的等宽 `AI` 字母微标（`AiMark`）。
+- **重构 Wi-Fi 深度医生空态与头部排版**（`WifiDoctorTab.tsx`）：未体检时移除突兀的 `0` 分空心仪表环，改为轻盈的磨砂图标徽章与居中主操作区（直接提供「开始快速体检」「一键自动调优」「深度 RPM 测速」按钮），下方搭配三列能力卡与底部检测项横条，消除原先页面下半部分大块留白。
+
 ## v0.5.2 — 2026-12-03
 
 ### 🎨 浅色皮肤焕新与 IP 养护界面细节打磨
