@@ -207,6 +207,8 @@
   color: #d97706 !important;
 }
 [data-theme="titanium"] .text-rose-200,
+[data-theme="titanium"] .text-rose-200\/85,
+[data-theme="titanium"] .text-rose-400,
 [data-theme="titanium"] .text-rose-300 {
   color: #be123c !important;
 }

@@ -1,6 +1,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { detectBrowserPlatform, isWindowsPlatform } from "./platform.ts";
+import { readCachedTheme } from "./theme.ts";
+
+test("preview uses the persisted theme unless the URL explicitly selects a skin", () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", { configurable: true, value: {
+    location: { search: "" }, localStorage: { getItem: () => "obsidian" },
+  } });
+  try {
+    assert.equal(readCachedTheme(), "obsidian");
+    assert.equal(readCachedTheme("?theme=titanium"), "titanium");
+    assert.equal(readCachedTheme("?theme=invalid"), "obsidian");
+  } finally {
+    if (original) Object.defineProperty(globalThis, "window", original);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});
 
 test("detectBrowserPlatform honors explicit query string override", () => {
   const win = detectBrowserPlatform("?platform=windows", "Mozilla/5.0 (Macintosh; Intel Mac OS X)");

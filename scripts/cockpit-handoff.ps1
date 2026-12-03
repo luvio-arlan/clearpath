@@ -24,7 +24,11 @@ try {
     exit 1
 }
 
-$inboxDir = Join-Path $env:USERPROFILE ".local\share\native-isp-vps\inbox"
+$inboxDir = Join-Path $env:USERPROFILE ".local\share\clearpath\inbox"
+$legacyInbox = Join-Path $env:USERPROFILE ".local\share\native-isp-vps\inbox"
+if (!(Test-Path -LiteralPath $inboxDir -PathType Container) -and (Test-Path -LiteralPath $legacyInbox -PathType Container)) {
+    $inboxDir = $legacyInbox
+}
 New-Item -ItemType Directory -Path $inboxDir -Force | Out-Null
 
 function Restrict-ToCurrentUser([string]$TargetPath, [bool]$IsDirectory) {
@@ -69,4 +73,4 @@ try {
     throw
 }
 
-Write-Output "Handoff payload staged at $outFile (current-user ACL). Native ISP Cockpit will import secrets into local storage and shred the file automatically."
+Write-Output "Handoff payload staged at $outFile (current-user ACL). Clearpath will import secrets into local storage and shred the file automatically."

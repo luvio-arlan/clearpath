@@ -252,7 +252,7 @@ pub fn update_tray_title_values(
         }
         if title_changed || mode_changed {
             #[cfg(windows)]
-            let _ = tray.set_tooltip(Some(format!("Native ISP Cockpit\n{}", title.trim())));
+            let _ = tray.set_tooltip(Some(format!("Clearpath\n{}", title.trim())));
             #[cfg(not(windows))]
             let _ = tray.set_title(Some(&title));
         }
@@ -461,7 +461,7 @@ pub fn setup_tray_and_windows(app: &App, state: Arc<CockpitState>) -> tauri::Res
         .icon(tray_icon)
         .icon_as_template(template)
         .title(initial_title)
-        .tooltip("Native ISP Cockpit")
+        .tooltip("Clearpath")
         .on_tray_icon_event(move |tray, event| {
             if let TrayIconEvent::Click {
                 button,

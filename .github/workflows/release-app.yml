@@ -1,4 +1,4 @@
-name: Release Native ISP Cockpit
+name: Release Clearpath
 
 on:
   push:
@@ -125,7 +125,7 @@ jobs:
         with:
           projectPath: app
           tagName: v__VERSION__
-          releaseName: "Native ISP Cockpit v__VERSION__"
+          releaseName: "Clearpath v__VERSION__"
           releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
           prerelease: false

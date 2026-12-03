@@ -1,16 +1,18 @@
 ---
-name: native-isp-vps
+name: clearpath
 description: >-
-  面向 AI 开发者的海外 VPS 全自动部署、本机 Wi-Fi 深度串行调优与全链路稳定护航 Agent Skill。
-  闭环覆盖「需求引导 → VPS 选型 → SSH 内核调优（FQ+BBR+1GB 友好缓冲+禁 TFO/ECN+120s 保活）→ 3x-ui 非交互部署 → 纯 TCP VLESS+Reality+Vision 与 Xray sockopt/DNS 缓存加固 → 全平台防泄露/禁 QUIC 万能订阅 → 本机 Clash Verge Rev 加固与看板自动接入 → 本机 Wi-Fi 串行体检与路由器 5GHz/160MHz/OFDMA 优化（AI 风控零改动）」。
-  在以下场景主动激活：自建独享海外节点、优化现有 VPS 断流/延迟、稳定使用海外 AI 工具、一键生成全平台防泄露订阅、或排查本机 Wi-Fi 慢/抖动/信道拥堵并在不影响 Claude/ChatGPT 等 AI 风控的前提下优化本机与路由器时。
+  澄径 Clearpath（原 `native-isp-vps`）——面向海外 AI 开发者的 VPS 全自动部署、本机 Wi-Fi 深度串行调优、独享 IP 科学养护与防送中合规纠偏 Agent Skill。
+  闭环覆盖「需求引导 → VPS 选型 → SSH 内核调优（FQ+BBR+1GB 友好缓冲+禁 TFO/ECN+120s 保活+可达 DNS）→ 3x-ui 非交互部署 → 纯 TCP VLESS+Reality+Vision 与 Xray sockopt/DNS 缓存/防 BT 加固 → 全平台防泄露/禁 QUIC 万能订阅 → 本机 Clash Verge Rev 加固与 Clearpath 看板自动接入 → 本机 Wi-Fi 串行体检与路由器 5GHz/160MHz/OFDMA 优化（AI 风控零改动）→ 独享 IP 科学养护、防“送中”与官方合规纠偏 SOP」。
+  在以下场景主动激活：自建独享海外节点、优化现有 VPS 断流/延迟、稳定使用海外 AI 工具、一键生成全平台防泄露订阅、排查本机 Wi-Fi 慢/抖动/信道拥堵并零风控优化路由器、或养护独享双 ISP IP / 排查 Google 送中与 AI 平台风控盾时。
 ---
 
-# Native ISP VPS · 海外 VPS 全自动部署与本机 Wi-Fi 零风控调优
+# 澄径 Clearpath · 海外 VPS 全自动部署、本机 Wi-Fi 调优与独享 IP 科学养护
 
-> **核心方案**：纯 TCP `VLESS + Reality + Vision (443/tcp)` + 跨洋 TCP/BBR/FQ 内核调优 + Xray `sockopt`/DNS 缓存 + 禁代理内 QUIC UDP/443 + 全平台防泄露万能订阅 + 本机 Clash Verge Rev 并发保活加固 + **本机 Wi-Fi 深度串行体检与路由器 5GHz/160MHz/OFDMA 调优（AI 风控零改动）**。零手工踩坑，从路由器第一跳到海外 VPS 全链路高稳不断流。
+> **核心方案**：纯 TCP `VLESS + Reality + Vision (443/tcp)` + 跨洋 TCP/BBR/FQ 内核调优 + Xray `sockopt`/DNS 缓存/路由防 BT + 禁代理内 QUIC UDP/443 + 全平台防泄露万能订阅 + 本机 Clash Verge Rev 并发保活加固 + **本机 Wi-Fi 深度串行体检与路由器 5GHz/160MHz/OFDMA 调优（AI 风控零改动）** + **独享 IP 科学养护与防“送中”合规纠偏（零刷量反噬）**。零手工踩坑，从路由器第一跳到海外独享 IP 全链路高稳纯净。
 
-> **按需直达**：若用户仅需排查本机 Wi-Fi 慢/卡顿/信道拥堵并优化路由器（无需新建 VPS），直接跳过 Stage 1–5 进入 **[Stage 6 · 本机 Wi-Fi 与路由器深度调优（AI 风控零改动）](#stage-6--本机-wi-fi-与路由器深度调优ai-风控零改动)**。
+> **按需直达**：
+> - 若仅需排查本机 Wi-Fi 慢/卡顿/信道拥堵并优化路由器（无需新建 VPS），直接进入 **[Stage 6 · 本机 Wi-Fi 与路由器深度调优（AI 风控零改动）](#stage-6--本机-wi-fi-与路由器深度调优ai-风控零改动)**。
+> - 若已有独享节点，需排查 Google 送中、DNSBL 黑名单、AI 平台风控盾或做源头防污染加固，直接进入 **[Stage 7 · 独享 IP 科学养护、防“送中”与官方合规纠偏 SOP](#stage-7--独享-ip-科学养护防送中与官方合规纠偏-sop)**。
 
 ---
 
@@ -23,7 +25,7 @@ description: >-
    - **已购买**：收集（能自动读取的优先自动读取，未知项向用户确认）：
      - **SSH 凭证**：IP、端口（默认 22）、用户名（通常 `root`）、密码或私钥路径
      - **月度流量与重置日**：VPS 月总流量（如 `1TB` / `2TB`）与账单重置日（如每月 `25` 号），用于 Clash 卡片与看板展示剩余流量进度条；**默认单机单订阅全员共享全部流量（不限设备数、最纯净省心），除非用户明确要求拆分为多用户独立配额**
-     - **本机加固、看板与 Wi-Fi 优化**：是否顺手自动优化本机 Clash Verge Rev（禁 IPv6、Fake-IP DoH、TUN `Mixed` + `Merge` 并发保活）、一键安装并接入本地 **Native ISP Cockpit** 领航看板，以及在 **零 AI 风控影响** 的前提下做一次本机 Wi-Fi / 路由器 5GHz 信道与频宽体检调优
+     - **本机加固、看板与 Wi-Fi 优化**：是否顺手自动优化本机 Clash Verge Rev（禁 IPv6、Fake-IP DoH、TUN `Mixed` + `Merge` 并发保活）、一键安装并接入本地 **澄径 Clearpath** 领航看板，以及在 **零 AI 风控影响** 的前提下做一次本机 Wi-Fi / 路由器 5GHz 信道与频宽体检调优
 
 > [!IMPORTANT]
 > **安全边界**：SSH 密码、3x-ui 账密、UUID 与 Sub ID 严禁写入 Git 仓库或公开文档，交付后提醒用户存入密码管理器。
@@ -194,19 +196,19 @@ description: >-
    - **端到端验真**：经 Mihomo Unix Socket（`/var/run/clash-verge-service/users/<UID>/verge-mihomo.sock`）核验配置生效；验证 `curl -4 https://ipinfo.io/ip` 为 VPS IP、`curl -6 --max-time 3 https://ipinfo.io/ip` 无 IPv6 泄露、`https://www.baidu.com` 直连 `200 OK`、`https://api.anthropic.com` 稳定连通。
    - **日常最优开关**：TUN ✅开（`Mixed`）、系统代理 ❌关、DNS 覆写 ✅开、IPv6 ❌关、统一延迟 ✅开、模式 **规则（Rule）**。
 3. **Stage 5.5 · 本地领航看板一键安装、免密体检与自动纳管（Zero-Touch Handoff）**：
-   - **① 自动检测并安装看板 App**（macOS `/Applications/Native ISP Cockpit.app`）：
-     - 若尚未安装：优先从 GitHub Releases（`https://github.com/luvio-arlan/native-isp-vps/releases/latest`）拉取最新安装包，或直接在本仓库 `app/` 目录一键本地打包安装：
+   - **① 自动检测并安装看板 App**（macOS `/Applications/Clearpath.app`）：
+     - 若尚未安装：优先从 [GitHub Releases](https://github.com/luvio-arlan/clearpath/releases/latest) 拉取最新安装包，或在本仓库 `app/` 目录本地打包安装。已安装旧版时优先使用应用内更新：
        ```bash
        cd app && pnpm install && pnpm tauri build --bundles app
-       rm -rf "/Applications/Native ISP Cockpit.app"
-       cp -R "src-tauri/target/release/bundle/macos/Native ISP Cockpit.app" "/Applications/Native ISP Cockpit.app"
-       xattr -cr "/Applications/Native ISP Cockpit.app"
+       if [ ! -e "/Applications/Native ISP Cockpit.app" ] && [ ! -e "/Applications/Clearpath.app" ]; then
+         cp -R "src-tauri/target/release/bundle/macos/Clearpath.app" "/Applications/Clearpath.app" && xattr -cr "/Applications/Clearpath.app"
+       fi
        ```
      - 安装后看板内置 `tauri-plugin-updater`，后续仓库推送新版本 GitHub Release Tag 时自动检测并支持应用内一键验签更新。
-   - **② 写入专用 SSH 体检公钥（让看板「内核深度体检」一键免密可用）**：
+   - **② 写入专用 SSH 体检公钥（让看板「内核深度体检」与「IP 养护雷达」一键免密可用）**：
      - 在本机生成独立私钥 `~/.ssh/id_ed25519_native_isp`（若不存在），并将对应 `.pub` 追加到 VPS `/root/.ssh/authorized_keys`（`chmod 600`）。
    - **③ 执行 Zero-Touch 安全交接并拉起看板**：
-     - 调用 [cockpit-handoff.sh](./scripts/cockpit-handoff.sh) 将节点交接清单以 `chmod 600` 写入 `~/.local/share/native-isp-vps/inbox/`：
+     - 调用 [cockpit-handoff.sh](./scripts/cockpit-handoff.sh)（Windows 使用 [cockpit-handoff.ps1](./scripts/cockpit-handoff.ps1)）将节点交接清单以 `chmod 600`（Windows 当前用户 ACL）原子写入 `~/.local/share/clearpath/inbox/`（Clearpath 同时向后兼容监听旧 `~/.local/share/native-isp-vps/inbox/`）：
        ```bash
        bash scripts/cockpit-handoff.sh <<'EOF'
        {
@@ -231,10 +233,10 @@ description: >-
          "source": "ai-handoff"
        }
        EOF
-       open "/Applications/Native ISP Cockpit.app"
+       open "/Applications/Clearpath.app"
        ```
-     - 看板会在 1 秒内捕获该文件、将 `apiToken`/`panelPassword` 以 `0600` 权限原子保存至本地 `~/.config/native-isp-vps/secrets.json` 并**覆零粉碎临时文件**，随后立即点亮状态栏实时网速、延迟与月度配额监控（原色钛合金 / 曜石黑双皮肤可一键切换）。
-   - **④ 反向自愈闭环**：当用户从看板「内核深度体检」或「Wi-Fi 医生」页复制「脱敏 AI 修复/调优诊断包」发来时，自动区分归因：VPS 侧漂移项（如 `qdisc != fq`、`DNS 上游不可达`、`ipv6Leak=true`、`Swap 未配置`、`面板 API 明文 HTTP`）执行 Stage 1 / Stage 3 / Stage 5 / Stage 5.5 定点修复；本机 Wi-Fi / 路由器问题（如 2.4GHz 误连、5GHz 同频拥堵、Wi-Fi 优先级未置顶、Bufferbloat RPM 低）严格遵守 AI 风控零改动红线执行 Stage 6。
+     - 看板会在 1 秒内捕获该文件、将 `apiToken`/`panelPassword` 以 `0600` 权限原子保存至本地 `~/.config/clearpath/secrets.json` 并**覆零粉碎临时文件**，随后立即点亮状态栏实时网速、延迟与月度配额监控（原色钛合金 / 曜石黑双皮肤可一键切换）。
+   - **④ 反向自愈闭环**：当用户从 Clearpath「内核深度体检」「Wi-Fi 医生」或「IP 养护」页复制「脱敏 AI 修复/调优诊断包」发来时，自动区分归因：VPS 侧漂移项（如 `qdisc != fq`、`DNS 上游不可达`、`Xray 路由未防 BT`、`ipv6Leak=true`、`Swap 未配置`、`面板 API 明文 HTTP`）执行 Stage 1 / Stage 3 / Stage 5 / Stage 5.5 定点修复；本机 Wi-Fi / 路由器问题严格遵守 AI 风控零改动红线执行 Stage 6；IP 送中 / DNSBL 黑名单 / AI 风控盾异常执行 Stage 7。
 4. **3 步断流/超时速查**：
    1. 查本机第一跳（Wi-Fi）：确认未掉回 `2.4GHz`、网关 Ping 抖动正常（< 5ms）、无贴脸光猫同频干扰（看板「Wi-Fi 医生」可 6 秒一键验真）；
    2. 查客户端：确认 `tun.stack` 为 `mixed`、存在 `AND,((NETWORK,UDP),(DST-PORT,443)),REJECT` 规则、`Merge` 的 `tcp-concurrent` 与 `keep-alive-idle: 15` 已生效；
@@ -258,7 +260,7 @@ description: >-
 ### 5 步调优闭环
 
 1. **严格串行基线体检（4 阶段）**：
-   - 完整跨平台命令见 [wifi-doctor-commands.md](./references/wifi-doctor-commands.md)；macOS 可直接运行 [scripts/mac-wifi-diag.sh](./scripts/mac-wifi-diag.sh)（或在 Cockpit 看板「Wi-Fi 医生」页点击「深度体检 + RPM」直接拿到结构化报告）。
+   - 完整跨平台命令见 [wifi-doctor-commands.md](./references/wifi-doctor-commands.md)；macOS 可直接运行 [scripts/mac-wifi-diag.sh](./scripts/mac-wifi-diag.sh)（或在 Clearpath 看板「Wi-Fi 医生」页点击「深度体检 + RPM」直接拿到结构化报告）。
    - 采集 4 阶段数据：① Wi-Fi 射频参数（PHY、频段、信道/频宽、RSSI/Noise/SNR、协商速率、MCS）+ 周边 5GHz 各频段块（`36-48` / `52-64 DFS` / `149-161`）占用与贴脸强干扰源（`-30 ~ -45 dBm` 多为光猫自带 Wi-Fi）；② 路由/TUN 在线状态与网络服务顺序；③ 网关 + `223.5.5.5` + `1.1.1.1` + `8.8.8.8` 30 包串行 Ping、DNS 耗时与 5 跳追踪；④ 上下行吞吐与负载延迟 Bufferbloat / RPM（macOS `networkQuality -v`）。
 2. **输出 P0 / P1 / P2 降速元凶排行榜（每条附实测铁证）**：
    - **P0**：2.4GHz 误连或 DFS 回落、极弱信号（SNR < 20 dB）丢包、网关高抖动、或 TUN/规则误绕路导致空载/负载延迟飙升。
@@ -273,4 +275,50 @@ description: >-
 5. **DFS 防回落校验 + 串行复测 + 优化前后硬核对比表**：
    - > [!IMPORTANT]
      > 切到 `52-64 DFS` 信道后路由器会进行 **60–90 秒雷达检测（CAC）**，双频合一设备易自动掉回 `2.4GHz`。复测前必须先校验当前频段确认为 `5GHz` 与目标频宽（否则先重连 `en0`），并等待 **10–15 秒** 避开关联初期离信道扫描毛刺。
-   - 串行重跑 `scripts/mac-wifi-diag.sh --quick`（或看板复测），输出含百分比变化幅度的**优化前后硬核对比表**（信道/频宽、OFDMA、物理协商速率、信号/底噪、上下行吞吐、网关与国内外 30 包 Ping 均值/峰值/抖动、负载延迟/RPM、代理 TUN 与 AI 风控零影响校验）。
+   - 串行重跑 `scripts/mac-wifi-diag.sh --quick`（或 Clearpath 看板复测），输出含百分比变化幅度的**优化前后硬核对比表**（信道/频宽、OFDMA、物理协商速率、信号/底噪、上下行吞吐、网关与国内外 30 包 Ping 均值/峰值/抖动、负载延迟/RPM、代理 TUN 与 AI 风控零影响校验）。
+
+---
+
+## Stage 7 · 独享 IP 科学养护、防“送中”与官方合规纠偏 SOP
+
+> 独享双 ISP IP 的纯净度不是靠“刷”出来的，而是靠**零噪音、零污染、零泄露**守出来的。本阶段固化科学养护铁律、源头 5 条防污染红线，以及被误标“送中”或误入黑名单时的官方合规纠偏流程。
+
+### 1. 科学养护铁律（严禁 `curl` 刷流量反噬）
+
+- **严禁在 VPS 上部署任何定时 `curl` / Python 脚本去高频访问 Google Search、银行、电商或流媒体站点来“假装真人养 IP”**。
+- **反噬机制**：命令行 `curl` 携带赤裸的 OpenSSL JA3 / HTTP/2 指纹，既没有真实浏览器渲染与 Cookie 生命周期，又极易在周期性请求中撞上 Cloudflare / Akamai WAF 挑战页，反而被风控引擎打上 **自动化爬虫 / 机器人** 标签，直接推高 IP 欺诈分并连累高价值的 **Claude / ChatGPT / Gemini** 账号。
+- **正确姿态**：保持真实日常低噪使用 + 借助 **Clearpath「IP 养护雷达」** 每日一次极低频只读观测（`ipapi.is` 双 ISP / DoH 5 大 DNSBL / Google 防送中三核 / AI 平台风控盾 / 出站 25 端口），做到早发现、不折腾。
+
+### 2. 源头防污染与防“送中” 5 条红线
+
+1. **移动端位置隔离（头号防送中红线）**：使用独享节点期间，关闭手机 **Google 位置记录（Timeline / 位置信息记录）** 以及 Google Maps 等非必要 App 的后台定位权限，避免手机采集的国内 GPS 坐标或周边国内 Wi-Fi BSSID 经独享代理回传 Google，将干净美西 IP 喂成“送中”（CN）。
+2. **链路防泄露**：全端严守纯 TCP `VLESS + Reality + Vision`、禁用 IPv6、禁用代理内 QUIC `UDP/443`、开启 Clash Fake-IP DNS 覆写，杜绝真实本土出口或 DNS 特征泄露。
+3. **阻断 P2P / BT 污染**：确保服务端 Xray 路由包含 `{"type":"field","protocol":["bittorrent"],"outboundTag":"blocked"}`（Clearpath「内核体检」第 11 项自动核验），彻底阻断迅雷 / qBittorrent 等 P2P 流量经 VPS 出口触发版权投诉或黑名单封禁。
+4. **邮件端口防滥用**：保持出站 `TCP 25` 端口默认封堵（不可被利用发垃圾邮件），杜绝因木马或误配置中继邮件而被拉入 Spamhaus / Barracuda 等 DNSBL 黑名单。
+5. **独享低噪纪律**：绝不将独享节点混入公共订阅池、合租机场或多人滥用群组，绝不在该出口上运行端口扫描、批量爬虫或高并发压测脚本。
+
+### 3. 可选移动端防定位上报 Mihomo 扩展规则（按需启用）
+
+> [!NOTE]
+> 默认 [mihomo-rules.yaml](./references/mihomo-rules.yaml) **不强制拦截** Google 定位域名，以免影响正常地图导航与定位分享。**仅当移动端已发生 Google 送中、且用户希望在保留代理的同时阻断后台位置记录上报时**，再按需在移动端覆写规则顶部添加以下 2 条规则：
+
+```yaml
+# 可选按需：仅在移动端遭遇 Google 送中且无需 Google 位置记录时启用
+- DOMAIN,locationhistory-pa.googleapis.com,REJECT
+- DOMAIN,geomobileservices-pa.googleapis.com,REJECT
+```
+
+### 4. 异常预警与官方合规纠偏 SOP
+
+当 Clearpath「IP 养护雷达」告警 **Google 送中（CN / google.cn）**、**DNSBL 黑名单命中** 或 **Claude / ChatGPT / Gemini 出现风控盾**（或用户粘来脱敏 AI 诊断修复包）时，按以下 3 步处置：
+
+1. **先查源头止血（不堵漏洞，申诉回来还会再脏）**：
+   - 检查是否近期有手机连着节点开启了 Google 后台定位 / Timeline；
+   - 核对 Clearpath「防泄露盾」确认 `IPv6 零泄露` 与 `禁 QUIC` 生效；
+   - 核对 Clearpath「内核体检」第 11 项确认 `Xray 路由防 BT 污染` 通过，且「IP 养护」中出站 `TCP 25` 端口为封堵状态。
+2. **Google 送中官方纠偏**：
+   - 在 Clearpath「IP 养护」页点击 **复制官方纠偏申诉信息**（自动汇总纯净归属国、城市、ASN 与脱敏核验摘要）；
+   - 打开 Google 官方 IP 位置报错表单 [`https://support.google.com/websearch/workflow/9308722`](https://support.google.com/websearch/workflow/9308722)，提交该独享 IP 的正确归属地区（通常数天至两周内由 Google 自动刷新生效，期间切勿反复刷量）。
+3. **DNSBL 黑名单 / 情报库误伤申诉**：
+   - 先核验 Clearpath 已自动过滤的 Spamhaus `127.255.255.*` 策略码，确认属于**真实命中**（而非公共 DNS 解析器策略拦截）；
+   - 通过 Clearpath「IP 养护」内置官方链接直达对应名单（Spamhaus / Barracuda / SpamCop / AbuseIPDB 等）核查具体触发原因，确认出口已完全静默无滥用后再按官方指引提交除名（Delist）申请。

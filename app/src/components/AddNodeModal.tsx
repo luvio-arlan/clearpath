@@ -186,7 +186,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
                 Zero-Touch 自动收件箱正在后台实时监听
               </div>
               <p className="mt-1.5 text-[12px] leading-relaxed text-zinc-300">
-                把下面指令发给装有 <code className="rounded bg-white/8 px-1 py-0.5 text-emerald-300">native-isp-vps</code> Skill 的 AI Agent（Antigravity / Claude Code / Cursor），部署完成后会自动将节点加密接入此看板并弹出系统通知。
+                把下面指令发给装有 <code className="rounded bg-white/8 px-1 py-0.5 text-emerald-300">clearpath</code>（原 <code className="rounded bg-white/8 px-1 py-0.5 text-zinc-300">native-isp-vps</code>）Skill 的 AI Agent（Antigravity / Claude Code / Cursor），部署完成后会自动将节点凭据写入本地 0600 文件 <code className="font-mono-num text-zinc-300">~/.config/clearpath/secrets.json</code> 并接入此看板。
               </p>
               <div className="mt-2.5 rounded-lg bg-black/45 px-3 py-2 font-mono-num text-[11px] text-zinc-400">
                 监听路径：{inboxDir}

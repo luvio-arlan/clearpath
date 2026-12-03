@@ -1,7 +1,7 @@
 import React from "react";
 
 interface GaugeRingProps {
-  value: number; // 0..100
+  value: number | null; // 0..100, null when unavailable
   label: string;
   sublabel?: string;
   size?: number;
@@ -15,7 +15,7 @@ export const GaugeRing: React.FC<GaugeRingProps> = ({
   size = 86,
   invertColor = false,
 }) => {
-  const clamped = Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0));
+  const clamped = Math.max(0, Math.min(100, value !== null && Number.isFinite(value) ? value : 0));
   const stroke = size <= 74 ? 5.5 : 6.5;
   const radius = (size - stroke) / 2;
   const circumference = 2 * Math.PI * radius;
@@ -50,7 +50,7 @@ export const GaugeRing: React.FC<GaugeRingProps> = ({
             cy={size / 2}
             r={radius}
             fill="none"
-            stroke={color}
+            stroke={value === null ? "none" : color}
             strokeWidth={stroke}
             strokeLinecap="round"
             strokeDasharray={circumference}
@@ -67,8 +67,8 @@ export const GaugeRing: React.FC<GaugeRingProps> = ({
               size <= 74 ? "text-[15px]" : "text-[17px]"
             }`}
           >
-            {Math.round(clamped)}
-            <span className="text-[10px] font-normal text-zinc-400">{invertColor ? "" : "%"}</span>
+            {value === null ? "—" : Math.round(clamped)}
+            <span className="text-[10px] font-normal text-zinc-400">{invertColor || value === null ? "" : "%"}</span>
           </span>
         </div>
       </div>

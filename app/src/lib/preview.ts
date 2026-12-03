@@ -4,6 +4,7 @@ import {
   type AuditReport,
   type CarrierQualitySnapshot,
   type HistoryBucket,
+  type IpCareNodeState,
   type LocalWifiReport,
   type NodeConfig,
   type TelemetrySnapshot,
@@ -155,6 +156,7 @@ export function buildBrowserPreviewData() {
       { key: "dns", label: "DNS 上游可达性 (防握手 2s 卡顿)", passed: true, actual: "2 个上游均可达", expected: "仅保留可达上游 · timeout:1", severity: "critical" },
       { key: "swap", label: "小内存 Swap 防 OOM 保护", passed: true, actual: "已启用 (1GB)", expected: ">= 1GB Swap", severity: "info" },
       { key: "fail2ban", label: "Fail2ban SSH 防爆破", passed: true, actual: "运行中（当前封禁 2 / 累计 148）", expected: "sshd jail active", severity: "warn" },
+      { key: "bt_block", label: "Xray 路由防 BT 污染", passed: true, actual: "已拦截", expected: "bittorrent -> blocked", severity: "warn" },
     ],
     error: null,
   };
@@ -264,5 +266,100 @@ export function buildBrowserPreviewData() {
     error: null,
   };
 
-  return { snapshot, probes, audit, history24h, carrierQuality, wifiReport };
+  const dayMs = 86_400_000;
+  const checkedIso = new Date(now).toISOString();
+  const ipCareState: IpCareNodeState = {
+    latest: {
+      nodeId: DEMO_NODE_ID,
+      ip: "38.55.142.88",
+      checkedAt: checkedIso,
+      checkedAtMs: now,
+      score: 98,
+      riskLevel: "clean",
+      expectedCountry: "US",
+      asn: "AS174",
+      org: "Cogent Communications / Residential ISP",
+      countryCode: "US",
+      city: "Los Angeles",
+      asnType: "isp",
+      companyType: "isp",
+      isDualIsp: true,
+      isDatacenter: false,
+      isProxy: false,
+      isVpn: false,
+      isTor: false,
+      isAbuser: false,
+      ipapiAbuserScore: 0.0002,
+      abuseipdbScore: 0,
+      abuseipdbReports: 0,
+      ipqsScore: 4,
+      geoConsistent: true,
+      geoChecks: [
+        { provider: "ipapi.is", countryCode: "US", city: "Los Angeles", asn: "AS174", org: "Cogent Communications", ok: true },
+        { provider: "ipwho.is", countryCode: "US", city: "Los Angeles", asn: "AS174", org: "Cogent Communications", ok: true },
+        { provider: "ipinfo.io", countryCode: "US", city: "Los Angeles", asn: "AS174", org: "Cogent Communications", ok: true },
+      ],
+      dnsblChecked: 4,
+      dnsblListed: 0,
+      dnsblItems: [
+        { zone: "zen.spamhaus.org", label: "Spamhaus ZEN", listed: false, returnCode: null, error: null },
+        { zone: "b.barracudacentral.org", label: "Barracuda", listed: false, returnCode: null, error: null },
+        { zone: "bl.spamcop.net", label: "SpamCop", listed: false, returnCode: null, error: null },
+        { zone: "dnsbl.sorbs.net", label: "SORBS", listed: false, returnCode: null, error: "SORBS 已停止服务" },
+        { zone: "dnsbl-1.uceprotect.net", label: "UCEPROTECT L1", listed: false, returnCode: null, error: null },
+      ],
+      googleRadar: {
+        source: "ssh",
+        googleJumpGl: "US",
+        youtubePremiumGl: "US",
+        youtubeMusicGl: "US",
+        status: "ok",
+        summary: "三核区域一致（US / US / US），未发生送中漂移",
+      },
+      aiRisks: [
+        { key: "claude", name: "Claude", status: "clean", httpCode: 200, region: "US", detail: "Web HTTP 200 · API HTTP 404 · 无风控盾" },
+        { key: "chatgpt", name: "ChatGPT", status: "clean", httpCode: 200, region: "US", detail: "HTTP 200 · trace=US · warp=off" },
+        { key: "gemini", name: "Gemini", status: "clean", httpCode: 200, region: "US", detail: "HTTP 200 · 出口正常可访问" },
+      ],
+      port25Outbound: "blocked",
+      findings: [
+        {
+          severity: "OK",
+          code: "ip_clean",
+          title: "IP 纯净度与区域归属健康",
+          evidence: "原生双 ISP · 4 项 DNSBL 已核验无命中 · Google 三核 US · AI 平台零出盾",
+          action: "继续保持独享出口、关闭定位与防 BT 规则的日常养护习惯。",
+        },
+      ],
+      driftAlerts: [],
+      probeMode: "ssh+local",
+      error: null,
+    },
+    history: [
+      { offsetDays: 7, score: 96 },
+      { offsetDays: 6, score: 97 },
+      { offsetDays: 5, score: 97 },
+      { offsetDays: 4, score: 98 },
+      { offsetDays: 3, score: 96 },
+      { offsetDays: 2, score: 98 },
+      { offsetDays: 1, score: 98 },
+      { offsetDays: 0, score: 98 },
+    ].map(({ offsetDays, score }) => {
+      const ts = now - offsetDays * dayMs;
+      return {
+        checkedAtMs: ts,
+        checkedAt: new Date(ts).toISOString(),
+        score,
+        riskLevel: "clean",
+        googleStatus: "ok",
+        dnsblListed: 0,
+        abuseipdbScore: 0,
+        ipqsScore: 4,
+        aiCleanCount: 3,
+        aiTotalCount: 3,
+      };
+    }),
+  };
+
+  return { snapshot, probes, audit, history24h, carrierQuality, wifiReport, ipCareState };
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Zero-Touch AI Handoff helper for Native ISP Cockpit
+# Zero-Touch AI Handoff helper for Clearpath
 # Reads a handoff JSON payload from stdin and stages it atomically (0600) in the local Cockpit inbox.
 # The running Cockpit App imports it into local 0600 credential storage and shreds the file within 1s.
 # Malformed payloads are quarantined as *.json.invalid and reported via a system notification.
@@ -7,7 +7,11 @@
 set -euo pipefail
 umask 077
 
-INBOX_DIR="${HOME}/.local/share/native-isp-vps/inbox"
+INBOX_DIR="${HOME}/.local/share/clearpath/inbox"
+LEGACY_INBOX="${HOME}/.local/share/native-isp-vps/inbox"
+if [[ ! -d "${INBOX_DIR}" && -d "${LEGACY_INBOX}" ]]; then
+  INBOX_DIR="${LEGACY_INBOX}"
+fi
 mkdir -p "${INBOX_DIR}"
 chmod 700 "${INBOX_DIR}"
 
@@ -25,4 +29,4 @@ chmod 600 "${TMP_FILE}"
 # Atomic rename: the app never observes a half-written manifest.
 mv -f "${TMP_FILE}" "${OUT_FILE}"
 
-echo "Handoff payload staged at ${OUT_FILE} (mode 600). Native ISP Cockpit will import secrets into local 0600 storage and shred the file automatically."
+echo "Handoff payload staged at ${OUT_FILE} (mode 600). Clearpath will import secrets into local 0600 storage and shred the file automatically."

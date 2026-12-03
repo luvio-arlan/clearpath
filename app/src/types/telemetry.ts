@@ -137,7 +137,7 @@ export interface LocalShieldStatus {
 export interface AuditItem {
   key: string;
   label: string;
-  passed: boolean;
+  passed: boolean | null;
   actual: string;
   expected: string;
   severity: "critical" | "warn" | "info" | string;
@@ -186,6 +186,7 @@ export interface AppSettings {
   pollIdleSecs: number;
   demoMode: boolean;
   autoCheckUpdates: boolean;
+  ipCareDailyCheck?: boolean;
   launchAtLogin: boolean;
   inboxDir: string;
   theme: "titanium" | "obsidian" | string;
@@ -346,10 +347,126 @@ export interface WifiQuickFixResult {
   steps: WifiFixStep[];
 }
 
+export interface IpIntelKeysStatus {
+  abuseipdbConfigured: boolean;
+  ipqsConfigured: boolean;
+}
+
+export interface IpIntelKeysPatch {
+  abuseipdbKey?: string | null;
+  ipqsKey?: string | null;
+}
+
+export interface IpCareGeoCrossCheck {
+  provider: string;
+  countryCode?: string | null;
+  city?: string | null;
+  asn?: string | null;
+  org?: string | null;
+  ok: boolean;
+}
+
+export interface IpCareDnsblItem {
+  zone: string;
+  label: string;
+  listed: boolean;
+  returnCode?: string | null;
+  error?: string | null;
+}
+
+export interface IpCareGoogleRadar {
+  source: "ssh" | "local-proxy" | "unavailable" | string;
+  googleJumpGl?: string | null;
+  youtubePremiumGl?: string | null;
+  youtubeMusicGl?: string | null;
+  status: "ok" | "drifted" | "cn_locked" | "unavailable" | string;
+  summary: string;
+}
+
+export interface IpCareAiRiskItem {
+  key: string;
+  name: string;
+  status: "clean" | "challenge" | "blocked" | "unavailable" | string;
+  httpCode?: number | null;
+  region?: string | null;
+  detail: string;
+}
+
+export interface IpCareFinding {
+  severity: "P0" | "P1" | "P2" | "OK" | string;
+  code: string;
+  title: string;
+  evidence: string;
+  action: string;
+}
+
+export interface IpCareReport {
+  nodeId: string;
+  ip: string;
+  checkedAt: string;
+  checkedAtMs: number;
+  score: number;
+  riskLevel: "clean" | "watch" | "high" | string;
+  expectedCountry?: string | null;
+  asn?: string | null;
+  org?: string | null;
+  countryCode?: string | null;
+  city?: string | null;
+  asnType?: string | null;
+  companyType?: string | null;
+  isDualIsp?: boolean | null;
+  isDatacenter?: boolean | null;
+  isProxy?: boolean | null;
+  isVpn?: boolean | null;
+  isTor?: boolean | null;
+  isAbuser?: boolean | null;
+  ipapiAbuserScore?: number | null;
+  abuseipdbScore?: number | null;
+  abuseipdbReports?: number | null;
+  ipqsScore?: number | null;
+  geoConsistent: boolean;
+  geoChecks: IpCareGeoCrossCheck[];
+  dnsblChecked: number;
+  dnsblListed: number;
+  dnsblItems: IpCareDnsblItem[];
+  googleRadar: IpCareGoogleRadar;
+  aiRisks: IpCareAiRiskItem[];
+  port25Outbound: "blocked" | "open" | "unknown" | string;
+  findings: IpCareFinding[];
+  driftAlerts: string[];
+  probeMode: "ssh+local" | "proxy+local" | "local-only" | string;
+  error?: string | null;
+}
+
+export interface IpCareHistoryPoint {
+  checkedAtMs: number;
+  checkedAt: string;
+  score: number;
+  riskLevel: "clean" | "watch" | "high" | string;
+  googleStatus: "ok" | "drifted" | "cn_locked" | "unavailable" | string;
+  dnsblListed: number;
+  abuseipdbScore?: number | null;
+  ipqsScore?: number | null;
+  aiCleanCount: number;
+  aiTotalCount: number;
+}
+
+export interface IpCareNodeState {
+  latest?: IpCareReport | null;
+  history: IpCareHistoryPoint[];
+}
+
+export interface IpCareStatusEvent {
+  running: boolean;
+  autoTriggered: boolean;
+  nodeId?: string | null;
+}
+
 export interface CachedDiagnostics {
   aiProbes: AiProbeResult[];
   leakResult?: LeakCheckResult | null;
   auditReport?: AuditReport | null;
   carrierQuality?: CarrierQualitySnapshot | null;
   wifiReport?: LocalWifiReport | null;
+  ipCareState?: IpCareNodeState | null;
 }

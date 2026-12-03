@@ -4,10 +4,12 @@ use semver::Version;
 use serde_json::Value;
 use std::time::Duration;
 
-const REPO_RELEASES_API: &str =
-    "https://api.github.com/repos/luvio-arlan/native-isp-vps/releases/latest";
+const REPO_RELEASES_APIS: [&str; 2] = [
+    "https://api.github.com/repos/luvio-arlan/clearpath/releases/latest",
+    "https://api.github.com/repos/luvio-arlan/native-isp-vps/releases/latest",
+];
 const REPO_RELEASES_PAGE: &str =
-    "https://github.com/luvio-arlan/native-isp-vps/releases";
+    "https://github.com/luvio-arlan/clearpath/releases";
 
 pub async fn check_github_release() -> GitHubReleaseInfo {
     let current = env!("CARGO_PKG_VERSION").to_string();
@@ -24,25 +26,32 @@ pub async fn check_github_release() -> GitHubReleaseInfo {
     let Ok(client) = Client::builder()
         .connect_timeout(Duration::from_secs(4))
         .timeout(Duration::from_secs(6))
-        .user_agent(format!("native-isp-cockpit/{}", current))
+        .user_agent(format!("clearpath/{}", current))
         .build()
     else {
         return info;
     };
 
-    let Ok(resp) = client
-        .get(REPO_RELEASES_API)
-        .header("Accept", "application/vnd.github+json")
-        .header("Cache-Control", "no-cache")
-        .send()
-        .await
-    else {
-        return info;
-    };
-    if !resp.status().is_success() {
-        return info;
+    let mut json: Option<Value> = None;
+    for api_url in REPO_RELEASES_APIS {
+        let Ok(resp) = client
+            .get(api_url)
+            .header("Accept", "application/vnd.github+json")
+            .header("Cache-Control", "no-cache")
+            .send()
+            .await
+        else {
+            continue;
+        };
+        if !resp.status().is_success() {
+            continue;
+        }
+        if let Ok(parsed) = resp.json::<Value>().await {
+            json = Some(parsed);
+            break;
+        }
     }
-    let Ok(json) = resp.json::<Value>().await else {
+    let Some(json) = json else {
         return info;
     };
 

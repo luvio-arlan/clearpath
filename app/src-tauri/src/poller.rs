@@ -1,12 +1,13 @@
 use crate::carrier_probe;
 use crate::demo;
 use crate::inbox;
+use crate::ip_care;
 use crate::local_probe;
 use crate::metrics::{compute_health_score_with_streak, compute_smoothed_rtt};
 use crate::mihomo;
 use crate::models::{
-    AuditReport, AuditStatusEvent, CarrierQualitySnapshot, TelemetryPoint,
-    TelemetrySnapshot,
+    AuditReport, AuditStatusEvent, CarrierQualitySnapshot, IpCareNodeState, IpCareStatusEvent,
+    TelemetryPoint, TelemetrySnapshot,
 };
 use crate::panel_tunnel;
 use crate::ssh_audit;
@@ -22,6 +23,8 @@ use tauri_plugin_notification::NotificationExt;
 
 /// A cached carrier snapshot younger than this is shown as-is on node activation.
 const CARRIER_FRESH_MS: i64 = 60_000;
+const IP_CARE_HISTORY_MAX: usize = 30;
+const IP_CARE_DAILY_INTERVAL_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// Sets `demo_mode`, persisting and broadcasting only when it actually changed.
 pub async fn set_demo_mode(app: &AppHandle, state: &CockpitState, demo: bool) {
@@ -44,11 +47,14 @@ pub async fn set_demo_mode(app: &AppHandle, state: &CockpitState, demo: bool) {
 /// carrier quality and audit report so nothing from the previous node lingers, and starts a fresh
 /// carrier probe / auto audit when the cache is missing or stale.
 pub async fn activate_node_state(app: &AppHandle, state: &Arc<CockpitState>, node_id: Option<String>) {
-    {
-        let mut active = state.active_node_id.write().await;
-        *active = node_id.clone();
+    let settings = state.settings.read().await;
+    let demo = settings.demo_mode;
+    let nodes = state.nodes.read().await;
+    if node_id.as_ref().is_some_and(|id| !nodes.iter().any(|n| n.id == *id)) {
+        return;
     }
-    let demo = state.settings.read().await.demo_mode;
+    let mut active = state.active_node_id.write().await;
+    *active = node_id.clone();
     let cached_carrier = match node_id.as_deref() {
         Some(id) if !demo => state.carrier_history.read().await.get_cached_snapshot(id),
         _ => None,
@@ -68,7 +74,20 @@ pub async fn activate_node_state(app: &AppHandle, state: &Arc<CockpitState>, nod
         *latest = cached_audit.clone();
     }
     let _ = app.emit("cockpit://audit-updated", &cached_audit);
+
+    let cached_ip_care = match node_id.as_deref() {
+        Some(id) if !demo => state.ip_care_store.read().await.get(id).cloned(),
+        _ => None,
+    };
+    {
+        let mut latest = state.latest_ip_care.write().await;
+        *latest = cached_ip_care.clone();
+    }
+    let _ = app.emit("cockpit://ip-care-updated", &cached_ip_care);
     let _ = app.emit("cockpit://active-node-updated", &node_id);
+    drop(active);
+    drop(nodes);
+    drop(settings);
 
     let carrier_stale = cached_carrier.as_ref().is_none_or(|c| {
         Utc::now().timestamp_millis() - c.updated_at > CARRIER_FRESH_MS
@@ -83,7 +102,10 @@ pub async fn activate_node_state(app: &AppHandle, state: &Arc<CockpitState>, nod
         });
     }
     if cached_audit.is_none() && node_id.is_some() && !demo {
-        spawn_auto_audit_if_needed(app.clone(), Arc::clone(state), node_id, 1);
+        spawn_auto_audit_if_needed(app.clone(), Arc::clone(state), node_id.clone(), 1);
+    }
+    if cached_ip_care.is_none() && node_id.is_some() && !demo {
+        spawn_auto_ip_care_if_needed(app.clone(), Arc::clone(state), node_id, 2);
     }
 }
 
@@ -110,6 +132,7 @@ pub async fn recent_snapshot(state: &CockpitState, max_age_ms: i64) -> Option<Te
 }
 
 pub async fn process_inbox(app: &AppHandle, state: &Arc<CockpitState>) -> bool {
+    let _change = state.node_change_lock.lock().await;
     let inbox::InboxDrain { imported, rejected } = inbox::drain_inbox_async().await;
     if !rejected.is_empty() {
         let _ = app
@@ -381,7 +404,8 @@ pub async fn run_audit_once(
     let node = target.ok_or_else(|| "未找到目标节点".to_string())?;
 
     if is_auto {
-        if let Some(existing) = state.audit_reports.read().await.get(&node.id).cloned() {
+        let cached = state.audit_reports.read().await.get(&node.id).cloned();
+        if let Some(existing) = cached {
             if existing.error.is_none() && !existing.items.is_empty() {
                 let still_active = state
                     .active_node_id
@@ -474,6 +498,142 @@ pub fn spawn_auto_audit_if_needed(
     });
 }
 
+pub async fn run_ip_care_once(
+    app: &AppHandle,
+    state: &CockpitState,
+    node_id: Option<String>,
+    is_auto: bool,
+) -> Result<Option<IpCareNodeState>, String> {
+    let _guard = state.ip_care_lock.lock().await;
+    let settings = state.settings.read().await;
+    if settings.demo_mode {
+        if is_auto {
+            return Ok(None);
+        }
+        let demo_state = demo::build_demo_ip_care_state();
+        *state.latest_ip_care.write().await = Some(demo_state.clone());
+        let _ = app.emit("cockpit://ip-care-updated", Some(&demo_state));
+        return Ok(Some(demo_state));
+    }
+    drop(settings);
+    let target = {
+        let nodes = state.nodes.read().await;
+        let active_id = state.active_node_id.read().await;
+        if is_auto && node_id.is_some() && node_id != *active_id {
+            return Ok(None);
+        }
+        let id = node_id.or_else(|| active_id.clone());
+        id.and_then(|i| nodes.iter().find(|n| n.id == i).cloned())
+    };
+
+    let node = target.ok_or_else(|| "未找到目标节点".to_string())?;
+    let existing = state.ip_care_store.read().await.get(&node.id).cloned();
+
+    if is_auto && !ip_care_due(existing.as_ref(), Utc::now().timestamp_millis()) {
+        return Ok(existing);
+    }
+
+    let keys = tokio::task::spawn_blocking(storage::load_intel_keys)
+        .await.map_err(|e| e.to_string())?;
+    let _ = app.emit(
+        "cockpit://ip-care-status",
+        &IpCareStatusEvent {
+            running: true,
+            auto_triggered: is_auto,
+            node_id: Some(node.id.clone()),
+        },
+    );
+
+    let prev_point = existing.as_ref().and_then(|s| s.history.last());
+
+    let report = ip_care::run_ip_care_check(&node, &keys, prev_point).await;
+
+    let _ = app.emit(
+        "cockpit://ip-care-status",
+        &IpCareStatusEvent {
+            running: false,
+            auto_triggered: is_auto,
+            node_id: Some(node.id.clone()),
+        },
+    );
+
+    let updated_node_state = {
+        let nodes = state.nodes.read().await;
+        if !nodes.iter().any(|n| n.id == node.id) {
+            return Ok(None);
+        }
+        let mut store = state.ip_care_store.write().await;
+        let mut snapshot = store.clone();
+        let entry = snapshot.entry(node.id.clone()).or_default();
+        if report.error.is_none() {
+            entry.history.push(ip_care::to_history_point(&report));
+            if entry.history.len() > IP_CARE_HISTORY_MAX {
+                let excess = entry.history.len() - IP_CARE_HISTORY_MAX;
+                entry.history.drain(0..excess);
+            }
+        }
+        entry.latest = Some(report.clone());
+        let cloned_entry = entry.clone();
+        tokio::task::spawn_blocking(move || storage::save_ip_care_store(&snapshot))
+            .await.map_err(|e| e.to_string())??;
+        store.insert(node.id.clone(), cloned_entry.clone());
+        cloned_entry
+    };
+    let settings = state.settings.read().await;
+    if settings.demo_mode {
+        return Ok(Some(updated_node_state));
+    }
+    let Some(_target) = state::active_ip_care_target(&state.active_node_id, &node.id).await else {
+        return Ok(Some(updated_node_state));
+    };
+    *state.latest_ip_care.write().await = Some(updated_node_state.clone());
+    let _ = app.emit("cockpit://ip-care-updated", Some(&updated_node_state));
+
+    let has_critical = report.google_radar.status == "cn_locked" || report.dnsbl_listed > 0;
+    let should_notify = if is_auto {
+        !report.drift_alerts.is_empty()
+    } else {
+        !report.drift_alerts.is_empty() || has_critical
+    };
+    if should_notify {
+        let body = if !report.drift_alerts.is_empty() {
+            format!("{}：{}", node.name, report.drift_alerts.join("；"))
+        } else if report.google_radar.status == "cn_locked" {
+            format!("{} 检测到 Google 送中 (CN)，请及时处置", node.name)
+        } else {
+            format!("{} 命中 {} 项 DNSBL 黑名单", node.name, report.dnsbl_listed)
+        };
+        let _ = app
+            .notification()
+            .builder()
+            .title("Clearpath IP 养护预警")
+            .body(body)
+            .show();
+    }
+
+    Ok(Some(updated_node_state))
+}
+
+pub fn spawn_auto_ip_care_if_needed(
+    app: AppHandle,
+    state: Arc<CockpitState>,
+    node_id: Option<String>,
+    delay_secs: u64,
+) {
+    tauri::async_runtime::spawn(async move {
+        if delay_secs > 0 {
+            tokio::time::sleep(Duration::from_secs(delay_secs)).await;
+        }
+        let _ = run_ip_care_once(&app, &state, node_id, true).await;
+    });
+}
+
+fn ip_care_due(state: Option<&IpCareNodeState>, now: i64) -> bool {
+    state.and_then(|s| s.latest.as_ref()).is_none_or(|r| {
+        now.saturating_sub(r.checked_at_ms) >= IP_CARE_DAILY_INTERVAL_MS
+    })
+}
+
 pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
     // 1. Dedicated sub-second async inbox watcher (zero blocking I/O, <1s handoff capture even when collapsed)
     let inbox_app = app_handle.clone();
@@ -533,6 +693,33 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
     // 3b. Run kernel compliance audit automatically once per unrecorded node and persist its timestamp
     spawn_auto_audit_if_needed(app_handle.clone(), Arc::clone(&state), None, 3);
 
+    // 3c. Silent daily IP care patrol (checks every 60 minutes whether active node is due >= 24h)
+    let care_app = app_handle.clone();
+    let care_state = Arc::clone(&state);
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(6)).await;
+        loop {
+            let (enabled, demo, active_id) = {
+                let cfg = care_state.settings.read().await;
+                let id = care_state.active_node_id.read().await.clone();
+                (cfg.ip_care_daily_check, cfg.demo_mode, id)
+            };
+            if enabled && !demo {
+                if let Some(id) = active_id {
+                    let due = {
+                        let store = care_state.ip_care_store.read().await;
+                        let now_ms = Utc::now().timestamp_millis();
+                        ip_care_due(store.get(&id), now_ms)
+                    };
+                    if due {
+                        let _ = run_ip_care_once(&care_app, &care_state, Some(id), true).await;
+                    }
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(3600)).await;
+        }
+    });
+
     tauri::async_runtime::spawn(async move {
         poll_once(&app_handle, &state, false, true).await;
         loop {
@@ -552,4 +739,24 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
             poll_once(&app_handle, &state, true, false).await;
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn daily_patrol_does_not_repeat_failed_first_check() {
+        let checked = IpCareNodeState {
+            latest: Some(crate::models::IpCareReport {
+                checked_at_ms: 1000,
+                error: Some("DNS unavailable".into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert!(ip_care_due(None, 1000));
+        assert!(!ip_care_due(Some(&checked), 6000));
+        assert!(ip_care_due(Some(&checked), 1000 + IP_CARE_DAILY_INTERVAL_MS));
+    }
 }

@@ -109,7 +109,7 @@ export const NetworkTab: React.FC<NetworkTabProps> = React.memo(({
 
   const exitIpv4 = leakResult?.exitIpv4 ?? snapshot?.localShield.exitIpv4;
   const ipv6Leak = leakResult?.ipv6Leak ?? snapshot?.localShield.ipv6Leak ?? false;
-  const matchesVps = leakResult?.matchesVpsIp ?? snapshot?.localShield.matchesVpsIp;
+  const matchesVps = exitIpv4 ? exitIpv4 === node.host : undefined;
 
   return (
     <div className="space-y-4">

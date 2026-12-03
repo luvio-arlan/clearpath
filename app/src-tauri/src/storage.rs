@@ -1,7 +1,9 @@
 use crate::models::{
-    AppSettings, AuditReport, CarrierSample, HandoffPayload, HistoryBucket, NodeConfig, NodeSecrets,
+    AppSettings, AuditReport, CarrierSample, HandoffPayload, HistoryBucket, IpCareNodeState,
+    IpIntelKeys, IpIntelKeysPatch, IpIntelKeysStatus, NodeConfig, NodeSecrets,
 };
 use crate::validate;
+use crate::validate::IntelProvider;
 use chrono::Utc;
 use serde::de::DeserializeOwned;
 use std::collections::{HashMap, VecDeque};
@@ -14,10 +16,12 @@ use uuid::Uuid;
 // NOTE: Do NOT use macOS Keychain (`keyring`) for ad-hoc / unsigned desktop builds.
 // Ad-hoc binaries cannot reliably persist "Always Allow" ACLs in macOS Keychain,
 // causing repeated password prompts on every poll tick. Keep secrets in an in-memory
-// cache backed by a 0600 local file (`~/.config/native-isp-vps/secrets.json`).
+// cache backed by a 0600 local file (`~/.config/clearpath/secrets.json`).
 static SECRETS_CACHE: OnceLock<Mutex<HashMap<String, NodeSecrets>>> = OnceLock::new();
 /// Serializes secrets writers (clone + persist) without blocking `load_secrets` readers on fsync.
 static SECRETS_WRITE_LOCK: Mutex<()> = Mutex::new(());
+static INTEL_KEYS_CACHE: OnceLock<Mutex<IpIntelKeys>> = OnceLock::new();
+static INTEL_KEYS_WRITE_LOCK: Mutex<()> = Mutex::new(());
 /// Held across `nodes.json` load -> modify -> save so concurrent imports never lose an update.
 static NODES_LOCK: Mutex<()> = Mutex::new(());
 /// One writer at a time per target file (temp names are unique as well).
@@ -44,12 +48,13 @@ fn corrupt_backup_path(path: &Path) -> PathBuf {
 /// an unparsable file is moved aside to `<name>.corrupt-<ts>.json` and reported as an error, so a
 /// read-modify-write never silently replaces user data with an empty collection.
 fn load_json_for_write<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, String> {
-    if !path.exists() {
-        return Ok(None);
-    }
     let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().to_string());
-    let raw = fs::read_to_string(path).map_err(|e| format!("读取 {name} 失败，已中止写入以免覆盖: {e}"))?;
-    match serde_json::from_str::<T>(&raw) {
+    let raw = match fs::read(path) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("读取 {name} 失败，已中止写入以免覆盖: {e}")),
+    };
+    match serde_json::from_slice::<T>(&raw) {
         Ok(value) => Ok(Some(value)),
         Err(parse_err) => {
             let backup = corrupt_backup_path(path);
@@ -57,14 +62,29 @@ fn load_json_for_write<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, St
                 .or_else(|_| fs::copy(path, &backup).map(|_| ()))
                 .map_err(|e| format!("{name} 已损坏且备份失败，已中止写入: {e}"))?;
             Err(format!(
-                "{name} 已损坏（{parse_err}），原文件已备份为 {}；本次未写入，请检查后重试",
+                "{name} 已损坏（第 {} 行，第 {} 列），原文件已备份为 {}；本次未写入，请检查后重试",
+                parse_err.line(), parse_err.column(),
                 backup.display()
             ))
         }
     }
 }
 
+const LEGACY_DATA_FILES: [(&str, bool); 6] = [
+    ("nodes.json", true),
+    ("settings.json", false),
+    ("secrets.json", true),
+    ("history.json", true),
+    ("carrier_history.json", true),
+    ("audit_reports.json", true),
+];
+
 pub fn config_dir() -> PathBuf {
+    let base = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
+    base.join(".config").join("clearpath")
+}
+
+pub fn legacy_config_dir() -> PathBuf {
     let base = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
     base.join(".config").join("native-isp-vps")
 }
@@ -73,8 +93,43 @@ pub fn inbox_dir() -> PathBuf {
     let base = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
     base.join(".local")
         .join("share")
+        .join("clearpath")
+        .join("inbox")
+}
+
+pub fn legacy_inbox_dir() -> PathBuf {
+    let base = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
+    base.join(".local")
+        .join("share")
         .join("native-isp-vps")
         .join("inbox")
+}
+
+fn migrate_legacy_dir_inner(legacy: &Path, target: &Path) -> Result<(), String> {
+    let marker = target.join(".legacy-migrated");
+    if marker.try_exists().map_err(|e| format!("检查迁移记录失败: {e}"))?
+        || !legacy.try_exists().map_err(|e| format!("读取旧配置目录失败: {e}"))? {
+        return Ok(());
+    }
+    for (name, restricted) in LEGACY_DATA_FILES {
+        let src = legacy.join(name);
+        let dst = target.join(name);
+        match fs::symlink_metadata(&dst) {
+            Ok(meta) if meta.is_file() => continue,
+            Ok(_) => return Err(format!("迁移 {name} 失败：目标不是普通文件")),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(e) => return Err(format!("检查 {name} 失败: {e}")),
+        }
+        match fs::symlink_metadata(&src) {
+            Ok(meta) if meta.is_file() => (),
+            Ok(_) => return Err(format!("迁移 {name} 失败：来源不是普通文件")),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(format!("迁移 {name} 失败: {e}")),
+        }
+        let bytes = fs::read(src).map_err(|e| format!("迁移 {name} 失败: {e}"))?;
+        write_atomic_file(&dst, &bytes, restricted)?;
+    }
+    write_atomic_file(&marker, b"", true)
 }
 
 fn nodes_file() -> PathBuf {
@@ -99,6 +154,31 @@ fn carrier_history_file() -> PathBuf {
 
 fn audit_reports_file() -> PathBuf {
     config_dir().join("audit_reports.json")
+}
+
+fn ip_care_history_file() -> PathBuf {
+    config_dir().join("ip_care_history.json")
+}
+
+fn intel_keys_file() -> PathBuf {
+    config_dir().join("intel_keys.json")
+}
+
+pub fn load_ip_care_store() -> HashMap<String, IpCareNodeState> {
+    let path = ip_care_history_file();
+    if !path.exists() {
+        return HashMap::new();
+    }
+    match fs::read_to_string(&path) {
+        Ok(raw) => serde_json::from_str(&raw).unwrap_or_default(),
+        Err(_) => HashMap::new(),
+    }
+}
+
+pub fn save_ip_care_store(map: &HashMap<String, IpCareNodeState>) -> Result<(), String> {
+    ensure_dirs()?;
+    let json = serde_json::to_string_pretty(map).map_err(|e| e.to_string())?;
+    write_atomic_file(&ip_care_history_file(), json.as_bytes(), true)
 }
 
 pub fn load_audit_reports() -> HashMap<String, AuditReport> {
@@ -159,6 +239,16 @@ pub fn ensure_dirs() -> Result<(), String> {
     crate::platform::fs_sec::ensure_dir_restricted(&inbox_dir())
 }
 
+pub fn initialize() -> Result<(), String> {
+    ensure_dirs()?;
+    migrate_legacy_dir_inner(&legacy_config_dir(), &config_dir())?;
+    let secrets = load_json_for_write(&secrets_file())?.unwrap_or_default();
+    let keys = load_json_for_write(&intel_keys_file())?.unwrap_or_default();
+    *lock_ignoring_poison(secrets_cache()) = secrets;
+    *lock_ignoring_poison(intel_keys_cache()) = keys;
+    Ok(())
+}
+
 pub fn load_nodes() -> Vec<NodeConfig> {
     let path = nodes_file();
     if !path.exists() {
@@ -208,50 +298,26 @@ pub fn save_settings(settings: &AppSettings) -> Result<(), String> {
     write_atomic_file(&settings_file(), json.as_bytes(), false)
 }
 
-fn load_secrets_map_from_disk() -> HashMap<String, NodeSecrets> {
-    let path = secrets_file();
-    if !path.exists() {
-        return HashMap::new();
-    }
-    match fs::read_to_string(&path) {
-        Ok(raw) => serde_json::from_str(&raw).unwrap_or_default(),
-        Err(_) => HashMap::new(),
-    }
-}
-
-fn write_secrets_map_to_disk(map: &HashMap<String, NodeSecrets>) -> Result<(), String> {
-    ensure_dirs()?;
-    let json = serde_json::to_string_pretty(map).map_err(|e| e.to_string())?;
-    write_atomic_file(&secrets_file(), json.as_bytes(), true)
-}
-
 fn secrets_cache() -> &'static Mutex<HashMap<String, NodeSecrets>> {
-    SECRETS_CACHE.get_or_init(|| Mutex::new(load_secrets_map_from_disk()))
+    SECRETS_CACHE.get_or_init(Mutex::default)
 }
 
-/// Applies `mutate` to the cache and persists a clone outside the cache lock (readers on the
-/// poll path never wait for fsync). Refuses to write over a corrupt `secrets.json`.
+/// Caller holds the writer lock; readers see a snapshot only after its atomic rename succeeds.
+fn persist_cached<T: serde::Serialize>(path: &Path, cache: &Mutex<T>, snapshot: T) -> Result<(), String> {
+    let json = serde_json::to_vec_pretty(&snapshot).map_err(|e| e.to_string())?;
+    write_atomic_file(path, &json, true)?;
+    *lock_ignoring_poison(cache) = snapshot;
+    Ok(())
+}
+
 fn update_secrets(mutate: impl FnOnce(&mut HashMap<String, NodeSecrets>) -> bool) -> Result<(), String> {
     let _writer = lock_ignoring_poison(&SECRETS_WRITE_LOCK);
-    load_json_for_write::<HashMap<String, NodeSecrets>>(&secrets_file())?;
-    let snapshot = {
-        let mut cache = lock_ignoring_poison(secrets_cache());
-        if !mutate(&mut cache) {
-            return Ok(());
-        }
-        cache.clone()
-    };
-    write_secrets_map_to_disk(&snapshot)
-}
-
-pub fn save_secrets(node_id: &str, secrets: &NodeSecrets) -> Result<(), String> {
-    if secrets.api_token.is_none() && secrets.panel_password.is_none() {
-        return Ok(());
+    let path = secrets_file();
+    let mut snapshot = load_json_for_write(&path)?.unwrap_or_default();
+    if mutate(&mut snapshot) {
+        persist_cached(&path, secrets_cache(), snapshot)?;
     }
-    update_secrets(|cache| {
-        cache.insert(node_id.to_string(), secrets.clone());
-        true
-    })
+    Ok(())
 }
 
 pub fn load_secrets(node_id: &str) -> NodeSecrets {
@@ -261,8 +327,49 @@ pub fn load_secrets(node_id: &str) -> NodeSecrets {
         .unwrap_or_default()
 }
 
-pub fn delete_secrets(node_id: &str) {
-    let _ = update_secrets(|cache| cache.remove(node_id).is_some());
+fn intel_keys_cache() -> &'static Mutex<IpIntelKeys> {
+    INTEL_KEYS_CACHE.get_or_init(Mutex::default)
+}
+
+fn intel_keys_status(keys: &IpIntelKeys) -> IpIntelKeysStatus {
+    IpIntelKeysStatus {
+        abuseipdb_configured: keys
+            .abuseipdb_key
+            .as_deref()
+            .and_then(|s| validate::intel_key(s, IntelProvider::AbuseIpDb).ok().flatten()).is_some(),
+        ipqs_configured: keys
+            .ipqs_key
+            .as_deref()
+            .and_then(|s| validate::intel_key(s, IntelProvider::Ipqs).ok().flatten()).is_some(),
+    }
+}
+
+fn apply_key_patch(slot: &mut Option<String>, incoming: Option<String>, provider: IntelProvider) -> Result<(), String> {
+    if let Some(raw) = incoming {
+        *slot = validate::intel_key(&raw, provider)?.map(str::to_owned);
+    }
+    Ok(())
+}
+
+pub fn load_intel_keys() -> IpIntelKeys {
+    lock_ignoring_poison(intel_keys_cache()).clone()
+}
+
+pub fn get_intel_keys_status() -> IpIntelKeysStatus {
+    let keys = lock_ignoring_poison(intel_keys_cache());
+    intel_keys_status(&keys)
+}
+
+pub fn update_intel_keys(patch: IpIntelKeysPatch) -> Result<IpIntelKeysStatus, String> {
+    let _writer = lock_ignoring_poison(&INTEL_KEYS_WRITE_LOCK);
+    ensure_dirs()?;
+    let path = intel_keys_file();
+    let mut snapshot = load_json_for_write::<IpIntelKeys>(&path)?.unwrap_or_default();
+    apply_key_patch(&mut snapshot.abuseipdb_key, patch.abuseipdb_key, IntelProvider::AbuseIpDb)?;
+    apply_key_patch(&mut snapshot.ipqs_key, patch.ipqs_key, IntelProvider::Ipqs)?;
+    let status = intel_keys_status(&snapshot);
+    persist_cached(&path, intel_keys_cache(), snapshot)?;
+    Ok(status)
 }
 
 /// Non-empty, trimmed optional string.
@@ -352,18 +459,20 @@ pub fn upsert_from_handoff(payload: HandoffPayload) -> Result<(NodeConfig, Vec<N
     let node = merge_handoff(&payload, existing)?;
     let id = node.id.clone();
 
-    let mut secrets = load_secrets(&id);
-    if payload.api_token.as_ref().is_some_and(|s| !s.trim().is_empty()) {
-        secrets.api_token = payload.api_token;
+    let token = payload.api_token.filter(|s| !s.trim().is_empty());
+    let password = payload.panel_password.filter(|s| !s.trim().is_empty());
+    if token.is_some() || password.is_some() {
+        update_secrets(|map| {
+            let secrets = map.entry(id.clone()).or_default();
+            if token.is_some() {
+                secrets.api_token = token;
+            }
+            if password.is_some() {
+                secrets.panel_password = password;
+            }
+            true
+        })?;
     }
-    if payload
-        .panel_password
-        .as_ref()
-        .is_some_and(|s| !s.trim().is_empty())
-    {
-        secrets.panel_password = payload.panel_password;
-    }
-    save_secrets(&id, &secrets)?;
 
     if let Some(pos) = nodes.iter().position(|n| n.id == id) {
         nodes[pos] = node.clone();
@@ -379,7 +488,7 @@ pub fn remove_node(node_id: &str) -> Result<Vec<NodeConfig>, String> {
     let mut nodes: Vec<NodeConfig> = load_json_for_write(&nodes_file())?.unwrap_or_default();
     nodes.retain(|n| n.id != node_id);
     save_nodes(&nodes)?;
-    delete_secrets(node_id);
+    update_secrets(|map| map.remove(node_id).is_some())?;
     Ok(nodes)
 }
 
@@ -443,6 +552,35 @@ mod tests {
         assert!(load_json_for_write::<Vec<NodeConfig>>(&path).unwrap().is_none());
         write_atomic_file(&path, b"[]", true).unwrap();
         assert_eq!(fs::read_to_string(&backups[0]).unwrap(), garbage);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn failed_persist_does_not_update_cache() {
+        let cache = Mutex::new(HashMap::<String, NodeSecrets>::new());
+        let mut snapshot = HashMap::new();
+        snapshot.insert(
+            "node".to_string(),
+            NodeSecrets {
+                api_token: Some("must-not-be-cached".to_string()),
+                panel_password: None,
+            },
+        );
+        let dir = scratch_dir("persist-failure");
+        let path = dir.join("missing-parent").join("secrets.json");
+        assert!(persist_cached(&path, &cache, snapshot).is_err());
+        assert!(lock_ignoring_poison(&cache).is_empty());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn corrupt_error_does_not_echo_file_contents() {
+        let dir = scratch_dir("redacted-error");
+        let path = dir.join("secrets.json");
+        let secret = "super-secret-token";
+        fs::write(&path, format!(r#"{{"token":"{secret}"}}"#)).unwrap();
+        let err = load_json_for_write::<HashMap<String, NodeSecrets>>(&path).unwrap_err();
+        assert!(!err.contains(secret));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -524,5 +662,90 @@ mod tests {
             None
         )
         .is_err());
+    }
+
+    #[test]
+    fn migrate_legacy_dir_copies_missing_without_overwriting_or_deleting_source() {
+        let legacy = scratch_dir("migrate-legacy");
+        let target = scratch_dir("migrate-target");
+
+        fs::write(legacy.join("nodes.json"), r#"[{"id":"n1","host":"1.2.3.4"}]"#).unwrap();
+        fs::write(legacy.join("secrets.json"), r#"{"n1":{"apiToken":"tok"}}"#).unwrap();
+        fs::write(legacy.join("settings.json"), r#"{"theme":"obsidian"}"#).unwrap();
+        fs::write(target.join("settings.json"), r#"{"theme":"titanium"}"#).unwrap();
+
+        migrate_legacy_dir_inner(&legacy, &target).unwrap();
+
+        assert_eq!(
+            fs::read_to_string(target.join("nodes.json")).unwrap(),
+            r#"[{"id":"n1","host":"1.2.3.4"}]"#
+        );
+        assert_eq!(
+            fs::read_to_string(target.join("secrets.json")).unwrap(),
+            r#"{"n1":{"apiToken":"tok"}}"#
+        );
+        // Existing files in target are never overwritten.
+        assert_eq!(
+            fs::read_to_string(target.join("settings.json")).unwrap(),
+            r#"{"theme":"titanium"}"#
+        );
+        // Legacy source files remain intact for rollback safety.
+        assert!(legacy.join("nodes.json").is_file());
+        assert!(legacy.join("secrets.json").is_file());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                fs::metadata(target.join("secrets.json"))
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o600
+            );
+        }
+
+        let _ = fs::remove_dir_all(&legacy);
+        let _ = fs::remove_dir_all(&target);
+    }
+
+    #[test]
+    fn migration_failure_can_be_retried_and_completed_migration_never_replays() {
+        let legacy = scratch_dir("retry-legacy");
+        let target = scratch_dir("retry-target");
+        fs::create_dir(legacy.join("secrets.json")).unwrap();
+        assert!(migrate_legacy_dir_inner(&legacy, &target).unwrap_err().contains("secrets.json"));
+        fs::remove_dir(legacy.join("secrets.json")).unwrap();
+        fs::write(legacy.join("secrets.json"), "{}").unwrap();
+        migrate_legacy_dir_inner(&legacy, &target).unwrap();
+        fs::remove_file(target.join("secrets.json")).unwrap();
+        migrate_legacy_dir_inner(&legacy, &target).unwrap();
+        assert!(!target.join("secrets.json").exists());
+        fs::remove_dir_all(legacy).unwrap();
+        fs::remove_dir_all(target).unwrap();
+    }
+
+    #[test]
+    fn intel_key_patch_sets_keeps_and_clears() {
+        let mut keys = IpIntelKeys::default();
+        apply_key_patch(&mut keys.abuseipdb_key, Some("  abc123  ".into()), IntelProvider::AbuseIpDb).unwrap();
+        apply_key_patch(&mut keys.ipqs_key, None, IntelProvider::Ipqs).unwrap();
+        assert_eq!(keys.abuseipdb_key.as_deref(), Some("abc123"));
+        assert!(keys.ipqs_key.is_none());
+        assert_eq!(
+            intel_keys_status(&keys),
+            IpIntelKeysStatus {
+                abuseipdb_configured: true,
+                ipqs_configured: false,
+            }
+        );
+
+        assert!(apply_key_patch(&mut keys.abuseipdb_key, Some("bad\nkey".into()), IntelProvider::AbuseIpDb).is_err());
+        apply_key_patch(&mut keys.abuseipdb_key, None, IntelProvider::AbuseIpDb).unwrap();
+        assert_eq!(keys.abuseipdb_key.as_deref(), Some("abc123"));
+
+        apply_key_patch(&mut keys.abuseipdb_key, Some("   ".into()), IntelProvider::AbuseIpDb).unwrap();
+        assert!(keys.abuseipdb_key.is_none());
+        assert!(!intel_keys_status(&keys).abuseipdb_configured);
     }
 }

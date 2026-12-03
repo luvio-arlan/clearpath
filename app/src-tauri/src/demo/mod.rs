@@ -1,7 +1,8 @@
 use crate::metrics::MAX_FINE_HISTORY;
 use crate::models::{
-    AuditItem, AuditReport, ClientQuota, HistoryBucket, LocalShieldStatus, TelemetryPoint,
-    TelemetrySnapshot, XuiStatus,
+    AuditItem, AuditReport, ClientQuota, HistoryBucket, IpCareAiRiskItem, IpCareDnsblItem,
+    IpCareFinding, IpCareGeoCrossCheck, IpCareGoogleRadar, IpCareHistoryPoint, IpCareNodeState,
+    IpCareReport, LocalShieldStatus, TelemetryPoint, TelemetrySnapshot, XuiStatus,
 };
 use crate::state::CockpitState;
 use chrono::Utc;
@@ -180,7 +181,7 @@ pub fn build_demo_audit_report() -> AuditReport {
             AuditItem {
                 key: "qdisc".into(),
                 label: "网卡队列 FQ (Fair Queue)".into(),
-                passed: true,
+                passed: Some(true),
                 actual: "fq (已持久化)".into(),
                 expected: "fq".into(),
                 severity: "critical".into(),
@@ -188,7 +189,7 @@ pub fn build_demo_audit_report() -> AuditReport {
             AuditItem {
                 key: "bbr".into(),
                 label: "TCP 拥塞控制算法".into(),
-                passed: true,
+                passed: Some(true),
                 actual: "bbr".into(),
                 expected: "bbr".into(),
                 severity: "critical".into(),
@@ -196,7 +197,7 @@ pub fn build_demo_audit_report() -> AuditReport {
             AuditItem {
                 key: "tfo".into(),
                 label: "TCP Fast Open (防 SYN 黑洞)".into(),
-                passed: true,
+                passed: Some(true),
                 actual: "0".into(),
                 expected: "0 (禁用)".into(),
                 severity: "warn".into(),
@@ -204,7 +205,7 @@ pub fn build_demo_audit_report() -> AuditReport {
             AuditItem {
                 key: "ecn".into(),
                 label: "TCP ECN (防运营商丢包)".into(),
-                passed: true,
+                passed: Some(true),
                 actual: "0".into(),
                 expected: "0 (禁用)".into(),
                 severity: "warn".into(),
@@ -212,7 +213,7 @@ pub fn build_demo_audit_report() -> AuditReport {
             AuditItem {
                 key: "keepalive".into(),
                 label: "TCP Keepalive 保活周期".into(),
-                passed: true,
+                passed: Some(true),
                 actual: "120s".into(),
                 expected: "120s".into(),
                 severity: "warn".into(),
@@ -220,7 +221,7 @@ pub fn build_demo_audit_report() -> AuditReport {
             AuditItem {
                 key: "xui".into(),
                 label: "3x-ui / Xray 守护进程".into(),
-                passed: true,
+                passed: Some(true),
                 actual: "active".into(),
                 expected: "active".into(),
                 severity: "critical".into(),
@@ -228,7 +229,7 @@ pub fn build_demo_audit_report() -> AuditReport {
             AuditItem {
                 key: "ufw".into(),
                 label: "UFW 最小暴露防火墙".into(),
-                passed: true,
+                passed: Some(true),
                 actual: "Status: active".into(),
                 expected: "Status: active".into(),
                 severity: "critical".into(),
@@ -236,7 +237,7 @@ pub fn build_demo_audit_report() -> AuditReport {
             AuditItem {
                 key: "dns".into(),
                 label: "DNS 上游可达性 (防握手 2s 卡顿)".into(),
-                passed: true,
+                passed: Some(true),
                 actual: "2 个上游均可达".into(),
                 expected: "仅保留可达上游 · timeout:1".into(),
                 severity: "critical".into(),
@@ -244,7 +245,7 @@ pub fn build_demo_audit_report() -> AuditReport {
             AuditItem {
                 key: "swap".into(),
                 label: "小内存 Swap 防 OOM 保护".into(),
-                passed: true,
+                passed: Some(true),
                 actual: "已启用 (1GB)".into(),
                 expected: ">= 1GB Swap".into(),
                 severity: "info".into(),
@@ -252,12 +253,193 @@ pub fn build_demo_audit_report() -> AuditReport {
             AuditItem {
                 key: "fail2ban".into(),
                 label: "Fail2ban SSH 防爆破".into(),
-                passed: true,
+                passed: Some(true),
                 actual: "运行中（当前封禁 2 / 累计 148）".into(),
                 expected: "sshd jail active".into(),
                 severity: "warn".into(),
             },
+            AuditItem {
+                key: "bt_block".into(),
+                label: "Xray 路由防 BT 污染".into(),
+                passed: Some(true),
+                actual: "已拦截".into(),
+                expected: "bittorrent -> blocked".into(),
+                severity: "warn".into(),
+            },
         ],
         error: None,
+    }
+}
+
+pub fn build_demo_ip_care_state() -> IpCareNodeState {
+    let now = Utc::now();
+    let now_ms = now.timestamp_millis();
+    let checked_at = now.to_rfc3339();
+    let report = IpCareReport {
+        node_id: DEMO_NODE_ID.into(),
+        ip: "38.55.142.88".into(),
+        checked_at: checked_at.clone(),
+        checked_at_ms: now_ms,
+        score: 96,
+        risk_level: "clean".into(),
+        expected_country: Some("US".into()),
+        asn: Some("AS174".into()),
+        org: Some("Cogent Communications / Residential ISP".into()),
+        country_code: Some("US".into()),
+        city: Some("Los Angeles".into()),
+        asn_type: Some("isp".into()),
+        company_type: Some("isp".into()),
+        is_dual_isp: Some(true),
+        is_datacenter: Some(false),
+        is_proxy: Some(false),
+        is_vpn: Some(false),
+        is_tor: Some(false),
+        is_abuser: Some(false),
+        ipapi_abuser_score: Some(0.0002),
+        abuseipdb_score: Some(0),
+        abuseipdb_reports: Some(0),
+        ipqs_score: Some(4),
+        geo_consistent: true,
+        geo_checks: vec![
+            IpCareGeoCrossCheck {
+                provider: "ipapi.is".into(),
+                country_code: Some("US".into()),
+                city: Some("Los Angeles".into()),
+                asn: Some("AS174".into()),
+                org: Some("Cogent Communications".into()),
+                ok: true,
+            },
+            IpCareGeoCrossCheck {
+                provider: "ipwho.is".into(),
+                country_code: Some("US".into()),
+                city: Some("Los Angeles".into()),
+                asn: Some("AS174".into()),
+                org: Some("Cogent Communications".into()),
+                ok: true,
+            },
+            IpCareGeoCrossCheck {
+                provider: "ipinfo.io".into(),
+                country_code: Some("US".into()),
+                city: Some("Los Angeles".into()),
+                asn: Some("AS174".into()),
+                org: Some("Cogent Communications".into()),
+                ok: true,
+            },
+        ],
+        dnsbl_checked: 4,
+        dnsbl_listed: 0,
+        dnsbl_items: vec![
+            IpCareDnsblItem {
+                zone: "zen.spamhaus.org".into(),
+                label: "Spamhaus ZEN".into(),
+                listed: false,
+                return_code: None,
+                error: None,
+            },
+            IpCareDnsblItem {
+                zone: "b.barracudacentral.org".into(),
+                label: "Barracuda".into(),
+                listed: false,
+                return_code: None,
+                error: None,
+            },
+            IpCareDnsblItem {
+                zone: "bl.spamcop.net".into(),
+                label: "SpamCop".into(),
+                listed: false,
+                return_code: None,
+                error: None,
+            },
+            IpCareDnsblItem {
+                zone: "dnsbl.sorbs.net".into(),
+                label: "SORBS".into(),
+                listed: false,
+                return_code: None,
+                error: Some("SORBS 已停止服务".into()),
+            },
+            IpCareDnsblItem {
+                zone: "dnsbl-1.uceprotect.net".into(),
+                label: "UCEPROTECT L1".into(),
+                listed: false,
+                return_code: None,
+                error: None,
+            },
+        ],
+        google_radar: IpCareGoogleRadar {
+            source: "ssh".into(),
+            google_jump_gl: Some("US".into()),
+            youtube_premium_gl: Some("US".into()),
+            youtube_music_gl: Some("US".into()),
+            status: "ok".into(),
+            summary: "三核区域一致（US / US / US）".into(),
+        },
+        ai_risks: vec![
+            IpCareAiRiskItem {
+                key: "chatgpt".into(),
+                name: "ChatGPT".into(),
+                status: "clean".into(),
+                http_code: Some(200),
+                region: Some("US".into()),
+                detail: "HTTP 200 · trace=US · warp=off".into(),
+            },
+            IpCareAiRiskItem {
+                key: "claude".into(),
+                name: "Claude".into(),
+                status: "clean".into(),
+                http_code: Some(200),
+                region: None,
+                detail: "Web HTTP 200 · API HTTP 404".into(),
+            },
+            IpCareAiRiskItem {
+                key: "gemini".into(),
+                name: "Gemini".into(),
+                status: "clean".into(),
+                http_code: Some(200),
+                region: None,
+                detail: "HTTP 200 · 出口正常可访问".into(),
+            },
+        ],
+        port25_outbound: "blocked".into(),
+        findings: vec![IpCareFinding {
+            severity: "OK".into(),
+            code: "ip_clean".into(),
+            title: "IP 纯净度与风控状态良好".into(),
+            evidence: "双 ISP=Some(true) · DNSBL 零命中 · Google=ok".into(),
+            action: "继续保持独享、关闭定位与防 BT 规则的日常养护习惯".into(),
+        }],
+        drift_alerts: Vec::new(),
+        probe_mode: "ssh+local".into(),
+        error: None,
+    };
+
+    let day_ms: i64 = 86_400_000;
+    let history = [
+        (now_ms - 6 * day_ms, 95),
+        (now_ms - 5 * day_ms, 95),
+        (now_ms - 4 * day_ms, 96),
+        (now_ms - 3 * day_ms, 94),
+        (now_ms - 2 * day_ms, 96),
+        (now_ms - day_ms, 96),
+        (now_ms, 96),
+    ]
+    .into_iter()
+    .map(|(ts, score)| IpCareHistoryPoint {
+        checked_at_ms: ts,
+        checked_at: chrono::DateTime::from_timestamp_millis(ts)
+            .map_or_else(|| checked_at.clone(), |dt| dt.to_rfc3339()),
+        score,
+        risk_level: "clean".into(),
+        google_status: "ok".into(),
+        dnsbl_listed: 0,
+        abuseipdb_score: Some(0),
+        ipqs_score: Some(4),
+        ai_clean_count: 3,
+        ai_total_count: 3,
+    })
+    .collect();
+
+    IpCareNodeState {
+        latest: Some(report),
+        history,
     }
 }

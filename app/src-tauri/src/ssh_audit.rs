@@ -9,6 +9,8 @@ use std::time::Duration;
 /// with `rotate` stalls ~1/3 of lookups by the resolver timeout, and Xray REALITY resolves its
 /// camouflage target on every new connection, so that stall lands on proxied handshakes.
 const AUDIT_SCRIPT: &str = r#"
+export LC_ALL=C
+set -f
 echo "QDISC=$(tc qdisc show 2>/dev/null | head -n 4 | tr '\n' ';')"
 echo "QDISC_SVC=$(systemctl is-enabled vps-fq-qdisc.service 2>/dev/null)"
 echo "CC=$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null)"
@@ -25,7 +27,7 @@ DNS_BAD=""; DNS_TOTAL=0
 for ns in $(awk '/^nameserver/ {print $2}' /etc/resolv.conf 2>/dev/null); do
   DNS_TOTAL=$((DNS_TOTAL + 1))
   if command -v python3 >/dev/null 2>&1; then
-    python3 -c '
+    python3 -I -c '
 import socket, struct, sys
 ns = sys.argv[1]
 q = struct.pack(">HHHHHH", 0x4E49, 0x0100, 1, 0, 0, 0) + b"\x03www\x06google\x03com\x00" + struct.pack(">HH", 1, 1)
@@ -33,7 +35,9 @@ for _ in range(2):
     s = socket.socket(socket.AF_INET6 if ":" in ns else socket.AF_INET, socket.SOCK_DGRAM)
     s.settimeout(1)
     try:
-        s.sendto(q, (ns, 53)); s.recv(512); sys.exit(0)
+        s.connect((ns, 53)); s.send(q); reply = s.recv(512)
+        if len(reply) >= 12 and reply[:2] == q[:2] and reply[2] & 128 and not reply[3] & 15:
+            sys.exit(0)
     except OSError:
         pass
     finally:
@@ -41,7 +45,7 @@ for _ in range(2):
 sys.exit(1)
 ' "$ns" >/dev/null 2>&1 || DNS_BAD="$DNS_BAD $ns"
   elif command -v dig >/dev/null 2>&1; then
-    dig +time=1 +tries=2 @"$ns" www.google.com A >/dev/null 2>&1 || DNS_BAD="$DNS_BAD $ns"
+    dig +time=1 +tries=2 @"$ns" www.google.com A 2>/dev/null | grep -q 'status: NOERROR,' || DNS_BAD="$DNS_BAD $ns"
   else
     DNS_BAD="unknown"; break
   fi
@@ -49,6 +53,22 @@ done
 echo "DNS_TOTAL=$DNS_TOTAL"
 echo "DNS_BAD=$DNS_BAD"
 echo "DNS_ROTATE=$(grep -c '^options.*rotate' /etc/resolv.conf 2>/dev/null)"
+BT_BLOCK=unknown
+if command -v python3 >/dev/null 2>&1; then
+  BT_BLOCK=$(python3 -I -c '
+import json, sqlite3
+try:
+    with open("/usr/local/x-ui/bin/config.json") as f:
+        cfg = json.load(f)
+except FileNotFoundError:
+    with sqlite3.connect("file:/etc/x-ui/x-ui.db?mode=ro", uri=True) as con:
+        row = con.execute("SELECT value FROM settings WHERE key=? LIMIT 1", ("xrayTemplateConfig",)).fetchone()
+        cfg = json.loads(row[0])
+blocked = {o["tag"] for o in cfg.get("outbounds", []) if o.get("protocol") == "blackhole" and o.get("tag")}
+print(int(any(isinstance(r.get("protocol"), list) and "bittorrent" in r["protocol"] and r.get("outboundTag") in blocked for r in cfg.get("routing", {}).get("rules", []))))
+' 2>/dev/null)
+fi
+echo "BT_BLOCK=${BT_BLOCK:-unknown}"
 "#;
 
 fn failed_report(node: &NodeConfig, error: String) -> AuditReport {
@@ -63,11 +83,11 @@ fn failed_report(node: &NodeConfig, error: String) -> AuditReport {
     }
 }
 
-fn item(key: &str, label: &str, passed: bool, actual: String, expected: &str, severity: &str) -> AuditItem {
+fn item(key: &str, label: &str, passed: impl Into<Option<bool>>, actual: String, expected: &str, severity: &str) -> AuditItem {
     AuditItem {
         key: key.into(),
         label: label.into(),
-        passed,
+        passed: passed.into(),
         actual,
         expected: expected.into(),
         severity: severity.into(),
@@ -75,21 +95,21 @@ fn item(key: &str, label: &str, passed: bool, actual: String, expected: &str, se
 }
 
 /// DNS upstream health from the audit's `DNS_*` keys: `(passed, actual)`.
-fn dns_health(kv: &HashMap<String, String>) -> (bool, String) {
+fn dns_health(kv: &HashMap<String, String>) -> (Option<bool>, String) {
     let total: u32 = kv.get("DNS_TOTAL").and_then(|s| s.parse().ok()).unwrap_or(0);
     let bad = kv.get("DNS_BAD").map(|s| s.trim()).unwrap_or_default();
     let rotate = kv.get("DNS_ROTATE").is_some_and(|s| s.trim() != "0" && !s.trim().is_empty());
     if bad == "unknown" {
-        return (true, "未探测（VPS 缺少 python3 / dig）".into());
+        return (None, "未探测（VPS 缺少 python3 / dig）".into());
     }
     if total == 0 {
-        return (false, "resolv.conf 未配置 nameserver".into());
+        return (Some(false), "resolv.conf 未配置 nameserver".into());
     }
     if bad.is_empty() {
-        return (true, format!("{total} 个上游均可达"));
+        return (Some(true), format!("{total} 个上游均可达"));
     }
     let rotate_note = if rotate { " · rotate 放大为约 1/3 解析卡顿" } else { "" };
-    (false, format!("不可达：{bad}{rotate_note}"))
+    (Some(false), format!("不可达：{bad}{rotate_note}"))
 }
 
 fn build_items(kv: &HashMap<String, String>) -> Vec<AuditItem> {
@@ -101,6 +121,11 @@ fn build_items(kv: &HashMap<String, String>) -> Vec<AuditItem> {
     let swap_cnt: u32 = get("SWAP").parse().unwrap_or(0);
     let f2b_cur = get("F2B_CUR").parse::<u64>().ok();
     let f2b_tot = get("F2B_TOT").parse::<u64>().ok();
+    let (bt_block, bt_actual) = match get("BT_BLOCK").as_str() {
+        "1" => (Some(true), "已拦截"),
+        "0" => (Some(false), "未配置"),
+        _ => (None, "无法核验"),
+    };
     let (dns_ok, dns_actual) = dns_health(kv);
 
     vec![
@@ -163,14 +188,29 @@ fn build_items(kv: &HashMap<String, String>) -> Vec<AuditItem> {
             "sshd jail active",
             "warn",
         ),
+        item(
+            "bt_block",
+            "Xray 路由防 BT 污染",
+            bt_block,
+            bt_actual.into(),
+            "bittorrent -> blocked",
+            "warn",
+        ),
     ]
+}
+
+fn audit_score(items: &[AuditItem]) -> u32 {
+    let checked = items.iter().filter(|i| i.passed.is_some()).count();
+    let passed = items.iter().filter(|i| i.passed == Some(true)).count();
+    ((passed * 100 + checked / 2).checked_div(checked).unwrap_or(0)) as u32
 }
 
 pub async fn run_ssh_audit(node: &NodeConfig) -> AuditReport {
     let mut cmd = match ssh::command(node, SshMode::Multiplexed { persist_secs: 180 }, &[], AUDIT_SCRIPT) {
         Ok(cmd) => cmd,
-        Err(e) => return failed_report(node, e),
+        Err(_) => return failed_report(node, "SSH 主机或用户名无效".into()),
     };
+    cmd.kill_on_drop(true);
     let output = match tokio::time::timeout(Duration::from_secs(20), cmd.output()).await {
         Ok(Ok(out)) => out,
         Ok(Err(e)) => return failed_report(node, crate::ssh::spawn_error(e)),
@@ -183,26 +223,14 @@ pub async fn run_ssh_audit(node: &NodeConfig) -> AuditReport {
     };
 
     if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return failed_report(
-            node,
-            if stderr.is_empty() {
-                "SSH 免密认证未通过：可在节点设置中指定私钥路径，或让 AI 写入公钥".to_string()
-            } else {
-                stderr
-            },
-        );
+        return failed_report(node, "SSH 体检失败，请检查连接、主机指纹和免密认证".into());
     }
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let kv: HashMap<String, String> = stdout
-        .lines()
-        .filter_map(|line| line.split_once('='))
-        .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
-        .collect();
+    let Some(kv) = parse_probe_fields(&output.stdout, &["QDISC", "QDISC_SVC", "CC", "TFO", "ECN", "KEEPALIVE", "XUI", "UFW", "SWAP", "F2B_CUR", "F2B_TOT", "DNS_TOTAL", "DNS_BAD", "DNS_ROTATE", "BT_BLOCK"]) else {
+        return failed_report(node, "SSH 体检响应格式无效".into());
+    };
     let items = build_items(&kv);
-    let passed_cnt = items.iter().filter(|i| i.passed).count() as f64;
-    let score = ((passed_cnt / items.len() as f64) * 100.0).round() as u32;
+    let score = audit_score(&items);
 
     AuditReport {
         node_id: node.id.clone(),
@@ -213,6 +241,19 @@ pub async fn run_ssh_audit(node: &NodeConfig) -> AuditReport {
         items,
         error: None,
     }
+}
+
+pub(crate) fn parse_probe_fields(stdout: &[u8], required: &[&str]) -> Option<HashMap<String, String>> {
+    let mut fields = HashMap::new();
+    for (key, value) in std::str::from_utf8(stdout).ok()?.lines().filter_map(|line| line.split_once('=')) {
+        if !required.contains(&key) { continue; }
+        let value = value.trim_matches([' ', '\t']);
+        if value.len() > 8192 || value.chars().any(char::is_control) || fields.contains_key(key) {
+            return None;
+        }
+        fields.insert(key.to_string(), value.to_string());
+    }
+    (fields.len() == required.len()).then_some(fields)
 }
 
 #[cfg(test)]
@@ -226,15 +267,23 @@ mod tests {
     #[test]
     fn dns_health_flags_unreachable_upstream_and_rotate() {
         let (ok, actual) = dns_health(&kv(&[("DNS_TOTAL", "3"), ("DNS_BAD", " 1.0.0.1"), ("DNS_ROTATE", "1")]));
-        assert!(!ok);
+        assert_eq!(ok, Some(false));
         assert!(actual.contains("1.0.0.1") && actual.contains("rotate"));
 
         let (ok, actual) = dns_health(&kv(&[("DNS_TOTAL", "2"), ("DNS_BAD", ""), ("DNS_ROTATE", "0")]));
-        assert!(ok);
+        assert_eq!(ok, Some(true));
         assert!(actual.contains('2'));
 
-        assert!(dns_health(&kv(&[("DNS_TOTAL", "1"), ("DNS_BAD", "unknown")])).0);
-        assert!(!dns_health(&kv(&[("DNS_TOTAL", "0"), ("DNS_BAD", "")])).0);
+        assert_eq!(dns_health(&kv(&[("DNS_TOTAL", "1"), ("DNS_BAD", "unknown")])).0, None);
+        assert_eq!(dns_health(&kv(&[("DNS_TOTAL", "0"), ("DNS_BAD", "")])).0, Some(false));
+    }
+
+    #[test]
+    fn probe_records_require_unique_complete_fields_and_allow_banners() {
+        let required = &["CC", "ECN"];
+        assert!(parse_probe_fields(b"BANNER=x\nCC=bbr\nECN=", required).is_some());
+        assert!(parse_probe_fields(b"CC=bbr\nCC=other\nECN=1", required).is_none());
+        assert!(parse_probe_fields(b"CC=bbr", required).is_none());
     }
 
     #[test]
@@ -253,9 +302,24 @@ mod tests {
             ("F2B_TOT", "12"),
             ("DNS_TOTAL", "2"),
             ("DNS_BAD", ""),
+            ("BT_BLOCK", "1"),
         ]));
-        assert_eq!(items.len(), 10);
-        assert!(items.iter().all(|i| i.passed), "{items:?}");
+        assert_eq!(items.len(), 11);
+        assert!(items.iter().all(|i| i.passed == Some(true)), "{items:?}");
         assert_eq!(items[0].actual, "fq (已持久化)");
+        assert_eq!(items[10].key, "bt_block");
+        assert_eq!(items[10].actual, "已拦截");
+
+        let unblocked = build_items(&kv(&[("BT_BLOCK", "0")]));
+        let bt_item = unblocked.iter().find(|i| i.key == "bt_block").unwrap();
+        assert_eq!(bt_item.passed, Some(false));
+        assert_eq!(bt_item.actual, "未配置");
+    }
+
+    #[test]
+    fn unknown_dns_and_bt_are_excluded_from_the_score() {
+        let items = build_items(&kv(&[("DNS_BAD", "unknown"), ("BT_BLOCK", "unknown"), ("CC", "bbr")]));
+        assert_eq!(items.iter().filter(|i| i.passed.is_none()).map(|i| i.key.as_str()).collect::<Vec<_>>(), ["dns", "bt_block"]);
+        assert_eq!(audit_score(&items), 11); // One pass out of nine checked.
     }
 }

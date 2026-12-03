@@ -6,6 +6,7 @@ import {
   Minimize2,
   Moon,
   Plus,
+  Radar,
   Settings,
   ShieldCheck,
   Sun,
@@ -27,12 +28,14 @@ import { NetworkTab } from "./NetworkTab";
 import { UsersTab } from "./UsersTab";
 import { AuditTab } from "./AuditTab";
 import { ShieldTab } from "./ShieldTab";
+import { IpCareTab } from "./IpCareTab";
 import { WifiDoctorTab } from "./WifiDoctorTab";
 import { SettingsTab } from "./SettingsTab";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
+import { summarizeAudit } from "../lib/diagnostic";
 import pkg from "../../package.json";
 
-type NavKey = "overview" | "network" | "wifi" | "users" | "audit" | "shield" | "settings";
+type NavKey = "overview" | "network" | "wifi" | "users" | "audit" | "shield" | "ipcare" | "settings";
 
 interface NavItem {
   id: NavKey;
@@ -54,6 +57,7 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
     items: [
       { id: "wifi", label: "Wi-Fi 诊断", icon: Wifi },
       { id: "shield", label: "防泄露盾", icon: ShieldCheck },
+      { id: "ipcare", label: "IP 养护", icon: Radar },
       { id: "audit", label: "内核体检", icon: Terminal },
     ],
   },
@@ -109,10 +113,13 @@ export const CockpitApp: React.FC = () => {
     prevWifiReport,
     wifiProgress,
     lastWifiFix,
+    ipCareState,
+    intelKeysStatus,
     history24h,
     isProbing,
     isProbingCarriers,
     isAuditing,
+    isRunningIpCare,
     isRunningWifiDiag,
     isRunningWifiFix,
     toast,
@@ -124,10 +131,24 @@ export const CockpitApp: React.FC = () => {
     runFullProbe,
     runCarrierProbe,
     runAudit,
+    runIpCare,
+    saveIntelKeys,
     runWifiDiag,
     runWifiSafeFix,
     saveSettings,
   } = useTelemetry();
+  const auditSummary = summarizeAudit(auditReport);
+
+  const latestIpCare = ipCareState?.latest ?? null;
+  const ipCareAlertLevel: "high" | "watch" | null = latestIpCare
+    ? latestIpCare.riskLevel === "high" ||
+      latestIpCare.googleRadar.status === "cn_locked" ||
+      latestIpCare.dnsblListed > 0
+      ? "high"
+      : latestIpCare.riskLevel === "watch" || latestIpCare.googleRadar.status === "drifted"
+        ? "watch"
+        : null
+    : null;
 
   const updater = useUpdater(settings?.autoCheckUpdates ?? true);
   const toastPresence = useAnimatedPresence(Boolean(toast), 180);
@@ -169,11 +190,11 @@ export const CockpitApp: React.FC = () => {
             <div className="pointer-events-none flex min-w-0 items-center gap-2.5">
               <img
                 src="/brand-icon.png"
-                alt="Native ISP"
+                alt="Clearpath"
                 className="h-8 w-8 shrink-0 rounded-[9px] shadow-md"
               />
               <div className="truncate text-[14px] font-semibold tracking-tight text-zinc-100">
-                Native ISP
+                Clearpath
               </div>
             </div>
             <span className="pointer-events-none shrink-0 whitespace-nowrap rounded-md border border-white/8 bg-white/[0.04] px-2 py-0.5 font-mono-num text-[10px] tracking-wider text-zinc-400">
@@ -202,11 +223,11 @@ export const CockpitApp: React.FC = () => {
               <div className="pointer-events-none flex items-center gap-2.5">
                 <img
                   src="/brand-icon.png"
-                  alt="Native ISP"
+                  alt="Clearpath"
                   className="h-8 w-8 rounded-[9px] shadow-md"
                 />
                 <div className="text-[14px] font-semibold tracking-tight text-zinc-100">
-                  Native ISP
+                  Clearpath
                 </div>
               </div>
             </div>
@@ -300,11 +321,12 @@ export const CockpitApp: React.FC = () => {
                 const Icon = item.icon;
                 const active = nav === item.id;
                 const showAuditScore =
-                  item.id === "audit" && auditReport && auditReport.items.length > 0;
+                  item.id === "audit" && auditSummary.score !== null;
                 const auditAllPass =
-                  showAuditScore && auditReport.items.every((i) => i.passed);
+                  auditSummary.passed === auditSummary.checked;
                 const showUpdateDot =
                   item.id === "settings" && updater.stage === "available";
+                const showIpCareAlertDot = item.id === "ipcare" && ipCareAlertLevel !== null;
                 return (
                   <button
                     key={item.id}
@@ -329,8 +351,20 @@ export const CockpitApp: React.FC = () => {
                             : "bg-amber-500/15 text-amber-300"
                         }`}
                       >
-                        {auditReport.score}
+                        {auditSummary.score}
                       </span>
+                    )}
+                    {showIpCareAlertDot && (
+                      <span
+                        title={
+                          ipCareAlertLevel === "high"
+                            ? "检测到 IP 高危或送中警报"
+                            : "检测到 IP 纯净度或区域波动"
+                        }
+                        className={`h-2 w-2 shrink-0 rounded-full ${
+                          ipCareAlertLevel === "high" ? "bg-rose-400" : "bg-amber-400"
+                        }`}
+                      />
                     )}
                     {showUpdateDot && (
                       <span
@@ -432,8 +466,10 @@ export const CockpitApp: React.FC = () => {
               node={activeNode}
               snapshot={snapshot}
               carrierQuality={carrierQuality}
+              ipCareReport={latestIpCare}
               isProbingCarriers={isProbingCarriers}
               onProbeCarriers={runCarrierProbe}
+              onOpenIpCare={() => setNav("ipcare")}
               onShowQr={(title, url) => setQrState({ title, url })}
               onToast={showToast}
             />
@@ -483,17 +519,31 @@ export const CockpitApp: React.FC = () => {
               snapshot={snapshot}
               report={auditReport}
               wifiReport={wifiReport}
+              ipCareReport={latestIpCare}
               isAuditing={isAuditing}
               onRunAudit={runAudit}
               onToast={showToast}
             />
           )}
           {nav === "shield" && <ShieldTab shield={snapshot?.localShield ?? null} />}
+          {nav === "ipcare" && (
+            <IpCareTab
+              node={activeNode}
+              state={ipCareState}
+              intelKeysStatus={intelKeysStatus}
+              isRunning={isRunningIpCare}
+              onRunCheck={runIpCare}
+              onOpenSettings={() => setNav("settings")}
+              onToast={showToast}
+            />
+          )}
           {nav === "settings" && (
             <SettingsTab
               platformInfo={platformInfo}
               settings={settings}
+              intelKeysStatus={intelKeysStatus}
               onSaveSettings={saveSettings}
+              onSaveIntelKeys={saveIntelKeys}
               updateStage={updater.stage}
               releaseInfo={updater.releaseInfo}
               hasNativeUpdater={updater.hasNativeUpdater}
@@ -521,7 +571,7 @@ export const CockpitApp: React.FC = () => {
       {/* Modals */}
       <AddNodeModal
         open={addModalOpen}
-        inboxDir={settings?.inboxDir ?? "~/.local/share/native-isp-vps/inbox"}
+        inboxDir={settings?.inboxDir ?? "~/.local/share/clearpath/inbox"}
         platform={platformInfo.os}
         onClose={() => setAddModalOpen(false)}
         onSubmit={async (payload) => {

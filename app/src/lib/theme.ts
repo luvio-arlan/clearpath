@@ -6,7 +6,9 @@ export function normalizeTheme(value: string | null | undefined): ThemeId {
   return value === "obsidian" ? "obsidian" : "titanium";
 }
 
-export function readCachedTheme(): ThemeId {
+export function readCachedTheme(search = window.location.search): ThemeId {
+  const override = new URLSearchParams(search).get("theme");
+  if (override === "obsidian" || override === "titanium") return override;
   try {
     return normalizeTheme(window.localStorage.getItem(STORAGE_KEY));
   } catch {

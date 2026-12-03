@@ -5,6 +5,28 @@ const MAX_LABEL_CHARS: usize = 64;
 const MAX_URL_LEN: usize = 2048;
 const MAX_PATH_LEN: usize = 1024;
 
+#[derive(Clone, Copy)]
+pub enum IntelProvider { AbuseIpDb, Ipqs }
+
+pub fn intel_key(raw: &str, provider: IntelProvider) -> Result<Option<&str>, &'static str> {
+    let key = raw.trim_matches(' ');
+    if key.is_empty() {
+        return Ok(None);
+    }
+    if key.len() <= 512 && match provider {
+        IntelProvider::AbuseIpDb => key.bytes().all(|b| b.is_ascii_graphic()),
+        IntelProvider::Ipqs => !matches!(key, "." | "..") && key.bytes().all(|b|
+            b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~' | b'+' | b'=')),
+    } {
+        Ok(Some(key))
+    } else {
+        Err(match provider {
+            IntelProvider::AbuseIpDb => "AbuseIPDB Key 字符非法或过长",
+            IntelProvider::Ipqs => "IPQS Key 字符非法或过长",
+        })
+    }
+}
+
 /// Accepts an IPv4/IPv6 literal or an RFC 1123 hostname (never starting with `-`).
 pub fn host(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
@@ -88,6 +110,20 @@ pub fn label(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn intel_keys_respect_header_and_single_path_segment_boundaries() {
+        for provider in [IntelProvider::AbuseIpDb, IntelProvider::Ipqs] {
+            let max = "A".repeat(512);
+            assert_eq!(intel_key(&max, provider), Ok(Some(max.as_str())));
+            assert!(intel_key(&(max + "A"), provider).is_err());
+            assert!(intel_key("key\r\n", provider).is_err());
+            assert_eq!(intel_key(" a_b-9.X~+= ", provider), Ok(Some("a_b-9.X~+=")));
+        }
+        for bad in [".", "..", "secret/path", "secret\\path", "secret?x", "secret#x", "secret%2fpath"] {
+            assert_eq!(intel_key(bad, IntelProvider::Ipqs), Err("IPQS Key 字符非法或过长"));
+        }
+    }
 
     #[test]
     fn host_accepts_ip_and_hostname_rejects_option_injection() {

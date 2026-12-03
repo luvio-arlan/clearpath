@@ -2,7 +2,7 @@ use crate::carrier_probe::CarrierHistoryStore;
 use crate::metrics::HistoryStore;
 use crate::models::{
     AiProbeResult, AppSettings, AuditReport, CachedDiagnostics, CarrierQualitySnapshot,
-    LeakCheckResult, LocalWifiReport, NodeConfig, TelemetrySnapshot,
+    IpCareNodeState, LeakCheckResult, LocalWifiReport, NodeConfig, TelemetrySnapshot,
 };
 use crate::storage;
 use serde::Serialize;
@@ -13,31 +13,43 @@ use tokio::sync::{Mutex as AsyncMutex, Notify, RwLock};
 
 pub const WINDOW_LABELS: [&str; 2] = ["main", "popover"];
 
+/// Keep the selection pinned through both the cache write and event emission.
+pub async fn active_ip_care_target<'a>(
+    active: &'a RwLock<Option<String>>,
+    node_id: &str,
+) -> Option<tokio::sync::RwLockReadGuard<'a, Option<String>>> {
+    let guard = active.read().await;
+    (guard.as_deref() == Some(node_id)).then_some(guard)
+}
+
 pub struct CockpitState {
     pub nodes: RwLock<Vec<NodeConfig>>,
+    pub node_change_lock: AsyncMutex<()>,
     pub active_node_id: RwLock<Option<String>>,
     pub settings: RwLock<AppSettings>,
     pub history: RwLock<HistoryStore>,
     pub carrier_history: RwLock<CarrierHistoryStore>,
     pub audit_reports: RwLock<HashMap<String, AuditReport>>,
+    pub ip_care_store: RwLock<HashMap<String, IpCareNodeState>>,
     pub latest_snapshot: RwLock<Option<TelemetrySnapshot>>,
     pub latest_leak: RwLock<Option<LeakCheckResult>>,
     pub latest_ai_probes: RwLock<Vec<AiProbeResult>>,
     pub latest_audit: RwLock<Option<AuditReport>>,
     pub latest_carrier_quality: RwLock<Option<CarrierQualitySnapshot>>,
     pub latest_wifi_report: RwLock<Option<LocalWifiReport>>,
+    pub latest_ip_care: RwLock<Option<IpCareNodeState>>,
     pub demo_tick: RwLock<u64>,
     pub poll_lock: AsyncMutex<()>,
     pub carrier_lock: AsyncMutex<()>,
     pub audit_lock: AsyncMutex<()>,
     pub auto_audited_nodes: AsyncMutex<HashSet<String>>,
+    pub ip_care_lock: AsyncMutex<()>,
     pub wifi_diag_lock: AsyncMutex<()>,
     pub poll_wake: Arc<Notify>,
 }
 
 impl CockpitState {
     pub fn new() -> Self {
-        let _ = storage::ensure_dirs();
         let nodes = storage::load_nodes();
         let active = nodes.first().map(|n| &n.id).cloned();
         let mut settings = storage::load_settings();
@@ -54,43 +66,56 @@ impl CockpitState {
         } else {
             active.as_deref().and_then(|id| audit_reports.get(id).cloned())
         };
+        let ip_care_store = storage::load_ip_care_store();
+        let initial_ip_care = if settings.demo_mode {
+            None
+        } else {
+            active.as_deref().and_then(|id| ip_care_store.get(id).cloned())
+        };
         Self {
             nodes: RwLock::new(nodes),
+            node_change_lock: AsyncMutex::new(()),
             active_node_id: RwLock::new(active),
             settings: RwLock::new(settings),
             history: RwLock::new(HistoryStore::load()),
             carrier_history: RwLock::new(carrier_history),
             audit_reports: RwLock::new(audit_reports),
+            ip_care_store: RwLock::new(ip_care_store),
             latest_snapshot: RwLock::new(None),
             latest_leak: RwLock::new(None),
             latest_ai_probes: RwLock::new(Vec::new()),
             latest_audit: RwLock::new(initial_audit),
             latest_carrier_quality: RwLock::new(initial_carrier),
             latest_wifi_report: RwLock::new(None),
+            latest_ip_care: RwLock::new(initial_ip_care),
             demo_tick: RwLock::new(0),
             poll_lock: AsyncMutex::new(()),
             carrier_lock: AsyncMutex::new(()),
             audit_lock: AsyncMutex::new(()),
             auto_audited_nodes: AsyncMutex::new(HashSet::new()),
+            ip_care_lock: AsyncMutex::new(()),
             wifi_diag_lock: AsyncMutex::new(()),
             poll_wake: Arc::new(Notify::new()),
         }
     }
 
     pub async fn get_cached_diagnostics(&self) -> CachedDiagnostics {
-        let (ai_probes, leak_result, audit_report, carrier_quality, wifi_report) = tokio::join!(
-            self.latest_ai_probes.read(),
-            self.latest_leak.read(),
-            self.latest_audit.read(),
-            self.latest_carrier_quality.read(),
-            self.latest_wifi_report.read()
-        );
+        let (ai_probes, leak_result, audit_report, carrier_quality, wifi_report, ip_care_state) =
+            tokio::join!(
+                self.latest_ai_probes.read(),
+                self.latest_leak.read(),
+                self.latest_audit.read(),
+                self.latest_carrier_quality.read(),
+                self.latest_wifi_report.read(),
+                self.latest_ip_care.read()
+            );
         CachedDiagnostics {
             ai_probes: ai_probes.clone(),
             leak_result: leak_result.clone(),
             audit_report: audit_report.clone(),
             carrier_quality: carrier_quality.clone(),
             wifi_report: wifi_report.clone(),
+            ip_care_state: ip_care_state.clone(),
         }
     }
 
@@ -131,4 +156,21 @@ pub fn any_window_visible(app: &AppHandle) -> bool {
             .and_then(|w| w.is_visible().ok())
             .unwrap_or(false)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn late_care_result_cannot_publish_across_switch_or_deletion() {
+        let active = RwLock::new(Some("A".into()));
+        let publication = active_ip_care_target(&active, "A").await.unwrap();
+        assert!(active.try_write().is_err());
+        drop(publication);
+        *active.write().await = Some("B".into());
+        assert!(active_ip_care_target(&active, "A").await.is_none());
+        *active.write().await = None;
+        assert!(active_ip_care_target(&active, "A").await.is_none());
+    }
 }

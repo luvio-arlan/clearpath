@@ -2,9 +2,94 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   buildAiDeployPrompt,
+  buildAiRepairPrompt,
+  buildIpCareAppealSummary,
+  buildIpCarePrompt,
   buildWifiOptimizePrompt,
   describePanelTransport,
+  ipCareScore,
+  summarizeAudit,
 } from "./diagnostic.ts";
+import type { IpCareReport, NodeConfig } from "../types/telemetry";
+import { withNodeResult } from "./nodeResults.ts";
+
+const SAMPLE_NODE: NodeConfig = {
+  id: "node-us-la",
+  name: "🇺🇸 Los Angeles · Dual ISP",
+  flag: "🇺🇸",
+  city: "Los Angeles",
+  ispTag: "Dual ISP",
+  host: "38.55.142.88",
+  vlessPort: 443,
+  panelUrl: "http://38.55.142.88:2053/demo",
+  sshPort: 22,
+  sshUser: "root",
+  monthlyTotalGb: 2000,
+  resetDay: 25,
+  createdAt: "2026-01-01T00:00:00Z",
+  source: "manual",
+};
+
+const ANOMALY_IP_CARE: IpCareReport = {
+  nodeId: "node-us-la",
+  ip: "38.55.142.88",
+  checkedAt: "2026-12-03T10:00:00Z",
+  checkedAtMs: 1796292000000,
+  score: 52,
+  riskLevel: "high",
+  expectedCountry: "US",
+  asn: "AS174",
+  org: "Cogent Residential",
+  countryCode: "US",
+  city: "Los Angeles",
+  asnType: "isp",
+  companyType: "isp",
+  isDualIsp: true,
+  isDatacenter: false,
+  isProxy: false,
+  isVpn: false,
+  isTor: false,
+  isAbuser: false,
+  ipapiAbuserScore: 0.01,
+  abuseipdbScore: 12,
+  abuseipdbReports: 2,
+  ipqsScore: 48,
+  geoConsistent: true,
+  geoChecks: [
+    { provider: "ipapi.is", countryCode: "US", city: "Los Angeles", asn: "AS174", org: "Cogent", ok: true },
+    { provider: "ipinfo.io", countryCode: "US", city: "Los Angeles", asn: "AS174", org: "Cogent", ok: true },
+  ],
+  dnsblChecked: 5,
+  dnsblListed: 1,
+  dnsblItems: [
+    { zone: "zen.spamhaus.org", label: "Spamhaus ZEN", listed: true, returnCode: "127.0.0.4", error: null },
+  ],
+  googleRadar: {
+    source: "ssh",
+    googleJumpGl: "CN",
+    youtubePremiumGl: "CN",
+    youtubeMusicGl: "US",
+    status: "cn_locked",
+    summary: "Google 搜索与 YouTube Premium 识别为 CN（疑似送中）",
+  },
+  aiRisks: [
+    { key: "claude", name: "Claude", status: "challenge", httpCode: 403, region: "US", detail: "CF Challenge" },
+    { key: "chatgpt", name: "ChatGPT", status: "clean", httpCode: 200, region: "US", detail: "OK" },
+  ],
+  port25Outbound: "blocked",
+  findings: [
+    {
+      severity: "P0",
+      code: "google_cn_locked",
+      title: "Google 区域已送中",
+      evidence: "Jump=CN / YT Prem=CN",
+      action: "提交 Google 位置纠偏表单并排查客户端定位泄露",
+    },
+  ],
+  driftAlerts: ["Google 区域由 US 漂移至 CN"],
+  probeMode: "ssh+local",
+  error: null,
+};
 
 test("describePanelTransport distinguishes secure and plaintext modes", () => {
   assert.equal(describePanelTransport(""), null);
@@ -15,14 +100,17 @@ test("describePanelTransport distinguishes secure and plaintext modes", () => {
   assert.equal(describePanelTransport("plaintext")?.secure, false);
 });
 
-test("buildAiDeployPrompt adapts handoff script for Windows vs macOS", () => {
+test("buildAiDeployPrompt adapts handoff script and Clearpath inbox path for Windows vs macOS", () => {
   const macPrompt = buildAiDeployPrompt("macos");
+  assert.match(macPrompt, /clearpath/);
+  assert.match(macPrompt, /~\/\.local\/share\/clearpath\/inbox\//);
   assert.match(macPrompt, /cockpit-handoff\.sh/);
   assert.doesNotMatch(macPrompt, /cockpit-handoff\.ps1/);
 
   const winPrompt = buildAiDeployPrompt("windows");
+  assert.match(winPrompt, /clearpath/);
+  assert.match(winPrompt, /%USERPROFILE%\\\.local\\share\\clearpath\\inbox\\/);
   assert.match(winPrompt, /cockpit-handoff\.ps1/);
-  assert.match(winPrompt, /%USERPROFILE%/);
 });
 
 test("buildWifiOptimizePrompt adapts baseline guidance for Windows without report", () => {
@@ -32,4 +120,99 @@ test("buildWifiOptimizePrompt adapts baseline guidance for Windows without repor
   const winPrompt = buildWifiOptimizePrompt(null, null, "windows");
   assert.match(winPrompt, /netsh wlan show interfaces/);
   assert.doesNotMatch(winPrompt, /mac-wifi-diag\.sh/);
+});
+
+test("buildAiRepairPrompt appends sanitized IP care anomaly section when drifted or listed", () => {
+  const prompt = buildAiRepairPrompt(SAMPLE_NODE, null, null, null, ANOMALY_IP_CARE);
+  assert.match(prompt, /### IP 养护与防送中体检异常/);
+  assert.match(prompt, /cn_locked/);
+  assert.match(prompt, /Spamhaus ZEN/);
+  assert.match(prompt, /Stage 7/);
+
+  const cleanReport: IpCareReport = {
+    ...ANOMALY_IP_CARE,
+    score: 98,
+    riskLevel: "clean",
+    dnsblListed: 0,
+    dnsblItems: [],
+    googleRadar: {
+      source: "ssh",
+      googleJumpGl: "US",
+      youtubePremiumGl: "US",
+      youtubeMusicGl: "US",
+      status: "ok",
+      summary: "正常",
+    },
+    aiRisks: [{ key: "claude", name: "Claude", status: "clean", httpCode: 200, region: "US", detail: "OK" }],
+    findings: [{ severity: "OK", code: "ip_clean", title: "健康", evidence: "ok", action: "保持" }],
+    driftAlerts: [],
+  };
+  const cleanPrompt = buildAiRepairPrompt(SAMPLE_NODE, null, null, null, cleanReport);
+  assert.doesNotMatch(cleanPrompt, /### IP 养护与防送中体检异常/);
+});
+
+test("buildIpCareAppealSummary and buildIpCarePrompt format structured geolocation details", () => {
+  const appeal = buildIpCareAppealSummary(SAMPLE_NODE, ANOMALY_IP_CARE);
+  assert.match(appeal, /IP Address: 38\.55\.142\.88/);
+  assert.match(appeal, /AS174 \/ Cogent Residential/);
+  assert.match(appeal, /Expected Location: US \/ Los Angeles/);
+  assert.match(appeal, /Google Search\/Jump=CN/);
+  assert.match(appeal, /ipapi\.is: US, Los Angeles/);
+
+  const ipPrompt = buildIpCarePrompt(SAMPLE_NODE, ANOMALY_IP_CARE);
+  assert.match(ipPrompt, /Stage 7/);
+  assert.match(ipPrompt, /Spamhaus ZEN/);
+  assert.match(ipPrompt, /Claude=challenge/);
+});
+
+test("AI exports omit credentials in legacy errors, findings and raw SSH output", () => {
+  const secret = `password=PRIVATE_P Bearer PRIVATE_B {"apiKey":"PRIVATE K"} api_token='PRIVATE T'`;
+  const node = { ...SAMPLE_NODE, name: secret, host: "private.host.example" };
+  const report = { ...ANOMALY_IP_CARE, org: secret, error: `${node.host}: ${secret}`,
+    findings: [{ ...ANOMALY_IP_CARE.findings[0], evidence: secret, action: secret }] };
+  const audit = { nodeId: node.id, score: 0, checkedAt: "", error: secret, items: [
+    { key: "dns", label: "DNS", actual: secret, expected: secret, passed: false, severity: "critical" },
+  ] };
+  for (const prompt of [buildIpCarePrompt(node, report), buildAiRepairPrompt(node, null, audit, null, report),
+    buildAiRepairPrompt(node, null, { ...audit, items: [] })]) {
+    assert.doesNotMatch(prompt, /PRIVATE|private\.host|38\.55\.142\.88/);
+  }
+  for (const org of ['{"api_key": "PRIVATE KEY"}', "Authorization: Bearer PRIVATE", "Password=PRIVATE WORDS"]) {
+    assert.doesNotMatch(buildIpCarePrompt(node, { ...report, error: null, org }), /PRIVATE|WORDS/);
+  }
+  assert.doesNotMatch(buildAiRepairPrompt({ ...node, id: "other" }, null, audit, null, report), /cn_locked|未通过项/);
+});
+
+test("unavailable and legacy failed IP reports do not render a zero risk score", () => {
+  for (const riskLevel of ["unknown", "high"]) {
+    const failed = { ...ANOMALY_IP_CARE, riskLevel, error: "no intelligence", score: 0 };
+    assert.equal(ipCareScore(failed), null);
+    const prompt = buildIpCarePrompt(SAMPLE_NODE, failed);
+    assert.match(prompt, /评分：不可用/);
+    assert.doesNotMatch(prompt, /0\/100/);
+  }
+  assert.equal(ipCareScore({ ...ANOMALY_IP_CARE, riskLevel: "unknown" }), null);
+  assert.equal(ipCareScore({ ...ANOMALY_IP_CARE, score: 0 }), 0);
+});
+
+test("unknown audit checks are neutral for current and cached reports", () => {
+  const field = { key: "dns", label: "DNS", passed: true, severity: "critical", expected: "", actual: "未探测（VPS 缺少 python3 / dig）" };
+  const audit = { nodeId: SAMPLE_NODE.id, checkedAt: "", score: 25, items: [
+    field, { ...field, key: "bt_block", label: "BT", actual: "无法核验", passed: false },
+    { ...field, key: "other", passed: null },
+  ] };
+  assert.deepEqual(summarizeAudit(audit), { checked: 0, passed: 0, unknown: 3, score: null });
+  assert.doesNotMatch(buildAiRepairPrompt(SAMPLE_NODE, null, audit), /未通过/);
+  const mixed = { ...audit, items: [...audit.items, { ...field, actual: "可达" },
+    { ...field, key: "bt_block", label: "BT 阻断", actual: "未配置", passed: false }] };
+  assert.deepEqual(summarizeAudit(mixed), { checked: 2, passed: 1, unknown: 3, score: 50 });
+  assert.match(buildAiRepairPrompt(SAMPLE_NODE, null, mixed), /\[未通过\] BT 阻断/);
+});
+
+test("node reports survive pre-activation delivery, late replies and slower startup hydration", () => {
+  let results = withNodeResult(new Map<string, string>(), "new", "new report");
+  results = withNodeResult(results, "old", "late reply");
+  results = withNodeResult(results, "new", "old cache", true);
+  assert.equal(results.get("new"), "new report");
+  assert.equal(results.get("unseen"), undefined);
 });

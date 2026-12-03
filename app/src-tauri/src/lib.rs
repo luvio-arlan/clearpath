@@ -2,6 +2,9 @@ mod carrier_probe;
 mod commands;
 mod demo;
 mod inbox;
+mod ip_care;
+mod ip_care_eval;
+mod ip_care_models;
 mod local_probe;
 mod metrics;
 mod mihomo;
@@ -54,31 +57,26 @@ fn persist_on_exit(state: &CockpitState) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let shared_state = Arc::new(CockpitState::new());
-    let bg_state = Arc::clone(&shared_state);
-    let tray_state = Arc::clone(&shared_state);
-    let event_state = Arc::clone(&shared_state);
-
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(state) = app.try_state::<Arc<CockpitState>>() {
                 tray::show_main_window_internal(app, &state);
             }
         }))
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            None,
-        ))
+        // Retain the 0.4.x Run value / LaunchAgent identity across the product rename.
+        .plugin(tauri_plugin_autostart::Builder::new().app_name("Native ISP Cockpit").build())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
-        .manage(shared_state)
         .setup(move |app| {
-            let initial_theme = tray_state.settings.try_read()?.theme.clone();
+            storage::initialize()?;
+            let state = Arc::new(CockpitState::new());
+            app.manage(Arc::clone(&state));
+            let initial_theme = state.settings.try_read()?.theme.clone();
             platform::window::configure_main_window(app, &initial_theme);
-            tray::setup_tray_and_windows(app, tray_state)?;
-            poller::spawn_background_loops(app.handle().clone(), bg_state);
+            tray::setup_tray_and_windows(app, Arc::clone(&state))?;
+            poller::spawn_background_loops(app.handle().clone(), state);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -95,6 +93,9 @@ pub fn run() {
             commands::probe_carrier_quality_cmd,
             commands::run_leak_check_cmd,
             commands::run_ssh_audit_cmd,
+            commands::run_ip_care_cmd,
+            commands::get_intel_keys_status,
+            commands::save_intel_keys,
             commands::run_local_wifi_diag_cmd,
             commands::run_wifi_safe_fix_cmd,
             commands::get_platform_info,
@@ -108,13 +109,19 @@ pub fn run() {
             commands::quit_app
         ])
         .build(tauri::generate_context!())
-        .expect("error while building Native ISP Cockpit")
+        .expect("error while building Clearpath")
         .run(move |_app_handle, event| match event {
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Reopen { .. } => {
-                tray::show_main_window_internal(_app_handle, &event_state);
+                if let Some(state) = _app_handle.try_state::<Arc<CockpitState>>() {
+                    tray::show_main_window_internal(_app_handle, &state);
+                }
             }
-            tauri::RunEvent::Exit => persist_on_exit(&event_state),
+            tauri::RunEvent::Exit => {
+                if let Some(state) = _app_handle.try_state::<Arc<CockpitState>>() {
+                    persist_on_exit(&state);
+                }
+            }
             _ => {}
         });
 }

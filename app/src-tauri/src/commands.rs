@@ -2,8 +2,9 @@ use crate::demo;
 use crate::local_probe;
 use crate::models::{
     AiProbeResult, AppSettings, AppSettingsPatch, AuditReport, CachedDiagnostics,
-    CarrierQualitySnapshot, GitHubReleaseInfo, HandoffPayload, HistoryBucket, LeakCheckResult,
-    LocalWifiReport, NodeConfig, TelemetrySnapshot, WifiQuickFixResult,
+    CarrierQualitySnapshot, GitHubReleaseInfo, HandoffPayload, HistoryBucket, IpCareNodeState,
+    IpIntelKeysPatch, IpIntelKeysStatus, LeakCheckResult, LocalWifiReport, NodeConfig,
+    TelemetrySnapshot, WifiQuickFixResult,
 };
 use crate::panel_tunnel;
 use crate::poller;
@@ -20,8 +21,8 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter, EventTarget, State};
 
 /// Allowed main window navigation tabs (mirrors `CockpitApp.tsx`).
-const NAV_TABS: [&str; 7] = [
-    "overview", "network", "wifi", "users", "audit", "shield", "settings",
+const NAV_TABS: [&str; 8] = [
+    "overview", "network", "ipcare", "wifi", "users", "audit", "shield", "settings",
 ];
 /// `trigger_refresh` reuses a snapshot this young instead of issuing another forced slow poll.
 const REFRESH_COALESCE_MS: i64 = 1500;
@@ -44,6 +45,7 @@ pub async fn set_active_node(
     app: AppHandle,
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<(), String> {
+    let _change = state.node_change_lock.lock().await;
     if !state.nodes.read().await.iter().any(|n| n.id == node_id) {
         return Err("未找到目标节点".to_string());
     }
@@ -65,6 +67,7 @@ pub async fn upsert_node(
     app: AppHandle,
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<NodeConfig, String> {
+    let _change = state.node_change_lock.lock().await;
     let (node, nodes) = tokio::task::spawn_blocking(move || storage::upsert_from_handoff(payload))
         .await
         .map_err(|e| format!("保存节点失败: {e}"))??;
@@ -93,6 +96,7 @@ pub async fn delete_node(
     app: AppHandle,
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<Vec<NodeConfig>, String> {
+    let _change = state.node_change_lock.lock().await;
     let id = node_id.clone();
     let nodes = tokio::task::spawn_blocking(move || storage::remove_node(&id))
         .await
@@ -131,6 +135,14 @@ pub async fn delete_node(
         let mut guard = state.nodes.write().await;
         *guard = nodes.clone();
     }
+    // A finishing probe holds nodes.read() through its store commit. After the
+    // removal above no late probe can recreate the deleted entry on disk.
+    let cleanup = {
+        let mut store = state.ip_care_store.write().await;
+        store.remove(&node_id);
+        let snapshot = store.clone();
+        tokio::task::spawn_blocking(move || storage::save_ip_care_store(&snapshot)).await
+    };
     let _ = app.emit("cockpit://nodes-updated", &nodes);
     let state = Arc::clone(&state);
     let current = state.active_node_id.read().await.clone();
@@ -142,6 +154,7 @@ pub async fn delete_node(
         poller::activate_node_state(&app, &state, next_active).await;
     }
     poller::spawn_forced_poll(&app, &state);
+    cleanup.map_err(|e| e.to_string())??;
     Ok(nodes)
 }
 
@@ -246,6 +259,31 @@ pub async fn run_ssh_audit_cmd(
 }
 
 #[tauri::command]
+pub async fn run_ip_care_cmd(
+    node_id: Option<String>,
+    app: AppHandle,
+    state: State<'_, Arc<CockpitState>>,
+) -> Result<IpCareNodeState, String> {
+    poller::run_ip_care_once(&app, &state, node_id, false)
+        .await?
+        .ok_or_else(|| "未找到目标节点".to_string())
+}
+
+#[tauri::command]
+pub async fn get_intel_keys_status() -> Result<IpIntelKeysStatus, String> {
+    tokio::task::spawn_blocking(storage::get_intel_keys_status)
+        .await
+        .map_err(|e| format!("读取情报 Key 状态失败: {e}"))
+}
+
+#[tauri::command]
+pub async fn save_intel_keys(patch: IpIntelKeysPatch) -> Result<IpIntelKeysStatus, String> {
+    tokio::task::spawn_blocking(move || storage::update_intel_keys(patch))
+        .await
+        .map_err(|e| format!("保存情报 Key 失败: {e}"))?
+}
+
+#[tauri::command]
 pub async fn probe_carrier_quality_cmd(
     app: AppHandle,
     state: State<'_, Arc<CockpitState>>,
@@ -328,6 +366,7 @@ pub async fn update_settings(
     app: AppHandle,
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<AppSettings, String> {
+    let _change = state.node_change_lock.lock().await;
     if let Some(enabled) = patch.launch_at_login {
         let handle = app.clone();
         tokio::task::spawn_blocking(move || {

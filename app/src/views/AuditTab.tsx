@@ -6,14 +6,21 @@ import {
   CheckCircle2,
   Clock,
   Loader2,
+  CircleMinus,
   RefreshCw,
   Shield,
   Terminal,
   XCircle,
 } from "lucide-react";
-import type { AuditReport, LocalWifiReport, NodeConfig, TelemetrySnapshot } from "../types/telemetry";
+import type {
+  AuditReport,
+  IpCareReport,
+  LocalWifiReport,
+  NodeConfig,
+  TelemetrySnapshot,
+} from "../types/telemetry";
 import { GaugeRing } from "../components/GaugeRing";
-import { buildAiRepairPrompt } from "../lib/diagnostic";
+import { auditOutcome, buildAiRepairPrompt, summarizeAudit } from "../lib/diagnostic";
 import { copyText } from "../lib/clipboard";
 import { formatCheckedAt } from "../lib/format";
 
@@ -22,6 +29,7 @@ interface AuditTabProps {
   snapshot: TelemetrySnapshot | null;
   report: AuditReport | null;
   wifiReport: LocalWifiReport | null;
+  ipCareReport?: IpCareReport | null;
   isAuditing: boolean;
   onRunAudit: () => void;
   onToast: (msg: string) => void;
@@ -32,6 +40,7 @@ export const AuditTab: React.FC<AuditTabProps> = ({
   snapshot,
   report,
   wifiReport,
+  ipCareReport,
   isAuditing,
   onRunAudit,
   onToast,
@@ -46,11 +55,10 @@ export const AuditTab: React.FC<AuditTabProps> = ({
   }, [report?.checkedAt]);
 
   const checkedTime = formatCheckedAt(report?.checkedAt, new Date(nowTick));
-  const totalItems = report?.items.length ?? 0;
-  const passedItems = report?.items.filter((i) => i.passed).length ?? 0;
+  const { checked, passed, unknown, score } = summarizeAudit(report);
 
   const handleCopyRepair = async () => {
-    const prompt = buildAiRepairPrompt(node, snapshot, report, wifiReport);
+    const prompt = buildAiRepairPrompt(node, snapshot, report, wifiReport, ipCareReport);
     if (!(await copyText(prompt))) {
       onToast("复制失败，请先点击窗口后重试");
       return;
@@ -65,7 +73,7 @@ export const AuditTab: React.FC<AuditTabProps> = ({
       <div className="glass-card flex flex-wrap items-center justify-between gap-4 rounded-2xl p-5">
         <div className="flex items-center gap-4">
           <GaugeRing
-            value={report ? report.score : 0}
+            value={score}
             label="内核合规分"
             size={84}
             invertColor
@@ -75,17 +83,18 @@ export const AuditTab: React.FC<AuditTabProps> = ({
               <h3 className="text-[15px] font-semibold text-zinc-100">
                 内核合规体检
               </h3>
-              {totalItems > 0 && (
+              {checked > 0 && (
                 <span
                   className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full border px-2 py-0.5 font-mono-num text-[11px] font-medium ${
-                    passedItems === totalItems
+                    passed === checked
                       ? "border-emerald-500/30 bg-emerald-500/12 text-emerald-300"
                       : "border-amber-500/30 bg-amber-500/12 text-amber-300"
                   }`}
                 >
-                  {passedItems === totalItems ? `${passedItems}/${totalItems} 全部通过` : `${passedItems}/${totalItems} 通过`}
+                  {passed}/{checked} 通过
                 </span>
               )}
+              {unknown > 0 && <span className="shrink-0 whitespace-nowrap text-xs text-zinc-400">{unknown} 项未核验</span>}
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               {isAuditing && (
@@ -164,16 +173,20 @@ export const AuditTab: React.FC<AuditTabProps> = ({
         </div>
       ) : (
         <div className="grid grid-cols-3 gap-3">
-          {report.items.map((item) => (
+          {report.items.map((item) => {
+            const outcome = auditOutcome(item);
+            return (
             <div
               key={item.key}
               className={`glass-card rounded-xl p-4 ${
-                item.passed ? "border-white/8" : "border-rose-500/35 bg-rose-500/[0.06]"
+                outcome === false ? "border-rose-500/35 bg-rose-500/[0.06]" : "border-white/8"
               }`}
             >
               <div className="flex items-start justify-between gap-2">
                 <span className="text-[12.5px] font-medium text-zinc-100">{item.label}</span>
-                {item.passed ? (
+                {outcome === null ? (
+                  <CircleMinus aria-label="未核验" className="h-4 w-4 shrink-0 text-zinc-400" />
+                ) : outcome ? (
                   <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
                 ) : (
                   <XCircle className="h-4 w-4 shrink-0 text-rose-400" />
@@ -186,7 +199,8 @@ export const AuditTab: React.FC<AuditTabProps> = ({
                 基线：{item.expected}
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

@@ -8,11 +8,17 @@ import {
   Globe,
   KeyRound,
   QrCode,
+  Radar,
   Radio,
   ShieldCheck,
   Wifi,
 } from "lucide-react";
-import type { CarrierQualitySnapshot, NodeConfig, TelemetrySnapshot } from "../types/telemetry";
+import type {
+  CarrierQualitySnapshot,
+  IpCareReport,
+  NodeConfig,
+  TelemetrySnapshot,
+} from "../types/telemetry";
 import { SparklineChart } from "../components/SparklineChart";
 import { GaugeRing } from "../components/GaugeRing";
 import { CarrierQualityCard } from "../components/CarrierQualityCard";
@@ -25,25 +31,67 @@ import {
   formatUptime,
 } from "../lib/format";
 import { copyText } from "../lib/clipboard";
-import { describePanelTransport } from "../lib/diagnostic";
+import { describePanelTransport, ipCareScore } from "../lib/diagnostic";
 import { summarizeQuota } from "../lib/quota";
 
 interface OverviewTabProps {
   node: NodeConfig;
   snapshot: TelemetrySnapshot | null;
   carrierQuality: CarrierQualitySnapshot | null;
+  ipCareReport?: IpCareReport | null;
   isProbingCarriers: boolean;
   onProbeCarriers: () => void;
+  onOpenIpCare: () => void;
   onShowQr: (title: string, url: string) => void;
   onToast: (msg: string) => void;
+}
+
+function ipCareFooterBadge(report?: IpCareReport | null): { label: string; cls: string; title: string } {
+  if (!report || ipCareScore(report) === null) {
+    return {
+      label: report ? "IP 养护 · 未知" : "IP 养护 · 待检",
+      cls: "border-white/10 bg-white/6 text-zinc-300 hover:bg-white/12",
+      title: report ? "本次体检无有效评分，点击查看详情" : "点击前往「IP 养护」执行纯净度与防送中体检",
+    };
+  }
+  if (report.googleRadar.status === "cn_locked") {
+    return {
+      label: "⚠ 送中警报",
+      cls: "border-rose-500/35 bg-rose-500/12 text-rose-300 hover:bg-rose-500/20",
+      title: `检测到 Google/YouTube 区域送中 · 纯净分 ${report.score}/100，点击前往纠偏`,
+    };
+  }
+  if (report.riskLevel === "high" || report.dnsblListed > 0) {
+    return {
+      label: `IP 高危 · ${report.score}分`,
+      cls: "border-rose-500/35 bg-rose-500/12 text-rose-300 hover:bg-rose-500/20",
+      title: `IP 纯净分 ${report.score}/100（黑名单命中 ${report.dnsblListed} 项），点击查看详情`,
+    };
+  }
+  if (report.riskLevel === "watch" || report.googleRadar.status === "drifted") {
+    return {
+      label: `IP 关注 · ${report.score}分`,
+      cls: "border-amber-500/35 bg-amber-500/12 text-amber-300 hover:bg-amber-500/20",
+      title: `IP 纯净分 ${report.score}/100，存在波动项，点击查看详情`,
+    };
+  }
+  const region = report.countryCode ? `${report.countryCode} ` : "";
+  const tag = report.isDualIsp ? "双ISP" : "IP";
+  return {
+    label: `${region}${tag} · ${report.score}分`,
+    cls: "border-emerald-500/30 bg-emerald-500/12 text-emerald-300 hover:bg-emerald-500/20",
+    title: `IP 纯净健康 · ${report.asn ?? ""} · 点击进入 IP 养护雷达`,
+  };
 }
 
 export const OverviewTab: React.FC<OverviewTabProps> = ({
   node,
   snapshot,
   carrierQuality,
+  ipCareReport,
   isProbingCarriers,
   onProbeCarriers,
+  onOpenIpCare,
   onShowQr,
   onToast,
 }) => {
@@ -79,6 +127,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   const quota = summarizeQuota(node, snapshot?.clients ?? []);
   const forecast = forecastCycleUsage(quota.usedBytes, quota.totalBytes, node.resetDay);
   const transport = describePanelTransport(xui?.panelTransport);
+  const ipCareBadge = ipCareFooterBadge(ipCareReport);
 
   const subUrl = snapshot?.clients[0]?.subUrl || node.subUrl;
 
@@ -373,9 +422,19 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             </div>
           )}
         </div>
-        {xui?.error && (
-          <span className="text-[11px] text-amber-300">{xui.error}</span>
-        )}
+        <div className="flex shrink-0 items-center gap-2.5">
+          {xui?.error && (
+            <span className="text-[11px] text-amber-300">{xui.error}</span>
+          )}
+          <button
+            onClick={onOpenIpCare}
+            title={ipCareBadge.title}
+            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 font-mono-num text-[11px] font-medium transition ${ipCareBadge.cls}`}
+          >
+            <Radar className="h-3 w-3 shrink-0" />
+            {ipCareBadge.label}
+          </button>
+        </div>
       </div>
     </div>
   );

@@ -1,19 +1,24 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   ArrowUpCircle,
   CheckCircle2,
   Download,
   FolderSync,
   Github,
+  KeyRound,
   Loader2,
+  Radar,
   RefreshCw,
   Sliders,
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { isTauriRuntime } from "../lib/tauri";
 import type {
   AppSettings,
   AppSettingsPatch,
   GitHubReleaseInfo,
+  IpIntelKeysPatch,
+  IpIntelKeysStatus,
   PlatformInfo,
 } from "../types/telemetry";
 import type { UpdateStage } from "../hooks/useUpdater";
@@ -22,7 +27,9 @@ import pkg from "../../package.json";
 interface SettingsTabProps {
   platformInfo: PlatformInfo;
   settings: AppSettings | null;
+  intelKeysStatus: IpIntelKeysStatus;
   onSaveSettings: (patch: AppSettingsPatch) => Promise<void>;
+  onSaveIntelKeys: (patch: IpIntelKeysPatch) => Promise<boolean>;
   updateStage: UpdateStage;
   releaseInfo: GitHubReleaseInfo | null;
   hasNativeUpdater: boolean;
@@ -35,7 +42,9 @@ interface SettingsTabProps {
 export const SettingsTab: React.FC<SettingsTabProps> = ({
   platformInfo,
   settings,
+  intelKeysStatus,
   onSaveSettings,
+  onSaveIntelKeys,
   updateStage,
   releaseInfo,
   hasNativeUpdater,
@@ -44,7 +53,53 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   onCheckUpdate,
   onInstallUpdate,
 }) => {
+  const [abuseKeyInput, setAbuseKeyInput] = useState("");
+  const [ipqsKeyInput, setIpqsKeyInput] = useState("");
+  const [savingKey, setSavingKey] = useState<"abuseipdb" | "ipqs" | null>(null);
+
   if (!settings) return null;
+
+  const dailyIpCareEnabled = settings.ipCareDailyCheck ?? true;
+
+  const handleSaveAbuseKey = async () => {
+    const trimmed = abuseKeyInput.trim();
+    if (!trimmed) return;
+    setSavingKey("abuseipdb");
+    try {
+      if (await onSaveIntelKeys({ abuseipdbKey: trimmed })) setAbuseKeyInput("");
+    } finally {
+      setSavingKey(null);
+    }
+  };
+
+  const handleClearAbuseKey = async () => {
+    setSavingKey("abuseipdb");
+    try {
+      if (await onSaveIntelKeys({ abuseipdbKey: "" })) setAbuseKeyInput("");
+    } finally {
+      setSavingKey(null);
+    }
+  };
+
+  const handleSaveIpqsKey = async () => {
+    const trimmed = ipqsKeyInput.trim();
+    if (!trimmed) return;
+    setSavingKey("ipqs");
+    try {
+      if (await onSaveIntelKeys({ ipqsKey: trimmed })) setIpqsKeyInput("");
+    } finally {
+      setSavingKey(null);
+    }
+  };
+
+  const handleClearIpqsKey = async () => {
+    setSavingKey("ipqs");
+    try {
+      if (await onSaveIntelKeys({ ipqsKey: "" })) setIpqsKeyInput("");
+    } finally {
+      setSavingKey(null);
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -88,12 +143,20 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              onClick={() => openUrl("https://github.com/luvio-arlan/native-isp-vps/releases")}
+            <a
+              href={releaseInfo?.releaseUrl || "https://github.com/luvio-arlan/clearpath/releases"}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(event) => {
+                if (isTauriRuntime()) {
+                  event.preventDefault();
+                  void openUrl(event.currentTarget.href);
+                }
+              }}
               className="rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-[12px] text-zinc-300 transition hover:bg-white/10"
             >
               Releases 页面
-            </button>
+            </a>
 
             {updateStage === "available" || updateStage === "downloading" || updateStage === "installing" ? (
               <button
@@ -313,6 +376,135 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               />
             </button>
           </div>
+        </div>
+      </div>
+
+      {/* IP Care & Optional Threat Intel Keys */}
+      <div className="glass-card rounded-2xl p-5">
+        <div className="mb-3.5 flex items-center gap-2 text-[14px] font-semibold text-zinc-100">
+          <Radar className="h-4 w-4 text-emerald-400" />
+          IP 养护与可选情报源
+        </div>
+
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-white/7 bg-black/30 px-4 py-3">
+          <div className="text-[12.5px] font-medium text-zinc-100">每日后台静默巡检 IP</div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={dailyIpCareEnabled}
+            onClick={() => onSaveSettings({ ipCareDailyCheck: !dailyIpCareEnabled })}
+            className={`relative h-6 w-11 shrink-0 rounded-full transition ${
+              dailyIpCareEnabled ? "bg-emerald-500" : "bg-white/15"
+            }`}
+          >
+            <span
+              className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
+                dailyIpCareEnabled ? "left-[22px]" : "left-0.5"
+              }`}
+            />
+          </button>
+        </div>
+
+        <div className="mt-3.5 grid grid-cols-2 gap-3.5">
+          {/* AbuseIPDB Key */}
+          <div className="rounded-xl border border-white/7 bg-black/30 p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-[12px] font-medium text-zinc-100">
+                <KeyRound className="h-3.5 w-3.5 text-sky-400" />
+                AbuseIPDB API Key
+              </span>
+              <span
+                className={`shrink-0 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10.5px] font-medium ${
+                  intelKeysStatus.abuseipdbConfigured
+                    ? "border-emerald-500/30 bg-emerald-500/12 text-emerald-300"
+                    : "border-white/10 bg-white/5 text-zinc-400"
+                }`}
+              >
+                {intelKeysStatus.abuseipdbConfigured ? "已配置" : "未配置"}
+              </span>
+            </div>
+            <div className="mt-2.5 flex items-center gap-2">
+              <input
+                type="password"
+                aria-label="AbuseIPDB API Key"
+                disabled={savingKey !== null}
+                value={abuseKeyInput}
+                onChange={(e) => setAbuseKeyInput(e.target.value)}
+                placeholder={intelKeysStatus.abuseipdbConfigured ? "输入新 Key 以覆盖" : "免费注册后填入（可选）"}
+                className="min-w-0 flex-1 rounded-lg border border-white/10 bg-black/40 px-2.5 py-1.5 font-mono-num text-[11.5px] text-zinc-100 outline-none focus:border-emerald-500/50"
+              />
+              <button
+                type="button"
+                onClick={handleSaveAbuseKey}
+                disabled={savingKey !== null || !abuseKeyInput.trim()}
+                className="shrink-0 whitespace-nowrap rounded-lg bg-emerald-500 px-3 py-1.5 text-[11.5px] font-medium text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-45"
+              >
+                保存
+              </button>
+              {intelKeysStatus.abuseipdbConfigured && (
+                <button
+                  type="button"
+                  onClick={handleClearAbuseKey}
+                  disabled={savingKey !== null}
+                  className="shrink-0 whitespace-nowrap rounded-lg border border-white/10 bg-white/6 px-2.5 py-1.5 text-[11.5px] text-zinc-300 transition hover:bg-white/12 disabled:opacity-45"
+                >
+                  清除
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* IPQS Key */}
+          <div className="rounded-xl border border-white/7 bg-black/30 p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-[12px] font-medium text-zinc-100">
+                <KeyRound className="h-3.5 w-3.5 text-sky-400" />
+                IPQS API Key
+              </span>
+              <span
+                className={`shrink-0 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10.5px] font-medium ${
+                  intelKeysStatus.ipqsConfigured
+                    ? "border-emerald-500/30 bg-emerald-500/12 text-emerald-300"
+                    : "border-white/10 bg-white/5 text-zinc-400"
+                }`}
+              >
+                {intelKeysStatus.ipqsConfigured ? "已配置" : "未配置"}
+              </span>
+            </div>
+            <div className="mt-2.5 flex items-center gap-2">
+              <input
+                type="password"
+                aria-label="IPQS API Key"
+                disabled={savingKey !== null}
+                value={ipqsKeyInput}
+                onChange={(e) => setIpqsKeyInput(e.target.value)}
+                placeholder={intelKeysStatus.ipqsConfigured ? "输入新 Key 以覆盖" : "免费注册后填入（可选）"}
+                className="min-w-0 flex-1 rounded-lg border border-white/10 bg-black/40 px-2.5 py-1.5 font-mono-num text-[11.5px] text-zinc-100 outline-none focus:border-emerald-500/50"
+              />
+              <button
+                type="button"
+                onClick={handleSaveIpqsKey}
+                disabled={savingKey !== null || !ipqsKeyInput.trim()}
+                className="shrink-0 whitespace-nowrap rounded-lg bg-emerald-500 px-3 py-1.5 text-[11.5px] font-medium text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-45"
+              >
+                保存
+              </button>
+              {intelKeysStatus.ipqsConfigured && (
+                <button
+                  type="button"
+                  onClick={handleClearIpqsKey}
+                  disabled={savingKey !== null}
+                  className="shrink-0 whitespace-nowrap rounded-lg border border-white/10 bg-white/6 px-2.5 py-1.5 text-[11.5px] text-zinc-300 transition hover:bg-white/12 disabled:opacity-45"
+                >
+                  清除
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-3 text-[11px] text-zinc-400">
+          仅存于本地 <code className="font-mono-num text-zinc-300">~/.config/clearpath/intel_keys.json</code>（仅当前用户可访问），不填也可使用。
         </div>
       </div>
 

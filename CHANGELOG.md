@@ -1,7 +1,22 @@
 # Changelog
 
-All notable changes to Native ISP VPS & Cockpit. The release workflow publishes the section
+All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
+
+## v0.5.0 — 2026-12-03
+
+### ✨ 品牌升维 · 澄径 Clearpath 与无损迁移
+- **全新「澄径 Clearpath」品牌与钛银翡翠图标套组**：推出矢量主图标（`docs/brand/clearpath-icon.svg`）及全套 macOS（`.icns` + 自适应菜单栏图标）/ Windows（`.ico` + 托盘图标）资产；GitHub 仓库升级至 `luvio-arlan/clearpath`。
+- **本地目录升维与零丢失无损迁移**：本地数据目录升级至 `~/.config/clearpath` 与 `~/.local/share/clearpath/inbox`；首次启动自动将旧 `~/.config/native-isp-vps` 全部配置、历史、体检记录与 `0600` 凭据库无损复制迁移至新目录并保留旧目录备份；收件箱同时监听新旧双目录保持向后兼容，应用 `identifier`（`dev.luvio.native-isp-cockpit`）保持不变以防止 Windows 覆盖升级时产生双份安装。
+
+### 🛡️ 独享 IP 科学养护雷达（零 Agent · 零刷量反噬）
+- **「IP 养护」独立主视图与总览紧凑徽章**（`IpCareTab` / `ip_care.rs` / `ip_care_eval.rs`）：新增左侧「IP 养护」专属页面与节点总览状态徽章；原生实现 `ipapi.is` 双 ISP 验真、多源 Geo 交叉检查与 DoH DNSBL 查询。五个名单分别显示结果，SORBS 停服及 Spamhaus `127.255.255.*` 公共解析器策略限制均标为未核验。
+- **防“送中”三核与 AI 风控盾探测**：通过 SSH `ControlMaster` 主力 / 本机代理兜底，只读探测 Google 防“送中”三核（Google 重定向 / YouTube Premium / YouTube Music 区域）、Claude / ChatGPT / Gemini 风控盾与出站 TCP 25 端口状态。
+- **每日静默巡检、趋势告警与官方合规纠偏**：支持每日后台低频静默巡检、30 次纯净度历史趋势曲线、归属漂移与送中系统通知；系统设置新增可选 AbuseIPDB / IPQS Key（以受限文件权限原子写入 `~/.config/clearpath/intel_keys.json`）；内置官方纠偏/除名直达入口与一键复制申诉摘要，异常项自动注入脱敏 AI 诊断修复包。
+
+### 🔧 源头防污染加固与旗舰文档体系
+- **内核合规体检第 11 项**：`ssh_audit.rs` 新增 `Xray 路由防 BT 污染`（`bittorrent -> blocked`）自动核验，从源头阻断 P2P 流量连累独享 IP。
+- **Agent Skill 升维与文档重构**：`SKILL.md` 升级为 `clearpath` 并新增 **Stage 7 独享 IP 科学养护、防“送中”与官方合规纠偏 SOP**；全面重写旗舰级 `README.md` 并同步更新 `AGENTS.md`、`app/RELEASE.md` 与 `references/vps-guide.md`。
 
 ## v0.4.2 — 2026-12-02
 

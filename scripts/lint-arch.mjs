@@ -99,6 +99,8 @@ for (const file of feFiles) {
 const rsFiles = walk(path.join(ROOT, "app/src-tauri/src"), [".rs"]);
 const hotAsyncFiles = new Set([
   "app/src-tauri/src/carrier_probe.rs",
+  "app/src-tauri/src/ip_care.rs",
+  "app/src-tauri/src/ip_care_eval.rs",
   "app/src-tauri/src/local_probe.rs",
   "app/src-tauri/src/wifi/mod.rs",
   "app/src-tauri/src/wifi/macos.rs",
@@ -319,7 +321,7 @@ if (fs.existsSync(distAssetsDir)) {
   }
 }
 
-const forbiddenSecretFiles = walk(ROOT, [".key", ".pem", "secrets.json", "nodes.json"]);
+const forbiddenSecretFiles = walk(ROOT, [".key", ".pem", "secrets.json", "nodes.json", "intel_keys.json"]);
 for (const file of forbiddenSecretFiles) {
   failures.push(
     `[NO_TRACKED_SECRETS] ${rel(file)}: sensitive credential or private key file found in repository.\n` +

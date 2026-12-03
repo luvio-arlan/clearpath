@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import { detectBrowserPlatform } from "../lib/platform";
+import { withNodeResult } from "../lib/nodeResults";
 import { applyTheme, normalizeTheme, readCachedTheme, type ThemeId } from "../lib/theme";
 import {
   DEMO_NODE_ID,
@@ -12,6 +13,10 @@ import {
   type CarrierQualitySnapshot,
   type HandoffPayload,
   type HistoryBucket,
+  type IpCareNodeState,
+  type IpCareStatusEvent,
+  type IpIntelKeysPatch,
+  type IpIntelKeysStatus,
   type LeakCheckResult,
   type LocalWifiReport,
   type NodeConfig,
@@ -48,35 +53,47 @@ const DEMO_FALLBACK_NODE: NodeConfig = {
   source: "demo",
 };
 
+function useNodeResults<T>(activeId: string) {
+  const [results, setResults] = useState(() => new Map<string, T>());
+  const store = useCallback((id: string, value: T, initial = false) => {
+    setResults((prev) => withNodeResult(prev, id, value, initial));
+  }, []);
+  return [results.get(activeId), store] as const;
+}
+
 export function useTelemetry(options?: UseTelemetryOptions) {
   const lightweight = options?.lightweight ?? false;
 
   const [nodes, setNodes] = useState<NodeConfig[]>([]);
   const [activeNodeId, setActiveNodeId] = useState<string | null>(null);
-  const [snapshot, setSnapshot] = useState<TelemetrySnapshot | null>(null);
   const [settings, setSettings] = useState<AppSettings | null>(null);
+  const isDemo = Boolean(settings?.demoMode || nodes.length === 0);
+  const activeNode = isDemo ? DEMO_FALLBACK_NODE : nodes.find((n) => n.id === activeNodeId) ?? nodes[0];
+  const [snapshot, storeSnapshot] = useNodeResults<TelemetrySnapshot>(activeNode.id);
   const [platformInfo, setPlatformInfo] = useState<PlatformInfo>(() => detectBrowserPlatform());
   const [aiProbes, setAiProbes] = useState<AiProbeResult[]>([]);
   const [leakResult, setLeakResult] = useState<LeakCheckResult | null>(null);
-  const [auditReport, setAuditReport] = useState<AuditReport | null>(null);
-  const [carrierQuality, setCarrierQuality] = useState<CarrierQualitySnapshot | null>(null);
+  const [auditReport, storeAudit] = useNodeResults<AuditReport>(activeNode.id);
+  const [carrierQuality, storeCarrier] = useNodeResults<CarrierQualitySnapshot>(activeNode.id);
   const [wifiReport, setWifiReport] = useState<LocalWifiReport | null>(null);
   const [prevWifiReport, setPrevWifiReport] = useState<LocalWifiReport | null>(null);
   const [wifiProgress, setWifiProgress] = useState<WifiDiagProgress | null>(null);
   const [lastWifiFix, setLastWifiFix] = useState<WifiQuickFixResult | null>(null);
-  const [history24h, setHistory24h] = useState<HistoryBucket[]>([]);
+  const [ipCareState, storeIpCare] = useNodeResults<IpCareNodeState>(activeNode.id);
+  const [intelKeysStatus, setIntelKeysStatus] = useState<IpIntelKeysStatus>({
+    abuseipdbConfigured: false,
+    ipqsConfigured: false,
+  });
+  const [history24h, storeHistory] = useNodeResults<HistoryBucket[]>(activeNode.id);
   const [isProbing, setIsProbing] = useState(false);
   const [isProbingCarriers, setIsProbingCarriers] = useState(false);
-  const [isAuditing, setIsAuditing] = useState(false);
+  const [isAuditing, setIsAuditing] = useNodeResults<boolean>(activeNode.id);
+  const [isRunningIpCare, setIsRunningIpCare] = useNodeResults<boolean>(activeNode.id);
   const [isRunningWifiDiag, setIsRunningWifiDiag] = useState(false);
   const [isRunningWifiFix, setIsRunningWifiFix] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
-  const isDemo = Boolean(settings?.demoMode || nodes.length === 0);
-  const activeNode: NodeConfig = isDemo
-    ? DEMO_FALLBACK_NODE
-    : nodes.find((n) => n.id === activeNodeId) ?? nodes[0] ?? DEMO_FALLBACK_NODE;
   const activeNodeIdRef = useRef<string>(activeNode.id);
   activeNodeIdRef.current = activeNode.id;
 
@@ -91,21 +108,21 @@ export function useTelemetry(options?: UseTelemetryOptions) {
     }, 3200);
   }, []);
 
-  const hydrate = useCallback(async () => {
+  const hydrate = useCallback(async (signal: AbortSignal, received: Set<string>) => {
     if (!isTauriRuntime()) {
-      const params = new URLSearchParams(window.location.search);
-      const urlTheme = params.get("theme") === "obsidian" ? "obsidian" : "titanium";
       const { DEMO_NODE, buildBrowserPreviewData } = await import("../lib/preview");
+      if (signal.aborted) return;
       const preview = buildBrowserPreviewData();
       setNodes([DEMO_NODE]);
       setActiveNodeId(DEMO_NODE.id);
-      setSnapshot(preview.snapshot);
+      storeSnapshot(DEMO_NODE.id, preview.snapshot);
       if (!lightweight) {
         setAiProbes(preview.probes);
-        setAuditReport(preview.audit);
-        setCarrierQuality(preview.carrierQuality);
+        storeAudit(DEMO_NODE.id, preview.audit);
+        storeCarrier(DEMO_NODE.id, preview.carrierQuality);
         setWifiReport(preview.wifiReport);
-        setHistory24h(preview.history24h);
+        storeIpCare(DEMO_NODE.id, preview.ipCareState);
+        storeHistory(DEMO_NODE.id, preview.history24h);
         setLeakResult({
           exitIpv4: "38.55.142.88",
           ipv6Leak: false,
@@ -120,78 +137,88 @@ export function useTelemetry(options?: UseTelemetryOptions) {
         pollIdleSecs: 15,
         demoMode: false,
         autoCheckUpdates: true,
+        ipCareDailyCheck: true,
         launchAtLogin: false,
-        inboxDir: "~/.local/share/native-isp-vps/inbox",
-        theme: urlTheme,
+        inboxDir: "~/.local/share/clearpath/inbox",
+        theme: readCachedTheme(),
       });
       return;
     }
     try {
-      const [n, active, snap, cfg, pInfo, diag] = await Promise.all([
+      const [n, active, snap, cfg, pInfo, diag, keysStatus] = await Promise.all([
         api.listNodes(),
         api.getActiveNodeId(),
         api.getLatestTelemetry(),
         api.getSettings(),
         api.getPlatformInfo().catch(() => detectBrowserPlatform()),
         lightweight ? Promise.resolve(null) : api.getCachedDiagnostics(),
+        lightweight
+          ? Promise.resolve<IpIntelKeysStatus>({ abuseipdbConfigured: false, ipqsConfigured: false })
+          : api
+              .getIntelKeysStatus()
+              .catch(() => ({ abuseipdbConfigured: false, ipqsConfigured: false })),
       ]);
-      setNodes(n);
-      setActiveNodeId(active);
-      setSettings(cfg);
+      if (signal.aborted) return;
+      if (!received.has("nodes")) setNodes(n);
+      if (!received.has("active")) setActiveNodeId(active);
+      if (!received.has("settings")) setSettings(cfg);
       setPlatformInfo(pInfo);
-      const resolvedActiveId =
-        cfg.demoMode || n.length === 0
-          ? DEMO_NODE_ID
-          : n.find((item) => item.id === active)?.id ?? n[0]?.id ?? DEMO_NODE_ID;
+      if (!lightweight) {
+        setIntelKeysStatus(keysStatus);
+      }
       if (diag) {
         if (diag.aiProbes.length > 0) setAiProbes(diag.aiProbes);
         if (diag.leakResult) setLeakResult(diag.leakResult);
-        if (diag.auditReport) setAuditReport(diag.auditReport);
-        if (diag.carrierQuality && diag.carrierQuality.nodeId === resolvedActiveId) {
-          setCarrierQuality(diag.carrierQuality);
-        }
+        if (diag.auditReport) storeAudit(diag.auditReport.nodeId, diag.auditReport, true);
+        if (diag.carrierQuality) storeCarrier(diag.carrierQuality.nodeId, diag.carrierQuality, true);
         if (diag.wifiReport) setWifiReport(diag.wifiReport);
+        if (diag.ipCareState?.latest) {
+          storeIpCare(diag.ipCareState.latest.nodeId, diag.ipCareState, true);
+        }
       }
       if (snap) {
-        setSnapshot(snap);
+        storeSnapshot(snap.nodeId, snap, true);
       }
     } catch {
-      showToast("初始化遥测状态失败，请稍后重试");
+      if (!signal.aborted) showToast("初始化遥测状态失败，请稍后重试");
     }
-  }, [lightweight, showToast]);
+  }, [lightweight, showToast, storeAudit, storeCarrier, storeHistory, storeIpCare, storeSnapshot]);
 
   useEffect(() => {
-    hydrate();
-
-    let cancelled = false;
+    const lifecycle = new AbortController();
+    const received = new Set<string>();
+    const registrations: Promise<void>[] = [];
     const unlisteners: Array<() => void> = [];
     const register = (p: Promise<() => void>) => {
-      p.then((unlisten) => {
-        if (cancelled) {
+      registrations.push(p.then((unlisten) => {
+        if (lifecycle.signal.aborted) {
           unlisten();
         } else {
           unlisteners.push(unlisten);
         }
-      }).catch(() => {});
+      }).catch(() => {}));
     };
 
     register(
       subscribeEvent<TelemetrySnapshot>("cockpit://telemetry", (snap) => {
-        setSnapshot(snap);
+        storeSnapshot(snap.nodeId, snap);
       })
     );
     register(
       subscribeEvent<NodeConfig[]>("cockpit://nodes-updated", (updated) => {
+        received.add("nodes");
         setNodes(updated);
       })
     );
     register(
       subscribeEvent<string | null>("cockpit://active-node-updated", (nextId) => {
+        received.add("active");
         setActiveNodeId(nextId);
       })
     );
     register(
       subscribeEvent<AppSettings>("cockpit://settings-updated", (cfg) => {
+        received.add("settings");
         setSettings(cfg);
       })
     );
@@ -199,7 +226,6 @@ export function useTelemetry(options?: UseTelemetryOptions) {
     if (!lightweight) {
       register(
         subscribeEvent<NodeConfig>("cockpit://node-imported", (node) => {
-          setActiveNodeId(node.id);
           showToast(`已自动纳管新节点：${node.name}`);
         })
       );
@@ -215,18 +241,17 @@ export function useTelemetry(options?: UseTelemetryOptions) {
       );
       register(
         subscribeEvent<AuditReport | null>("cockpit://audit-updated", (report) => {
-          setAuditReport(report);
+          if (report) storeAudit(report.nodeId, report);
         })
       );
       register(
         subscribeEvent<AuditStatusEvent>("cockpit://audit-status", (status) => {
-          setIsAuditing(status.running);
+          if (status.nodeId) setIsAuditing(status.nodeId, status.running);
         })
       );
       register(
         subscribeEvent<CarrierQualitySnapshot | null>("cockpit://carrier-quality-updated", (quality) => {
-          if (quality && quality.nodeId !== activeNodeIdRef.current) return;
-          setCarrierQuality(quality);
+          if (quality) storeCarrier(quality.nodeId, quality);
         })
       );
       register(
@@ -239,10 +264,24 @@ export function useTelemetry(options?: UseTelemetryOptions) {
           setWifiProgress(progress);
         })
       );
+      register(
+        subscribeEvent<IpCareNodeState | null>("cockpit://ip-care-updated", (next) => {
+          if (next?.latest) storeIpCare(next.latest.nodeId, next);
+        })
+      );
+      register(
+        subscribeEvent<IpCareStatusEvent>("cockpit://ip-care-status", (status) => {
+          if (status.nodeId) setIsRunningIpCare(status.nodeId, status.running);
+        })
+      );
     }
 
+    void Promise.all(registrations).then(() => {
+      if (!lifecycle.signal.aborted) void hydrate(lifecycle.signal, received);
+    });
+
     return () => {
-      cancelled = true;
+      lifecycle.abort();
       unlisteners.forEach((fn) => fn());
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
@@ -253,14 +292,13 @@ export function useTelemetry(options?: UseTelemetryOptions) {
 
   const selectNode = useCallback(
     async (id: string) => {
-      setActiveNodeId(id);
       if (isTauriRuntime()) {
         try {
           await api.setActiveNode(id);
         } catch {
           showToast("切换节点失败");
         }
-      }
+      } else setActiveNodeId(id);
     },
     [showToast]
   );
@@ -268,7 +306,6 @@ export function useTelemetry(options?: UseTelemetryOptions) {
   const addNode = useCallback(
     async (payload: HandoffPayload) => {
       const created = await api.upsertNode(payload);
-      setActiveNodeId(created.id);
       showToast(`节点已安全保存至本地 0600 凭据库：${created.name}`);
       return created;
     },
@@ -291,12 +328,12 @@ export function useTelemetry(options?: UseTelemetryOptions) {
   const loadHistory24h = useCallback(async () => {
     if (!isTauriRuntime()) return;
     try {
-      const buckets = await api.getHistory24h(activeNodeId ?? undefined);
-      setHistory24h(buckets);
+      const buckets = await api.getHistory24h(activeNode.id);
+      storeHistory(activeNode.id, buckets);
     } catch {
       // Ignore transient history read error
     }
-  }, [activeNodeId]);
+  }, [activeNode.id, storeHistory]);
 
   const runFullProbe = useCallback(async () => {
     if (!isTauriRuntime()) return;
@@ -319,9 +356,8 @@ export function useTelemetry(options?: UseTelemetryOptions) {
     setIsProbingCarriers(true);
     try {
       const result = await api.probeCarrierQuality();
-      if (result && result.nodeId === activeNodeIdRef.current) {
-        setCarrierQuality(result);
-      }
+      if (!result || result.nodeId !== activeNodeIdRef.current) return;
+      storeCarrier(result.nodeId, result);
       showToast(result?.error ? "三网探测遇到异常，请查看提示" : "三网回程延迟与丢包采样已更新");
     } catch {
       showToast("三网探测调用失败");
@@ -332,17 +368,82 @@ export function useTelemetry(options?: UseTelemetryOptions) {
 
   const runAudit = useCallback(async () => {
     if (!isTauriRuntime()) return;
-    setIsAuditing(true);
+    const id = activeNode.id;
+    setIsAuditing(id, true);
     try {
-      const report = await api.runSshAudit(activeNodeId ?? undefined);
-      setAuditReport(report);
+      const report = await api.runSshAudit(id);
+      storeAudit(report.nodeId, report);
+      if (report.nodeId !== activeNodeIdRef.current) return;
       showToast(report.error ? "SSH 体检未完成，请查看详情" : `VPS 内核深度体检得分 ${report.score}/100`);
     } catch {
-      showToast("SSH 体检调用失败");
+      if (id === activeNodeIdRef.current) showToast("SSH 体检调用失败");
     } finally {
-      setIsAuditing(false);
+      setIsAuditing(id, false);
     }
-  }, [activeNodeId, showToast]);
+  }, [activeNode.id, showToast, setIsAuditing, storeAudit]);
+
+  const runIpCare = useCallback(async () => {
+    if (!isTauriRuntime()) {
+      showToast("预览模式下已展示 IP 纯净度养护示例");
+      return;
+    }
+    const id = activeNode.id;
+    setIsRunningIpCare(id, true);
+    try {
+      const next = await api.runIpCare(id);
+      storeIpCare(next.latest?.nodeId ?? id, next);
+      if ((next.latest?.nodeId ?? id) !== activeNodeIdRef.current) return;
+      const rep = next.latest;
+      if (!rep) {
+        showToast("IP 纯净度体检未返回报告，请稍后重试");
+      } else if (rep.error) {
+        showToast(`IP 纯净度体检异常：${rep.error}`);
+      } else if (rep.googleRadar.status === "cn_locked") {
+        showToast(`IP 体检完成：${rep.score}/100（检测到 Google 送中，建议立即纠偏）`);
+      } else if (rep.dnsblListed > 0) {
+        showToast(`IP 体检完成：${rep.score}/100（命中 ${rep.dnsblListed} 项黑名单）`);
+      } else {
+        showToast(`IP 纯净度体检完成：${rep.score}/100`);
+      }
+    } catch (err) {
+      if (id === activeNodeIdRef.current) showToast(typeof err === "string" ? `IP 体检失败：${err}` : "IP 纯净度体检调用失败");
+    } finally {
+      setIsRunningIpCare(id, false);
+    }
+  }, [activeNode.id, showToast, setIsRunningIpCare, storeIpCare]);
+
+  const saveIntelKeys = useCallback(
+    async (patch: IpIntelKeysPatch) => {
+      if (!isTauriRuntime()) {
+        setIntelKeysStatus((prev) => ({
+          abuseipdbConfigured:
+            patch.abuseipdbKey !== undefined
+              ? Boolean(patch.abuseipdbKey && patch.abuseipdbKey.trim().length > 0)
+              : prev.abuseipdbConfigured,
+          ipqsConfigured:
+            patch.ipqsKey !== undefined
+              ? Boolean(patch.ipqsKey && patch.ipqsKey.trim().length > 0)
+              : prev.ipqsConfigured,
+        }));
+        showToast("预览模式：已更新 Key 配置状态，未写入文件");
+        return true;
+      }
+      try {
+        const updated = await api.saveIntelKeys(patch);
+        setIntelKeysStatus(updated);
+        const hasSet = Boolean(
+          (patch.abuseipdbKey && patch.abuseipdbKey.trim()) ||
+            (patch.ipqsKey && patch.ipqsKey.trim())
+        );
+        showToast(hasSet ? "API Key 已保存至本地，文件仅当前用户可访问" : "已清除 API Key");
+        return true;
+      } catch (err) {
+        showToast(typeof err === "string" ? err : "保存 API Key 失败");
+        return false;
+      }
+    },
+    [showToast]
+  );
 
   const runWifiDiag = useCallback(
     async (includeSpeedTest: boolean) => {
@@ -415,15 +516,13 @@ export function useTelemetry(options?: UseTelemetryOptions) {
 
   const saveSettings = useCallback(
     async (patch: AppSettingsPatch) => {
-      // Functional merge + patch IPC: quick successive toggles never resend stale fields.
-      setSettings((prev) => (prev ? { ...prev, ...patch } : prev));
       if (!isTauriRuntime()) {
+        setSettings((prev) => (prev ? { ...prev, ...patch } : prev));
         showToast("偏好设置已更新");
         return;
       }
       try {
-        const saved = await api.updateSettings(patch);
-        setSettings(saved);
+        await api.updateSettings(patch);
         showToast("偏好设置已更新");
       } catch {
         showToast("保存偏好设置失败");
@@ -438,9 +537,6 @@ export function useTelemetry(options?: UseTelemetryOptions) {
     applyTheme(theme);
   }, [theme]);
 
-  const activeCarrierQuality =
-    carrierQuality && carrierQuality.nodeId === activeNode.id ? carrierQuality : null;
-
   return {
     nodes,
     activeNode,
@@ -448,20 +544,23 @@ export function useTelemetry(options?: UseTelemetryOptions) {
     isDemo,
     theme,
     platformInfo,
-    snapshot,
+    snapshot: snapshot ?? null,
     settings,
     aiProbes,
     leakResult,
-    auditReport,
-    carrierQuality: activeCarrierQuality,
+    auditReport: auditReport ?? null,
+    carrierQuality: carrierQuality ?? null,
     wifiReport,
     prevWifiReport,
     wifiProgress,
     lastWifiFix,
-    history24h,
+    ipCareState: ipCareState ?? null,
+    intelKeysStatus,
+    history24h: history24h ?? [],
     isProbing,
     isProbingCarriers,
-    isAuditing,
+    isAuditing: isAuditing ?? false,
+    isRunningIpCare: isRunningIpCare ?? false,
     isRunningWifiDiag,
     isRunningWifiFix,
     toast,
@@ -473,13 +572,15 @@ export function useTelemetry(options?: UseTelemetryOptions) {
     runFullProbe,
     runCarrierProbe,
     runAudit,
+    runIpCare,
+    saveIntelKeys,
     runWifiDiag,
     runWifiSafeFix,
     saveSettings,
     refreshNow: async () => {
       if (isTauriRuntime()) {
         const s = await api.triggerRefresh();
-        if (s) setSnapshot(s);
+        if (s) storeSnapshot(s.nodeId, s);
       }
     },
   };

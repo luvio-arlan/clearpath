@@ -22,7 +22,7 @@ WIFI_SERVICE="$(networksetup -listallhardwareports 2>/dev/null | awk -F': ' '
 ')"
 
 echo "=================================================="
-echo "  Native ISP · macOS Serial Wi-Fi Doctor ($(date '+%Y-%m-%d %H:%M:%S'))"
+echo "  Clearpath · macOS Serial Wi-Fi Doctor ($(date '+%Y-%m-%d %H:%M:%S'))"
 echo "=================================================="
 
 echo ""

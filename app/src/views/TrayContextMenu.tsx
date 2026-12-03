@@ -387,7 +387,7 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
       {/* Slim Footer Row */}
       <div className="flex items-center justify-between border-t border-white/8 px-1 pt-1.5">
         <span className="shrink-0 whitespace-nowrap font-mono-num text-[10.5px] text-zinc-500">
-          Native ISP · v{pkg.version}
+          Clearpath · v{pkg.version}
         </span>
         <button
           onClick={handleQuit}

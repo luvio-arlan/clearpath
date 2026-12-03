@@ -247,7 +247,7 @@ async fn probe_rtt_adaptive(
     tcp_rtt
 }
 
-async fn fetch_exit_ipv4(client: &Client) -> Option<String> {
+pub(crate) async fn fetch_exit_ipv4(client: &Client) -> Option<String> {
     const PROVIDERS: [&str; 3] = [
         "https://api.ipify.org",
         "https://ipinfo.io/ip",

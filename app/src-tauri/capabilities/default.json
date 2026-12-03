@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Least-privilege WebView permissions for Native ISP Cockpit (each entry is used by app/src)",
+  "description": "Least-privilege WebView permissions for Clearpath (each entry is used by app/src)",
   "windows": ["main", "popover"],
   "permissions": [
     "core:default",

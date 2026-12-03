@@ -10,6 +10,9 @@ import type {
   GitHubReleaseInfo,
   HandoffPayload,
   HistoryBucket,
+  IpCareNodeState,
+  IpIntelKeysPatch,
+  IpIntelKeysStatus,
   LeakCheckResult,
   LocalWifiReport,
   NodeConfig,
@@ -39,6 +42,11 @@ export const api = {
   runLeakCheck: (): Promise<LeakCheckResult> => invoke("run_leak_check_cmd"),
   runSshAudit: (nodeId?: string): Promise<AuditReport> =>
     invoke("run_ssh_audit_cmd", { nodeId: nodeId ?? null }),
+  runIpCare: (nodeId?: string): Promise<IpCareNodeState> =>
+    invoke("run_ip_care_cmd", { nodeId: nodeId ?? null }),
+  getIntelKeysStatus: (): Promise<IpIntelKeysStatus> => invoke("get_intel_keys_status"),
+  saveIntelKeys: (patch: IpIntelKeysPatch): Promise<IpIntelKeysStatus> =>
+    invoke("save_intel_keys", { patch }),
   runLocalWifiDiag: (includeSpeedTest: boolean): Promise<LocalWifiReport> =>
     invoke("run_local_wifi_diag_cmd", { includeSpeedTest }),
   runWifiSafeFix: (action: WifiFixAction): Promise<WifiQuickFixResult> =>

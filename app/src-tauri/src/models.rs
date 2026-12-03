@@ -1,3 +1,4 @@
+pub use crate::ip_care_models::*;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -197,7 +198,7 @@ pub struct LocalShieldStatus {
 pub struct AuditItem {
     pub key: String,
     pub label: String,
-    pub passed: bool,
+    pub passed: Option<bool>,
     pub actual: String,
     pub expected: String,
     pub severity: String,
@@ -258,9 +259,15 @@ pub struct AppSettings {
     pub poll_idle_secs: u64,
     pub demo_mode: bool,
     pub auto_check_updates: bool,
+    #[serde(default = "default_true")]
+    pub ip_care_daily_check: bool,
     pub inbox_dir: String,
     #[serde(default = "default_theme")]
     pub theme: String,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn default_theme() -> String {
@@ -277,6 +284,7 @@ impl Default for AppSettings {
             poll_idle_secs: 15,
             demo_mode: false,
             auto_check_updates: true,
+            ip_care_daily_check: true,
             inbox_dir: inbox,
             theme: default_theme(),
         }
@@ -299,6 +307,7 @@ pub struct AppSettingsPatch {
     pub poll_idle_secs: Option<u64>,
     pub demo_mode: Option<bool>,
     pub auto_check_updates: Option<bool>,
+    pub ip_care_daily_check: Option<bool>,
     pub theme: Option<String>,
 }
 
@@ -324,6 +333,9 @@ impl AppSettingsPatch {
         }
         if let Some(auto) = self.auto_check_updates {
             settings.auto_check_updates = auto;
+        }
+        if let Some(daily) = self.ip_care_daily_check {
+            settings.ip_care_daily_check = daily;
         }
         if let Some(theme) = self.theme.as_deref() {
             if THEMES.contains(&theme) {
@@ -517,6 +529,7 @@ pub struct CachedDiagnostics {
     pub audit_report: Option<AuditReport>,
     pub carrier_quality: Option<CarrierQualitySnapshot>,
     pub wifi_report: Option<LocalWifiReport>,
+    pub ip_care_state: Option<IpCareNodeState>,
 }
 
 #[cfg(test)]
@@ -531,9 +544,11 @@ mod tests {
         assert_eq!(parsed.poll_active_secs, defaults.poll_active_secs);
         assert_eq!(parsed.poll_idle_secs, defaults.poll_idle_secs);
         assert!(parsed.auto_check_updates);
+        assert!(parsed.ip_care_daily_check);
         assert_eq!(parsed.theme, "titanium");
         let empty: AppSettings = serde_json::from_str("{}").unwrap();
         assert_eq!(empty.tray_display, "speed-rtt");
+        assert!(empty.ip_care_daily_check);
     }
 
     #[test]
@@ -547,6 +562,7 @@ mod tests {
         assert!(!cfg.launch_at_login);
         assert_eq!(cfg.theme, "obsidian");
         assert!(cfg.demo_mode, "absent fields must keep their current value");
+        assert!(cfg.ip_care_daily_check);
         assert_eq!(cfg.tray_display, "speed-rtt");
 
         AppSettingsPatch {
@@ -556,6 +572,7 @@ mod tests {
             theme: Some("neon".into()),
             launch_at_login: Some(true),
             demo_mode: Some(false),
+            ip_care_daily_check: Some(false),
             ..AppSettingsPatch::default()
         }
         .apply_to(&mut cfg);
@@ -565,5 +582,6 @@ mod tests {
         assert_eq!(cfg.theme, "obsidian");
         assert!(cfg.launch_at_login);
         assert!(!cfg.demo_mode);
+        assert!(!cfg.ip_care_daily_check);
     }
 }

@@ -1,5 +1,5 @@
 #[cfg(unix)]
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::{
     fs,
     io::{self, Write},
@@ -7,7 +7,20 @@ use std::{
 };
 
 pub fn ensure_dir_restricted(path: &Path) -> Result<(), String> {
-    fs::create_dir_all(path).map_err(|e| e.to_string())?;
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    builder.mode(0o700);
+    builder
+        .recursive(true)
+        .create(path)
+        .map_err(|e| e.to_string())?;
+    if !fs::symlink_metadata(path)
+        .map_err(|e| e.to_string())?
+        .file_type()
+        .is_dir()
+    {
+        return Err(format!("不是私有目录：{}", path.display()));
+    }
     #[cfg(unix)]
     let result = fs::set_permissions(path, fs::Permissions::from_mode(0o700));
     #[cfg(windows)]
@@ -31,6 +44,10 @@ pub fn write_atomic_restricted(
         .open(tmp_path)
         .map_err(|e| format!("create temporary file: {e}"))?;
     let result = (move || -> io::Result<()> {
+        #[cfg(windows)]
+        if restricted {
+            acl::restrict(tmp_path, false)?;
+        }
         file.write_all(content)?;
         file.sync_all()?;
         #[cfg(unix)]
@@ -38,9 +55,6 @@ pub fn write_atomic_restricted(
         drop(file);
         #[cfg(windows)]
         {
-            if restricted {
-                acl::restrict(tmp_path, false)?;
-            }
             use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION};
             for attempt in 0..5 {
                 match fs::rename(tmp_path, path) {
@@ -93,8 +107,7 @@ mod acl {
         }
     }
 
-    pub fn restrict(path: &Path, directory: bool) -> io::Result<()> {
-        let path: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    pub(super) fn current_token_user() -> io::Result<Vec<usize>> {
         unsafe {
             let mut handle = null_mut();
             if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut handle) == 0 {
@@ -117,31 +130,26 @@ mod acl {
             {
                 return Err(io::Error::last_os_error());
             }
-            let mut system = [0u32; 17];
-            let mut sid_len = std::mem::size_of_val(&system) as u32;
-            if CreateWellKnownSid(
-                WinLocalSystemSid,
-                null_mut(),
-                system.as_mut_ptr().cast(),
-                &mut sid_len,
-            ) == 0
-            {
-                return Err(io::Error::last_os_error());
-            }
+            Ok(user)
+        }
+    }
+
+    pub fn restrict(path: &Path, directory: bool) -> io::Result<()> {
+        let path: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let user = current_token_user()?;
+        unsafe {
             let owner = (*user.as_ptr().cast::<TOKEN_USER>()).User.Sid;
-            let mut entries: [EXPLICIT_ACCESS_W; 2] = std::mem::zeroed();
-            for (entry, sid) in entries.iter_mut().zip([owner, system.as_mut_ptr().cast()]) {
-                BuildTrusteeWithSidW(&mut entry.Trustee, sid);
-                entry.grfAccessMode = SET_ACCESS;
-                entry.grfAccessPermissions = 0x001f01ff; // FILE_ALL_ACCESS
-                entry.grfInheritance = if directory {
-                    SUB_CONTAINERS_AND_OBJECTS_INHERIT
-                } else {
-                    0
-                };
-            }
+            let mut entry: EXPLICIT_ACCESS_W = std::mem::zeroed();
+            BuildTrusteeWithSidW(&mut entry.Trustee, owner);
+            entry.grfAccessMode = SET_ACCESS;
+            entry.grfAccessPermissions = 0x001f01ff; // FILE_ALL_ACCESS
+            entry.grfInheritance = if directory {
+                SUB_CONTAINERS_AND_OBJECTS_INHERIT
+            } else {
+                0
+            };
             let mut raw = null_mut();
-            let status = SetEntriesInAclW(2, entries.as_ptr(), null(), &mut raw);
+            let status = SetEntriesInAclW(1, &entry, null(), &mut raw);
             if status != 0 {
                 return Err(io::Error::from_raw_os_error(status as i32));
             }
@@ -188,6 +196,58 @@ mod atomic_tests {
                 fs::metadata(&dest).unwrap().permissions().mode() & 0o777,
                 0o600
             );
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn restricted_file_has_one_protected_owner_allow_entry() {
+        use std::{os::windows::ffi::OsStrExt, ptr::null_mut};
+        use windows_sys::Win32::{
+            Foundation::LocalFree,
+            Security::{Authorization::*, *},
+        };
+
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        ensure_dir_restricted(&dir).unwrap();
+        let path = dir.join("secret");
+        write_atomic_restricted(&path, &dir.join("tmp"), b"data", true).unwrap();
+        let wide: Vec<_> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        unsafe {
+            let user = acl::current_token_user().unwrap();
+            let owner = (*user.as_ptr().cast::<TOKEN_USER>()).User.Sid;
+            let (mut dacl, mut sd) = (null_mut(), null_mut());
+            assert_eq!(
+                GetNamedSecurityInfoW(
+                    wide.as_ptr(),
+                    SE_FILE_OBJECT,
+                    DACL_SECURITY_INFORMATION,
+                    null_mut(),
+                    null_mut(),
+                    &mut dacl,
+                    null_mut(),
+                    &mut sd
+                ),
+                0
+            );
+            let (mut control, mut revision) = (0, 0);
+            assert_ne!(
+                GetSecurityDescriptorControl(sd, &mut control, &mut revision),
+                0
+            );
+            assert_ne!(control & SE_DACL_PROTECTED, 0);
+            assert!(!dacl.is_null());
+            assert_eq!((*dacl).AceCount, 1);
+            let mut ace = null_mut();
+            assert_ne!(GetAce(dacl, 0, &mut ace), 0);
+            let ace = &*ace.cast::<ACCESS_ALLOWED_ACE>();
+            assert_eq!(ace.Header.AceType, 0); // ACCESS_ALLOWED_ACE_TYPE
+            assert_ne!(
+                EqualSid(owner, std::ptr::addr_of!(ace.SidStart).cast_mut().cast()),
+                0
+            );
+            LocalFree(sd);
         }
         fs::remove_dir_all(dir).unwrap();
     }

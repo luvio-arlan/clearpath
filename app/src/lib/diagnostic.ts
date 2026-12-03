@@ -1,11 +1,27 @@
 import type {
+  AuditItem,
   AuditReport,
+  IpCareReport,
   LocalWifiReport,
   NodeConfig,
   PanelTransport,
   TelemetrySnapshot,
 } from "../types/telemetry";
 import { formatBytes } from "./format.ts";
+
+// Discard the whole diagnostic line: cached values may contain spaces, quoting, or several secrets.
+function hideCredentials(text: string): string {
+  const credential = /\bBearer\s+\S|(?:password|passwd|token|secret|api[\s_-]?key|密码|密钥)["']?\s*[:=：]/i;
+  return text.split("\n").map((line) => credential.test(line) ? "[含凭据信息，已隐藏]" : line).join("\n");
+}
+
+function diagnosticText(lines: string[], identifiers: (string | null | undefined)[]): string {
+  let text = hideCredentials(lines.join("\n")).replace(/\b(?:https?|vless):\/\/[^\s）)]+/gi, "[地址已隐藏]");
+  for (const value of identifiers.filter((id): id is string => Boolean(id)).sort((a, b) => b.length - a.length)) {
+    text = text.replaceAll(value, "[已隐藏]");
+  }
+  return text.replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, "[IP 已隐藏]");
+}
 
 interface PanelTransportInfo {
   label: string;
@@ -42,25 +58,107 @@ export function describePanelTransport(
 export function buildAiDeployPrompt(platform?: string): string {
   const isWin = platform?.toLowerCase() === "windows";
   const handoffHint = isWin
-    ? "本地看板收件箱（`%USERPROFILE%\\.local\\share\\native-isp-vps\\inbox\\`，可经 `scripts/cockpit-handoff.ps1` 原子投递）"
-    : "本地看板收件箱（`~/.local/share/native-isp-vps/inbox/`，可经 `scripts/cockpit-handoff.sh` 原子投递）";
-  return `请使用 native-isp-vps skill 帮我全自动部署并调优海外 VPS（纯 TCP VLESS+Reality+Vision + BBR/FQ 内核加固 + 本机 Clash Verge Rev 优化），完成后按 Stage 5.5 将节点信息自动写入${handoffHint}实现免密自动接入。`;
+    ? "本地看板收件箱（`%USERPROFILE%\\.local\\share\\clearpath\\inbox\\`，可经 `scripts/cockpit-handoff.ps1` 原子投递）"
+    : "本地看板收件箱（`~/.local/share/clearpath/inbox/`，可经 `scripts/cockpit-handoff.sh` 原子投递）";
+  return `请使用 clearpath skill（原 native-isp-vps）帮我全自动部署并调优海外 VPS（纯 TCP VLESS+Reality+Vision + BBR/FQ 内核加固 + 本机 Clash Verge Rev 优化），完成后按 Stage 5.5 将节点信息自动写入${handoffHint}实现免密自动接入。`;
+}
+
+export function ipCareScore(report?: IpCareReport | null): number | null {
+  if (!report || report.error || !["clean", "watch", "high"].includes(report.riskLevel)) return null;
+  return Number.isFinite(report.score) ? report.score : null;
+}
+
+export function auditOutcome(item: AuditItem): boolean | null {
+  // Older caches stored both true and false for probes that could not run.
+  if ((item.key === "dns" && item.actual === "未探测（VPS 缺少 python3 / dig）") ||
+      (item.key === "bt_block" && item.actual === "无法核验")) return null;
+  return item.passed;
+}
+
+export function summarizeAudit(report: AuditReport | null) {
+  const outcomes = report?.items.map(auditOutcome) ?? [];
+  const checked = outcomes.filter((result) => result !== null).length;
+  const passed = outcomes.filter((result) => result === true).length;
+  return { checked, passed, unknown: outcomes.length - checked, score: checked ? Math.round(100 * passed / checked) : null };
+}
+
+function formatIpCareSummaryLines(ipCareReport: IpCareReport): string[] {
+  const score = ipCareScore(ipCareReport);
+  if (score === null) return ["- 纯净度评分：不可用，当前证据不足以判断风险。"];
+  const lines: string[] = [];
+  const ispDesc =
+    ipCareReport.isDualIsp === true
+      ? "原生双 ISP"
+      : ipCareReport.isDatacenter === true
+        ? "数据中心 IP"
+        : ipCareReport.asnType || ipCareReport.companyType || "未知属性";
+  const location = [ipCareReport.countryCode, ipCareReport.city].filter(Boolean).join(" · ") || "未知";
+  const google = ipCareReport.googleRadar;
+
+  lines.push(
+    `- 纯净度评分：${score}/100（风险等级：${ipCareReport.riskLevel} · 探测视角：${ipCareReport.probeMode}）`,
+    `- 出口归属：${ipCareReport.asn ?? "未知 ASN"} ${ipCareReport.org ?? ""} · ${ispDesc} · 归属地 ${location}（多源一致=${ipCareReport.geoConsistent ? "是" : "否"}）`,
+    `- Google 防送中三核：状态=${google.status}（Jump=${google.googleJumpGl ?? "--"} / YT Prem=${google.youtubePremiumGl ?? "--"} / YT Music=${google.youtubeMusicGl ?? "--"}）`,
+    `- 风险与黑名单：DNSBL 命中 ${ipCareReport.dnsblListed}/${ipCareReport.dnsblChecked} · 25 端口出站=${ipCareReport.port25Outbound}${ipCareReport.abuseipdbScore != null ? ` · AbuseIPDB=${ipCareReport.abuseipdbScore}%` : ""}${ipCareReport.ipqsScore != null ? ` · IPQS=${ipCareReport.ipqsScore}` : ""}`
+  );
+
+  const aiAbnormal = ipCareReport.aiRisks.filter((item) => item.status !== "clean");
+  if (aiAbnormal.length > 0) {
+    lines.push(
+      `- AI 平台风控异常：${aiAbnormal
+        .map((a) => `${a.name}=${a.status}${a.httpCode ? ` (HTTP ${a.httpCode})` : ""}${a.region ? ` [${a.region}]` : ""}`)
+        .join("；")}`
+    );
+  }
+
+  if (ipCareReport.driftAlerts.length > 0) {
+    lines.push(`- [漂移预警] ${ipCareReport.driftAlerts.length} 项`);
+  }
+
+  const listedZones = ipCareReport.dnsblItems.filter((d) => d.listed);
+  if (listedZones.length > 0) {
+    lines.push(
+      `- [黑名单命中] ${listedZones.map((d) => `${d.label} (${d.zone})`).join("、")}`
+    );
+  }
+
+  const abnormalFindings = ipCareReport.findings.filter((f) => f.severity !== "OK");
+  for (const f of abnormalFindings) {
+    lines.push(`- [${f.severity}] ${f.title}`);
+  }
+  return lines;
+}
+
+function hasIpCareAnomaly(report: IpCareReport): boolean {
+  const googleBad =
+    report.googleRadar.status === "cn_locked" || report.googleRadar.status === "drifted";
+  const aiBad = report.aiRisks.some((a) => a.status === "challenge" || a.status === "blocked");
+  const findingBad = report.findings.some((f) => f.severity !== "OK");
+  return (
+    report.riskLevel !== "clean" ||
+    googleBad ||
+    report.dnsblListed > 0 ||
+    report.driftAlerts.length > 0 ||
+    aiBad ||
+    findingBad ||
+    Boolean(report.error)
+  );
 }
 
 export function buildAiRepairPrompt(
   node: NodeConfig | null,
   snap: TelemetrySnapshot | null,
   audit: AuditReport | null,
-  wifiReport?: LocalWifiReport | null
+  wifiReport?: LocalWifiReport | null,
+  ipCareReport?: IpCareReport | null
 ): string {
   const lines: string[] = [
-    "请使用 `native-isp-vps` skill 帮我排查并修复以下本地看板检测到的异常（以下诊断信息已自动脱敏）：",
+    "请使用 `clearpath` skill（原 `native-isp-vps`）帮我排查并修复以下本地看板检测到的异常（以下诊断信息已自动脱敏）：",
     "",
-    `- 节点名称：${node ? node.name : "当前节点"}`,
-    `- 节点目标端口：${node?.vlessPort ?? 443}/tcp（Reality 目标：${node?.realityTarget ?? "未记录"}）`,
+    `- 节点目标端口：${node?.vlessPort ?? 443}/tcp`,
   ];
 
-  if (snap) {
+  if (snap && (!node || snap.nodeId === node.id)) {
     lines.push(
       `- 实时链路：健康分 ${snap.healthScore}/100 · RTT ${snap.rttMs != null ? `${snap.rttMs}ms` : "超时"} · 抖动 ±${snap.jitterMs}ms · 丢包 ${snap.packetLossPct}%`
     );
@@ -86,32 +184,112 @@ export function buildAiRepairPrompt(
       "### 本机 Wi-Fi 与第一跳诊断摘要：",
       `- 评分 ${wifiReport.score}/100 · 频段 ${r.band} · 信道 ${r.channel ?? "--"}${r.channelWidthMhz ? ` (${r.channelWidthMhz}MHz)` : ""} · SNR ${r.snrDb ?? "--"} dB · 协商 ${r.txRateMbps != null ? `${Math.round(r.txRateMbps)} Mbps` : "--"}`,
       `- 路由器网关：均值 ${gw?.avgMs != null ? `${gw.avgMs}ms` : "--"} · 抖动 ±${gw?.jitterMs ?? "--"}ms · 丢包 ${gw?.lossPct ?? "--"}% · Wi-Fi 服务顺位 #${wifiReport.wifiServiceRank ?? "--"}`,
-      `- 归因结论：${wifiReport.attribution}`
+      `- 归因类型：${wifiReport.attributionSource}`
     );
     const wifiIssues = wifiReport.findings.filter((f) => f.severity !== "OK");
     for (const item of wifiIssues) {
-      lines.push(`- [${item.severity}] ${item.title}（${item.evidence}）`);
+      lines.push(`- [${item.severity}] ${item.title}`);
     }
   }
 
-  if (audit) {
-    const failed = audit.items.filter((i) => !i.passed);
+  if (audit && (!node || audit.nodeId === node.id)) {
+    const failed = audit.items.filter((i) => auditOutcome(i) === false);
     if (failed.length > 0) {
       lines.push("", "### SSH 深度体检未通过项：");
       for (const item of failed) {
-        lines.push(`- [未通过] ${item.label}：当前为 \`${item.actual || "空"}\`，期望 \`${item.expected}\``);
+        lines.push(`- [未通过] ${item.label}`);
       }
     } else if (audit.error) {
-      lines.push("", `### SSH 体检提示：${audit.error}`);
+      lines.push("", "### SSH 体检未完成，请在本机查看错误详情。");
+    }
+  }
+
+  if (ipCareReport && (!node || ipCareReport.nodeId === node.id) && hasIpCareAnomaly(ipCareReport)) {
+    lines.push("", "### IP 养护与防送中体检异常：");
+    lines.push(...formatIpCareSummaryLines(ipCareReport));
+    if (ipCareReport.error) {
+      lines.push("- [体检提示] 部分探测未完成，详细错误仅在本机展示。");
     }
   }
 
   lines.push(
     "",
-    "请按 `native-isp-vps` 的 Stage 1 / Stage 3 / Stage 5（VPS 侧）与 Stage 6（本机 Wi-Fi 侧，严守 AI 风控零改动红线：不关 TUN、不改代理节点）逐项核验并修复，修复后重新端到端验真。"
+    "请按 `clearpath` skill 的 Stage 1 / Stage 3 / Stage 5（VPS 侧）、Stage 6（本机 Wi-Fi 侧，严守 AI 风控零改动红线：不关 TUN、不改代理节点）与 Stage 7（IP 养护、源头防污染与官方纠偏）逐项核验并修复，修复后重新端到端验真。"
   );
 
-  return lines.join("\n");
+  return diagnosticText(lines, [node?.host, node?.sshKeyPath, ipCareReport?.ip, wifiReport?.gatewayIp]);
+}
+
+export function buildIpCareAppealSummary(
+  node: NodeConfig | null,
+  report: IpCareReport | null
+): string {
+  const ip = report?.ip || node?.host || "N/A";
+  const asnOrg =
+    [report?.asn, report?.org].filter(Boolean).join(" / ") || node?.ispTag || "Unknown ISP";
+  const expectedCountry = report?.expectedCountry || report?.countryCode || "Unknown";
+  const expectedCity = node?.city || "Unknown";
+  const google = report?.googleRadar;
+  const googleLine = google
+    ? `Google Search/Jump=${google.googleJumpGl ?? "N/A"}, YouTube Premium=${google.youtubePremiumGl ?? "N/A"}, YouTube Music=${google.youtubeMusicGl ?? "N/A"} (status=${google.status})`
+    : "Not probed yet";
+  const geoChecks =
+    report && report.geoChecks.length > 0
+      ? report.geoChecks
+          .map(
+            (g) =>
+              `${g.provider}: ${g.ok ? [g.countryCode, g.city].filter(Boolean).join(", ") || "OK" : "failed"}`
+          )
+          .join(" | ")
+      : "No GeoIP cross-check records";
+
+  return hideCredentials([
+    "IP Geolocation / Reputation Verification Summary",
+    `- IP Address: ${ip}`,
+    `- ASN / ISP Organization: ${asnOrg}`,
+    `- Expected Location: ${expectedCountry} / ${expectedCity}`,
+    `- Current Google / YouTube Detected Region: ${googleLine}`,
+    `- Multi-Source GeoIP Cross-Check: ${geoChecks}`,
+    `- DNSBL Status: ${report ? `${report.dnsblListed}/${report.dnsblChecked} listed` : "Not checked"}`,
+    "Please verify the geolocation mapping against your records and correct it if necessary.",
+  ].join("\n"));
+}
+
+export function buildIpCarePrompt(
+  node: NodeConfig | null,
+  report: IpCareReport | null
+): string {
+  const lines: string[] = [
+    "请使用 `clearpath` skill（原 `native-isp-vps`）的 **Stage 7 · IP 养护、防送中与官方合规纠偏** 帮我分析当前节点 IP 的纯净度与风控状态（以下诊断包已自动脱敏，不含任何 API Key 或密码）：",
+    "",
+  ];
+
+  if (report) {
+    lines.push("", "### IP 养护雷达实测结果：");
+    lines.push(...formatIpCareSummaryLines(report));
+    if (report.geoChecks.length > 0) {
+      lines.push(
+        `- 多源 GeoIP 交叉核验：${report.geoChecks
+          .map((g) => `${g.provider}=${g.ok ? `${g.countryCode ?? "--"}/${g.city ?? "--"}` : "失败"}`)
+          .join("；")}`
+      );
+    }
+    if (report.error) {
+      lines.push("- 部分探测未完成，详细错误仅在本机展示。");
+    }
+  } else {
+    lines.push("", "（当前节点尚未执行 IP 养护体检，请先在 Clearpath 看板的「IP 养护」页面运行一次体检，或按 Stage 7 排查。）");
+  }
+
+  lines.push(
+    "",
+    "请重点协助：",
+    "1. 核查 VPS 侧源头防污染（Xray 路由拦截 BitTorrent、关闭 25 端口出站、独享防滥用）；",
+    "2. 核查客户端防送中习惯（禁用移动/桌面定位回传、关闭 IPv6 与 QUIC 泄露）；",
+    "3. 若存在 Google 送中/漂移或 DNSBL 命中，给出官方合规纠偏表单提交文案与主机商换 IP 决策建议。"
+  );
+
+  return diagnosticText(lines, [node?.host, node?.sshKeyPath, report?.ip]);
 }
 
 export function buildWifiOptimizePrompt(
@@ -120,9 +298,9 @@ export function buildWifiOptimizePrompt(
   platform?: string
 ): string {
   const effectivePlatform = (report?.platform ?? platform ?? "").toLowerCase();
-  const isWin = effectivePlatform.includes("win");
+  const isWin = effectivePlatform.startsWith("win");
   const lines: string[] = [
-    "请使用 `native-isp-vps` skill 的 **Stage 6 · 本机 Wi-Fi 与路由器深度调优（AI 风控零改动）** 帮我优化本机 Wi-Fi 与路由器配置。",
+    "请使用 `clearpath` skill（原 `native-isp-vps`）的 **Stage 6 · 本机 Wi-Fi 与路由器深度调优（AI 风控零改动）** 帮我优化本机 Wi-Fi 与路由器配置。",
     "",
     "### 安全红线（必须严格遵守）",
     "- 本机正在使用海外 AI 工具，**绝对禁止关闭代理 TUN、禁止改动代理规则/VPS 节点、禁止修改 WAN/PPPoE/IPv6、禁止重启路由器或光猫**。",
@@ -135,9 +313,9 @@ export function buildWifiOptimizePrompt(
       "",
       "### 本地看板串行体检基线（已自动脱敏）",
       `- 平台：${report.platform} · 本机 Wi-Fi 评分：${report.score}/100 · 代理 TUN 在线：${report.tunActive ? "是" : "否"}`,
-      `- 路由器网关：${report.gatewayIp ?? "未知"}${report.routerBrand ? `（识别品牌：${report.routerBrand}）` : ""}${report.routerAdminUrl ? ` · 后台 ${report.routerAdminUrl}` : ""}`,
+      `- 路由器品牌：${report.routerBrand ?? "未知"}`,
       `- 射频参数：${r.phyMode ?? "未知"} · ${r.band} · 信道 ${r.channel ?? "--"}${r.isDfs ? " (DFS)" : ""}${r.channelWidthMhz ? ` / ${r.channelWidthMhz}MHz` : ""} · RSSI ${r.rssiDbm ?? "--"} dBm / 底噪 ${r.noiseDbm ?? "--"} dBm（SNR ${r.snrDb ?? "--"} dB）· 协商 ${r.txRateMbps != null ? `${Math.round(r.txRateMbps)} Mbps` : "--"}${r.mcsIndex != null ? ` (MCS ${r.mcsIndex})` : ""}`,
-      `- 网络服务顺位：Wi-Fi 第 ${report.wifiServiceRank ?? "--"} 位（顺序：${report.serviceOrder.join(" → ") || "未读取"}）`
+      `- 网络服务顺位：Wi-Fi 第 ${report.wifiServiceRank ?? "--"} 位`
     );
 
     if (report.congestion5ghz.length > 0) {
@@ -158,7 +336,7 @@ export function buildWifiOptimizePrompt(
       lines.push("", "### 串行延迟阶梯：");
       for (const h of report.hops) {
         lines.push(
-          `- ${h.label} (${h.target})：均值 ${h.avgMs ?? "--"}ms · 峰值 ${h.maxMs ?? "--"}ms · 抖动 ±${h.jitterMs ?? "--"}ms · 丢包 ${h.lossPct}%`
+          `- ${h.label}：均值 ${h.avgMs ?? "--"}ms · 峰值 ${h.maxMs ?? "--"}ms · 抖动 ±${h.jitterMs ?? "--"}ms · 丢包 ${h.lossPct}%`
         );
       }
     }
@@ -176,7 +354,7 @@ export function buildWifiOptimizePrompt(
 
     lines.push("", "### 自动定位的问题列表：");
     for (const f of report.findings) {
-      lines.push(`- [${f.severity}] ${f.title}：${f.evidence} → ${f.action}`);
+      lines.push(`- [${f.severity}] ${f.title}`);
     }
   } else {
     lines.push(
@@ -192,5 +370,5 @@ export function buildWifiOptimizePrompt(
     "请给出按 P0/P1/P2 排序的优化计划，引导我（或由我提供网关密码后安全代操作）完成调优，并在复测后输出优化前后硬核对比表。"
   );
 
-  return lines.join("\n");
+  return diagnosticText(lines, [report?.gatewayIp, ...(report?.hops.map((hop) => hop.target) ?? [])]);
 }

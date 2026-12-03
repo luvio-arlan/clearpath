@@ -1,6 +1,6 @@
-# Repository Engineering Guidelines (AGENTS.md)
+# 澄径 Clearpath（原 `native-isp-vps`）· 工程规范 (AGENTS.md)
 
-本仓库遵循 **AI-Native Garden v3.0** 工程规范：所有可静态拦截的不变量均已固化在 `scripts/lint-arch.mjs` 与跨端单测中，提交前务必执行唯一质量门禁：
+本仓库（**澄径 Clearpath**，原 `native-isp-vps`）遵循 **AI-Native Garden v3.0** 工程规范：所有可静态拦截的不变量均已固化在 `scripts/lint-arch.mjs` 与跨端单测中，提交前务必执行唯一质量门禁：
 
 ```bash
 node scripts/check.mjs   # 或 bash scripts/check.sh
@@ -12,7 +12,7 @@ node scripts/check.mjs   # 或 bash scripts/check.sh
 | --- | --- |
 | `lib.rs` | 仅做 Tauri 装配（插件、命令注册、单实例、退出落盘） |
 | `state.rs` | 全局状态与可见窗口定向推送 `emit_to_visible_windows` |
-| `poller.rs` | 分层轮询（2s 可见 / 15s 收起）、1Hz 托盘流式刷新、收件箱监听 |
+| `poller.rs` | 分层轮询（2s 可见 / 15s 收起）、1Hz 托盘流式刷新、收件箱双目录监听与每日低频 IP 巡检 |
 | `commands.rs` | IPC 命令收口（参数校验、平台信息、阻塞 I/O 走 `spawn_blocking`） |
 | `validate.rs` | 所有外部输入（交接 JSON / 手动表单 / 旧 nodes.json）的校验 |
 | `platform/` | 跨平台原语：`process.rs`（**唯一** `Command::new` + Windows `CREATE_NO_WINDOW`）、`uplink.rs`（物理网卡直连绑定）、系统路径与 ACL |
@@ -21,21 +21,22 @@ node scripts/check.mjs   # 或 bash scripts/check.sh
 | `xui.rs` | 3x-ui API 遥测（Token 优先 + Cookie 兜底、分层缓存） |
 | `local_probe.rs` | 真实 RTT（macOS `IP_BOUND_IF` / Windows `IP_UNICAST_IF` 绕 TUN）、AI 端点测速、防泄露验真 |
 | `wifi/` | 本机 Wi-Fi 深度串行体检（`mod.rs` / `macos.rs` / `windows.rs` / `speedtest.rs` / `parse.rs` / `tune.rs`）与 AI 风控零改动一键自动调优 |
-| `carrier_probe.rs` / `ssh_audit.rs` | 零 Agent 三网回程探测 / 内核 + DNS 只读体检（复用 ControlMaster） |
+| `ip_care.rs` / `ip_care_eval.rs` / `ip_care_models.rs` | 零 Agent 独享 IP 科学养护与防“送中”雷达（`ipapi.is` 双 ISP + 多源 Geo、DoH 5 大 DNSBL + Spamhaus 策略码过滤、SSH/代理双通道探测 Google 防送中三核与 AI 风控盾、纯净度评分与漂移告警） |
+| `carrier_probe.rs` / `ssh_audit.rs` | 零 Agent 三网回程探测 / 内核 + DNS + Xray 防 BT 11 项只读体检（复用 ControlMaster） |
 | `mihomo.rs` | 本机 Clash Verge Rev / Mihomo IPC（Unix Socket / Windows Named Pipe）防护透视与 `/traffic` 流 |
 | `metrics.rs` | 健康分（平滑曲线 + 7 点中位数 + EWMA）与 24h 多分辨率历史 |
-| `storage.rs` | `0600` / 当前用户 ACL 原子写入的节点 / 凭据 / 设置 / 历史持久化 |
+| `storage.rs` | `0600` / 当前用户 ACL 原子写入的节点 / 凭据 / 可选情报 Key / 设置 / 历史持久化（`~/.config/clearpath/`，首次启动自动无损迁移旧 `~/.config/native-isp-vps/`） |
 
-前端：`app/src/lib/tauri.ts` 是唯一 IPC 门面；领域逻辑与单测放 `app/src/lib/`（`quota.ts`、`format.ts`、`platform.ts`、`diagnostic.ts`、`theme.ts`、`clipboard.ts` 及对应 `*.test.ts`）。
+前端：`app/src/lib/tauri.ts` 是唯一 IPC 门面；主视图放 `app/src/views/`（含 `IpCareTab.tsx` 等）；领域逻辑与单测放 `app/src/lib/`（`quota.ts`、`format.ts`、`platform.ts`、`diagnostic.ts`、`theme.ts`、`clipboard.ts` 及对应 `*.test.ts`）。
 
 ## 核心不变量（`lint-arch.mjs` / 单测强拦截）
 
 1. **零阻塞热路径 + 零黑框子进程 + 定向推送**：
-   - `carrier_probe.rs` / `local_probe.rs` / `wifi/*` / `platform/uplink.rs` / `mihomo.rs` / `panel_tunnel.rs` / `poller.rs` / `inbox.rs` 严禁 `std::fs::`。
+   - `carrier_probe.rs` / `ip_care.rs` / `ip_care_eval.rs` / `local_probe.rs` / `wifi/*` / `platform/uplink.rs` / `mihomo.rs` / `panel_tunnel.rs` / `poller.rs` / `inbox.rs` 严禁 `std::fs::`。
    - 只允许 `platform/process.rs` 调用 `Command::new(`（`NO_RAW_COMMAND_NEW`，保证 Windows `CREATE_NO_WINDOW` 防闪黑框）。
    - 周期性 `cockpit://telemetry` 与 `cockpit://carrier-quality-updated` 必须走 `state::emit_to_visible_windows`。
 2. **凭据与传输安全**：
-   - 严禁引入 `keyring` / macOS Keychain API；凭据统一由 `storage.rs` 原子写入 `~/.config/native-isp-vps/secrets.json` 并走 `OnceLock` 内存缓存。
+   - 严禁引入 `keyring` / macOS Keychain API；节点凭据与可选第三方 IP 情报 Key 统一由 `storage.rs` 原子写入 `~/.config/clearpath/`（`secrets.json` / `intel_keys.json`，`0600` + `OnceLock` 内存缓存，首次启动自动无损迁移旧 `~/.config/native-isp-vps/` 并保留旧目录备份）。
    - 面板 API 必须经 `panel_tunnel::resolve` 取路由：隧道中断返回 `Paused`，**绝不**把 Token 降级为明文。
    - 只允许 `ssh.rs` 构建 ssh 进程（`SSH_BUILDER_ONLY`）；新增外部字段必须先过 `validate.rs`。
    - `tauri.conf.json` 必须保留严格 CSP（`CSP_REQUIRED`）；capability 只授予 `app/src` 实际调用的权限。
