@@ -190,7 +190,13 @@ fn elevate_metric(index: u32, target_metric: u32) -> Result<(), String> {
         info.lpParameters = args.as_ptr();
         info.nShow = SW_HIDE;
         if ShellExecuteExW(&mut info) == 0 {
-            return Err(std::io::Error::last_os_error().to_string());
+            const ERROR_CANCELLED: i32 = 1223;
+            let err = std::io::Error::last_os_error();
+            return Err(if err.raw_os_error() == Some(ERROR_CANCELLED) {
+                "已取消管理员授权".into()
+            } else {
+                err.to_string()
+            });
         }
         if info.hProcess.is_null() {
             return Err("无法获取管理员进程句柄".into());
@@ -246,11 +252,11 @@ pub(super) async fn prioritize(_hint: bool) -> WifiFixStep {
         .unwrap_or(10);
     let target_metric = min_other.saturating_sub(1).clamp(1, 5);
     let index = a.index;
-    match tokio::task::spawn_blocking(move || elevate_metric(index, target_metric)).await {
-        Ok(Ok(())) => {}
-        Ok(Err(e)) => return step(TITLE, "failed", e),
-        Err(e) => return step(TITLE, "failed", e.to_string()),
-    }
+    let elevated = tokio::task::spawn_blocking(move || elevate_metric(index, target_metric))
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()));
+    // Judge by the routing table, not the elevated process: a UAC/PowerShell timeout can still
+    // have applied the metric, and a "successful" exit can still leave Wi-Fi behind a VPN.
     match network().await {
         Ok(after)
             if (!net.tun_active || after.tun_active)
@@ -270,7 +276,11 @@ pub(super) async fn prioritize(_hint: bool) -> WifiFixStep {
         {
             step(TITLE, "applied", "Wi-Fi 已置顶并核验隧道状态")
         }
-        _ => step(TITLE, "failed", "未能确认 Wi-Fi 顺位或 TUN 状态"),
+        _ => step(
+            TITLE,
+            "failed",
+            elevated.err().unwrap_or_else(|| "未能确认 Wi-Fi 顺位或 TUN 状态".into()),
+        ),
     }
 }
 /// Up to ~15 s after `WlanConnect` (2 s disconnect pause included in `wlan::cycle`).

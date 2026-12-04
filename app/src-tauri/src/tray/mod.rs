@@ -146,6 +146,40 @@ pub fn update_tray_title(app: &AppHandle, snapshot: &TelemetrySnapshot, settings
         snapshot.xui.net_down_bps
     };
     update_tray_title_values(app, down, snapshot.rtt_ms, &settings.tray_display);
+    #[cfg(windows)]
+    update_tray_health_icon(app, &snapshot.health_status);
+}
+
+/// Swaps the Windows tray icon for a health-badged variant, only when the status changes.
+#[cfg(windows)]
+fn update_tray_health_icon(app: &AppHandle, status: &str) {
+    use tauri::image::Image;
+    static LAST_STATUS: Mutex<Option<String>> = Mutex::new(None);
+    static BASE: OnceLock<Option<(Vec<u8>, u32, u32)>> = OnceLock::new();
+    {
+        let Ok(mut last) = LAST_STATUS.lock() else { return };
+        if last.as_deref() == Some(status) {
+            return;
+        }
+        *last = Some(status.to_string());
+    }
+    let Some((rgba, w, h)) = BASE
+        .get_or_init(|| {
+            Image::from_bytes(include_bytes!("../../icons/tray-icon-win.png"))
+                .ok()
+                .map(|img| (img.rgba().to_vec(), img.width(), img.height()))
+        })
+        .as_ref()
+    else {
+        return;
+    };
+    let pixels = match health_badge_rgb(status) {
+        Some(rgb) => paint_health_badge(rgba, *w, *h, rgb),
+        None => rgba.clone(),
+    };
+    if let Some(tray) = app.tray_by_id("main-tray") {
+        let _ = tray.set_icon(Some(Image::new_owned(pixels, *w, *h)));
+    }
 }
 
 pub fn hide_popover_animated(app: &AppHandle) {

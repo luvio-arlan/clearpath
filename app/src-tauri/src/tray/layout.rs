@@ -139,6 +139,40 @@ pub fn format_compact_rtt(rtt_ms: Option<f64>) -> String {
     }
 }
 
+/// Health dot colour for the Windows tray badge (`None` = plain icon: demo / unknown).
+#[cfg_attr(not(windows), allow(dead_code))] // Windows-only at runtime, unit-tested everywhere
+pub fn health_badge_rgb(status: &str) -> Option<[u8; 3]> {
+    match status {
+        "optimal" => Some([0x34, 0xd3, 0x99]),
+        "degraded" => Some([0xfb, 0xbf, 0x24]),
+        "critical" => Some([0xf4, 0x3f, 0x5e]),
+        _ => None,
+    }
+}
+
+/// Paints a status dot with a dark separating ring into the bottom-right corner of an RGBA icon
+/// (Windows has no menu bar text, so the icon itself must carry the health state).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn paint_health_badge(rgba: &[u8], width: u32, height: u32, rgb: [u8; 3]) -> Vec<u8> {
+    let mut out = rgba.to_vec();
+    let size = f64::from(width.min(height));
+    let radius = size * 0.22;
+    let ring = radius + size * 0.06;
+    let (cx, cy) = (f64::from(width) - ring, f64::from(height) - ring);
+    for y in 0..height {
+        for x in 0..width {
+            let d = ((f64::from(x) + 0.5 - cx).powi(2) + (f64::from(y) + 0.5 - cy).powi(2)).sqrt();
+            let px = ((y * width + x) * 4) as usize;
+            if d <= radius {
+                out[px..px + 4].copy_from_slice(&[rgb[0], rgb[1], rgb[2], 0xff]);
+            } else if d <= ring {
+                out[px..px + 4].copy_from_slice(&[0x10, 0x14, 0x1c, 0xff]);
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -267,5 +301,17 @@ mod tests {
             PopoverMode::Menu,
             PopoverMode::Hud
         ));
+    }
+
+    #[test]
+    fn health_badge_paints_only_the_corner() {
+        let (w, h) = (16u32, 16u32);
+        let base = vec![0u8; (w * h * 4) as usize];
+        let out = super::paint_health_badge(&base, w, h, [1, 2, 3]);
+        let px = |x: u32, y: u32| &out[((y * w + x) * 4) as usize..((y * w + x) * 4 + 4) as usize];
+        assert_eq!(px(0, 0), [0, 0, 0, 0]);
+        assert_eq!(px(12, 12), [1, 2, 3, 255]);
+        assert_eq!(super::health_badge_rgb("demo"), None);
+        assert!(super::health_badge_rgb("critical").is_some());
     }
 }
