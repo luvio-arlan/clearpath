@@ -11,7 +11,6 @@ import {
   ShieldCheck,
   Sun,
   Terminal,
-  Trash2,
   Users,
   Wifi,
 } from "lucide-react";
@@ -23,6 +22,7 @@ import { QrModal } from "../components/QrModal";
 import { ConfirmModal, useAnimatedPresence } from "../components/AnimatedModal";
 import { UpdateBanner } from "../components/UpdateBanner";
 import { WindowControls } from "../components/WindowControls";
+import { NodeRailList } from "../components/NodeRailList";
 import { OverviewTab } from "./OverviewTab";
 import { NetworkTab } from "./NetworkTab";
 import { UsersTab } from "./UsersTab";
@@ -127,6 +127,7 @@ export const CockpitApp: React.FC = () => {
     selectNode,
     addNode,
     removeNode,
+    reorderNodes,
     loadHistory24h,
     runFullProbe,
     runCarrierProbe,
@@ -235,80 +236,15 @@ export const CockpitApp: React.FC = () => {
         )}
 
         {/* Fleet Nodes Section */}
-        <div className="px-3 py-2">
-          <div className="mb-1.5 flex items-center justify-between px-1.5">
-            <span className="text-[10.5px] font-medium uppercase tracking-wider text-zinc-500">
-              VPS 节点
-            </span>
-            <button
-              onClick={() => setAddModalOpen(true)}
-              title="接入新节点"
-              aria-label="接入新节点"
-              className="rounded-md p-1 text-zinc-400 transition hover:bg-white/10 hover:text-emerald-300"
-            >
-              <Plus className="h-3.5 w-3.5" />
-            </button>
-          </div>
-
-          <div className="max-h-56 space-y-1 overflow-y-auto pr-0.5">
-            {nodes.length === 0 ? (
-              <div className="rounded-xl border border-sky-500/25 bg-sky-500/[0.08] px-3 py-2.5">
-                <div className="flex items-center gap-1.5 text-[12px] font-medium text-sky-200">
-                  <span>{activeNode.flag}</span>
-                  <span className="truncate">{activeNode.city}</span>
-                </div>
-                <div className="mt-0.5 text-[10.5px] text-sky-300/75">
-                  演示节点
-                </div>
-              </div>
-            ) : (
-              nodes.map((n) => {
-                const selected = !isDemo && n.id === activeNode.id;
-                return (
-                  <div
-                    key={n.id}
-                    role="button"
-                    tabIndex={0}
-                    aria-pressed={selected}
-                    onClick={() => selectNode(n.id)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        selectNode(n.id);
-                      }
-                    }}
-                    className={`group flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 transition ${
-                      selected
-                        ? "border border-emerald-500/30 bg-emerald-500/[0.11] text-zinc-100"
-                        : "border border-transparent text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-200"
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 text-[12px] font-medium">
-                        <span>{n.flag}</span>
-                        <span className="truncate">{n.city}</span>
-                      </div>
-                      <div className="mt-0.5 truncate font-mono-num text-[10.5px] text-zinc-500">
-                        {n.host}
-                      </div>
-                    </div>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setPendingDeleteNode({ id: n.id, name: n.name });
-                      }}
-                      title="移除节点"
-                      aria-label={`移除节点 ${n.name}`}
-                      className="rounded-md p-1 text-zinc-600 opacity-0 transition hover:bg-rose-500/15 hover:text-rose-300 group-hover:opacity-100"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </button>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
+        <NodeRailList
+          nodes={nodes}
+          activeNode={activeNode}
+          isDemo={isDemo}
+          onSelectNode={selectNode}
+          onReorderNodes={reorderNodes}
+          onRequestAdd={() => setAddModalOpen(true)}
+          onRequestDelete={setPendingDeleteNode}
+        />
 
         {/* Grouped Navigation Links */}
         <nav className="mt-1.5 flex-1 space-y-3 overflow-y-auto px-3 pb-2">

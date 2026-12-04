@@ -31,6 +31,7 @@ export const api = {
   setActiveNode: (nodeId: string): Promise<void> => invoke("set_active_node", { nodeId }),
   upsertNode: (payload: HandoffPayload): Promise<NodeConfig> => invoke("upsert_node", { payload }),
   deleteNode: (nodeId: string): Promise<NodeConfig[]> => invoke("delete_node", { nodeId }),
+  reorderNodes: (nodeIds: string[]): Promise<NodeConfig[]> => invoke("reorder_nodes", { nodeIds }),
   getLatestTelemetry: (): Promise<TelemetrySnapshot | null> => invoke("get_latest_telemetry"),
   getCachedDiagnostics: (): Promise<CachedDiagnostics> => invoke("get_cached_diagnostics"),
   getHistory24h: (nodeId?: string): Promise<HistoryBucket[]> =>

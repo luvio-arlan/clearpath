@@ -85,6 +85,7 @@ pub fn run() {
             commands::set_active_node,
             commands::upsert_node,
             commands::delete_node,
+            commands::reorder_nodes,
             commands::get_latest_telemetry,
             commands::get_cached_diagnostics,
             commands::get_history_24h,

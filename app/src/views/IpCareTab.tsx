@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
-  AlertTriangle, Check, CheckCircle2, Clock, Copy, ExternalLink, Globe,
+  AlertTriangle, Check, CheckCircle2, Clock, Copy, ExternalLink, Globe, HelpCircle,
   KeyRound, Radar, RefreshCw, Server, ShieldAlert, ShieldCheck, Sparkles, TrendingUp,
 } from "lucide-react";
 import type { IpCareNodeState, IpCareReport, IpIntelKeysStatus, NodeConfig } from "../types/telemetry";
@@ -78,6 +78,40 @@ const severityCls = (sev: string) =>
         ? "border-sky-500/30 bg-sky-500/12 text-sky-300"
         : "border-emerald-500/30 bg-emerald-500/12 text-emerald-300";
 
+const port25BadgeMeta = (status?: string | null) => {
+  if (status === "open") {
+    return {
+      label: "发信端口未关",
+      cls: "border-amber-500/35 bg-amber-500/12 text-amber-300 hover:bg-amber-500/20",
+      dotCls: "bg-amber-400",
+      heading: "邮件发信端口（SMTP 25）未关闭",
+      detail:
+        "服务器当前允许经 25 端口直接对外发邮件。若被误用发送垃圾邮件，容易连带 IP 进入反垃圾黑名单；独享节点可观察，或在防火墙禁 25 出站（不影响代理与正常收发邮件）。",
+      note: "不扣纯净分 · 预防性提示",
+    };
+  }
+  if (status === "blocked") {
+    return {
+      label: "发信端口已关",
+      cls: "border-emerald-500/30 bg-emerald-500/12 text-emerald-300 hover:bg-emerald-500/20",
+      dotCls: "bg-emerald-400",
+      heading: "邮件发信端口（SMTP 25）已关闭",
+      detail:
+        "服务器已封堵 25 端口直连发信，可防止异常发信牵连 IP 进入反垃圾黑名单，不影响正常代理与日常邮件收发。",
+      note: "已开启防垃圾信保护",
+    };
+  }
+  return {
+    label: "发信端口未测",
+    cls: "border-white/10 bg-white/5 text-zinc-400 hover:bg-white/10",
+    dotCls: "bg-zinc-400",
+    heading: "邮件发信端口（SMTP 25）暂未探测",
+    detail:
+      "仅在 SSH 出口实测时检测服务器是否关闭 25 端口直连发信；关闭该端口可降低 IP 因垃圾邮件进入黑名单的风险。",
+    note: null,
+  };
+};
+
 const formatShortDate = (ts: number) => {
   const d = new Date(ts);
   const p = (n: number) => String(n).padStart(2, "0");
@@ -95,11 +129,38 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
 }) => {
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [copiedAppeal, setCopiedAppeal] = useState(false);
+  const [port25Hovered, setPort25Hovered] = useState(false);
+  const [port25Pinned, setPort25Pinned] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const appealSectionRef = useRef<HTMLDivElement | null>(null);
+  const port25WrapRef = useRef<HTMLDivElement | null>(null);
+
+  const port25PopoverOpen = port25Hovered || port25Pinned;
+
+  useEffect(() => {
+    if (!port25Pinned) return;
+    const onPointerDown = (ev: PointerEvent) => {
+      if (port25WrapRef.current && !port25WrapRef.current.contains(ev.target as Node)) {
+        setPort25Pinned(false);
+      }
+    };
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        setPort25Pinned(false);
+        setPort25Hovered(false);
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [port25Pinned]);
 
   const report = state?.latest ?? null;
   const history = state?.history ?? [];
+  const port25Meta = port25BadgeMeta(report?.port25Outbound);
 
   useEffect(() => {
     if (!report?.checkedAt) return;
@@ -392,17 +453,48 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
               <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
               风险库与黑名单
             </span>
-            <span
-              className={`shrink-0 whitespace-nowrap rounded-full border px-2 py-0.5 font-mono-num text-[10.5px] font-medium ${
-                report?.port25Outbound === "open"
-                  ? "border-amber-500/35 bg-amber-500/12 text-amber-300"
-                  : report?.port25Outbound === "blocked"
-                    ? "border-emerald-500/30 bg-emerald-500/12 text-emerald-300"
-                    : "border-white/10 bg-white/5 text-zinc-400"
-              }`}
+            <div
+              ref={port25WrapRef}
+              className="relative shrink-0"
+              onMouseEnter={() => setPort25Hovered(true)}
+              onMouseLeave={() => setPort25Hovered(false)}
             >
-              25 端口 {report?.port25Outbound === "blocked" ? "已封禁" : report?.port25Outbound === "open" ? "开放" : "未知"}
-            </span>
+              <button
+                type="button"
+                aria-expanded={port25PopoverOpen}
+                aria-label={`${port25Meta.heading}：点击查看说明`}
+                onClick={() => setPort25Pinned((v) => !v)}
+                className={`inline-flex shrink-0 cursor-help items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10.5px] font-medium transition ${port25Meta.cls}`}
+              >
+                <span>{port25Meta.label}</span>
+                <HelpCircle className="h-3 w-3 shrink-0 opacity-75" />
+              </button>
+              {port25PopoverOpen && (
+                <div className="absolute right-0 top-full z-30 pt-2">
+                  <div
+                    role="tooltip"
+                    style={{
+                      background: "var(--tooltip-bg)",
+                      borderColor: "var(--tooltip-border)",
+                    }}
+                    className="w-[272px] rounded-xl border p-3 text-left shadow-xl backdrop-blur-md"
+                  >
+                    <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-zinc-100">
+                      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${port25Meta.dotCls}`} />
+                      <span>{port25Meta.heading}</span>
+                    </div>
+                    <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-300">
+                      {port25Meta.detail}
+                    </p>
+                    {port25Meta.note && (
+                      <div className="mt-2 inline-flex items-center rounded-md border border-white/10 bg-white/6 px-2 py-0.5 text-[10px] font-medium text-zinc-300">
+                        {port25Meta.note}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
           <div className="my-2.5" title={dnsblTooltip}>
             <div className={`font-mono-num text-[21px] font-semibold tracking-tight ${!report?.dnsblChecked ? "text-zinc-400" : report.dnsblListed > 0 ? "text-rose-300" : "text-emerald-300"}`}>

@@ -492,6 +492,33 @@ pub fn remove_node(node_id: &str) -> Result<Vec<NodeConfig>, String> {
     Ok(nodes)
 }
 
+fn reorder_nodes_inner(nodes: Vec<NodeConfig>, ordered_ids: &[String]) -> Vec<NodeConfig> {
+    let mut by_id: HashMap<String, usize> = HashMap::with_capacity(nodes.len());
+    let mut slots: Vec<Option<NodeConfig>> = Vec::with_capacity(nodes.len());
+    for (idx, node) in nodes.into_iter().enumerate() {
+        by_id.insert(node.id.clone(), idx);
+        slots.push(Some(node));
+    }
+    let mut reordered = Vec::with_capacity(slots.len());
+    for id in ordered_ids {
+        if let Some(idx) = by_id.remove(id) {
+            if let Some(node) = slots[idx].take() {
+                reordered.push(node);
+            }
+        }
+    }
+    reordered.extend(slots.into_iter().flatten());
+    reordered
+}
+
+pub fn reorder_nodes(ordered_ids: &[String]) -> Result<Vec<NodeConfig>, String> {
+    let _nodes_guard = lock_ignoring_poison(&NODES_LOCK);
+    let nodes: Vec<NodeConfig> = load_json_for_write(&nodes_file())?.unwrap_or_default();
+    let reordered = reorder_nodes_inner(nodes, ordered_ids);
+    save_nodes(&reordered)?;
+    Ok(reordered)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -747,5 +774,18 @@ mod tests {
         apply_key_patch(&mut keys.abuseipdb_key, Some("   ".into()), IntelProvider::AbuseIpDb).unwrap();
         assert!(keys.abuseipdb_key.is_none());
         assert!(!intel_keys_status(&keys).abuseipdb_configured);
+    }
+
+    #[test]
+    fn reorder_nodes_dedups_ignores_unknown_and_keeps_missing_order() {
+        let make = |id: &str, host: &str| {
+            let mut n = merge_handoff(&payload(host), None).unwrap();
+            n.id = id.into();
+            n
+        };
+        let nodes = vec![make("a", "1.1.1.1"), make("b", "2.2.2.2"), make("c", "3.3.3.3"), make("d", "4.4.4.4")];
+        let ids: Vec<String> = ["c", "ghost", "c", "a"].into_iter().map(String::from).collect();
+        let out: Vec<String> = reorder_nodes_inner(nodes, &ids).into_iter().map(|n| n.id).collect();
+        assert_eq!(out, vec!["c", "a", "b", "d"]);
     }
 }

@@ -526,7 +526,14 @@ pub fn compute_score_and_findings(report: &IpCareReport) -> (u32, String, Vec<Ip
         push_finding(&mut f, "P1", "ai_challenge", "AI 平台触发人机盾质询", format!("质询：{}", ai_challenged.join("、")), "降低自动化并发并确保关闭 IPv6/WebRTC 泄露");
     }
     if report.port25_outbound == "open" {
-        push_finding(&mut f, "P2", "port25_open", "出站 25 端口处于开放状态", "VPS 可直连外部 SMTP 25 端口".into(), "建议防火墙或联系服务商封堵 25 出站防垃圾邮件牵连 IP");
+        push_finding(
+            &mut f,
+            "P2",
+            "port25_open",
+            "邮件发信端口 (25) 未关闭",
+            "VPS 可直连外部邮件发信端口 (SMTP 25)，不影响当前纯净分".into(),
+            "独享可观察，或防火墙封堵 25 出站防垃圾邮件牵连 IP（不影响代理）",
+        );
     }
     if f.is_empty() {
         push_finding(&mut f, "OK", "ip_clean", "IP 纯净度与风控状态良好", format!("双 ISP={:?} · DNSBL 零命中 · Google={}", report.is_dual_isp, report.google_radar.status), "继续保持独享、关闭定位与防 BT 规则的日常养护习惯");

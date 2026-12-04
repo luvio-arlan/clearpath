@@ -1,13 +1,13 @@
 {
   "name": "native-isp-cockpit",
   "private": true,
-  "version": "0.5.3",
+  "version": "0.5.4",
   "type": "module",
   "description": "Clearpath — Cross-platform native desktop cockpit, menu bar HUD, Wi-Fi doctor, and dedicated IP care radar for overseas AI developers",
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test src/lib/format.test.ts src/lib/quota.test.ts src/lib/platform.test.ts src/lib/diagnostic.test.ts",
+    "test": "node --experimental-strip-types --test src/lib/format.test.ts src/lib/quota.test.ts src/lib/platform.test.ts src/lib/diagnostic.test.ts src/lib/nodeOrder.test.ts",
     "build": "tsc --noEmit && vite build",
     "lint": "node ../scripts/lint-arch.mjs",
     "check": "node ../scripts/check.mjs",

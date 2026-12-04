@@ -159,6 +159,24 @@ pub async fn delete_node(
 }
 
 #[tauri::command]
+pub async fn reorder_nodes(
+    node_ids: Vec<String>,
+    app: AppHandle,
+    state: State<'_, Arc<CockpitState>>,
+) -> Result<Vec<NodeConfig>, String> {
+    let _change = state.node_change_lock.lock().await;
+    let nodes = tokio::task::spawn_blocking(move || storage::reorder_nodes(&node_ids))
+        .await
+        .map_err(|e| format!("调整节点顺序失败: {e}"))??;
+    {
+        let mut guard = state.nodes.write().await;
+        *guard = nodes.clone();
+    }
+    let _ = app.emit("cockpit://nodes-updated", &nodes);
+    Ok(nodes)
+}
+
+#[tauri::command]
 pub async fn get_latest_telemetry(
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<Option<TelemetrySnapshot>, String> {

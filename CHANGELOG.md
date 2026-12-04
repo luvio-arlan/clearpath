@@ -3,6 +3,17 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v0.5.4 — 2026-12-04
+
+### ✨ 交互升级、IP 养护白话化与总览视觉精修
+- **侧边栏 VPS 节点支持上下拖拽重排**（`NodeRailList.tsx` / `storage.rs` / `commands.rs`）：零依赖 Pointer Events 实现平滑拖拽排序，支持悬停拖拽把手、实时卡片让位动效、边缘自动滚动、`Esc` 取消及 `Alt + ↑/↓` 键盘微调；新增 `reorder_nodes` IPC 原子落盘 `nodes.json`（保留并发导入节点不丢数据）并实时同步托盘菜单，首位节点将作为下次启动默认节点。
+- **「IP 养护雷达」25 端口白话改版与科普浮层**（`IpCareTab.tsx` / `ip_care_eval.rs`）：将易引起困惑的 `25 端口 开放 / 已封禁` 升级为直观的 `发信端口未关 / 发信端口已关`，悬停或点击即可弹出清晰解释（说明 SMTP 25 端口与反垃圾黑名单关系，并标注「不扣纯净分 · 预防性提示」），同步优化下方异常项建议文案。
+- **「节点总览」三网回程质量与底部状态仪表条重构**（`OverviewTab.tsx` / `CarrierQualityCard.tsx` / `index.css`）：底部状态栏升级为单行分组仪表条（图标槽位 + 微标签/等宽数值层叠 + 发丝线分隔 + 右侧固定锚定可点击 IP 养护胶囊），根治默认窗宽下 `US IP · 100分` 孤立折行问题；三网回程质量新增统一列头、状态圆点、微胶囊采样条与柔化零丢包对比度，并校准浅色皮肤下 `text-lime-400` 可读性。
+
+### 🚀 路线 B 纯落地机增强与 AI 运维文档体系
+- **纯落地机整机月流量与物理网卡直测 SSH RTT 回退**（`xui.rs` / `local_probe.rs` / `quota.ts`）：当 3x-ui 入站用户流量为 0 时自动经 SSH 复用读取 `vnstat` 本月整机流量（或回退网卡累计流量）；关闭公网 HTTP/443 的落地机自动按需回退物理网卡直测 SSH 端口并缓存，杜绝绕代理假延迟。
+- **统一 SSOT 实战避坑与调优手册**（`SKILL.md` / `references/server-routing-pitfalls.md` / `references/vps-guide.md`）：沉淀路线 B 服务端分流、Hysteria 2 Brutal / SS2022 跨 VPS 极速模板、1C1G 纯落地机极限调优与厂商 `999-sysctl.conf` 防覆写守卫。
+
 ## v0.5.3 — 2026-12-03
 
 ### ✨ 视觉审美精修与菜单栏交互修复

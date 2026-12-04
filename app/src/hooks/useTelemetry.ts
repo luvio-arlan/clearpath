@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import { detectBrowserPlatform } from "../lib/platform";
 import { withNodeResult } from "../lib/nodeResults";
+import { reorderNodesByIds } from "../lib/nodeOrder";
 import { applyTheme, normalizeTheme, readCachedTheme, type ThemeId } from "../lib/theme";
 import {
   DEMO_NODE_ID,
@@ -93,6 +94,7 @@ export function useTelemetry(options?: UseTelemetryOptions) {
   const [isRunningWifiFix, setIsRunningWifiFix] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const reorderSeqRef = useRef(0);
 
   const activeNodeIdRef = useRef<string>(activeNode.id);
   activeNodeIdRef.current = activeNode.id;
@@ -320,6 +322,29 @@ export function useTelemetry(options?: UseTelemetryOptions) {
         showToast("已移除节点并清理本地凭据");
       } catch {
         showToast("移除节点失败");
+      }
+    },
+    [showToast]
+  );
+
+  const reorderNodes = useCallback(
+    async (orderedIds: string[]) => {
+      const seq = ++reorderSeqRef.current;
+      setNodes((prev) => reorderNodesByIds(prev, orderedIds));
+      if (!isTauriRuntime()) return;
+      try {
+        const saved = await api.reorderNodes(orderedIds);
+        if (seq === reorderSeqRef.current) {
+          setNodes(saved);
+        }
+      } catch {
+        if (seq === reorderSeqRef.current) {
+          const restored = await api.listNodes().catch(() => null);
+          if (restored && seq === reorderSeqRef.current) {
+            setNodes(restored);
+          }
+          showToast("调整节点顺序失败");
+        }
       }
     },
     [showToast]
@@ -568,6 +593,7 @@ export function useTelemetry(options?: UseTelemetryOptions) {
     selectNode,
     addNode,
     removeNode,
+    reorderNodes,
     loadHistory24h,
     runFullProbe,
     runCarrierProbe,
