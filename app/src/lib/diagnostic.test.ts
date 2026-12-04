@@ -8,6 +8,7 @@ import {
   buildWifiOptimizePrompt,
   describePanelTransport,
   ipCareScore,
+  partitionAudit,
   summarizeAudit,
 } from "./diagnostic.ts";
 import type { IpCareReport, NodeConfig } from "../types/telemetry";
@@ -215,4 +216,16 @@ test("node reports survive pre-activation delivery, late replies and slower star
   results = withNodeResult(results, "new", "old cache", true);
   assert.equal(results.get("new"), "new report");
   assert.equal(results.get("unseen"), undefined);
+});
+
+test("partitionAudit puts failures before unverifiable items and folds passes", () => {
+  const item = (key: string, passed: boolean, actual = "x") => ({ key, label: key, passed, actual, expected: "y", severity: "warn" });
+  const { attention, passed } = partitionAudit([
+    item("a", true),
+    item("bt_block", true, "无法核验"),
+    item("c", false),
+    item("d", true),
+  ]);
+  assert.deepEqual(attention.map((i) => i.key), ["c", "bt_block"]);
+  assert.deepEqual(passed.map((i) => i.key), ["a", "d"]);
 });

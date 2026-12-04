@@ -287,7 +287,8 @@ export const CockpitApp: React.FC = () => {
                   <button
                     key={item.id}
                     onClick={() => setNav(item.id)}
-                    className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-[12.5px] font-medium transition ${
+                    aria-current={active ? "page" : undefined}
+                    className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-[12.5px] font-medium outline-none transition focus-visible:ring-1 focus-visible:ring-emerald-400/50 ${
                       active
                         ? "bg-white/10 text-zinc-50 shadow-sm"
                         : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
@@ -385,13 +386,13 @@ export const CockpitApp: React.FC = () => {
             />
             <button
               onClick={() => saveSettings({ theme: theme === "titanium" ? "obsidian" : "titanium" })}
-              title={theme === "titanium" ? "切换到曜石暗黑皮肤" : "切换到原色钛合金浅色皮肤"}
+              title={theme === "titanium" ? "切换到曜石黑 · 暗夜皮肤" : "切换到简洁白 · 浅色皮肤"}
               className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-white/8 bg-white/[0.04] px-2.5 text-[11.5px] font-medium text-zinc-300 transition hover:bg-white/10 hover:text-zinc-100"
             >
               {theme === "titanium" ? (
                 <>
                   <Sun className="h-3.5 w-3.5 text-amber-500" />
-                  <span>钛合金</span>
+                  <span>简洁白</span>
                 </>
               ) : (
                 <>
@@ -438,7 +439,6 @@ export const CockpitApp: React.FC = () => {
                 snapshot={snapshot}
                 history24h={history24h}
                 aiProbes={aiProbes}
-                leakResult={leakResult}
                 carrierQuality={carrierQuality}
                 isProbing={isProbing}
                 isProbingCarriers={isProbingCarriers}
@@ -482,7 +482,13 @@ export const CockpitApp: React.FC = () => {
                 onToast={showToast}
               />
             )}
-            {nav === "shield" && <ShieldTab shield={snapshot?.localShield ?? null} />}
+            {nav === "shield" && (
+              <ShieldTab
+                shield={snapshot?.localShield ?? null}
+                leakResult={leakResult}
+                nodeHost={activeNode.host}
+              />
+            )}
             {nav === "ipcare" && (
               <IpCareTab
                 node={activeNode}
@@ -516,8 +522,9 @@ export const CockpitApp: React.FC = () => {
         </div>
         {/* Centered Workspace Toast Notification */}
         {toastPresence.mounted && (
-          <div className="pointer-events-none absolute inset-x-0 top-[68px] z-40 flex justify-center px-6">
+          <div className="pointer-events-none absolute inset-x-0 bottom-6 z-40 flex justify-center px-6">
             <div
+              role="status"
               data-state={toastPresence.phase === "entered" ? "open" : "closed"}
               className="toast-motion inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-[#0d121a]/95 px-4 py-2 text-[12px] font-medium text-emerald-200 shadow-2xl backdrop-blur-md"
             >

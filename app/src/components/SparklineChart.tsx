@@ -64,6 +64,7 @@ export const SparklineChart: React.FC<SparklineChartProps> = React.memo(({
   const computed = useMemo(() => {
     if (data.length === 0) {
       return {
+        maxVal: 0,
         primaryPts: [] as Array<{ x: number; y: number }>,
         primaryLine: "",
         secondaryLine: "",
@@ -105,7 +106,7 @@ export const SparklineChart: React.FC<SparklineChartProps> = React.memo(({
         ? `${secondaryLine} L ${secondaryPts[secondaryPts.length - 1].x.toFixed(1)} ${bottomY} L ${secondaryPts[0].x.toFixed(1)} ${bottomY} Z`
         : "";
 
-    return { primaryPts, primaryLine, secondaryLine, primaryArea, secondaryArea };
+    return { maxVal, primaryPts, primaryLine, secondaryLine, primaryArea, secondaryArea };
   }, [data, innerW, innerH, bottomY]);
 
   const { primaryLine, secondaryLine, primaryArea, secondaryArea } = computed;
@@ -178,6 +179,25 @@ export const SparklineChart: React.FC<SparklineChartProps> = React.memo(({
             strokeLinecap="round"
           />
         )}
+
+        {showGrid &&
+          !compact &&
+          computed.maxVal > 0 &&
+          [0.25, 0.5, 0.75].map((ratio) => (
+            <text
+              key={ratio}
+              x={padX + 2}
+              y={padTop + innerH * ratio - 3}
+              fontSize="10"
+              fill="var(--chart-axis)"
+              stroke="var(--chart-dot-fill)"
+              strokeWidth="3"
+              paintOrder="stroke"
+              className="font-mono-num"
+            >
+              {formatValue(computed.maxVal * (1 - ratio))}
+            </text>
+          ))}
 
         {activeCoord && (
           <line

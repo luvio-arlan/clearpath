@@ -75,6 +75,16 @@ export function auditOutcome(item: AuditItem): boolean | null {
   return item.passed;
 }
 
+/** Failures first, then unverifiable items, then passes; stable within each group. */
+export function partitionAudit(items: AuditItem[]): { attention: AuditItem[]; passed: AuditItem[] } {
+  const rank = (item: AuditItem) => {
+    const outcome = auditOutcome(item);
+    return outcome === false ? 0 : outcome === null ? 1 : 2;
+  };
+  const attention = items.filter((item) => rank(item) < 2).sort((a, b) => rank(a) - rank(b));
+  return { attention, passed: items.filter((item) => rank(item) === 2) };
+}
+
 export function summarizeAudit(report: AuditReport | null) {
   const outcomes = report?.items.map(auditOutcome) ?? [];
   const checked = outcomes.filter((result) => result !== null).length;

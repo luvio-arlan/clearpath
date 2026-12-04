@@ -6,6 +6,7 @@
     color-scheme: dark;
     --chart-grid: rgba(255, 255, 255, 0.055);
     --chart-cursor: rgba(255, 255, 255, 0.22);
+    --chart-axis: rgba(255, 255, 255, 0.4);
     --chart-dot-fill: #0b0d14;
     --gauge-track: rgba(255, 255, 255, 0.075);
     --slot-empty: rgba(255, 255, 255, 0.085);
@@ -55,6 +56,7 @@
     color-scheme: light;
     --chart-grid: rgba(24, 28, 36, 0.08);
     --chart-cursor: rgba(24, 28, 36, 0.28);
+    --chart-axis: rgba(24, 28, 36, 0.5);
     --chart-dot-fill: #f7f7f4;
     --gauge-track: rgba(24, 28, 36, 0.1);
     --slot-empty: rgba(24, 28, 36, 0.09);
@@ -584,7 +586,7 @@
 
 .toast-motion {
   opacity: 0;
-  transform: translate3d(0, -10px, 0) scale(0.96);
+  transform: translate3d(0, 10px, 0) scale(0.96);
   pointer-events: none;
   will-change: transform, opacity;
   transition:

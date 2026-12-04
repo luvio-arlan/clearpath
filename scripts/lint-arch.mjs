@@ -45,8 +45,14 @@ const mappedBlackAlphas = new Set(
   [...titaniumCss.matchAll(/\[data-theme="titanium"\]\s+\.bg-black\\\/(\d+)/g)].map((m) => m[1])
 );
 
+// Ratchet: sub-11px text is the "small-print pile-up" the UI rules forbid; the count may only go down.
+const SMALL_TEXT_MAX = 50;
+const smallTextRe = /text-\[10(?:\.5)?px\]/g;
+let smallTextCount = 0;
+
 for (const file of feFiles) {
   const text = fs.readFileSync(file, "utf8");
+  smallTextCount += (text.match(smallTextRe) ?? []).length;
   const lines = text.split("\n");
   const r = rel(file);
 
@@ -94,6 +100,14 @@ for (const file of feFiles) {
       }
     }
   });
+}
+
+if (smallTextCount > SMALL_TEXT_MAX) {
+  failures.push(
+    `[SMALL_TEXT_RATCHET] app/src: ${smallTextCount} uses of text-[10px]/text-[10.5px] exceed ratchet ${SMALL_TEXT_MAX}.\n` +
+      `  Why: AGENTS.md UI rule 5 forbids small-print pile-ups; secondary text should be >= 11px.\n` +
+      `  Fix: Use text-[11px]+ or move the detail into a title tooltip.`
+  );
 }
 
 const rsFiles = walk(path.join(ROOT, "app/src-tauri/src"), [".rs"]);

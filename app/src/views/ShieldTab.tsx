@@ -1,13 +1,18 @@
 import React from "react";
-import { CheckCircle2, HelpCircle, Layers, ShieldCheck, XCircle } from "lucide-react";
-import type { LocalShieldStatus } from "../types/telemetry";
+import { CheckCircle2, Globe2, HelpCircle, Layers, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
+import type { LeakCheckResult, LocalShieldStatus } from "../types/telemetry";
 import { formatSpeedInline } from "../lib/format";
 
 interface ShieldTabProps {
   shield: LocalShieldStatus | null;
+  leakResult: LeakCheckResult | null;
+  nodeHost: string;
 }
 
-export const ShieldTab: React.FC<ShieldTabProps> = ({ shield }) => {
+export const ShieldTab: React.FC<ShieldTabProps> = ({ shield, leakResult, nodeHost }) => {
+  const exitIpv4 = leakResult?.exitIpv4 ?? shield?.exitIpv4;
+  const ipv6Leak = leakResult?.ipv6Leak ?? shield?.ipv6Leak ?? false;
+  const matchesVps = exitIpv4 ? exitIpv4 === nodeHost : undefined;
   const totalConns = Math.max(1, (shield?.proxyConnections ?? 0) + (shield?.directConnections ?? 0));
   const proxyPct = Math.round(((shield?.proxyConnections ?? 0) / totalConns) * 100);
   const directPct = 100 - proxyPct;
@@ -72,6 +77,39 @@ export const ShieldTab: React.FC<ShieldTabProps> = ({ shield }) => {
           <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-zinc-200">
             ↓ {formatSpeedInline(shield?.localDownBps ?? 0)} · ↑ {formatSpeedInline(shield?.localUpBps ?? 0)}
           </span>
+        </div>
+      </div>
+
+      {/* Exit IP & IPv6 Leak Guard */}
+      <div className="grid grid-cols-2 gap-3.5">
+        <div className="glass-card rounded-xl p-4" title="经代理访问公网时对端看到的出口 IPv4">
+          <div className="flex items-center gap-2 text-[12px] text-zinc-400">
+            <Globe2 className="h-4 w-4 text-sky-400" />
+            出口 IPv4
+          </div>
+          <div className="mt-2 font-mono-num text-[18px] font-semibold text-zinc-100">
+            {exitIpv4 || "未检测"}
+          </div>
+          {exitIpv4 && (
+            <div className={`mt-1 text-[12px] ${matchesVps ? "text-emerald-300" : "text-amber-300"}`}>
+              {matchesVps ? "✓ 与节点 IP 一致" : `节点 IP：${nodeHost}`}
+            </div>
+          )}
+        </div>
+        <div className="glass-card rounded-xl p-4" title="本机是否存在绕过代理的 IPv6 出口">
+          <div className="flex items-center gap-2 text-[12px] text-zinc-400">
+            {ipv6Leak ? (
+              <ShieldAlert className="h-4 w-4 text-rose-400" />
+            ) : (
+              <ShieldCheck className="h-4 w-4 text-emerald-400" />
+            )}
+            IPv6 状态
+          </div>
+          <div
+            className={`mt-2 text-[18px] font-semibold ${ipv6Leak ? "text-rose-300" : "text-emerald-300"}`}
+          >
+            {ipv6Leak ? "检测到泄露" : "已阻断"}
+          </div>
         </div>
       </div>
 

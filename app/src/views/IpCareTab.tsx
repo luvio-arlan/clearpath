@@ -323,7 +323,10 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
                     ? `检测到命中 ${report.dnsblListed} 项 DNSBL 黑名单`
                     : "检测到 IP 纯净度或区域漂移预警"}
               </div>
-              <div className="truncate text-[11.5px] text-rose-200/85">
+              <div
+                className="truncate text-[11.5px] text-rose-200/85"
+                title={report.driftAlerts.length > 0 ? report.driftAlerts.join("\n") : report.googleRadar.summary}
+              >
                 {report.driftAlerts.length > 0 ? report.driftAlerts.join(" · ") : report.googleRadar.summary}
               </div>
             </div>
@@ -639,9 +642,9 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
                   <span className={`shrink-0 whitespace-nowrap rounded-md border px-2 py-0.5 font-mono-num text-[10.5px] font-semibold ${severityCls(item.severity)}`}>
                     {item.severity}
                   </span>
-                  <span className="truncate font-medium text-zinc-100">{item.title}</span>
+                  <span className="truncate font-medium text-zinc-100" title={item.title}>{item.title}</span>
                 </div>
-                <span className="truncate text-[11.5px] text-zinc-400">{item.action}</span>
+                <span className="truncate text-[11.5px] text-zinc-400" title={item.action}>{item.action}</span>
               </div>
             ))}
           </div>

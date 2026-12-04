@@ -20,7 +20,7 @@ import type {
 } from "../types/telemetry";
 import { GaugeRing } from "../components/GaugeRing";
 import { AiMark } from "../components/AiBrandIcon";
-import { auditOutcome, buildAiRepairPrompt, summarizeAudit } from "../lib/diagnostic";
+import { auditOutcome, buildAiRepairPrompt, partitionAudit, summarizeAudit } from "../lib/diagnostic";
 import { copyText } from "../lib/clipboard";
 import { formatCheckedAt } from "../lib/format";
 
@@ -56,6 +56,7 @@ export const AuditTab: React.FC<AuditTabProps> = ({
 
   const checkedTime = formatCheckedAt(report?.checkedAt, new Date(nowTick));
   const { checked, passed, unknown, score } = summarizeAudit(report);
+  const auditGroups = partitionAudit(report?.items ?? []);
 
   const handleCopyRepair = async () => {
     const prompt = buildAiRepairPrompt(node, snapshot, report, wifiReport, ipCareReport);
@@ -172,36 +173,58 @@ export const AuditTab: React.FC<AuditTabProps> = ({
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-3 gap-3">
-          {report.items.map((item) => {
-            const outcome = auditOutcome(item);
-            return (
-            <div
-              key={item.key}
-              className={`glass-card rounded-xl p-4 ${
-                outcome === false ? "border-rose-500/35 bg-rose-500/[0.06]" : "border-white/8"
-              }`}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <span className="text-[12.5px] font-medium text-zinc-100">{item.label}</span>
-                {outcome === null ? (
-                  <CircleMinus aria-label="未核验" className="h-4 w-4 shrink-0 text-zinc-400" />
-                ) : outcome ? (
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
-                ) : (
-                  <XCircle className="h-4 w-4 shrink-0 text-rose-400" />
-                )}
+        <>
+          {auditGroups.attention.length > 0 && (
+            <div className="grid grid-cols-2 gap-3">
+              {auditGroups.attention.map((item) => {
+                const failed = auditOutcome(item) === false;
+                return (
+                  <div
+                    key={item.key}
+                    className={`glass-card rounded-xl p-4 ${
+                      failed ? "border-rose-500/35 bg-rose-500/[0.06]" : "border-white/8"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-[12.5px] font-medium text-zinc-100">{item.label}</span>
+                      {failed ? (
+                        <XCircle aria-label="未通过" className="h-4 w-4 shrink-0 text-rose-400" />
+                      ) : (
+                        <CircleMinus aria-label="未核验" className="h-4 w-4 shrink-0 text-zinc-400" />
+                      )}
+                    </div>
+                    <div className="mt-2.5 font-mono-num text-[12px] text-zinc-200">
+                      当前：{item.actual || "--"}
+                    </div>
+                    <div className="mt-0.5 font-mono-num text-[12px] text-zinc-500">
+                      基线：{item.expected}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {auditGroups.passed.length > 0 && (
+            <div className="glass-card rounded-2xl p-4">
+              <div className="mb-3 flex items-center gap-2 text-[12px] text-zinc-400">
+                <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                已通过 {auditGroups.passed.length} 项
               </div>
-              <div className="mt-2.5 font-mono-num text-[12px] text-zinc-200">
-                当前：{item.actual || "--"}
-              </div>
-              <div className="mt-0.5 font-mono-num text-[10.5px] text-zinc-500">
-                基线：{item.expected}
+              <div className="flex flex-wrap gap-2">
+                {auditGroups.passed.map((item) => (
+                  <span
+                    key={item.key}
+                    title={`当前：${item.actual || "--"}\n基线：${item.expected}`}
+                    className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-emerald-500/20 bg-emerald-500/[0.07] px-2.5 py-1 text-[12px] text-zinc-200"
+                  >
+                    <Check className="h-3 w-3 text-emerald-400" />
+                    {item.label}
+                  </span>
+                ))}
               </div>
             </div>
-            );
-          })}
-        </div>
+          )}
+        </>
       )}
     </div>
   );
