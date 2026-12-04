@@ -58,4 +58,5 @@ node scripts/check.mjs   # 或 bash scripts/check.sh
 
 - **新增 IPC 命令**：`commands.rs` 写 `#[tauri::command]` → `lib.rs` 的 `generate_handler![]` 注册 → `app/src/lib/tauri.ts` 增加类型化方法 → 类型放 `app/src/types/telemetry.ts`。
 - **新增体检项**：在 `ssh_audit.rs` 的 `AUDIT_SCRIPT` 输出 `KEY=value`，在 `build_items` 增加 `AuditItem` 并补单测；前端与 AI 诊断包自动渲染未通过项。
+- **沉淀运维/避坑文档（SSOT 单一真相源，拒绝多处复制）**：买前选型与成本放 `references/vps-guide.md`；路线 B 服务端分流、Hysteria 2 Brutal / SS2022 模板与 12 大避坑放 `references/server-routing-pitfalls.md`；执行编排总索引放 `SKILL.md`。
 - **发版**：同步三处版本号 → 在 `CHANGELOG.md` 顶部写 `## vX.Y.Z — 日期` → `node scripts/check.mjs` → 提交并推送 `vX.Y.Z` tag，`release-app.yml` 自动构建 macOS + Windows (NSIS) 签名包与 updater `latest.json`。
