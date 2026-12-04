@@ -46,6 +46,7 @@ pub struct CockpitState {
     pub ip_care_lock: AsyncMutex<()>,
     pub wifi_diag_lock: AsyncMutex<()>,
     pub poll_wake: Arc<Notify>,
+    pub carrier_wake: Arc<Notify>,
 }
 
 impl CockpitState {
@@ -96,6 +97,7 @@ impl CockpitState {
             ip_care_lock: AsyncMutex::new(()),
             wifi_diag_lock: AsyncMutex::new(()),
             poll_wake: Arc::new(Notify::new()),
+            carrier_wake: Arc::new(Notify::new()),
         }
     }
 
@@ -117,6 +119,13 @@ impl CockpitState {
             wifi_report: wifi_report.clone(),
             ip_care_state: ip_care_state.clone(),
         }
+    }
+
+    /// A window just became visible: refresh telemetry now and let the slow carrier probe
+    /// catch up if its data is older than the visible cadence (instead of up to 5 min stale).
+    pub fn wake_on_window_shown(&self) {
+        self.poll_wake.notify_one();
+        self.carrier_wake.notify_one();
     }
 
     pub async fn push_snapshot_to_window(&self, app: &AppHandle, label: &str) {

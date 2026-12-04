@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from "react";
-import QRCode from "qrcode";
 import { Check, Copy, Smartphone, X } from "lucide-react";
 import { AnimatedModal } from "./AnimatedModal";
 import { copyText } from "../lib/clipboard";
@@ -20,11 +19,11 @@ export const QrModal: React.FC<QrModalProps> = ({ title, url, onClose }) => {
     let active = true;
     setCached({ title, url });
     setCopied(false);
-    QRCode.toDataURL(url, {
-      width: 220,
-      margin: 2,
-      color: { dark: "#0b0d14", light: "#ffffff" },
-    })
+    // qrcode (~25 KB) is only needed once a QR is opened: keep it out of the startup bundle.
+    import("qrcode")
+      .then(({ default: QRCode }) =>
+        QRCode.toDataURL(url, { width: 220, margin: 2, color: { dark: "#0b0d14", light: "#ffffff" } })
+      )
       .then((out) => {
         if (active) setDataUrl(out);
       })

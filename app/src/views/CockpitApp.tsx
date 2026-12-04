@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   Activity,
@@ -25,16 +25,27 @@ import { UpdateBanner } from "../components/UpdateBanner";
 import { WindowControls } from "../components/WindowControls";
 import { NodeRailList } from "../components/NodeRailList";
 import { OverviewTab } from "./OverviewTab";
-import { NetworkTab } from "./NetworkTab";
-import { UsersTab } from "./UsersTab";
-import { AuditTab } from "./AuditTab";
-import { ShieldTab } from "./ShieldTab";
-import { IpCareTab } from "./IpCareTab";
-import { WifiDoctorTab } from "./WifiDoctorTab";
-import { SettingsTab } from "./SettingsTab";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import { summarizeAudit } from "../lib/diagnostic";
 import pkg from "../../package.json";
+
+// Secondary tabs are split into their own chunks and prefetched once the cockpit is idle,
+// so first paint only parses the overview while tab switches stay instant.
+const loadNetworkTab = () => import("./NetworkTab");
+const loadUsersTab = () => import("./UsersTab");
+const loadAuditTab = () => import("./AuditTab");
+const loadShieldTab = () => import("./ShieldTab");
+const loadIpCareTab = () => import("./IpCareTab");
+const loadWifiDoctorTab = () => import("./WifiDoctorTab");
+const loadSettingsTab = () => import("./SettingsTab");
+const NetworkTab = lazy(() => loadNetworkTab().then((m) => ({ default: m.NetworkTab })));
+const UsersTab = lazy(() => loadUsersTab().then((m) => ({ default: m.UsersTab })));
+const AuditTab = lazy(() => loadAuditTab().then((m) => ({ default: m.AuditTab })));
+const ShieldTab = lazy(() => loadShieldTab().then((m) => ({ default: m.ShieldTab })));
+const IpCareTab = lazy(() => loadIpCareTab().then((m) => ({ default: m.IpCareTab })));
+const WifiDoctorTab = lazy(() => loadWifiDoctorTab().then((m) => ({ default: m.WifiDoctorTab })));
+const SettingsTab = lazy(() => loadSettingsTab().then((m) => ({ default: m.SettingsTab })));
+const prefetchTabs = () => [loadNetworkTab, loadUsersTab, loadAuditTab, loadShieldTab, loadIpCareTab, loadWifiDoctorTab, loadSettingsTab].forEach((load) => void load());
 
 type NavKey = "overview" | "network" | "wifi" | "users" | "audit" | "shield" | "ipcare" | "settings";
 
@@ -154,6 +165,11 @@ export const CockpitApp: React.FC = () => {
 
   const updater = useUpdater(settings?.autoCheckUpdates ?? true);
   const toastPresence = useAnimatedPresence(Boolean(toast), 180);
+
+  useEffect(() => {
+    const id = window.setTimeout(prefetchTabs, 1500);
+    return () => window.clearTimeout(id);
+  }, []);
 
   useEffect(() => {
     if (toast) setCachedToast(toast);
@@ -402,100 +418,102 @@ export const CockpitApp: React.FC = () => {
 
         {/* Active View Stage */}
         <div className="flex-1 overflow-y-auto px-5 py-3.5">
-          {nav === "overview" && (
-            <OverviewTab
-              node={activeNode}
-              snapshot={snapshot}
-              carrierQuality={carrierQuality}
-              ipCareReport={latestIpCare}
-              isProbingCarriers={isProbingCarriers}
-              onProbeCarriers={runCarrierProbe}
-              onOpenIpCare={() => setNav("ipcare")}
-              onShowQr={(title, url) => setQrState({ title, url })}
-              onToast={showToast}
-            />
-          )}
-          {nav === "network" && (
-            <NetworkTab
-              node={activeNode}
-              platformInfo={platformInfo}
-              snapshot={snapshot}
-              history24h={history24h}
-              aiProbes={aiProbes}
-              leakResult={leakResult}
-              carrierQuality={carrierQuality}
-              isProbing={isProbing}
-              isProbingCarriers={isProbingCarriers}
-              onRunProbe={runFullProbe}
-              onProbeCarriers={runCarrierProbe}
-              onLoadHistory24h={loadHistory24h}
-            />
-          )}
-          {nav === "wifi" && (
-            <WifiDoctorTab
-              platformInfo={platformInfo}
-              report={wifiReport}
-              prevReport={prevWifiReport}
-              progress={wifiProgress}
-              lastFix={lastWifiFix}
-              snapshot={snapshot}
-              isRunningDiag={isRunningWifiDiag}
-              isRunningFix={isRunningWifiFix}
-              onRunDiag={runWifiDiag}
-              onRunSafeFix={runWifiSafeFix}
-              onToast={showToast}
-            />
-          )}
-          {nav === "users" && (
-            <UsersTab
-              node={activeNode}
-              clients={snapshot?.clients ?? []}
-              onShowQr={(title, url) => setQrState({ title, url })}
-              onToast={showToast}
-            />
-          )}
-          {nav === "audit" && (
-            <AuditTab
-              node={activeNode}
-              snapshot={snapshot}
-              report={auditReport}
-              wifiReport={wifiReport}
-              ipCareReport={latestIpCare}
-              isAuditing={isAuditing}
-              onRunAudit={runAudit}
-              onToast={showToast}
-            />
-          )}
-          {nav === "shield" && <ShieldTab shield={snapshot?.localShield ?? null} />}
-          {nav === "ipcare" && (
-            <IpCareTab
-              node={activeNode}
-              state={ipCareState}
-              intelKeysStatus={intelKeysStatus}
-              isRunning={isRunningIpCare}
-              onRunCheck={runIpCare}
-              onOpenSettings={() => setNav("settings")}
-              onToast={showToast}
-            />
-          )}
-          {nav === "settings" && (
-            <SettingsTab
-              platformInfo={platformInfo}
-              settings={settings}
-              intelKeysStatus={intelKeysStatus}
-              onSaveSettings={saveSettings}
-              onSaveIntelKeys={saveIntelKeys}
-              updateStage={updater.stage}
-              releaseInfo={updater.releaseInfo}
-              progressPct={updater.progressPct}
-              totalBytes={updater.totalBytes}
-              stageDetail={updater.stageDetail}
-              updateError={updater.errorMsg}
-              onCheckUpdate={() => updater.checkForUpdates(false)}
-              onInstallUpdate={updater.installUpdate}
-              onOpenUpdateOverlay={updater.openOverlay}
-            />
-          )}
+          <Suspense fallback={null}>
+            {nav === "overview" && (
+              <OverviewTab
+                node={activeNode}
+                snapshot={snapshot}
+                carrierQuality={carrierQuality}
+                ipCareReport={latestIpCare}
+                isProbingCarriers={isProbingCarriers}
+                onProbeCarriers={runCarrierProbe}
+                onOpenIpCare={() => setNav("ipcare")}
+                onShowQr={(title, url) => setQrState({ title, url })}
+                onToast={showToast}
+              />
+            )}
+            {nav === "network" && (
+              <NetworkTab
+                node={activeNode}
+                platformInfo={platformInfo}
+                snapshot={snapshot}
+                history24h={history24h}
+                aiProbes={aiProbes}
+                leakResult={leakResult}
+                carrierQuality={carrierQuality}
+                isProbing={isProbing}
+                isProbingCarriers={isProbingCarriers}
+                onRunProbe={runFullProbe}
+                onProbeCarriers={runCarrierProbe}
+                onLoadHistory24h={loadHistory24h}
+              />
+            )}
+            {nav === "wifi" && (
+              <WifiDoctorTab
+                platformInfo={platformInfo}
+                report={wifiReport}
+                prevReport={prevWifiReport}
+                progress={wifiProgress}
+                lastFix={lastWifiFix}
+                snapshot={snapshot}
+                isRunningDiag={isRunningWifiDiag}
+                isRunningFix={isRunningWifiFix}
+                onRunDiag={runWifiDiag}
+                onRunSafeFix={runWifiSafeFix}
+                onToast={showToast}
+              />
+            )}
+            {nav === "users" && (
+              <UsersTab
+                node={activeNode}
+                clients={snapshot?.clients ?? []}
+                onShowQr={(title, url) => setQrState({ title, url })}
+                onToast={showToast}
+              />
+            )}
+            {nav === "audit" && (
+              <AuditTab
+                node={activeNode}
+                snapshot={snapshot}
+                report={auditReport}
+                wifiReport={wifiReport}
+                ipCareReport={latestIpCare}
+                isAuditing={isAuditing}
+                onRunAudit={runAudit}
+                onToast={showToast}
+              />
+            )}
+            {nav === "shield" && <ShieldTab shield={snapshot?.localShield ?? null} />}
+            {nav === "ipcare" && (
+              <IpCareTab
+                node={activeNode}
+                state={ipCareState}
+                intelKeysStatus={intelKeysStatus}
+                isRunning={isRunningIpCare}
+                onRunCheck={runIpCare}
+                onOpenSettings={() => setNav("settings")}
+                onToast={showToast}
+              />
+            )}
+            {nav === "settings" && (
+              <SettingsTab
+                platformInfo={platformInfo}
+                settings={settings}
+                intelKeysStatus={intelKeysStatus}
+                onSaveSettings={saveSettings}
+                onSaveIntelKeys={saveIntelKeys}
+                updateStage={updater.stage}
+                releaseInfo={updater.releaseInfo}
+                progressPct={updater.progressPct}
+                totalBytes={updater.totalBytes}
+                stageDetail={updater.stageDetail}
+                updateError={updater.errorMsg}
+                onCheckUpdate={() => updater.checkForUpdates(false)}
+                onInstallUpdate={updater.installUpdate}
+                onOpenUpdateOverlay={updater.openOverlay}
+              />
+            )}
+          </Suspense>
         </div>
         {/* Centered Workspace Toast Notification */}
         {toastPresence.mounted && (

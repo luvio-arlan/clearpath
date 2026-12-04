@@ -15,7 +15,7 @@ use crate::tray;
 use crate::xui;
 use chrono::Utc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_notification::NotificationExt;
 
@@ -334,19 +334,26 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
         }
     });
 
-    // 3. Low-frequency zero-agent 3-carrier quality probe (60s visible / 300s hidden)
+    // 3. Low-frequency zero-agent 3-carrier quality probe (60s visible / 300s hidden); a window
+    //    becoming visible wakes it so stale hidden-cadence data refreshes immediately.
     let carrier_app = app_handle.clone();
     let carrier_state = Arc::clone(&state);
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(2)).await;
+        let mut last_run: Option<Instant> = None;
         loop {
-            poll_carriers_once(&carrier_app, &carrier_state, true).await;
-            let sleep_secs = if state::any_window_visible(&carrier_app) {
-                60
-            } else {
-                300
-            };
-            tokio::time::sleep(Duration::from_secs(sleep_secs)).await;
+            let interval = carrier_interval(state::any_window_visible(&carrier_app));
+            let elapsed = last_run.map(|t| t.elapsed());
+            if elapsed.is_none_or(|e| e >= interval) {
+                poll_carriers_once(&carrier_app, &carrier_state, true).await;
+                last_run = Some(Instant::now());
+                continue;
+            }
+            let remaining = interval.saturating_sub(elapsed.unwrap_or_default());
+            tokio::select! {
+                _ = tokio::time::sleep(remaining) => {}
+                _ = carrier_state.carrier_wake.notified() => {}
+            }
         }
     });
 
@@ -402,4 +409,8 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
             poll_once(&app_handle, &state, true, false).await;
         }
     });
+}
+
+fn carrier_interval(visible: bool) -> Duration {
+    Duration::from_secs(if visible { 60 } else { 300 })
 }

@@ -195,6 +195,7 @@ pub fn show_main_window_internal(app: &AppHandle, state: &Arc<CockpitState>) {
         let _ = win.show();
         let _ = win.unminimize();
         let _ = win.set_focus();
+        state.wake_on_window_shown();
         let app_clone = app.clone();
         let state_clone = Arc::clone(state);
         tauri::async_runtime::spawn(async move {
@@ -319,7 +320,7 @@ pub fn toggle_popover_at(
                 .push_snapshot_to_window(&app_clone, "popover")
                 .await;
         });
-        state.poll_wake.notify_one();
+        state.wake_on_window_shown();
     }
 }
 

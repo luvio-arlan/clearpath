@@ -443,7 +443,7 @@ pub async fn check_github_release_cmd(app: AppHandle) -> Result<GitHubReleaseInf
 #[tauri::command]
 pub fn open_main_window(app: AppHandle, state: State<'_, Arc<CockpitState>>) {
     tray::show_main_window_internal(&app, &state);
-    state.poll_wake.notify_one();
+    state.wake_on_window_shown();
 }
 
 #[tauri::command]
@@ -459,7 +459,7 @@ pub fn open_main_tab(tab: String, app: AppHandle, state: State<'_, Arc<CockpitSt
         "cockpit://navigate-tab",
         target,
     );
-    state.poll_wake.notify_one();
+    state.wake_on_window_shown();
 }
 
 #[tauri::command]
