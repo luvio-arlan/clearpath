@@ -17,7 +17,7 @@
 
 ---
 
-## 二、十一大实战血泪避坑清单
+## 二、十二大实战血泪避坑清单
 
 ### 坑 1：Google Play 下载永远卡「等待中…」（代理日志全绿却下不动）
 - **现象**：手机代理日志显示所有 Google 域名均已命中代理，网页可打开，但 Google Play 下载/更新 App 一直卡在「等待中…」。
@@ -116,6 +116,14 @@
   1. 排查所有覆盖源：`grep -rn "tcp_fastopen\|tcp_ecn" /etc/sysctl.conf /etc/sysctl.d/`。
   2. 注释掉高序号文件（如 `999-sysctl.conf`）中的冲突项并重载 `sysctl --system`。
   3. 必用 `sysctl net.ipv4.tcp_fastopen net.ipv4.tcp_ecn net.ipv4.tcp_congestion_control net.core.default_qdisc net.ipv4.tcp_keepalive_time` 复核最终运行值，确保重启持久生效。
+
+### 坑 12：美西机房间 BGP 绕路 + 10%–20% 丢包，TCP SS2022 偶发卡 1–4 秒、吞吐仅 2 Mbps
+- **现象**：两台同州/邻城美西机器（如圣何塞 ↔ 洛杉矶）之间去程正常（~13ms），但回程绕路拥堵（~62ms + 10%–20% 随机丢包）。此时前置机用 TCP SS2022 转发，新连接有 10%–20% 概率撞上 TCP 1 秒 SYN 重传，实测 `claude.ai` P90 TTFB 高达 `1214ms`（峰值 `4318ms`），大流量下载直接跌至 ~2 Mbps 超时。
+- **反模式警告**：**切忌在丢包链路上开 TCP-over-TCP Mux**——TCP Mux 会造成严重队头阻塞（丢 1 个包卡死所有并发 AI/Google 流）。
+- **铁律解法（零额外进程 · 原生 Hysteria 2 + Brutal 拥塞控制）**：
+  1. **落地机（`sing-box 1.14+`）**：新增原生 `hysteria2` 入站（本地生成 ECDSA P-256 自签证书 + `alpn: ["h3"]` + `up_mbps`/`down_mbps` 匹配物理带宽如 `100`），并配置 `dns`（`1.1.1.1`/`8.8.8.8` + `strategy: "ipv4_only"`）与 `route.default_domain_resolver`；UFW 仅放行来自 `<RELAY_IP>` 的 `<HY2_PORT>/udp`。
+  2. **前置机（`Xray 26.x`）**：新增原生 `protocol: "hysteria"` 出站（`streamSettings.network: "hysteria"` + `security: "tls"` + `tlsSettings.pinnedPeerCertSha256` 证书指纹钉扎，**严禁 `allowInsecure: true`**）；**注意 Xray 26.x 语法**：Brutal 限速与保活参数必须写在 `streamSettings.finalmask.quicParams`（`congestion: "force-brutal"`、`brutalUp`/`brutalDown`、`keepAlivePeriod: 15`、8MB/20MB 接收窗口），写在 `hysteriaSettings` 里会被静默忽略。
+  3. **实测收益**：同链路沙箱 A/B 对比，`claude.ai` `>500ms` 卡顿从 `6/15` 归零至 **`0/15`**，P90 从 `1214ms` 降至 **`386ms`**，峰值从 `4318ms` 降至 **`449ms`**，10MB 吞吐从超时（~2.3 Mbps）暴涨至 **`60.4 Mbps`**（保留 `la-ss2022` 作冷备可秒级回切）。
 
 ---
 
@@ -224,3 +232,4 @@ scp -P <RELAY_SSH_PORT> root@<RELAY_HOST>:/usr/local/x-ui/bin/config.json ~/vps-
 | 重启 `x-ui` 后刚改的规则消失 | 检查修改的是 `config.json` 还是 `x-ui.db` | 直接改了渲染文件而非 SQLite 源表 | 写入 `/etc/x-ui/x-ui.db` 的 `settings.xrayTemplateConfig` 与 `inbounds.sniffing` |
 | `apt-get` 报 `dpkg/lock-frontend` 被占用 | `ps -ef \| grep unattended` | 系统自动安全更新正在执行 | 加 `-o DPkg::Lock::Timeout=180` 等待释放，切勿 `kill -9` |
 | 写入 `99-vps-tuning.conf` 后 `tcp_fastopen` 仍为 `3` | `grep -rn tcp_fastopen /etc/sysctl.d/` | 商家镜像预置 `999-sysctl.conf` 字典序晚于 `99` 覆盖了配置 | 注释高序号文件中的冲突项，执行 `sysctl --system` 并复核运行值 |
+| AI 偶发卡 1–4 秒、大文件经落地机仅 ~2 Mbps | 前置机 `mtr -n -r -c 5 <EXIT_IP>` 与反向 `mtr` | 机房间 BGP 绕路且存在 10%–20% 丢包，TCP 触发 SYN RTO 与降速 | 机房间改用原生 `Hysteria 2 + force-brutal`（`pinnedPeerCertSha256` + `finalmask.quicParams`），禁 TCP Mux |
