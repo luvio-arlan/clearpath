@@ -61,6 +61,7 @@ description: >-
    记录 `country`、`city`、`org` 用于 Stage 3 节点命名。
 2. **写入跨洋 TCP 内核调优**：
    - 将 [sysctl-bbr-tuning.conf](./references/sysctl-bbr-tuning.conf) 写入 `/etc/sysctl.d/99-vps-tuning.conf` 并执行 `sysctl --system`。
+   - **防商家镜像高序号覆盖**：部分 VPS 镜像预置 `/etc/sysctl.d/999-sysctl.conf`（如自带 `net.ipv4.tcp_fastopen = 3`），因字典序晚于 `99-vps-tuning.conf` 会在 `sysctl --system` 与重启时静默覆盖调优项。写入后务必执行 `sysctl net.ipv4.tcp_fastopen net.ipv4.tcp_ecn net.ipv4.tcp_congestion_control net.core.default_qdisc net.ipv4.tcp_keepalive_time` 实测复核；若被覆盖，用 `grep -rn "tcp_fastopen\|tcp_ecn" /etc/sysctl.d/` 定位高序号文件并注释冲突项后重载 `sysctl --system`。
    - **必须热切并持久化主网卡队列为 `fq`**（否则未重启前 BBR 无法精准发包，且部分云镜像重启后网卡早于 sysctl 初始化会退回默认队列）：
      ```bash
      IFACE=$(ip route show default | awk '/default/ {print $5; exit}')

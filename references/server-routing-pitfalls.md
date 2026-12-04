@@ -17,7 +17,7 @@
 
 ---
 
-## 二、十大实战血泪避坑清单
+## 二、十一大实战血泪避坑清单
 
 ### 坑 1：Google Play 下载永远卡「等待中…」（代理日志全绿却下不动）
 - **现象**：手机代理日志显示所有 Google 域名均已命中代理，网页可打开，但 Google Play 下载/更新 App 一直卡在「等待中…」。
@@ -108,6 +108,14 @@
 ### 坑 10：SSH 管道传输密钥时，heredoc 抢占 `stdin` 导致空密码落盘
 - **根因**：`ssh exit ... | ssh relay 'python3 - << "PY"'` 中，heredoc 会覆盖 `python3` 的标准输入，导致管道传过来的密钥读为空串。
 - **铁律解法**：先 `SS_PASS=$(cat); export SS_PASS` 捕获管道内容，再启动 Python heredoc，并强制 `assert len(ss_pass) >= 16` + 写入前跑 `xray run -test`，最后 `unset SS_PASS`。
+
+### 坑 11：已写入 `99-vps-tuning.conf`，但 `tcp_fastopen` 仍为 `3`（内核体检 91/100）
+- **现象**：已按规范写入 `/etc/sysctl.d/99-vps-tuning.conf`（`net.ipv4.tcp_fastopen = 0`）并执行 `sysctl --system`，但 Clearpath 内核体检仍报 `TCP Fast Open = 3`（扣分 91/100），跨海连接偶发 SYN 黑洞导致 1–3 秒首包卡顿。
+- **根因**：部分 VPS 商家镜像（如 AkkoCloud）预置了更高字典序的 `/etc/sysctl.d/999-sysctl.conf`（内含 `net.ipv4.tcp_fastopen = 3`）。Linux `sysctl --system` 按文件名排序加载，`999` 晚于 `99` 加载，直接覆盖了我们的配置。
+- **铁律解法**：
+  1. 排查所有覆盖源：`grep -rn "tcp_fastopen\|tcp_ecn" /etc/sysctl.conf /etc/sysctl.d/`。
+  2. 注释掉高序号文件（如 `999-sysctl.conf`）中的冲突项并重载 `sysctl --system`。
+  3. 必用 `sysctl net.ipv4.tcp_fastopen net.ipv4.tcp_ecn net.ipv4.tcp_congestion_control net.core.default_qdisc net.ipv4.tcp_keepalive_time` 复核最终运行值，确保重启持久生效。
 
 ---
 
@@ -215,3 +223,4 @@ scp -P <RELAY_SSH_PORT> root@<RELAY_HOST>:/usr/local/x-ui/bin/config.json ~/vps-
 | `www.cloudflare.com/cdn-cgi/trace` 也显示落地 IP | 前置机沙箱四路验真 | 路由规则配宽或默认出站顺序错位 | 确保 `direct` 为 `outbounds[0]`，检查是否误加兜底规则 |
 | 重启 `x-ui` 后刚改的规则消失 | 检查修改的是 `config.json` 还是 `x-ui.db` | 直接改了渲染文件而非 SQLite 源表 | 写入 `/etc/x-ui/x-ui.db` 的 `settings.xrayTemplateConfig` 与 `inbounds.sniffing` |
 | `apt-get` 报 `dpkg/lock-frontend` 被占用 | `ps -ef \| grep unattended` | 系统自动安全更新正在执行 | 加 `-o DPkg::Lock::Timeout=180` 等待释放，切勿 `kill -9` |
+| 写入 `99-vps-tuning.conf` 后 `tcp_fastopen` 仍为 `3` | `grep -rn tcp_fastopen /etc/sysctl.d/` | 商家镜像预置 `999-sysctl.conf` 字典序晚于 `99` 覆盖了配置 | 注释高序号文件中的冲突项，执行 `sysctl --system` 并复核运行值 |
