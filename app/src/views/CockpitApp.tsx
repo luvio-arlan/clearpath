@@ -435,7 +435,6 @@ export const CockpitApp: React.FC = () => {
             {nav === "network" && (
               <NetworkTab
                 node={activeNode}
-                platformInfo={platformInfo}
                 snapshot={snapshot}
                 history24h={history24h}
                 aiProbes={aiProbes}

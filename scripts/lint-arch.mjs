@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const MAX_LINES = 720; // ratchet: only ever lower (was 800 before v1.0)
+const MAX_LINES = 680; // ratchet: only ever lower (800 before v1.0)
 const failures = [];
 
 function walk(dir, exts) {
@@ -149,7 +149,7 @@ for (const file of rsFiles) {
 
     if (line.includes("Library/Application Support")) {
       const inPlatform = r.startsWith("app/src-tauri/src/platform/");
-      const inMihomo = r === "app/src-tauri/src/mihomo.rs";
+      const inMihomo = r.startsWith("app/src-tauri/src/mihomo/");
       const nearby = lines.slice(Math.max(0, idx - 25), idx + 1).join("\n");
       const hasMacCfg = /#\[cfg\(target_os\s*=\s*"macos"\)\]/.test(nearby);
       if (!inPlatform && !(inMihomo && hasMacCfg)) {

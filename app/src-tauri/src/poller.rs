@@ -5,7 +5,7 @@ use crate::jobs::{
     spawn_auto_ip_care_if_needed,
 };
 use crate::local_probe;
-use crate::metrics::{compute_health_score_with_streak, compute_smoothed_rtt};
+use crate::metrics::{compute_health_score_with_streak, compute_smoothed_rtt, since_epoch};
 use crate::mihomo;
 use crate::models::{TelemetryPoint, TelemetrySnapshot};
 use crate::panel_tunnel;
@@ -19,6 +19,8 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_notification::NotificationExt;
 
+const RESUME_GAP_SLACK_MS: i64 = 30_000;
+const RESUME_SETTLE: Duration = Duration::from_secs(3);
 /// A cached carrier snapshot younger than this is shown as-is on node activation.
 const CARRIER_FRESH_MS: i64 = 60_000;
 
@@ -200,8 +202,8 @@ pub async fn poll_once(
         demo::build_demo_snapshot(state, real_shield).await
     } else if let Some(node) = active_node {
         let secrets = storage::load_secrets(&node.id);
-        let (rtt_ms, (xui_status, clients), mut shield) = tokio::join!(
-            local_probe::probe_real_rtt(&node),
+        let (rtt_sample, (xui_status, clients), mut shield) = tokio::join!(
+            local_probe::probe_real_rtt_confirmed(&node),
             xui::fetch_xui_telemetry(&node, &secrets, force_slow),
             mihomo::probe_local_shield(force_slow, with_connections)
         );
@@ -216,9 +218,20 @@ pub async fn poll_once(
             shield.matches_vps_ip = Some(matches_current);
         }
 
+        let rtt_ms = rtt_sample.map(|s| s.ms);
+        let rtt_method = rtt_sample.map(|s| s.method);
         let now_ms = Utc::now().timestamp_millis();
         let (history_vec, jitter_ms, packet_loss_pct, health_score, health_status, persist_snap) = {
             let mut store = state.history.write().await;
+            {
+                let mut last = state.last_rtt_method.write().await;
+                if let Some(method) = rtt_method {
+                    if last.get(&node.id).is_some_and(|prev| *prev != method) {
+                        store.mark_rtt_epoch(&node.id, now_ms);
+                    }
+                    last.insert(node.id.clone(), method);
+                }
+            }
             let (hist, j, loss) = store.record_real(
                 &node.id,
                 TelemetryPoint {
@@ -231,7 +244,8 @@ pub async fn poll_once(
                 },
             );
             let xui_fail_streak = store.record_xui_connectivity(&node.id, xui_status.connected);
-            let smoothed_rtt = compute_smoothed_rtt(&hist, rtt_ms);
+            let smoothed_rtt =
+                compute_smoothed_rtt(since_epoch(&hist, store.rtt_epoch(&node.id)), rtt_ms);
             let (raw_score, _) = compute_health_score_with_streak(
                 smoothed_rtt,
                 loss,
@@ -260,6 +274,7 @@ pub async fn poll_once(
             health_score,
             health_status,
             rtt_ms,
+            rtt_method: rtt_method.map(|m| m.as_str().to_string()),
             jitter_ms,
             packet_loss_pct,
             xui: xui_status,
@@ -314,23 +329,26 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
         let mut rx = mihomo::subscribe_live_traffic();
         while rx.changed().await.is_ok() {
             let sample = *rx.borrow();
-            if let Some(s) = sample {
-                let rtt_opt = {
-                    let latest = tray_state.latest_snapshot.read().await;
-                    let Some(snap) = latest.as_ref() else {
-                        // Avoid flashing "OFF" before the initial poll completes
-                        continue;
-                    };
-                    snap.rtt_ms
-                };
-                // Borrow the mode under the read guard instead of cloning all settings every second.
-                let settings = tray_state.settings.read().await;
-                let mode = settings.tray_display.as_str();
-                if !cfg!(windows) && (mode == "dot-only" || mode == "rtt-only") {
+            let Some(s) = sample else {
+                // Traffic stream dropped: refresh the title from a fresh poll instead of a frozen speed.
+                tray_state.poll_wake.notify_one();
+                continue;
+            };
+            let rtt_opt = {
+                let latest = tray_state.latest_snapshot.read().await;
+                let Some(snap) = latest.as_ref() else {
+                    // Avoid flashing "OFF" before the initial poll completes
                     continue;
-                }
-                tray::update_tray_title_values(&tray_app, s.down_bps, rtt_opt, mode);
+                };
+                snap.rtt_ms
+            };
+            // Borrow the mode under the read guard instead of cloning all settings every second.
+            let settings = tray_state.settings.read().await;
+            let mode = settings.tray_display.as_str();
+            if !cfg!(windows) && (mode == "dot-only" || mode == "rtt-only") {
+                continue;
             }
+            tray::update_tray_title_values(&tray_app, s.down_bps, rtt_opt, mode);
         }
     });
 
@@ -392,6 +410,7 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
 
     tauri::async_runtime::spawn(async move {
         poll_once(&app_handle, &state, false, true).await;
+        let mut last_tick_wall = Utc::now().timestamp_millis();
         loop {
             let (active_secs, idle_secs) = {
                 let settings = state.settings.read().await;
@@ -406,11 +425,47 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
                 _ = tokio::time::sleep(Duration::from_secs(sleep_secs)) => {}
                 _ = state.poll_wake.notified() => {}
             }
+            let now_wall = Utc::now().timestamp_millis();
+            if resumed_from_sleep(last_tick_wall, now_wall, sleep_secs) {
+                on_system_resume(&state).await;
+            }
+            last_tick_wall = now_wall;
             poll_once(&app_handle, &state, true, false).await;
         }
     });
 }
 
+/// Monotonic timers (tokio `Instant`) pause while macOS sleeps, Windows timers fire late: either
+/// way a wall-clock gap far beyond the scheduled interval means the machine slept or hibernated.
+fn resumed_from_sleep(last_wall_ms: i64, now_wall_ms: i64, interval_secs: u64) -> bool {
+    let expected_ms = i64::try_from(interval_secs).unwrap_or(i64::MAX / 1000) * 1000;
+    now_wall_ms - last_wall_ms > expected_ms + RESUME_GAP_SLACK_MS
+}
+
+/// After wake the Wi-Fi/uplink is usually re-associating: drop probe caches learned on the old
+/// link, start a fresh RTT segment and give the network a moment so the first samples are real.
+async fn on_system_resume(state: &CockpitState) {
+    local_probe::reset_network_state();
+    if let Some(id) = state.active_node_id.read().await.clone() {
+        state.history.write().await.mark_rtt_epoch(&id, Utc::now().timestamp_millis());
+    }
+    tokio::time::sleep(RESUME_SETTLE).await;
+}
+
 fn carrier_interval(visible: bool) -> Duration {
     Duration::from_secs(if visible { 60 } else { 300 })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wall_clock_gap_beyond_interval_means_resume() {
+        let t = 1_700_000_000_000;
+        assert!(!resumed_from_sleep(t, t + 2_000, 2));
+        assert!(!resumed_from_sleep(t, t + 15_000 + 29_000, 15)); // late timer, not sleep
+        assert!(resumed_from_sleep(t, t + 15_000 + 31_000, 15));
+        assert!(resumed_from_sleep(t, t + 3_600_000, 2)); // lid closed for an hour
+    }
 }

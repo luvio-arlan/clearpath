@@ -1,0 +1,324 @@
+//! Mihomo controller transport + discovery across GUI clients: Clash Verge Rev, Clash Party
+//! (ex Mihomo Party), Sparkle and bare cores / ClashX Meta / FlClash on TCP. Unix sockets, named
+//! pipes and TCP all speak HTTP/1.1 through hyper, so there is a single request path.
+use crate::platform::clash_verge_config_dir;
+use http_body_util::BodyExt;
+use serde::de::DeserializeOwned;
+use serde::Deserialize;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::net::TcpStream;
+
+/// Socket / pipe name prefixes of known mihomo GUI clients (matched case-insensitively).
+const IPC_NAME_PREFIXES: [&str; 4] = ["verge-mihomo", "mihomo-party", "sparkle-mihomo", "mihomo"];
+/// Verge's default controller, then the mihomo / ClashX Meta / FlClash default.
+const DEFAULT_TCP_CONTROLLERS: [&str; 2] = ["127.0.0.1:9097", "127.0.0.1:9090"];
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Endpoint {
+    #[cfg(unix)]
+    Unix(std::path::PathBuf),
+    #[cfg(windows)]
+    Pipe(String),
+    Tcp(String),
+}
+
+impl Endpoint {
+    fn source(&self) -> &'static str {
+        match self {
+            #[cfg(unix)]
+            Self::Unix(_) => "unix-socket",
+            #[cfg(windows)]
+            Self::Pipe(_) => "named-pipe",
+            Self::Tcp(_) => "http-api",
+        }
+    }
+}
+
+/// Last controller that answered; kept until it fails so the choice is stable when several
+/// clients are installed, and discovery (directory scans) only runs after a failure.
+static LAST_GOOD: Mutex<Option<Endpoint>> = Mutex::new(None);
+
+fn remember(ep: Option<Endpoint>) {
+    if let Ok(mut g) = LAST_GOOD.lock() {
+        *g = ep;
+    }
+}
+
+fn is_mihomo_ipc_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    IPC_NAME_PREFIXES.iter().any(|p| lower.starts_with(p))
+}
+
+pub(super) async fn ipc_response(
+    stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    endpoint: &str,
+    host: &str,
+    secret: Option<&str>,
+) -> Result<hyper::body::Incoming, String> {
+    let (mut sender, conn) =
+        hyper::client::conn::http1::handshake(hyper_util::rt::TokioIo::new(stream))
+            .await
+            .map_err(|e| e.to_string())?;
+    tokio::spawn(async move {
+        let _ = conn.await;
+    });
+    let mut request = hyper::Request::get(endpoint).header("Host", host);
+    if let Some(secret) = secret {
+        request = request.header("Authorization", format!("Bearer {secret}"));
+    }
+    let request = request
+        .body(http_body_util::Empty::<bytes::Bytes>::new())
+        .map_err(|e| e.to_string())?;
+    let response = tokio::time::timeout(Duration::from_secs(3), sender.send_request(request))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("controller HTTP {}", response.status()));
+    }
+    Ok(response.into_body())
+}
+
+fn parse_clash_controller_yaml(content: &str) -> (Option<String>, Option<String>) {
+    #[derive(Default, Deserialize)]
+    struct Config {
+        #[serde(rename = "external-controller")]
+        controller: Option<String>,
+        secret: Option<String>,
+    }
+    let cfg = serde_yaml::from_str::<Config>(content).unwrap_or_default();
+    (
+        cfg.controller.and_then(|s| {
+            let url = reqwest::Url::parse(&format!("http://{s}")).ok()?;
+            if url.path() != "/"
+                || url.query().is_some()
+                || url.fragment().is_some()
+                || !url.username().is_empty()
+                || url.password().is_some()
+            {
+                return None;
+            }
+            let host = match url.host_str()? {
+                "0.0.0.0" => "127.0.0.1",
+                "[::]" => "[::1]",
+                other => other,
+            };
+            Some(format!("{host}:{}", url.port_or_known_default()?))
+        }),
+        cfg.secret.filter(|s| !s.is_empty()),
+    )
+}
+
+/// `(external-controller, secret)` from the Clash Verge Rev profile (cached 5s).
+async fn controller() -> (Option<String>, Option<String>) {
+    type Controller = (Option<String>, Option<String>);
+    static CACHE: tokio::sync::Mutex<Option<(Instant, Controller)>> =
+        tokio::sync::Mutex::const_new(None);
+    let mut cache = CACHE.lock().await;
+    if let Some((_, found)) = cache.as_ref().filter(|(at, _)| at.elapsed() < Duration::from_secs(5)) {
+        return found.clone();
+    }
+    let (mut address, mut secret) = (None, None);
+    if let Some(dir) = clash_verge_config_dir().await {
+        for file in ["clash-verge.yaml", "verge.yaml", "config.yaml"] {
+            if let Ok(text) = tokio::fs::read_to_string(dir.join(file)).await {
+                let (host, token) = parse_clash_controller_yaml(&text);
+                if host.is_some() || token.is_some() {
+                    address = host;
+                    secret = token;
+                    break;
+                }
+            }
+        }
+    }
+    *cache = Some((Instant::now(), (address.clone(), secret.clone())));
+    (address, secret)
+}
+/// Current user id without spawning `id -u` (which would block a Tokio worker).
+#[cfg(target_os = "macos")]
+async fn current_uid() -> Option<u32> {
+    // SAFETY: `getuid` takes no arguments, never fails and has no side effects.
+    Some(unsafe { libc::getuid() })
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+async fn current_uid() -> Option<u32> {
+    use std::os::unix::fs::MetadataExt;
+    let home = dirs::home_dir()?;
+    tokio::fs::metadata(home).await.ok().map(|m| m.uid())
+}
+
+#[cfg(unix)]
+async fn unix_socket_candidates() -> Vec<std::path::PathBuf> {
+    use std::path::PathBuf;
+    let mut paths = Vec::new();
+    if let Some(uid) = current_uid().await {
+        paths.push(PathBuf::from(format!("/var/run/clash-verge-service/users/{uid}/verge-mihomo.sock")));
+    }
+    paths.push(PathBuf::from("/tmp/verge/verge-mihomo.sock"));
+    // Clash Party / Sparkle embed uid/pid in the socket name, so scan the temp dirs by prefix.
+    for dir in [PathBuf::from("/tmp"), std::env::temp_dir()] {
+        let Ok(mut rd) = tokio::fs::read_dir(&dir).await else {
+            continue;
+        };
+        while let Ok(Some(entry)) = rd.next_entry().await {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let path = entry.path();
+            if name.ends_with(".sock") && is_mihomo_ipc_name(&name) && !paths.contains(&path) {
+                paths.push(path);
+            }
+        }
+    }
+    let mut existing = Vec::with_capacity(paths.len());
+    for p in paths {
+        if tokio::fs::try_exists(&p).await.unwrap_or(false) {
+            existing.push(p);
+        }
+    }
+    existing
+}
+
+#[cfg(windows)]
+async fn pipe_candidates() -> Vec<String> {
+    let mut pipes: Vec<String> =
+        [r"\\.\pipe\verge-mihomo", r"\\.\pipe\Sparkle\mihomo"].map(String::from).to_vec();
+    if let Ok(mut rd) = tokio::fs::read_dir(r"\\.\pipe\").await {
+        while let Ok(Some(entry)) = rd.next_entry().await {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let leaf = name.rsplit('\\').next().unwrap_or(&name);
+            if is_mihomo_ipc_name(leaf) || name.to_ascii_lowercase().starts_with("mihomoparty") {
+                let full = format!(r"\\.\pipe\{name}");
+                if !pipes.contains(&full) {
+                    pipes.push(full);
+                }
+            }
+        }
+    }
+    pipes
+}
+
+#[cfg(windows)]
+async fn open_pipe(name: &str) -> Result<tokio::net::windows::named_pipe::NamedPipeClient, String> {
+    const ERROR_PIPE_BUSY: i32 = 231;
+    for attempt in 0..6u32 {
+        match tokio::net::windows::named_pipe::ClientOptions::new().open(name) {
+            Ok(client) => return Ok(client),
+            Err(err) if err.raw_os_error() == Some(ERROR_PIPE_BUSY) => {
+                tokio::time::sleep(Duration::from_millis(25 * u64::from(attempt + 1))).await;
+            }
+            Err(err) => return Err(err.to_string()),
+        }
+    }
+    Err("named pipe busy".into())
+}
+
+async fn connect(
+    ep: &Endpoint,
+    endpoint: &str,
+    secret: Option<&str>,
+) -> Result<hyper::body::Incoming, String> {
+    match ep {
+        #[cfg(unix)]
+        Endpoint::Unix(path) => {
+            let stream = tokio::time::timeout(CONNECT_TIMEOUT, tokio::net::UnixStream::connect(path))
+                .await
+                .map_err(|e| e.to_string())?
+                .map_err(|e| e.to_string())?;
+            ipc_response(stream, endpoint, "localhost", secret).await
+        }
+        #[cfg(windows)]
+        Endpoint::Pipe(name) => ipc_response(open_pipe(name).await?, endpoint, "localhost", secret).await,
+        Endpoint::Tcp(host) => {
+            let stream = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(host.as_str()))
+                .await
+                .map_err(|e| e.to_string())?
+                .map_err(|e| e.to_string())?;
+            ipc_response(stream, endpoint, host, secret).await
+        }
+    }
+}
+
+async fn candidates(configured: Option<String>) -> Vec<Endpoint> {
+    let mut out = Vec::new();
+    #[cfg(unix)]
+    out.extend(unix_socket_candidates().await.into_iter().map(Endpoint::Unix));
+    #[cfg(windows)]
+    out.extend(pipe_candidates().await.into_iter().map(Endpoint::Pipe));
+    for host in configured.into_iter().chain(DEFAULT_TCP_CONTROLLERS.map(String::from)) {
+        let ep = Endpoint::Tcp(host);
+        if !out.contains(&ep) {
+            out.push(ep);
+        }
+    }
+    out
+}
+
+/// GETs `endpoint` from the last working controller, re-discovering across clients on failure.
+pub(super) async fn open(endpoint: &str) -> Result<(hyper::body::Incoming, &'static str), String> {
+    let (configured, secret) = controller().await;
+    let cached = LAST_GOOD.lock().ok().and_then(|g| g.clone());
+    if let Some(ep) = cached {
+        if let Ok(body) = connect(&ep, endpoint, secret.as_deref()).await {
+            return Ok((body, ep.source()));
+        }
+    }
+    let mut last_err = "未发现 Mihomo 控制器".to_string();
+    for ep in candidates(configured).await {
+        match connect(&ep, endpoint, secret.as_deref()).await {
+            Ok(body) => {
+                let source = ep.source();
+                remember(Some(ep));
+                return Ok((body, source));
+            }
+            Err(e) => last_err = e,
+        }
+    }
+    remember(None);
+    Err(last_err)
+}
+
+pub(super) async fn get_typed<T: DeserializeOwned>(endpoint: &str) -> Result<(T, &'static str), String> {
+    let (body, source) = open(endpoint).await?;
+    let data = tokio::time::timeout(
+        CONNECT_TIMEOUT,
+        http_body_util::Limited::new(body, 32 * 1024 * 1024).collect(),
+    )
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?
+    .to_bytes();
+    serde_json::from_slice(&data).map(|v| (v, source)).map_err(|e| {
+        // Something answered HTTP but is not a mihomo controller: rediscover next time.
+        remember(None);
+        e.to_string()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn controller_yaml() {
+        let (host, secret) = parse_clash_controller_yaml(
+            "external-controller: '0.0.0.0:7890' # comment\nsecret: 'a#b:c'",
+        );
+        assert_eq!(host.as_deref(), Some("127.0.0.1:7890"));
+        assert_eq!(secret.as_deref(), Some("a#b:c"));
+        assert_eq!(
+            parse_clash_controller_yaml("nested: {secret: nope}"),
+            (None, None)
+        );
+    }
+
+    #[test]
+    fn recognizes_known_client_ipc_names() {
+        for name in ["verge-mihomo.sock", "mihomo-party-501-4242.sock", "sparkle-mihomo-api-1.sock", "Mihomo"] {
+            assert!(is_mihomo_ipc_name(name), "{name}");
+        }
+        assert!(!is_mihomo_ipc_name("com.apple.launchd.sock"));
+    }
+}

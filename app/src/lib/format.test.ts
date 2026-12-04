@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   daysUntilReset,
+  describeRttMethod,
   forecastCycleUsage,
   formatBytes,
   formatCheckedAt,
@@ -70,4 +71,10 @@ test("formatCheckedAt handles invalid input, today, yesterday, and relative ages
   assert.ok(r2);
   assert.equal(r2.label, "昨天 10:05");
   assert.equal(r2.relative, "1 天前");
+});
+
+test("describeRttMethod labels each measurement method and falls back before the first sample", () => {
+  assert.equal(describeRttMethod("http-head").label, "HTTP 往返");
+  assert.match(describeRttMethod("uplink-tcp").detail, /物理网卡/);
+  assert.equal(describeRttMethod(undefined).label, "链路");
 });

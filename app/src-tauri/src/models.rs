@@ -236,6 +236,9 @@ pub struct TelemetrySnapshot {
     pub health_score: u32,
     pub health_status: String,
     pub rtt_ms: Option<f64>,
+    /// `uplink-tcp` | `tcp` | `http-head` | `ssh-banner` (see `local_probe::RttMethod`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rtt_method: Option<String>,
     pub jitter_ms: f64,
     pub packet_loss_pct: f64,
     pub xui: XuiStatus,

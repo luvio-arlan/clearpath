@@ -6,16 +6,14 @@ import type {
   HistoryBucket,
   LeakCheckResult,
   NodeConfig,
-  PlatformInfo,
   TelemetrySnapshot,
 } from "../types/telemetry";
-import { isWindowsPlatform } from "../lib/platform";
+import { describeRttMethod } from "../lib/format";
 import { SparklineChart } from "../components/SparklineChart";
 import { CarrierQualityCard } from "../components/CarrierQualityCard";
 
 interface NetworkTabProps {
   node: NodeConfig;
-  platformInfo: PlatformInfo;
   snapshot: TelemetrySnapshot | null;
   history24h: HistoryBucket[];
   aiProbes: AiProbeResult[];
@@ -37,7 +35,6 @@ const formatMs = (v: number): string => `${Math.round(v)} ms`;
 
 export const NetworkTab: React.FC<NetworkTabProps> = React.memo(({
   node,
-  platformInfo,
   snapshot,
   history24h,
   aiProbes,
@@ -119,14 +116,10 @@ export const NetworkTab: React.FC<NetworkTabProps> = React.memo(({
           <div className="flex items-center gap-2.5">
             <div
               className="flex items-center gap-2 text-[13px] font-semibold text-zinc-100"
-              title={
-                isWindowsPlatform(platformInfo)
-                  ? "Windows 上通过 IP_UNICAST_IF 绑定物理网卡直测 TCP 握手 RTT，绕过本机 TUN 虚拟网卡"
-                  : "macOS 上通过 IP_BOUND_IF 绑定物理网卡直测 TCP 握手 RTT，绕过本机 TUN 虚拟网卡"
-              }
+              title={describeRttMethod(snapshot?.rttMethod).detail}
             >
               <Activity className="h-4 w-4 text-emerald-400" />
-              TCP 链路延迟
+              {describeRttMethod(snapshot?.rttMethod).label}延迟
             </div>
             <span className="font-mono-num text-[11px] text-zinc-500">
               {node.host}:{node.vlessPort}

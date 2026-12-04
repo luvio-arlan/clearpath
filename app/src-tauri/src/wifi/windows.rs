@@ -43,7 +43,7 @@ pub(super) async fn run_windows_diag<F: Fn(WifiDiagProgress)>(
         "阶段 1 · Wi-Fi 射频扫描",
         "正在读取当前 WLAN 与邻近基站",
     );
-    let scan = wlan::scan().await;
+    let scan = wlan::scan(true).await;
     let mut error = scan.as_ref().err().cloned();
     let scan = scan.unwrap_or_default();
     let radio = scan.radio;
@@ -273,10 +273,13 @@ pub(super) async fn prioritize(_hint: bool) -> WifiFixStep {
         _ => step(TITLE, "failed", "未能确认 Wi-Fi 顺位或 TUN 状态"),
     }
 }
+/// Up to ~15 s after `WlanConnect` (2 s disconnect pause included in `wlan::cycle`).
+const RECONNECT_POLLS: u32 = 13;
+
 pub(super) async fn reconnect(force: bool) -> (WifiFixStep, Option<String>, Option<u32>) {
     const TITLE: &str = "5GHz 安全重连";
     let result = async {
-        let before = wlan::scan().await?;
+        let before = wlan::scan(false).await?;
         if !force && matches!(before.radio.band.as_str(), "5GHz" | "6GHz") {
             return Ok((
                 step(TITLE, "skipped", "已连接高频段"),
@@ -290,7 +293,16 @@ pub(super) async fn reconnect(force: bool) -> (WifiFixStep, Option<String>, Opti
                 .ok_or("无法读取当前 WLAN 配置，请检查位置权限")?,
         )
         .await?;
-        let after = wlan::scan().await?.radio;
+        // Re-association + DHCP can take well over 6 s (WPA3/enterprise): poll instead of
+        // judging after a fixed delay, so a slow-but-successful reconnect is not reported failed.
+        let mut after = wlan::scan(false).await?.radio;
+        for _ in 0..RECONNECT_POLLS {
+            if after.connected && matches!(after.band.as_str(), "5GHz" | "6GHz") {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            after = wlan::scan(false).await?.radio;
+        }
         let recovered = matches!(after.band.as_str(), "5GHz" | "6GHz");
         Ok::<_, String>((
             step(

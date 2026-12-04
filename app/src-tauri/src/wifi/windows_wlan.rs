@@ -1,8 +1,11 @@
 use super::parse::{classify_phy_mode, freq_khz_to_channel_and_band, is_dfs_channel, NeighborAp};
 use crate::models::WifiRadioInfo;
 use std::{
+    ffi::c_void,
     io,
     ptr::{addr_of, null, null_mut},
+    sync::{Condvar, Mutex},
+    time::{Duration, Instant},
 };
 use windows_sys::{
     core::GUID,
@@ -23,6 +26,25 @@ pub(super) struct Scan {
     pub profile: Option<Profile>,
     pub denied: bool,
 }
+/// Drivers must finish an active scan within 4 s (WLAN spec), so never wait longer than that.
+const SCAN_WAIT: Duration = Duration::from_secs(4);
+/// Scan-complete/-fail notification generation counter. Static (not a callback context) so a
+/// late ACM callback can never touch freed memory.
+static SCAN_DONE: (Mutex<u64>, Condvar) = (Mutex::new(0), Condvar::new());
+
+unsafe extern "system" fn on_acm_notification(data: *mut L2_NOTIFICATION_DATA, _ctx: *mut c_void) {
+    if data.is_null() || (*data).NotificationSource != WLAN_NOTIFICATION_SOURCE_ACM {
+        return;
+    }
+    let code = (*data).NotificationCode;
+    if code == wlan_notification_acm_scan_complete as u32 || code == wlan_notification_acm_scan_fail as u32 {
+        if let Ok(mut generation) = SCAN_DONE.0.lock() {
+            *generation += 1;
+            SCAN_DONE.1.notify_all();
+        }
+    }
+}
+
 struct Wlan(HANDLE);
 impl Drop for Wlan {
     fn drop(&mut self) {
@@ -55,6 +77,41 @@ impl Wlan {
         }
         Ok(Self(handle))
     }
+    /// Triggers a fresh active scan and waits (bounded) for it, so neighbor/channel data is not
+    /// the OS's possibly minute-old cached BSS list. Best effort: on any failure the cache is used.
+    unsafe fn active_scan(&self, guid: &GUID) {
+        let start_gen = SCAN_DONE.0.lock().map(|g| *g).unwrap_or(0);
+        let registered = WlanRegisterNotification(
+            self.0,
+            WLAN_NOTIFICATION_SOURCE_ACM,
+            1,
+            Some(on_acm_notification),
+            null(),
+            null(),
+            null_mut(),
+        ) == 0;
+        if WlanScan(self.0, guid, null(), null(), null()) == 0 {
+            let deadline = Instant::now() + SCAN_WAIT;
+            if let Ok(mut generation) = SCAN_DONE.0.lock() {
+                while registered && *generation == start_gen {
+                    let left = deadline.saturating_duration_since(Instant::now());
+                    if left.is_zero() {
+                        break;
+                    }
+                    match SCAN_DONE.1.wait_timeout(generation, left) {
+                        Ok((g, _)) => generation = g,
+                        Err(_) => break,
+                    }
+                }
+            }
+            if !registered {
+                std::thread::sleep(SCAN_WAIT);
+            }
+        }
+        if registered {
+            WlanRegisterNotification(self.0, WLAN_NOTIFICATION_SOURCE_NONE, 1, None, null(), null(), null_mut());
+        }
+    }
     unsafe fn query<T: Copy>(&self, guid: &GUID, opcode: WLAN_INTF_OPCODE) -> io::Result<T> {
         let mut p = null_mut();
         let mut size = 0;
@@ -73,7 +130,7 @@ impl Wlan {
         }
         Ok(*memory.0)
     }
-    fn scan(&self) -> io::Result<Scan> {
+    fn scan(&self, refresh: bool) -> io::Result<Scan> {
         let mut scan = Scan {
             radio: WifiRadioInfo {
                 band: "unknown".into(),
@@ -144,6 +201,9 @@ impl Wlan {
                 scan.radio.band = fallback_band.into();
                 scan.radio.is_dfs = is_dfs_channel(fallback_band, Some(ch));
             }
+            if refresh {
+                self.active_scan(guid);
+            }
             let mut p = null_mut();
             let code =
                 WlanGetNetworkBssList(self.0, guid, null(), dot11_BSS_type_any, 0, null(), &mut p);
@@ -192,8 +252,9 @@ impl Wlan {
         Ok(scan)
     }
 }
-pub(super) async fn scan() -> Result<Scan, String> {
-    tokio::task::spawn_blocking(|| Wlan::open()?.scan())
+/// `refresh = true` runs an active scan first (diagnostics); `false` reads the cached list.
+pub(super) async fn scan(refresh: bool) -> Result<Scan, String> {
+    tokio::task::spawn_blocking(move || Wlan::open()?.scan(refresh))
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())
@@ -221,6 +282,5 @@ pub(super) async fn cycle(profile: Profile) -> Result<(), String> {
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())?;
-    tokio::time::sleep(std::time::Duration::from_secs(6)).await;
     Ok(())
 }

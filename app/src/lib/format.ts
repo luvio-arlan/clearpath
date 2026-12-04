@@ -1,3 +1,5 @@
+import type { RttMethod } from "../types/telemetry";
+
 export function formatSpeed(bytesPerSec: number): { value: string; unit: string } {
   if (!Number.isFinite(bytesPerSec) || bytesPerSec <= 0) {
     return { value: "0.0", unit: "KB/s" };
@@ -138,4 +140,16 @@ export function formatCheckedAt(
   }
 
   return { label, relative, full };
+}
+
+const RTT_METHOD_INFO: Record<RttMethod, { label: string; detail: string }> = {
+  "uplink-tcp": { label: "TCP 握手", detail: "绑定物理网卡直测 TCP 握手 RTT，绕过本机 TUN 虚拟网卡" },
+  tcp: { label: "TCP 握手", detail: "直接测量 TCP 握手 RTT（未能绑定物理网卡）" },
+  "http-head": { label: "HTTP 往返", detail: "检测到 TUN 抢答握手，改用面板 HTTP 保活往返测量（含服务端处理时间，略高于纯网络 RTT）" },
+  "ssh-banner": { label: "SSH 估算", detail: "落地机未开放 HTTP，按 SSH 横幅到达时间折半估算（受 sshd 反查等配置影响）" },
+};
+
+/** Short label + tooltip for the RTT measurement method shown next to latency charts. */
+export function describeRttMethod(method?: RttMethod | null): { label: string; detail: string } {
+  return (method && RTT_METHOD_INFO[method]) || { label: "链路", detail: "等待首个延迟样本" };
 }

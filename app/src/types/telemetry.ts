@@ -161,12 +161,16 @@ export interface AuditStatusEvent {
   nodeId?: string | null;
 }
 
+export type RttMethod = "uplink-tcp" | "tcp" | "http-head" | "ssh-banner";
+
 export interface TelemetrySnapshot {
   nodeId: string;
   timestamp: number;
   healthScore: number;
   healthStatus: "optimal" | "degraded" | "critical" | "demo" | string;
   rttMs?: number | null;
+  /** How rttMs was measured; methods are not comparable (see local_probe::RttMethod). */
+  rttMethod?: RttMethod;
   jitterMs: number;
   packetLossPct: number;
   xui: XuiStatus;

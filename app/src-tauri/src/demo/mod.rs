@@ -138,6 +138,7 @@ pub async fn build_demo_snapshot(
         health_score: 98,
         health_status: "demo".to_string(),
         rtt_ms: Some(rtt),
+        rtt_method: Some("uplink-tcp".to_string()),
         jitter_ms: 3.4,
         packet_loss_pct: 0.0,
         xui,

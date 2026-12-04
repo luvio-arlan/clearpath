@@ -47,6 +47,8 @@ pub struct CockpitState {
     pub wifi_diag_lock: AsyncMutex<()>,
     pub poll_wake: Arc<Notify>,
     pub carrier_wake: Arc<Notify>,
+    /// Last RTT measurement method per node (method switches restart jitter/smoothing).
+    pub last_rtt_method: RwLock<HashMap<String, crate::local_probe::RttMethod>>,
 }
 
 impl CockpitState {
@@ -98,6 +100,7 @@ impl CockpitState {
             wifi_diag_lock: AsyncMutex::new(()),
             poll_wake: Arc::new(Notify::new()),
             carrier_wake: Arc::new(Notify::new()),
+            last_rtt_method: RwLock::new(HashMap::new()),
         }
     }
 

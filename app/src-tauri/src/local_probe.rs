@@ -7,6 +7,40 @@ use std::time::{Duration, Instant};
 use tokio::net::TcpStream;
 
 const RTT_STRATEGY_TTL: Duration = Duration::from_secs(300);
+/// A failed probe is re-tried once after this pause before it counts as a lost sample, so one
+/// dropped SYN / Wi-Fi roam blip is not reported as packet loss.
+const CONFIRM_RETRY_DELAY: Duration = Duration::from_millis(800);
+
+/// How an RTT sample was measured. Methods are not comparable with each other (HEAD includes
+/// server processing, the SSH banner is halved), so jitter/smoothing restart on a switch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RttMethod {
+    /// TCP handshake bound to the physical uplink (bypasses TUN).
+    UplinkTcp,
+    /// Plain TCP handshake (may be answered by a local TUN stack when too fast).
+    Tcp,
+    /// Keep-alive HTTP HEAD to the panel (TUN-proof, includes server time).
+    HttpHead,
+    /// SSH banner arrival / 2 (last resort for hardened landing nodes).
+    SshBanner,
+}
+
+impl RttMethod {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::UplinkTcp => "uplink-tcp",
+            Self::Tcp => "tcp",
+            Self::HttpHead => "http-head",
+            Self::SshBanner => "ssh-banner",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RttSample {
+    pub ms: f64,
+    pub method: RttMethod,
+}
 
 static RTT_PREFER_HEAD: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();
 /// Tracks `(last_probe_instant, running_baseline_ms)` per panel URL so cold TLS handshakes
@@ -49,7 +83,7 @@ fn ai_probe_client() -> Option<&'static Client> {
             .timeout(Duration::from_secs(6))
             .local_address(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED))
             .pool_idle_timeout(Duration::from_secs(60))
-            .user_agent(concat!("native-isp-cockpit/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("clearpath/", env!("CARGO_PKG_VERSION")))
             .build()
         {
             let _ = AI_PROBE_CLIENT.set(c);
@@ -150,14 +184,36 @@ async fn probe_panel_head_rtt(trimmed_panel: &str) -> Option<f64> {
 }
 
 /// Prefer a physical-uplink handshake before the TUN-aware fallback.
-pub async fn probe_real_rtt(node: &NodeConfig) -> Option<f64> {
+pub async fn probe_real_rtt(node: &NodeConfig) -> Option<RttSample> {
     #[cfg(any(target_os = "macos", windows))]
     if let Ok(ip) = node.host.parse::<std::net::IpAddr>() {
         if let Some(ms) = crate::platform::uplink::probe_candidates(&node.host, ip, &uplink_probe_ports(node)).await {
-            return Some(ms);
+            return Some(RttSample { ms, method: RttMethod::UplinkTcp });
         }
     }
     probe_rtt_adaptive(&node.host, node.vless_port, node.ssh_port, &node.panel_url).await
+}
+
+/// `probe_real_rtt` with one confirming retry: only two consecutive failures count as loss.
+pub async fn probe_real_rtt_confirmed(node: &NodeConfig) -> Option<RttSample> {
+    if let Some(sample) = probe_real_rtt(node).await {
+        return Some(sample);
+    }
+    tokio::time::sleep(CONFIRM_RETRY_DELAY).await;
+    probe_real_rtt(node).await
+}
+
+/// Forget per-network probe state after the system resumes or the network changes: the uplink
+/// interface, the remembered good port and the HEAD-vs-TCP strategy were learned on another link.
+pub fn reset_network_state() {
+    if let Some(Ok(mut m)) = RTT_PREFER_HEAD.get().map(Mutex::lock) {
+        m.clear();
+    }
+    if let Some(Ok(mut m)) = LAST_HEAD_PROBE.get().map(Mutex::lock) {
+        m.clear();
+    }
+    #[cfg(any(target_os = "macos", windows))]
+    crate::platform::uplink::reset_cache();
 }
 
 /// Candidate ports for the uplink-bound handshake: panel HTTP, subscription HTTP, Reality,
@@ -189,7 +245,7 @@ async fn probe_rtt_adaptive(
     vless_port: u16,
     ssh_port: u16,
     panel_url: &str,
-) -> Option<f64> {
+) -> Option<RttSample> {
     let trimmed_panel = panel_url.trim().trim_end_matches('/');
     let key = format!("{}:{}", host, vless_port);
     let prefer_head = RTT_PREFER_HEAD
@@ -199,9 +255,10 @@ async fn probe_rtt_adaptive(
         .and_then(|m| m.get(&key).copied())
         .is_some_and(|t| t.elapsed() < RTT_STRATEGY_TTL);
 
+    let head = |ms| RttSample { ms, method: RttMethod::HttpHead };
     if prefer_head {
         if let Some(ms) = probe_panel_head_rtt(trimmed_panel).await {
-            return Some(ms);
+            return Some(head(ms));
         }
     }
 
@@ -214,7 +271,7 @@ async fn probe_rtt_adaptive(
             {
                 m.remove(&key);
             }
-            return Some(ms);
+            return Some(RttSample { ms, method: RttMethod::Tcp });
         }
         if !trimmed_panel.is_empty() {
             if let Ok(mut m) = RTT_PREFER_HEAD
@@ -227,7 +284,7 @@ async fn probe_rtt_adaptive(
     }
 
     if let Some(ms) = probe_panel_head_rtt(trimmed_panel).await {
-        return Some(ms);
+        return Some(head(ms));
     }
 
     if ssh_port > 0 {
@@ -243,13 +300,13 @@ async fn probe_rtt_adaptive(
                 if n > 0 {
                     let one_rtt =
                         ((start.elapsed().as_secs_f64() * 1000.0 / 2.0) * 10.0).round() / 10.0;
-                    return Some(one_rtt);
+                    return Some(RttSample { ms: one_rtt, method: RttMethod::SshBanner });
                 }
             }
         }
     }
 
-    tcp_rtt
+    tcp_rtt.map(|ms| RttSample { ms, method: RttMethod::Tcp })
 }
 
 pub(crate) async fn fetch_exit_ipv4(client: &Client) -> Option<String> {

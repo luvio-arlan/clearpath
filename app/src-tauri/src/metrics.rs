@@ -181,30 +181,33 @@ pub fn compute_health_score_with_streak(
     (clamped, health_status_for_score(clamped))
 }
 
-pub fn compute_rtt_metrics(history: &VecDeque<TelemetryPoint>) -> (f64, f64) {
+/// `(jitter_ms, loss_pct)`. Loss counts every sample; jitter only compares RTTs measured since
+/// `epoch_ts` (the last RTT method switch) so a TCP-handshake -> HTTP-HEAD switch is not a spike.
+pub fn compute_rtt_metrics(history: &VecDeque<TelemetryPoint>, epoch_ts: i64) -> (f64, f64) {
     if history.is_empty() {
         return (0.0, 0.0);
     }
     let total = history.len() as f64;
-    let mut missing = 0.0;
-    let mut rtts: Vec<f64> = Vec::with_capacity(history.len());
-    for pt in history {
-        match pt.rtt_ms {
-            Some(v) => rtts.push(v),
-            None => missing += 1.0,
-        }
-    }
+    let missing = history.iter().filter(|pt| pt.rtt_ms.is_none()).count() as f64;
+    let rtts: Vec<f64> = history
+        .iter()
+        .filter(|pt| pt.ts >= epoch_ts)
+        .filter_map(|pt| pt.rtt_ms)
+        .collect();
     let loss_pct = ((missing / total) * 100.0 * 10.0).round() / 10.0;
     let jitter = if rtts.len() >= 2 {
-        let mut diffs = 0.0;
-        for w in rtts.windows(2) {
-            diffs += (w[1] - w[0]).abs();
-        }
+        let diffs: f64 = rtts.windows(2).map(|w| (w[1] - w[0]).abs()).sum();
         ((diffs / (rtts.len() - 1) as f64) * 10.0).round() / 10.0
     } else {
         0.0
     };
     (jitter, loss_pct)
+}
+
+/// Points measured with the current RTT method (`history` is time-ordered).
+pub fn since_epoch(history: &[TelemetryPoint], epoch_ts: i64) -> &[TelemetryPoint] {
+    let start = history.partition_point(|pt| pt.ts < epoch_ts);
+    &history[start..]
 }
 
 #[derive(Default)]
@@ -272,6 +275,8 @@ pub struct HistoryStore {
     score_state: HashMap<String, (f64, u32)>,
     /// Per-node consecutive 3x-ui poll failures so 1-tick panel hiccups don't plunge health.
     xui_fail_streak: HashMap<String, u32>,
+    /// Per-node timestamp of the last RTT measurement-method switch (see `compute_rtt_metrics`).
+    rtt_epoch: HashMap<String, i64>,
     dirty: bool,
     last_flush: Instant,
 }
@@ -284,6 +289,7 @@ impl HistoryStore {
             accumulators: HashMap::new(),
             score_state: HashMap::new(),
             xui_fail_streak: HashMap::new(),
+            rtt_epoch: HashMap::new(),
             dirty: false,
             last_flush: Instant::now(),
         }
@@ -297,6 +303,7 @@ impl HistoryStore {
             accumulators: HashMap::new(),
             score_state: HashMap::new(),
             xui_fail_streak: HashMap::new(),
+            rtt_epoch: HashMap::new(),
             dirty: false,
             last_flush: Instant::now(),
         }
@@ -313,8 +320,18 @@ impl HistoryStore {
             ring.pop_front();
         }
         ring.push_back(pt);
-        let (j, loss) = compute_rtt_metrics(ring);
+        let epoch = self.rtt_epoch.get(node_id).copied().unwrap_or(i64::MIN);
+        let (j, loss) = compute_rtt_metrics(ring, epoch);
         (ring.iter().cloned().collect(), j, loss)
+    }
+
+    /// Starts a new RTT comparison segment for `node_id` at `ts` (method switch or system resume).
+    pub fn mark_rtt_epoch(&mut self, node_id: &str, ts: i64) {
+        self.rtt_epoch.insert(node_id.to_string(), ts);
+    }
+
+    pub fn rtt_epoch(&self, node_id: &str) -> i64 {
+        self.rtt_epoch.get(node_id).copied().unwrap_or(i64::MIN)
     }
 
     /// Records a real node telemetry point into both the 2m fine ring and the 24h 1-minute bucket ring.
@@ -446,6 +463,25 @@ impl HistoryStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn pt(ts: i64, rtt: Option<f64>) -> TelemetryPoint {
+        TelemetryPoint { ts, rtt_ms: rtt, vps_down_bps: 0, vps_up_bps: 0, local_down_bps: 0, local_up_bps: 0 }
+    }
+
+    #[test]
+    fn rtt_method_switch_does_not_count_as_jitter_but_loss_spans_all() {
+        // TCP handshake ~120ms, then HTTP HEAD ~180ms from ts=3 onwards; one lost sample.
+        let ring: VecDeque<_> =
+            [pt(1, Some(120.0)), pt(2, Some(122.0)), pt(3, Some(180.0)), pt(4, None), pt(5, Some(182.0))].into();
+        let (mixed_jitter, _) = compute_rtt_metrics(&ring, i64::MIN);
+        let (jitter, loss) = compute_rtt_metrics(&ring, 3);
+        assert!(mixed_jitter > 20.0);
+        assert_eq!(jitter, 2.0);
+        assert_eq!(loss, 20.0);
+        let all: Vec<_> = ring.into_iter().collect();
+        assert_eq!(since_epoch(&all, 3).len(), 3);
+        assert_eq!(since_epoch(&all, i64::MIN).len(), 5);
+    }
 
     #[test]
     fn health_score_penalizes_loss_and_leak() {

@@ -305,6 +305,17 @@ async fn tcping_bound(ip: IpAddr, port: u16, index: NonZeroU32) -> Option<f64> {
         .then(|| (start.elapsed().as_secs_f64() * 1000.0 * 10.0).round() / 10.0)
 }
 
+/// Drop the cached default-route interface and remembered ports (system resume / network change).
+#[cfg(any(target_os = "macos", windows))]
+pub fn reset_cache() {
+    if let Ok(mut g) = UPLINK.lock() {
+        *g = None;
+    }
+    if let Ok(mut g) = GOOD_PORT.lock() {
+        *g = None;
+    }
+}
+
 #[cfg(any(target_os = "macos", windows))]
 pub async fn probe_candidates(host: &str, ip: IpAddr, ports: &[u16]) -> Option<f64> {
     let index = uplink_index().await?;
