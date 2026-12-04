@@ -3,6 +3,27 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v1.0.0 — 2026-12-04
+
+### 🧭 1.0 正式版：更准的检测、更快的界面、可演进的数据
+- **延迟与丢包更诚实**（`local_probe.rs` / `metrics.rs` / `poller.rs`）：单次探测失败会先复测确认，确认失败才计入丢包；测量方式切换（物理网卡 TCP / HTTP / SSH 估算）时重新分段计算抖动，不再把方式切换误报为网络抖动；电脑睡眠唤醒后自动重置网卡与端口缓存并重新分段。链路页标题显示实际测量方式，悬停可看到说明。
+- **自动识别更多 Mihomo 客户端**（`mihomo/`）：除 Clash Verge Rev 外，自动发现 Clash Party（原 Mihomo Party）与 Sparkle 的 Unix Socket / Named Pipe，以及 TCP 控制器（9097 / 9090），并记住上次可用的端点；分流占比统计排除 REJECT 规则命中的连接。
+- **Windows 体验补齐**（`wifi/windows*.rs` / `tray/`）：Wi-Fi 体检改为主动扫描并等待系统扫描完成通知（最长 4s），不再固定等待 6s；托盘图标角标随链路健康显示绿 / 黄 / 红；「Wi-Fi 优先」修复以路由表实际结果为准，取消管理员授权会明确提示。
+- **启动与切页更快**（`main.tsx` / `CockpitApp.tsx`）：托盘浮窗与主窗口分别按需加载各自代码，次级页面与二维码组件懒加载并在空闲时预取；三网探测在窗口显示时立即唤醒刷新。
+- **界面整理**：「出口与防泄露」移入防泄露盾页面；AI 端点返回 401 / 404 时显示「可达」；内核体检未通过项排在最前，已通过项折叠为标签；延迟图新增纵轴刻度；侧边栏支持键盘焦点高亮与无障碍当前页标记；提示消息移至底部，不再遮挡卡片；皮肤名称统一为「简洁白 / 曜石黑」。
+- **应用内更新**：沉浸式下载与安装流程；后台每 6 小时检查一次新版本（按实际时间计算，睡眠期间也会计入），同一版本只提醒一次，并跳过草稿与预发布版本。
+
+### 🛡️ 数据安全与可诊断性
+- **数据格式版本与防降级覆盖**（`storage/schema.rs`）：配置目录新增 `schema.json` 记录数据格式版本；若检测到由更新版本写入的数据，本版本自动转为只读，避免降级后覆盖新数据。数据文件格式不变，旧版本仍可读取。
+- **本地脱敏日志**（`storage/log.rs`）：新增滚动日志（`~/.config/clearpath/logs/`，最多 2 × 512 KB），写入前隐去 IP 地址，并记录程序崩溃信息。以往被静默忽略的后台保存失败，以及体检 / IP 养护 / 三网探测的失败原因，现在都会写入日志；「复制 AI 诊断包」会附带最近的异常记录。
+
+### 🧹 工程治理（AI-Native Garden）
+- 质量门禁加固：单测改为自动发现全部 `*.test.ts`；前端体积预算改为构建后按托盘浮窗 / 主窗口分别核算；除 `storage/` 外，任何 Rust 文件默认禁止阻塞式 `std::fs` 读写；单文件行数上限从 800 降至 680 并只降不升；10–10.5px 小字号的使用总数只降不升（`SMALL_TEXT_RATCHET`）。每条新规则都先用故意违规的样例验证能拦截，再恢复。
+- 模块拆分：`storage/`、`jobs.rs`、`tray/`、`mihomo/`、`ip_care_exit.rs`、`ip_care_intel.rs`。
+- 移除已停止维护的 `serde_yaml`（连带移除 `unsafe-libyaml`）。
+- 修复 Windows 非英文系统下 ping 结果无法解析的问题（法语 / 日语 / 俄语）。
+- README 截图全部按当前界面重拍并改用 WebP（3.9 MB → 0.6 MB）；发版说明移至 `docs/release.md`；`AGENTS.md` 模块地图已与代码同步。
+
 ## v0.5.4 — 2026-12-04
 
 ### ✨ 交互升级、IP 养护白话化与总览视觉精修
