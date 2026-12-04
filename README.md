@@ -13,7 +13,7 @@
 </div>
 
 <p align="center">
-  <img src="./docs/images/cockpit-titanium-overview.png" width="100%" alt="澄径 Clearpath — 原色钛合金旗舰总览驾驶舱" />
+  <img src="./docs/images/cockpit-titanium-overview.webp" width="100%" alt="澄径 Clearpath — 简洁白旗舰总览驾驶舱" />
 </p>
 
 ---
@@ -86,25 +86,25 @@
 
 ## 产品实机画廊
 
-### 1. 双质感旗舰皮肤：原色钛合金（浅色） × 曜石黑（暗夜）
+### 1. 双质感旗舰皮肤：简洁白（浅色） × 曜石黑（暗夜）
 主窗口、状态栏微 HUD 与 `360×416` 液态玻璃右键控制台全局同源联动，一键即时切换。
 
-| 原色钛合金 · Brushed Titanium | 曜石黑 · Obsidian Dark |
+| 简洁白 · Light | 曜石黑 · Obsidian Dark |
 | :---: | :---: |
-| <img src="./docs/images/cockpit-titanium-overview.png" alt="Clearpath — 原色钛合金总览驾驶舱" /> | <img src="./docs/images/cockpit-obsidian-overview.png" alt="Clearpath — 曜石黑总览驾驶舱" /> |
+| <img src="./docs/images/cockpit-titanium-overview.webp" alt="Clearpath — 简洁白总览驾驶舱" /> | <img src="./docs/images/cockpit-obsidian-overview.webp" alt="Clearpath — 曜石黑总览驾驶舱" /> |
 
 ### 2. 常驻状态栏微 HUD & 链路 / AI 连通矩阵
 <p align="center">
-  <img src="./docs/images/cockpit-hud-duo.png" width="88%" alt="Clearpath 状态栏微 HUD — 原色钛合金 & 曜石黑" />
+  <img src="./docs/images/cockpit-hud-duo.webp" width="88%" alt="Clearpath 状态栏微 HUD — 简洁白 & 曜石黑" />
 </p>
 <p align="center">
-  <img src="./docs/images/cockpit-network-ai.png" width="96%" alt="Clearpath 链路延迟、AI 连通矩阵与防泄露验真" />
+  <img src="./docs/images/cockpit-network-ai.webp" width="96%" alt="Clearpath 链路延迟、三网回程与 AI 连通矩阵" />
 </p>
 
 ### 3. VPS 内核 11 项合规体检 & 本机 Clash Verge Rev 防泄露盾
-| SSH 内核与安全合规体检（含 BT 防污染与 AI 修复包） | 本机 Clash Verge Rev / Mihomo 防护透视 |
+| SSH 内核与安全合规体检（含 BT 防污染与 AI 修复包） | 本机 Mihomo 防护透视与出口 / IPv6 验真（自动识别 Clash Verge Rev / Clash Party / Sparkle） |
 | :---: | :---: |
-| <img src="./docs/images/cockpit-audit.png" alt="Clearpath VPS 内核合规体检" /> | <img src="./docs/images/cockpit-shield.png" alt="Clearpath 本机 Clash 防泄露盾" /> |
+| <img src="./docs/images/cockpit-audit.webp" alt="Clearpath VPS 内核合规体检" /> | <img src="./docs/images/cockpit-shield.webp" alt="Clearpath 本机 Clash 防泄露盾" /> |
 
 ---
 
@@ -144,7 +144,7 @@ pnpm tauri build    # 构建本机安装包
 - **零配置丢失自动迁移**：首次启动 Clearpath v0.5+ 会自动将旧 `~/.config/native-isp-vps/` 下的节点、设置、`0600` 凭据库、24h 历史与体检记录无损复制到 `~/.config/clearpath/`，并完整保留旧目录备份。
 - **双目录收件箱兼容**：同时监听 `~/.local/share/clearpath/inbox/` 与旧 `~/.local/share/native-isp-vps/inbox/`。
 - **覆盖更新**：应用 `identifier` 保持不变，macOS 请优先使用应用内热更新；Windows NSIS 自动复用旧目录。
-- **维护者发版配置**：签名密钥与 Tag 自动发版详见 [app/RELEASE.md](./app/RELEASE.md)。
+- **维护者发版配置**：签名密钥与 Tag 自动发版详见 [docs/release.md](./docs/release.md)。
 
 </details>
 
@@ -163,6 +163,7 @@ pnpm tauri build    # 构建本机安装包
 | [references/router-tuning-guide.md](./references/router-tuning-guide.md) | AI 风控零改动红线、5GHz 160MHz/DFS 决策树与品牌路由器路径 | 路由器调优 / Stage 6 |
 | [AGENTS.md](./AGENTS.md) | 代码库模块地图、AI-Native Garden v3.0 静态架构不变量与提交门禁 | 仓库开发 / 架构守卫 |
 | [CHANGELOG.md](./CHANGELOG.md) | 版本发版日志（GitHub Release 自动提取 `## vX.Y.Z`） | 升级与发版 |
+| [docs/release.md](./docs/release.md) | 签名密钥、GitHub Secrets 与 Tag 自动发版 / 应用内热更新配置 | 维护者发版 |
 
 ---
 
@@ -174,7 +175,7 @@ clearpath/
 ├── AGENTS.md                         # 仓库工程规范与 AI-Native Garden v3.0 门禁
 ├── README.md                         # 项目全景文档、实机画廊与 SSOT 导航
 ├── CHANGELOG.md                      # 发版变更日志
-├── docs/                             # 矢量主标（brand/）与 2x Retina 实机截图（images/）
+├── docs/                             # 主标（brand/）、2x Retina WebP 实机截图（images/）与 release.md 发版签名配置
 ├── references/
 │   ├── vps-guide.md                  # 买前选型、成本对比与红黑榜
 │   ├── server-routing-pitfalls.md    # 路线 B 解耦分流（Hysteria 2 Brutal / SS2022）、1C1G 调优、避坑与排障决策树
@@ -185,14 +186,14 @@ clearpath/
 │   ├── wifi-doctor-commands.md       # macOS / Windows 严格串行 Wi-Fi 诊断命令
 │   └── router-tuning-guide.md        # 5GHz 信道 / 160MHz / OFDMA 决策树与路由器红线
 ├── scripts/
-│   ├── check.mjs / check.sh          # 跨平台统一质量门禁（lint-arch + 前端单测/构建 + clippy + cargo test）
+│   ├── check.mjs / check.sh          # 跨平台统一质量门禁（lint-arch + 前端单测/构建/预算 + clippy + cargo test + Windows 交叉 clippy）
 │   ├── lint-arch.mjs                 # 零依赖静态架构守卫
+│   ├── check-budget.mjs              # 按入口（托盘 HUD / 主窗口）的前端产物体积预算
 │   ├── cockpit-handoff.sh / .ps1     # macOS / Windows Zero-Touch 原子交接脚本
 │   └── mac-wifi-diag.sh              # macOS 严格串行 Wi-Fi 只读体检脚本
 ├── app/                              # Clearpath 原生桌面端（Tauri v2 + Rust + React 19）
 │   ├── src/                          # views / components / lib (tauri.ts 唯一 IPC 门面) / types
-│   ├── src-tauri/src/                # platform / wifi / ip_care* / ssh / panel_tunnel / xui / mihomo / metrics / storage
-│   └── RELEASE.md                    # GitHub Releases 签名与自动热更新配置
+│   └── src-tauri/src/                # platform / wifi / ip_care* / ssh / panel_tunnel / xui / mihomo/ / metrics / storage/ / tray/
 └── .github/workflows/                # ci.yml（macOS + Windows 门禁）与 release-app.yml（双端自动发版）
 ```
 

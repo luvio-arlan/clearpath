@@ -4,7 +4,6 @@
 use crate::platform::clash_verge_config_dir;
 use http_body_util::BodyExt;
 use serde::de::DeserializeOwned;
-use serde::Deserialize;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -82,16 +81,43 @@ pub(super) async fn ipc_response(
     Ok(response.into_body())
 }
 
+/// Reads a top-level (column 0) scalar: plain, 'single' ('' escape) or "double" (\\ \" escapes).
+/// Mihomo configs written by GUI clients keep these keys as flat scalars; nested keys are ignored.
+fn top_level_scalar(content: &str, key: &str) -> Option<String> {
+    let line = content.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix(':'))?;
+    let v = line.trim_start();
+    let out = if let Some(rest) = v.strip_prefix('\'') {
+        let mut out = String::new();
+        let mut chars = rest.chars().peekable();
+        loop {
+            match chars.next()? {
+                '\'' if chars.peek() == Some(&'\'') => { chars.next(); out.push('\''); }
+                '\'' => break out,
+                c => out.push(c),
+            }
+        }
+    } else if let Some(rest) = v.strip_prefix('"') {
+        let mut out = String::new();
+        let mut chars = rest.chars();
+        loop {
+            match chars.next()? {
+                '\\' => out.push(chars.next()?),
+                '"' => break out,
+                c => out.push(c),
+            }
+        }
+    } else {
+        let end = v.find(" #").unwrap_or(v.len());
+        v[..end].trim().to_string()
+    };
+    (!out.is_empty() && out != "~" && out != "null").then_some(out)
+}
+
 fn parse_clash_controller_yaml(content: &str) -> (Option<String>, Option<String>) {
-    #[derive(Default, Deserialize)]
-    struct Config {
-        #[serde(rename = "external-controller")]
-        controller: Option<String>,
-        secret: Option<String>,
-    }
-    let cfg = serde_yaml::from_str::<Config>(content).unwrap_or_default();
+    let controller = top_level_scalar(content, "external-controller");
+    let secret = top_level_scalar(content, "secret");
     (
-        cfg.controller.and_then(|s| {
+        controller.and_then(|s| {
             let url = reqwest::Url::parse(&format!("http://{s}")).ok()?;
             if url.path() != "/"
                 || url.query().is_some()
@@ -108,7 +134,7 @@ fn parse_clash_controller_yaml(content: &str) -> (Option<String>, Option<String>
             };
             Some(format!("{host}:{}", url.port_or_known_default()?))
         }),
-        cfg.secret.filter(|s| !s.is_empty()),
+        secret,
     )
 }
 
@@ -309,9 +335,14 @@ mod tests {
         assert_eq!(host.as_deref(), Some("127.0.0.1:7890"));
         assert_eq!(secret.as_deref(), Some("a#b:c"));
         assert_eq!(
-            parse_clash_controller_yaml("nested: {secret: nope}"),
+            parse_clash_controller_yaml("nested: {secret: nope}\ndns:\n  secret: nope2"),
             (None, None)
         );
+        assert_eq!(
+            parse_clash_controller_yaml("external-controller: 127.0.0.1:9097 # gui\nsecret: \"q\\\"x\"\n"),
+            (Some("127.0.0.1:9097".into()), Some("q\"x".into()))
+        );
+        assert_eq!(parse_clash_controller_yaml("secret: ''\nsecret-x: y").1, None);
     }
 
     #[test]

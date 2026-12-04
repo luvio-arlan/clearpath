@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const IS_WIN = process.platform === "win32";
 const args = new Set(process.argv.slice(2));
-const explicitXwin = args.has("--xwin") || process.env.NISP_XWIN === "1";
+const explicitXwin = args.has("--xwin") || (process.env.CLEARPATH_XWIN ?? process.env.NISP_XWIN) === "1";
 
 function buildEnv() {
   if (process.platform !== "darwin") return process.env;
