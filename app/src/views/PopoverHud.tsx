@@ -18,6 +18,8 @@ import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import { isWindowsPlatform } from "../lib/platform";
 import { copyText } from "../lib/clipboard";
 import { summarizeQuota } from "../lib/quota";
+import { formatTagVersion } from "../lib/updater";
+import type { GitHubReleaseInfo } from "../types/telemetry";
 import {
   daysUntilReset,
   formatBytes,
@@ -61,9 +63,26 @@ export const PopoverHud: React.FC = () => {
   const [motionPhase, setMotionPhase] = useState<PopoverMotionPhase>("idle");
   const [anchorX, setAnchorX] = useState(50);
   const [mode, setMode] = useState<PopoverMode>(resolveInitialMode);
+  const [availableUpdateTag, setAvailableUpdateTag] = useState<string | null>(null);
   const [placement, setPlacement] = useState<PopoverPlacement>(() =>
     isWindowsPlatform(platformInfo) ? "bottom" : "top"
   );
+
+  useEffect(() => {
+    let active = true;
+    let unlisten: (() => void) | null = null;
+    subscribeEvent<GitHubReleaseInfo>("cockpit://update-available", (info) => {
+      if (!active || !info.hasUpdate) return;
+      setAvailableUpdateTag(formatTagVersion(info.latestVersion));
+    }).then((fn) => {
+      if (active) unlisten = fn;
+      else fn();
+    });
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, []);
 
   useEffect(() => {
     setPlacement((prev) =>
@@ -238,6 +257,7 @@ export const PopoverHud: React.FC = () => {
             supportsTrayTitle={platformInfo.supportsTrayTitle}
             snapshot={snapshot}
             settings={settings}
+            availableUpdateTag={availableUpdateTag}
             onSelectNode={selectNode}
             onRefresh={refreshNow}
             onSaveSettings={saveSettings}

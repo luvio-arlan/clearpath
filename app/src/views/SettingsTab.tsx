@@ -1,18 +1,26 @@
 import React, { useState } from "react";
 import {
-  ArrowUpCircle,
+  AlertTriangle,
+  ArrowDownCircle,
   CheckCircle2,
   Download,
+  ExternalLink,
   FolderSync,
-  Github,
   KeyRound,
   Loader2,
+  Maximize2,
   Radar,
   RefreshCw,
   Sliders,
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { isTauriRuntime } from "../lib/tauri";
+import {
+  FALLBACK_RELEASES_URL,
+  formatTagVersion,
+  summarizeReleaseNotes,
+} from "../lib/updater";
+import { UpdateMeterBar } from "../components/UpdatePrimitives";
 import type {
   AppSettings,
   AppSettingsPatch,
@@ -32,11 +40,13 @@ interface SettingsTabProps {
   onSaveIntelKeys: (patch: IpIntelKeysPatch) => Promise<boolean>;
   updateStage: UpdateStage;
   releaseInfo: GitHubReleaseInfo | null;
-  hasNativeUpdater: boolean;
   progressPct: number;
+  totalBytes: number;
+  stageDetail: string | null;
   updateError: string | null;
   onCheckUpdate: () => void;
   onInstallUpdate: () => void;
+  onOpenUpdateOverlay: () => void;
 }
 
 export const SettingsTab: React.FC<SettingsTabProps> = ({
@@ -47,11 +57,13 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   onSaveIntelKeys,
   updateStage,
   releaseInfo,
-  hasNativeUpdater,
   progressPct,
+  totalBytes,
+  stageDetail,
   updateError,
   onCheckUpdate,
   onInstallUpdate,
+  onOpenUpdateOverlay,
 }) => {
   const [abuseKeyInput, setAbuseKeyInput] = useState("");
   const [ipqsKeyInput, setIpqsKeyInput] = useState("");
@@ -60,6 +72,21 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   if (!settings) return null;
 
   const dailyIpCareEnabled = settings.ipCareDailyCheck ?? true;
+  const currentTag = formatTagVersion(releaseInfo?.currentVersion ?? pkg.version) ?? `v${pkg.version}`;
+  const latestTag = releaseInfo?.hasUpdate ? formatTagVersion(releaseInfo.latestVersion) : null;
+  const isUpdateActive =
+    updateStage === "available" || updateStage === "downloading" || updateStage === "installing";
+  const isUpdateBusy = updateStage === "downloading" || updateStage === "installing";
+  const releaseNotesSummary = summarizeReleaseNotes(releaseInfo?.releaseNotes, 84);
+  const releasePageUrl = releaseInfo?.releaseUrl || FALLBACK_RELEASES_URL;
+
+  const openReleasePage = () => {
+    if (isTauriRuntime()) {
+      void openUrl(releasePageUrl);
+      return;
+    }
+    window.open(releasePageUrl, "_blank", "noopener,noreferrer");
+  };
 
   const handleSaveAbuseKey = async () => {
     const trimmed = abuseKeyInput.trim();
@@ -103,109 +130,164 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* GitHub Releases Auto-Update Panel */}
-      <div className="glass-card rounded-2xl p-5">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2 text-[14px] font-semibold text-zinc-100">
-              <Github className="h-4 w-4 text-emerald-400" />
-              软件更新
-            </div>
-            <div className="mt-2.5 flex flex-wrap items-center gap-2.5 font-mono-num text-[11.5px]">
-              <span className="shrink-0 whitespace-nowrap rounded-lg border border-white/10 bg-black/35 px-2.5 py-1 text-zinc-200">
-                当前 v{releaseInfo?.currentVersion ?? pkg.version}
+      {/* Software Update Panel */}
+      <div
+        className={`glass-card rounded-2xl p-5 ${
+          isUpdateActive ? "ring-1 ring-emerald-500/25" : ""
+        }`}
+      >
+        <div className="flex flex-wrap items-center gap-3.5">
+          <span
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${
+              isUpdateActive
+                ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-400"
+                : updateStage === "up-to-date"
+                  ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-400"
+                  : "border-white/10 bg-black/30 text-zinc-300"
+            }`}
+          >
+            {isUpdateBusy ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : isUpdateActive ? (
+              <ArrowDownCircle className="h-4.5 w-4.5" />
+            ) : updateStage === "up-to-date" ? (
+              <CheckCircle2 className="h-4 w-4" />
+            ) : (
+              <RefreshCw className={`h-4 w-4 ${updateStage === "checking" ? "animate-spin" : ""}`} />
+            )}
+          </span>
+
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[14px] font-semibold text-zinc-100">
+                {isUpdateActive && latestTag ? `发现新版本 ${latestTag}` : "软件更新"}
               </span>
-              {releaseInfo?.latestVersion && (
-                <span className="shrink-0 whitespace-nowrap rounded-lg border border-white/10 bg-black/35 px-2.5 py-1 text-zinc-300">
-                  最新 v{releaseInfo.latestVersion}
-                </span>
-              )}
+              <span className="font-mono-num shrink-0 whitespace-nowrap text-[11.5px] text-zinc-400">
+                {isUpdateActive && latestTag ? `${currentTag} → ${latestTag}` : currentTag}
+              </span>
               {updateStage === "checking" && (
-                <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-zinc-400">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  正在检查...
+                <span className="shrink-0 whitespace-nowrap rounded-full border border-white/10 bg-white/6 px-2 py-0.5 text-[10.5px] font-medium text-zinc-300">
+                  检查中
                 </span>
               )}
               {updateStage === "up-to-date" && (
-                <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-emerald-300">
-                  <CheckCircle2 className="h-3.5 w-3.5" />
+                <span className="shrink-0 whitespace-nowrap rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-[10.5px] font-medium text-emerald-300">
                   已是最新
                 </span>
               )}
-              {updateStage === "available" && (
-                <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-emerald-300">
-                  <ArrowUpCircle className="h-3.5 w-3.5" />
-                  发现新版本
-                </span>
-              )}
-              {updateError && <span className="text-rose-300">{updateError}</span>}
+              <button
+                type="button"
+                onClick={openReleasePage}
+                title="在浏览器中查看 GitHub 更新日志与历史安装包"
+                className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 whitespace-nowrap text-[11px] text-zinc-400 underline-offset-4 transition hover:text-zinc-200 hover:underline"
+              >
+                <span>更新日志</span>
+                <ExternalLink className="h-2.5 w-2.5 opacity-75" />
+              </button>
             </div>
+
+            <p
+              className="mt-1 truncate text-[12px] text-zinc-400"
+              title={isUpdateActive && releaseInfo?.releaseNotes ? releaseInfo.releaseNotes : undefined}
+            >
+              {updateStage === "downloading"
+                ? totalBytes > 0
+                  ? `正在后台下载安装包… ${progressPct}%`
+                  : stageDetail || "正在连接更新服务器并下载安装包…"
+                : updateStage === "installing"
+                  ? stageDetail || "正在校验 Ed25519 签名并准备自动重启…"
+                  : isUpdateActive
+                    ? releaseNotesSummary
+                    : "支持应用内 Ed25519 验签与自动重启更新"}
+            </p>
           </div>
 
-          <div className="flex items-center gap-2">
-            <a
-              href={releaseInfo?.releaseUrl || "https://github.com/luvio-arlan/clearpath/releases"}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={(event) => {
-                if (isTauriRuntime()) {
-                  event.preventDefault();
-                  void openUrl(event.currentTarget.href);
-                }
-              }}
-              className="rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-[12px] text-zinc-300 transition hover:bg-white/10"
-            >
-              Releases 页面
-            </a>
-
-            {updateStage === "available" || updateStage === "downloading" || updateStage === "installing" ? (
+          <div className="flex shrink-0 items-center gap-2">
+            {isUpdateBusy ? (
               <button
-                onClick={onInstallUpdate}
-                disabled={updateStage === "downloading" || updateStage === "installing"}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-[12px] font-medium text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-60"
+                type="button"
+                onClick={onOpenUpdateOverlay}
+                className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 bg-white/8 px-3.5 py-2 text-[12px] font-medium text-zinc-100 transition hover:bg-white/12"
               >
-                {updateStage === "downloading" || updateStage === "installing" ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    {updateStage === "installing" ? "正在重启安装..." : `下载中 ${progressPct}%`}
-                  </>
-                ) : (
-                  <>
-                    {hasNativeUpdater ? <Download className="h-3.5 w-3.5" /> : <ArrowUpCircle className="h-3.5 w-3.5" />}
-                    {hasNativeUpdater ? "下载并自动重启更新" : "前往下载新版本"}
-                  </>
-                )}
+                <Maximize2 className="h-3.5 w-3.5" />
+                <span>查看更新进度</span>
+              </button>
+            ) : updateStage === "available" ? (
+              <button
+                type="button"
+                onClick={onInstallUpdate}
+                className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl bg-emerald-500 px-4 py-2 text-[12px] font-medium text-zinc-950 transition hover:bg-emerald-400"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>立即自动更新</span>
               </button>
             ) : (
               <button
+                type="button"
                 onClick={onCheckUpdate}
                 disabled={updateStage === "checking"}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-4 py-2 text-[12px] font-medium text-zinc-100 transition hover:bg-white/15 disabled:opacity-50"
+                className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl bg-white/10 px-4 py-2 text-[12px] font-medium text-zinc-100 transition hover:bg-white/15 disabled:opacity-50"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${updateStage === "checking" ? "animate-spin" : ""}`} />
-                {updateStage === "checking" ? "检查中..." : "检查更新"}
+                <span>
+                  {updateStage === "checking"
+                    ? "检查中..."
+                    : updateStage === "error"
+                      ? "重试检查"
+                      : "检查更新"}
+                </span>
               </button>
             )}
           </div>
         </div>
 
-        {(updateStage === "downloading" || updateStage === "installing") && (
-          <div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-            <div
-              className="h-full rounded-full bg-emerald-400 transition-all duration-300"
-              style={{ width: `${progressPct}%` }}
+        {isUpdateBusy && (
+          <button
+            type="button"
+            onClick={onOpenUpdateOverlay}
+            aria-label="展开全屏更新视图"
+            title="点击展开全屏更新视图"
+            className="mt-3.5 block w-full cursor-pointer text-left"
+          >
+            <UpdateMeterBar
+              value={updateStage === "downloading" ? progressPct / 100 : 1}
+              height={6}
+              shimmer
+              indeterminate={updateStage === "downloading" && totalBytes <= 0}
+              tone={updateStage === "installing" ? "verify" : "progress"}
             />
+          </button>
+        )}
+
+        {updateStage === "error" && updateError && (
+          <div className="mt-3.5 flex items-center justify-between gap-3 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2.5 text-[12px]">
+            <span className="flex min-w-0 items-center gap-2 text-amber-300">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">{updateError}</span>
+            </span>
+            <button
+              type="button"
+              onClick={openReleasePage}
+              className="shrink-0 cursor-pointer whitespace-nowrap font-medium text-zinc-200 underline underline-offset-4 hover:opacity-80"
+            >
+              手动下载
+            </button>
           </div>
         )}
 
         <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-white/7 bg-black/30 px-4 py-3">
-          <div className="text-[12.5px] font-medium text-zinc-100">启动时自动检查更新</div>
+          <div className="min-w-0">
+            <div className="text-[12.5px] font-medium text-zinc-100">后台自动检查更新</div>
+            <div className="mt-0.5 text-[11px] text-zinc-400">
+              启动时及每 6 小时静默检测新版本
+            </div>
+          </div>
           <button
             type="button"
             role="switch"
             aria-checked={settings.autoCheckUpdates}
             onClick={() => onSaveSettings({ autoCheckUpdates: !settings.autoCheckUpdates })}
-            className={`relative h-6 w-11 shrink-0 rounded-full transition ${
+            className={`relative h-6 w-11 shrink-0 cursor-pointer rounded-full transition ${
               settings.autoCheckUpdates ? "bg-emerald-500" : "bg-white/15"
             }`}
           >

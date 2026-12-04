@@ -11,6 +11,44 @@
     --slot-empty: rgba(255, 255, 255, 0.085);
     --tooltip-bg: rgba(13, 16, 24, 0.94);
     --tooltip-border: rgba(255, 255, 255, 0.11);
+    --update-canvas-bg: #090b12;
+    --update-surface-btn: rgba(255, 255, 255, 0.065);
+    --update-surface-btn-hover: rgba(255, 255, 255, 0.12);
+    --update-surface-border: rgba(255, 255, 255, 0.11);
+    --update-ink: #f4f5f7;
+    --update-label: #a6aebc;
+    --update-subtle: #848e9f;
+    --update-track: rgba(255, 255, 255, 0.1);
+    --update-progress-start: rgb(56 152 255);
+    --update-progress-end: rgb(105 193 255);
+    --update-progress-glow: 0 0 14px rgb(78 172 255 / 0.48), 0 0 5px rgb(105 193 255 / 0.36);
+    --update-verify-start: rgb(16 185 129);
+    --update-verify-end: rgb(52 211 153);
+    --update-verify-glow: 0 0 14px rgb(52 211 153 / 0.42), 0 0 5px rgb(16 185 129 / 0.3);
+    --update-progress-shimmer: linear-gradient(
+      112deg,
+      transparent 18%,
+      rgb(255 255 255 / 0.14) 38%,
+      rgb(255 255 255 / 0.54) 50%,
+      rgb(255 255 255 / 0.14) 62%,
+      transparent 82%
+    );
+    --update-ring-track: rgb(255 255 255 / 0.15);
+    --update-ring-head: rgb(244 245 247);
+    --update-ring-verify: rgb(52 211 153);
+    --update-ring-fail: rgb(251 113 133);
+    --update-shimmer-base: rgb(148 156 168);
+    --update-shimmer-peak: rgb(248 249 251);
+    --update-aura-running: radial-gradient(circle, rgb(56 152 255 / 0.2) 0%, rgb(105 193 255 / 0.06) 48%, transparent 72%);
+    --update-aura-verifying: radial-gradient(circle, rgb(52 211 153 / 0.2) 0%, rgb(16 185 129 / 0.06) 48%, transparent 72%);
+    --update-aura-failed: radial-gradient(circle, rgb(251 113 133 / 0.18) 0%, rgb(251 113 133 / 0.05) 48%, transparent 72%);
+    --update-ambient-running: radial-gradient(520px 380px at 50% 42%, rgb(56 152 255 / 0.14), transparent 72%);
+    --update-ambient-verifying: radial-gradient(520px 380px at 50% 42%, rgb(16 185 129 / 0.13), transparent 72%);
+    --update-ambient-failed: radial-gradient(520px 380px at 50% 42%, rgb(245 158 11 / 0.12), transparent 72%);
+    --update-cta-bg: linear-gradient(180deg, rgb(244 245 247), rgb(224 227 232));
+    --update-cta-fg: #14171d;
+    --update-cta-border: rgb(255 255 255 / 0.65);
+    --update-cta-shadow: 0 2px 10px rgb(0 0 0 / 0.35);
   }
 
   [data-theme="titanium"] {
@@ -22,6 +60,44 @@
     --slot-empty: rgba(24, 28, 36, 0.09);
     --tooltip-bg: rgba(252, 252, 250, 0.96);
     --tooltip-border: rgba(24, 28, 36, 0.13);
+    --update-canvas-bg: #f6f7fa;
+    --update-surface-btn: rgba(255, 255, 255, 0.92);
+    --update-surface-btn-hover: rgba(241, 244, 249, 0.98);
+    --update-surface-border: rgba(15, 23, 42, 0.095);
+    --update-ink: #14171d;
+    --update-label: #586170;
+    --update-subtle: #737c8c;
+    --update-track: rgba(15, 23, 42, 0.085);
+    --update-progress-start: rgb(22 124 254);
+    --update-progress-end: rgb(61 159 255);
+    --update-progress-glow: 0 0 12px rgb(34 134 255 / 0.42), 0 0 4px rgb(61 159 255 / 0.32);
+    --update-verify-start: rgb(5 150 105);
+    --update-verify-end: rgb(16 185 129);
+    --update-verify-glow: 0 0 12px rgb(16 185 129 / 0.38), 0 0 4px rgb(5 150 105 / 0.28);
+    --update-progress-shimmer: linear-gradient(
+      112deg,
+      transparent 18%,
+      rgb(255 255 255 / 0.14) 38%,
+      rgb(255 255 255 / 0.58) 50%,
+      rgb(255 255 255 / 0.14) 62%,
+      transparent 82%
+    );
+    --update-ring-track: rgb(20 23 28 / 0.12);
+    --update-ring-head: rgb(20 23 29);
+    --update-ring-verify: rgb(5 150 105);
+    --update-ring-fail: rgb(201 55 62);
+    --update-shimmer-base: rgb(142 149 160);
+    --update-shimmer-peak: rgb(20 23 29);
+    --update-aura-running: radial-gradient(circle, rgb(22 124 254 / 0.13) 0%, rgb(61 159 255 / 0.04) 48%, transparent 72%);
+    --update-aura-verifying: radial-gradient(circle, rgb(16 185 129 / 0.13) 0%, rgb(5 150 105 / 0.04) 48%, transparent 72%);
+    --update-aura-failed: radial-gradient(circle, rgb(201 55 62 / 0.12) 0%, rgb(201 55 62 / 0.03) 48%, transparent 72%);
+    --update-ambient-running: radial-gradient(520px 380px at 50% 42%, rgb(22 124 254 / 0.08), transparent 72%);
+    --update-ambient-verifying: radial-gradient(520px 380px at 50% 42%, rgb(16 185 129 / 0.08), transparent 72%);
+    --update-ambient-failed: radial-gradient(520px 380px at 50% 42%, rgb(217 119 6 / 0.075), transparent 72%);
+    --update-cta-bg: linear-gradient(180deg, rgb(47 51 57), rgb(24 27 32));
+    --update-cta-fg: #ffffff;
+    --update-cta-border: rgb(255 255 255 / 0.16);
+    --update-cta-shadow: 0 2px 8px rgb(18 23 31 / 0.22);
   }
 
   html,
@@ -558,12 +634,191 @@
   animation: progress-shimmer 1.6s ease-in-out infinite;
 }
 
+/* ==================== IMMERSIVE APP UPDATE MOTION (CLAUDE-SHIELD SIGNATURE) ==================== */
+@keyframes update-condense-in {
+  from {
+    opacity: 0;
+    transform: scale(0.965) translateY(8px);
+    filter: blur(2.5px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+    filter: blur(0);
+  }
+}
+
+@keyframes update-orbital-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes update-core-breathe {
+  0%, 100% {
+    transform: scale(0.94);
+    opacity: 0.86;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+}
+
+@keyframes update-ambient-breathe {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes update-text-shimmer {
+  0% {
+    background-position: 180% 50%;
+  }
+  100% {
+    background-position: -80% 50%;
+  }
+}
+
+@keyframes update-bar-shimmer {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+@keyframes update-bar-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  50% {
+    transform: translateX(160%);
+  }
+  100% {
+    transform: translateX(-100%);
+  }
+}
+
+.update-condense-in {
+  animation: update-condense-in 280ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.update-ambient-glow {
+  animation: update-ambient-breathe 4.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.update-orbital-arc {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: update-orbital-spin 1.18s linear infinite;
+  will-change: transform;
+}
+
+.update-orbital-core {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: update-core-breathe 2.4s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.update-orbital-aura {
+  animation: update-core-breathe 2.4s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.update-shimmer-text {
+  background-image: linear-gradient(
+    90deg,
+    var(--update-shimmer-base) 0%,
+    var(--update-shimmer-base) 34%,
+    var(--update-shimmer-peak) 50%,
+    var(--update-shimmer-base) 66%,
+    var(--update-shimmer-base) 100%
+  );
+  background-size: 240% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: update-text-shimmer 2.2s linear infinite;
+  will-change: background-position;
+}
+
+.update-meter-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.update-meter-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 65%;
+  background: var(--update-progress-shimmer);
+  animation: update-bar-shimmer 1.8s cubic-bezier(0.35, 0.08, 0.25, 1) infinite;
+  will-change: transform;
+  pointer-events: none;
+}
+
+.update-meter-indeterminate {
+  width: 44%;
+  animation: update-bar-indeterminate 1.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+.update-primary-cta {
+  background: var(--update-cta-bg);
+  color: var(--update-cta-fg);
+  border: 1px solid var(--update-cta-border);
+  box-shadow: var(--update-cta-shadow);
+  transition: filter 150ms ease-out, opacity 150ms ease-out;
+}
+
+.update-primary-cta:hover:not(:disabled) {
+  filter: brightness(1.07);
+}
+
+.update-primary-cta:active:not(:disabled) {
+  filter: brightness(0.95);
+}
+
+.update-surface-btn {
+  background: var(--update-surface-btn);
+  border: 1px solid var(--update-surface-border);
+  color: var(--update-label);
+  transition: background-color 150ms ease-out, color 150ms ease-out;
+}
+
+.update-surface-btn:hover:not(:disabled) {
+  background: var(--update-surface-btn-hover);
+  color: var(--update-ink);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .modal-backdrop,
   .modal-panel,
   .popover-motion,
   .toast-motion,
-  .progress-shimmer::after {
+  .progress-shimmer::after,
+  .update-condense-in,
+  .update-ambient-glow,
+  .update-orbital-arc,
+  .update-orbital-core,
+  .update-orbital-aura,
+  .update-shimmer-text,
+  .update-meter-shimmer::after,
+  .update-meter-indeterminate {
     transition-duration: 1ms !important;
     animation-duration: 1ms !important;
     transform: none !important;

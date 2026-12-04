@@ -20,6 +20,7 @@ import { StatusBadge } from "../components/StatusBadge";
 import { AddNodeModal } from "../components/AddNodeModal";
 import { QrModal } from "../components/QrModal";
 import { ConfirmModal, useAnimatedPresence } from "../components/AnimatedModal";
+import { AppUpdateView } from "../components/AppUpdateView";
 import { UpdateBanner } from "../components/UpdateBanner";
 import { WindowControls } from "../components/WindowControls";
 import { NodeRailList } from "../components/NodeRailList";
@@ -261,7 +262,10 @@ export const CockpitApp: React.FC = () => {
                 const auditAllPass =
                   auditSummary.passed === auditSummary.checked;
                 const showUpdateDot =
-                  item.id === "settings" && updater.stage === "available";
+                  item.id === "settings" &&
+                  (updater.stage === "available" ||
+                    updater.stage === "downloading" ||
+                    updater.stage === "installing");
                 const showIpCareAlertDot = item.id === "ipcare" && ipCareAlertLevel !== null;
                 return (
                   <button
@@ -358,9 +362,10 @@ export const CockpitApp: React.FC = () => {
             <UpdateBanner
               stage={updater.stage}
               releaseInfo={updater.releaseInfo}
-              hasNativeUpdater={updater.hasNativeUpdater}
               progressPct={updater.progressPct}
+              totalBytes={updater.totalBytes}
               onInstall={updater.installUpdate}
+              onOpenOverlay={updater.openOverlay}
             />
             <button
               onClick={() => saveSettings({ theme: theme === "titanium" ? "obsidian" : "titanium" })}
@@ -482,11 +487,13 @@ export const CockpitApp: React.FC = () => {
               onSaveIntelKeys={saveIntelKeys}
               updateStage={updater.stage}
               releaseInfo={updater.releaseInfo}
-              hasNativeUpdater={updater.hasNativeUpdater}
               progressPct={updater.progressPct}
+              totalBytes={updater.totalBytes}
+              stageDetail={updater.stageDetail}
               updateError={updater.errorMsg}
               onCheckUpdate={() => updater.checkForUpdates(false)}
               onInstallUpdate={updater.installUpdate}
+              onOpenUpdateOverlay={updater.openOverlay}
             />
           )}
         </div>
@@ -538,6 +545,23 @@ export const CockpitApp: React.FC = () => {
         }}
         onClose={() => setPendingDeleteNode(null)}
       />
+
+      {updater.overlayOpen && (
+        <AppUpdateView
+          stage={updater.stage}
+          releaseInfo={updater.releaseInfo}
+          progressPct={updater.progressPct}
+          downloadedBytes={updater.downloadedBytes}
+          totalBytes={updater.totalBytes}
+          stageDetail={updater.stageDetail}
+          errorMsg={updater.errorMsg}
+          previewMode={updater.previewMode}
+          onMinimize={updater.closeOverlay}
+          onInstall={updater.installUpdate}
+          onRetry={updater.retryUpdate}
+          onDismissError={updater.dismissError}
+        />
+      )}
     </div>
   );
 };

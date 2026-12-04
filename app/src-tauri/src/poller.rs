@@ -720,6 +720,9 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
         }
     });
 
+    // 3d. Silent periodic release patrol (every 6h wall-clock, notifies once per version when collapsed)
+    crate::updater::spawn_periodic_check(app_handle.clone(), Arc::clone(&state));
+
     tauri::async_runtime::spawn(async move {
         poll_once(&app_handle, &state, false, true).await;
         loop {

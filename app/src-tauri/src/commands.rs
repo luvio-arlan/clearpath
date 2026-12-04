@@ -427,8 +427,16 @@ pub async fn update_settings(
 }
 
 #[tauri::command]
-pub async fn check_github_release_cmd() -> Result<GitHubReleaseInfo, String> {
-    Ok(updater::check_github_release().await)
+pub async fn check_github_release_cmd(app: AppHandle) -> Result<GitHubReleaseInfo, String> {
+    let info = updater::check_github_release().await;
+    if info.has_update {
+        let _ = app.emit_to(
+            EventTarget::webview_window("popover"),
+            "cockpit://update-available",
+            &info,
+        );
+    }
+    Ok(info)
 }
 
 #[tauri::command]

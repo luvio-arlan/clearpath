@@ -29,6 +29,7 @@ interface TrayContextMenuProps {
   supportsTrayTitle?: boolean;
   snapshot: TelemetrySnapshot | null;
   settings: AppSettings | null;
+  availableUpdateTag?: string | null;
   onSelectNode: (id: string) => Promise<void>;
   onRefresh: () => Promise<void>;
   onSaveSettings: (patch: AppSettingsPatch) => Promise<void>;
@@ -92,6 +93,7 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
   supportsTrayTitle = true,
   snapshot,
   settings,
+  availableUpdateTag = null,
   onSelectNode,
   onRefresh,
   onSaveSettings,
@@ -385,10 +387,22 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
       </div>
 
       {/* Slim Footer Row */}
-      <div className="flex items-center justify-between border-t border-white/8 px-1 pt-1.5">
-        <span className="shrink-0 whitespace-nowrap font-mono-num text-[10.5px] text-zinc-500">
-          Clearpath · v{pkg.version}
-        </span>
+      <div className="flex items-center justify-between gap-2 border-t border-white/8 px-1 pt-1.5">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="shrink-0 whitespace-nowrap font-mono-num text-[10.5px] text-zinc-500">
+            Clearpath · v{pkg.version}
+          </span>
+          {availableUpdateTag && (
+            <button
+              type="button"
+              onClick={() => api.openMainTab("settings").catch(() => {})}
+              title={`发现新版本 ${availableUpdateTag}，前往设置一键自动更新`}
+              className="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 font-mono-num text-[9.5px] font-medium text-emerald-300 transition hover:bg-emerald-500/25"
+            >
+              升级 {availableUpdateTag}
+            </button>
+          )}
+        </div>
         <button
           onClick={handleQuit}
           className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-0.5 text-[11px] font-medium text-zinc-400 transition hover:bg-rose-500/15 hover:text-rose-300"
