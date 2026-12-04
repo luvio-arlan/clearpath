@@ -160,7 +160,8 @@ export function buildAiRepairPrompt(
   snap: TelemetrySnapshot | null,
   audit: AuditReport | null,
   wifiReport?: LocalWifiReport | null,
-  ipCareReport?: IpCareReport | null
+  ipCareReport?: IpCareReport | null,
+  recentLogs: string[] = []
 ): string {
   const lines: string[] = [
     "请使用 `clearpath` skill（原 `native-isp-vps`）帮我排查并修复以下本地看板检测到的异常（以下诊断信息已自动脱敏）：",
@@ -220,6 +221,11 @@ export function buildAiRepairPrompt(
     if (ipCareReport.error) {
       lines.push("- [体检提示] 部分探测未完成，详细错误仅在本机展示。");
     }
+  }
+
+  const problems = recentLogs.filter((l) => l.includes("[warn]") || l.includes("[panic]")).slice(-15);
+  if (problems.length > 0) {
+    lines.push("", "### 本机最近异常日志（IP 已脱敏）：", "```", ...problems, "```");
   }
 
   lines.push(

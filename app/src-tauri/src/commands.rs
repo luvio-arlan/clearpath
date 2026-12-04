@@ -28,6 +28,13 @@ const NAV_TABS: [&str; 8] = [
 /// `trigger_refresh` reuses a snapshot this young instead of issuing another forced slow poll.
 const REFRESH_COALESCE_MS: i64 = 1500;
 
+/// Last redacted log lines for the AI diagnostic package (file read stays off the async runtime).
+#[tauri::command]
+pub async fn get_recent_logs(limit: Option<usize>) -> Result<Vec<String>, String> {
+    let n = limit.unwrap_or(40).min(200);
+    tokio::task::spawn_blocking(move || storage::log::recent(n)).await.map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn list_nodes(state: State<'_, Arc<CockpitState>>) -> Result<Vec<NodeConfig>, String> {
     Ok(state.nodes.read().await.clone())
@@ -109,7 +116,7 @@ pub async fn delete_node(
         hist.remove_node(&node_id);
         if let Some(buckets) = hist.take_persist_snapshot(true) {
             tokio::task::spawn_blocking(move || {
-                let _ = storage::save_history_buckets(&buckets);
+                storage::log::warn_on_err("save_history_buckets", storage::save_history_buckets(&buckets));
             });
         }
     }
@@ -118,7 +125,7 @@ pub async fn delete_node(
         carrier_hist.remove_node(&node_id);
         if let Some(map) = carrier_hist.take_persist_snapshot() {
             tokio::task::spawn_blocking(move || {
-                let _ = storage::save_carrier_history(&map);
+                storage::log::warn_on_err("save_carrier_history", storage::save_carrier_history(&map));
             });
         }
     }
@@ -127,7 +134,7 @@ pub async fn delete_node(
         if audit_map.remove(&node_id).is_some() {
             let persist = audit_map.clone();
             tokio::task::spawn_blocking(move || {
-                let _ = storage::save_audit_reports(&persist);
+                storage::log::warn_on_err("save_audit_reports", storage::save_audit_reports(&persist));
             });
         }
     }

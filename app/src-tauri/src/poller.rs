@@ -264,7 +264,7 @@ pub async fn poll_once(
 
         if let Some(buckets) = persist_snap {
             tokio::task::spawn_blocking(move || {
-                let _ = storage::save_history_buckets(&buckets);
+                storage::log::warn_on_err("save_history_buckets", storage::save_history_buckets(&buckets));
             });
         }
 

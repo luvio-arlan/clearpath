@@ -55,12 +55,13 @@ pub async fn poll_carriers_once(
                 };
                 if let Some(map) = persist_map {
                     tokio::task::spawn_blocking(move || {
-                        let _ = storage::save_carrier_history(&map);
+                        storage::log::warn_on_err("save_carrier_history", storage::save_carrier_history(&map));
                     });
                 }
                 snap
             }
             Err(err) => {
+                storage::log::record("warn", &format!("carrier probe: {err}"));
                 let store = state.carrier_history.read().await;
                 store.build_snapshot(&node.id, now_ms, Some(err))
             }
@@ -159,6 +160,9 @@ pub async fn run_audit_once(
     );
 
     let report = ssh_audit::run_ssh_audit(&node).await;
+    if let Some(err) = &report.error {
+        storage::log::record("warn", &format!("ssh audit: {err}"));
+    }
 
     let _ = app.emit(
         "cockpit://audit-status",
@@ -176,7 +180,7 @@ pub async fn run_audit_once(
             map.clone()
         };
         tokio::task::spawn_blocking(move || {
-            let _ = storage::save_audit_reports(&persist_map);
+            storage::log::warn_on_err("save_audit_reports", storage::save_audit_reports(&persist_map));
         });
     }
 
@@ -263,6 +267,9 @@ pub async fn run_ip_care_once(
     let prev_point = existing.as_ref().and_then(|s| s.history.last());
 
     let report = ip_care::run_ip_care_check(&node, &keys, prev_point).await;
+    if let Some(err) = &report.error {
+        storage::log::record("warn", &format!("ip care: {err}"));
+    }
 
     let _ = app.emit(
         "cockpit://ip-care-status",

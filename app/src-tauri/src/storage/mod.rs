@@ -241,7 +241,12 @@ pub fn ensure_dirs() -> Result<(), String> {
 
 pub fn initialize() -> Result<(), String> {
     ensure_dirs()?;
-    migrate_legacy_dir_inner(&legacy_config_dir(), &config_dir())?;
+    let status = schema::reconcile(&config_dir())?;
+    schema::apply(&status);
+    log::record("info", &format!("storage schema v{}: {status:?}", schema::SCHEMA_VERSION));
+    if !schema::is_read_only() {
+        migrate_legacy_dir_inner(&legacy_config_dir(), &config_dir())?;
+    }
     let secrets = load_json_for_write(&secrets_file())?.unwrap_or_default();
     let keys = load_json_for_write(&intel_keys_file())?.unwrap_or_default();
     *lock_ignoring_poison(secrets_cache()) = secrets;
@@ -261,6 +266,9 @@ pub fn load_nodes() -> Vec<NodeConfig> {
 }
 
 fn write_atomic_file(path: &Path, content: &[u8], restricted_0600: bool) -> Result<(), String> {
+    if schema::is_read_only() {
+        return Err(schema::read_only_error());
+    }
     let lock = file_lock(path);
     let _guard = lock_ignoring_poison(&lock);
     let stem = path.file_stem().map_or_else(|| "data".into(), |s| s.to_string_lossy().to_string());
@@ -305,7 +313,9 @@ fn persist_cached<T: serde::Serialize>(path: &Path, cache: &Mutex<T>, snapshot: 
     Ok(())
 }
 
+pub mod log;
 mod nodes;
+mod schema;
 mod secrets;
 pub use nodes::*;
 pub use secrets::*;

@@ -22,6 +22,7 @@ import { GaugeRing } from "../components/GaugeRing";
 import { AiMark } from "../components/AiBrandIcon";
 import { auditOutcome, buildAiRepairPrompt, partitionAudit, summarizeAudit } from "../lib/diagnostic";
 import { copyText } from "../lib/clipboard";
+import { api, isTauriRuntime } from "../lib/tauri";
 import { formatCheckedAt } from "../lib/format";
 
 interface AuditTabProps {
@@ -59,7 +60,8 @@ export const AuditTab: React.FC<AuditTabProps> = ({
   const auditGroups = partitionAudit(report?.items ?? []);
 
   const handleCopyRepair = async () => {
-    const prompt = buildAiRepairPrompt(node, snapshot, report, wifiReport, ipCareReport);
+    const logs = isTauriRuntime() ? await api.getRecentLogs(60).catch((): string[] => []) : [];
+    const prompt = buildAiRepairPrompt(node, snapshot, report, wifiReport, ipCareReport, logs);
     if (!(await copyText(prompt))) {
       onToast("复制失败，请先点击窗口后重试");
       return;

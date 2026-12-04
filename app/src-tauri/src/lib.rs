@@ -47,12 +47,12 @@ fn persist_on_exit(state: &CockpitState) {
     if let Some(mut hist) = write_on_exit(&state.history) {
         hist.flush_partial_minutes();
         if let Some(buckets) = hist.take_persist_snapshot(true) {
-            let _ = storage::save_history_buckets(&buckets);
+            storage::log::warn_on_err("save_history_buckets", storage::save_history_buckets(&buckets));
         }
     }
     if let Some(mut carrier_hist) = write_on_exit(&state.carrier_history) {
         if let Some(map) = carrier_hist.take_persist_snapshot() {
-            let _ = storage::save_carrier_history(&map);
+            storage::log::warn_on_err("save_carrier_history", storage::save_carrier_history(&map));
         }
     }
     panel_tunnel::shutdown_all();
@@ -60,6 +60,8 @@ fn persist_on_exit(state: &CockpitState) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    storage::log::install_panic_hook();
+    storage::log::record("info", concat!("clearpath v", env!("CARGO_PKG_VERSION"), " starting"));
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(state) = app.try_state::<Arc<CockpitState>>() {
@@ -84,6 +86,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::list_nodes,
+            commands::get_recent_logs,
             commands::get_active_node_id,
             commands::set_active_node,
             commands::upsert_node,

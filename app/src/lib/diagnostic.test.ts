@@ -229,3 +229,14 @@ test("partitionAudit puts failures before unverifiable items and folds passes", 
   assert.deepEqual(attention.map((i) => i.key), ["c", "bt_block"]);
   assert.deepEqual(passed.map((i) => i.key), ["a", "d"]);
 });
+
+test("buildAiRepairPrompt appends only warn/panic log lines and still strips the node host", () => {
+  const node = { ...SAMPLE_NODE, host: "203.0.113.9" };
+  const prompt = buildAiRepairPrompt(node, null, null, null, null, [
+    "2026-12-03 10:00:00 [info] clearpath v1.0.0 starting",
+    "2026-12-03 10:00:05 [warn] ssh audit: connect 203.0.113.9 refused",
+  ]);
+  assert.match(prompt, /本机最近异常日志/);
+  assert.doesNotMatch(prompt, /\[info\]/);
+  assert.doesNotMatch(prompt, /203\.0\.113\.9/);
+});

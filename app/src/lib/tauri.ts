@@ -27,6 +27,7 @@ export const isTauriRuntime = (): boolean =>
 
 export const api = {
   listNodes: (): Promise<NodeConfig[]> => invoke("list_nodes"),
+  getRecentLogs: (limit?: number): Promise<string[]> => invoke("get_recent_logs", { limit: limit ?? null }),
   getActiveNodeId: (): Promise<string | null> => invoke("get_active_node_id"),
   setActiveNode: (nodeId: string): Promise<void> => invoke("set_active_node", { nodeId }),
   upsertNode: (payload: HandoffPayload): Promise<NodeConfig> => invoke("upsert_node", { payload }),
