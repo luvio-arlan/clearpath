@@ -133,8 +133,9 @@ SSH 免交互登录后一次执行（Ubuntu 24.04 新机 `apt-get` 统一加 `-o
      2. **长连接 Policy**：`policy.levels.0` 写入 `"handshake": 4, "connIdle": 600, "uplinkOnly": 2, "downlinkOnly": 5`（保留 `statsUser*`）
      3. **路由防 BT**：`{"type":"field","protocol":["bittorrent"],"outboundTag":"blocked"}`（保留索引 `0` 的 `api` 与 `geoip:private` 规则）
      4. **纯 IPv4 出站保活**：在 `direct` 出站 `streamSettings.sockopt` 中写 `"domainStrategy": "UseIPv4"`、`tcpNoDelay: true`、`tcpKeepAliveIdle: 60`、`tcpKeepAliveInterval: 15`（切勿写已废弃的 `settings.domainStrategy`）。
-5. **最小暴露安全加固（UFW + Fail2ban）**：
+5. **最小暴露安全加固（UFW + Fail2ban + SSH 禁密）**：
    - 安装 `ufw` 与 `fail2ban`，仅放行 SSH、`443/tcp`、`2096/tcp`、`<PANEL_PORT>/tcp` 后启用；`/etc/fail2ban/jail.local` 守护实际 SSH 端口（`backend = systemd`、`bantime = 1h`、`findtime = 10m`、`maxretry = 5`）。
+   - 确认 `/root/.ssh/authorized_keys` 公钥登录无误后，写入 `/etc/ssh/sshd_config.d/00-clearpath-hardening.conf` 关闭密码登录（`PasswordAuthentication no`、`PermitRootLogin prohibit-password`）并 `sshd -t && systemctl reload ssh`。
    - *（可选进阶）* 配置 Clearpath SSH 体检公钥后，看板自动经 `ssh -L` 加密隧道访问面板，可按用户同意进一步关停公网 `<PANEL_PORT>/tcp`。
 6. **服务端核验**：
    - `/usr/local/x-ui/bin/xray-linux-amd64 run -test -c /usr/local/x-ui/bin/config.json` → `Configuration OK`
@@ -143,14 +144,14 @@ SSH 免交互登录后一次执行（Ubuntu 24.04 新机 `apt-get` 统一加 `-o
 
 ### Stage 3.5 · 路线 B 服务端解耦分流与抗丢包极致调优（按需）
 
-> 当入口为广播 IP / CN2 GIA 线路机、后端接干净双 ISP 落地机时执行。**完整 5 条架构铁律、12 大血泪坑、脱敏双协议模板与排障决策树均以 [server-routing-pitfalls.md](./references/server-routing-pitfalls.md) 为唯一权威标准，执行前必读。**
+> 当入口为广播 IP / CN2 GIA 线路机、后端接干净双 ISP 落地机时执行。**完整 5 条架构铁律、实战避坑清单、脱敏双协议模板、1C1G 落地机极致瘦身与排障决策树均以 [server-routing-pitfalls.md](./references/server-routing-pitfalls.md) 为唯一权威标准，执行前必读。**
 
 1. **先做 WAL 热备 + 双向 `mtr` 选协议**：
    - 修改前执行 `sqlite3 /etc/x-ui/x-ui.db ".backup '/root/backup-clearpath/x-ui.db'"`。
    - 两机双向执行 `mtr -n -r -c 5 <对方IP>`：
      - **往返 `< 20ms` 且双向丢包 `< 5%`** → 落地机 `sing-box` 用 **SS2022**（`2022-blake3-aes-128-gcm`）；
-     - **存在绕路或任一方向丢包 `>= 5%`** → 升级为原生 **Hysteria 2 + `force-brutal`**（落地 `sing-box 1.14+` 开 `hysteria2` + 自签 ECDSA P-256 证书 + `ipv4_only` DNS 缓存；前置 `Xray 26.x` 用 `protocol: "hysteria"` + `tlsSettings.pinnedPeerCertSha256` 证书指纹钉扎 + `finalmask.quicParams`，**严禁 `allowInsecure: true` 与 TCP Mux**）。
-2. **落地机最小攻击面**：UFW 仅放行 `<SSH_PORT>/tcp` 与来自 `<RELAY_IP>` 的专属转发端口（变更前先审计前置机旧规则，防 `1.1.1.1/32` 撞死端口触发 ClaudeShield 告警）。
+     - **存在绕路或任一方向丢包 `>= 5%`** → 升级为原生 **Hysteria 2 + `force-brutal`**（落地 `sing-box 1.14+` 开 `hysteria2` + 自签 ECDSA P-256 证书 + `ipv4_only` DNS 缓存；前置 `Xray 26.x` 用 `protocol: "hysteria"` + `tlsSettings.pinnedPeerCertSha256` 证书指纹钉扎 + `finalmask.quicParams`，**严禁 `allowInsecure: true`、TCP Mux 与盲目超配 Brutal 带宽**）。
+2. **落地机最小攻击面与 1C1G 极致调优**：UFW 仅放行 `<SSH_PORT>/tcp` 与来自 `<RELAY_IP>` 的专属转发端口（变更前先审计前置机旧规则，防 `1.1.1.1/32` 撞死端口触发 ClaudeShield 告警）；按 [server-routing-pitfalls.md](./references/server-routing-pitfalls.md) 四.4 停用无用 KVM 守护、启用 `512MB zstd zram`、`sing-box` 调度提优（`Nice=-10`）、扩充 32MB UDP 缓冲、装 `vnstat`（供 Clearpath 自动统计整机月流量）并关闭 SSH 密码登录。
 3. **前置机精确分流（写入 `x-ui.db`，不改临时 `config.json`）**：
    - Reality 入站开启 `sniffing: {"enabled": true, "destOverride": ["http","tls","quic"], "metadataOnly": false, "routeOnly": true}`。
    - `outbounds[0]` 保持 `direct`；`routing.rules` 保留 `api` 在索引 `0`，依次写入：① `udp 3478,19302 -> block`（堵 WebRTC STUN 泄露，禁全量 UDP 走落地）；② 6 条防送中 Google 域名（`geosite:google`、`googleapis.cn`、`xn--ngstr-lra8j.com`、`gvt1.com`、`gvt2.com`、`ggpht.com`）+ 海外 AI 域名（`geosite:openai`、`geosite:anthropic`、`claude.ai`、`claude.com` 等）+ 双通道探针 `ip: ["1.1.1.1/32"]` 全部死锁指向活跃落地出站。

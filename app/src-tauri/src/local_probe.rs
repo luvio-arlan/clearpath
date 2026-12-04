@@ -160,7 +160,9 @@ pub async fn probe_real_rtt(node: &NodeConfig) -> Option<f64> {
     probe_rtt_adaptive(&node.host, node.vless_port, node.ssh_port, &node.panel_url).await
 }
 
-/// Candidate ports for the uplink-bound handshake: panel HTTP, subscription HTTP, then Reality.
+/// Candidate ports for the uplink-bound handshake: panel HTTP, subscription HTTP, Reality,
+/// then SSH as last-resort fallback for hardened Route B landing nodes whose public HTTP/443
+/// ports are closed in UFW (steady-state polling caches the first reachable port in `uplink.rs`).
 fn uplink_probe_ports(node: &NodeConfig) -> Vec<u16> {
     let http_ports = [Some(node.panel_url.as_str()), node.sub_url.as_deref()]
         .into_iter()
@@ -168,9 +170,12 @@ fn uplink_probe_ports(node: &NodeConfig) -> Vec<u16> {
         .filter_map(|url| reqwest::Url::parse(url.trim()).ok())
         .filter(|url| url.host_str() == Some(node.host.as_str()))
         .filter_map(|url| url.port_or_known_default());
-    let mut ports: Vec<u16> = Vec::with_capacity(3);
-    for port in http_ports.chain(std::iter::once(node.vless_port)) {
-        if !ports.contains(&port) {
+    let mut ports: Vec<u16> = Vec::with_capacity(4);
+    for port in http_ports
+        .chain(std::iter::once(node.vless_port))
+        .chain((node.ssh_port > 0).then_some(node.ssh_port))
+    {
+        if port > 0 && !ports.contains(&port) {
             ports.push(port);
         }
     }
@@ -413,13 +418,22 @@ mod tests {
             created_at: String::new(),
             source: "test".into(),
         };
-        assert_eq!(uplink_probe_ports(&node), vec![2053, 2096, 443]);
+        assert_eq!(uplink_probe_ports(&node), vec![2053, 2096, 443, 22]);
 
         let cdn_panel = NodeConfig {
             panel_url: "https://panel.example.com/base".into(),
             sub_url: Some("http://1.2.3.4:443/sub/abc".into()),
+            ssh_port: 2222,
+            ..node.clone()
+        };
+        assert_eq!(uplink_probe_ports(&cdn_panel), vec![443, 2222]);
+
+        let no_ssh = NodeConfig {
+            panel_url: "https://panel.example.com/base".into(),
+            sub_url: None,
+            ssh_port: 0,
             ..node
         };
-        assert_eq!(uplink_probe_ports(&cdn_panel), vec![443]);
+        assert_eq!(uplink_probe_ports(&no_ssh), vec![443]);
     }
 }

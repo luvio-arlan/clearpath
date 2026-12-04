@@ -117,6 +117,7 @@ pub async fn build_demo_snapshot(
         tcp_count: 46,
         udp_count: 6,
         panel_transport: "ssh-tunnel".to_string(),
+        host_monthly_bytes: None,
     };
 
     let clients = vec![ClientQuota {

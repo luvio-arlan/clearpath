@@ -67,6 +67,8 @@ export interface XuiStatus {
   udpCount: number;
   /** How the panel API was reached (see `app/src-tauri/src/panel_tunnel.rs`). */
   panelTransport?: PanelTransport | "";
+  /** Optional host-level monthly NIC traffic (`rx + tx` from `vnstat`) for Route B landing nodes. */
+  hostMonthlyBytes?: number | null;
 }
 
 export type PanelTransport = "ssh-tunnel" | "tls" | "plaintext" | "paused";

@@ -117,6 +117,10 @@ pub struct XuiStatus {
     /// How the panel API was reached: `ssh-tunnel` | `tls` | `plaintext` | `paused` (see `panel_tunnel.rs`).
     #[serde(default)]
     pub panel_transport: String,
+    /// Optional host-level current-month NIC traffic (`rx + tx` from `vnstat`) for Route B landing nodes
+    /// whose proxy traffic bypasses 3x-ui (e.g. `sing-box` Hysteria 2 / SS2022).
+    #[serde(default)]
+    pub host_monthly_bytes: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

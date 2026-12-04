@@ -158,7 +158,7 @@ pnpm tauri build    # 构建本机安装包
 | :--- | :--- | :--- |
 | [SKILL.md](./SKILL.md) | AI Agent 主控执行流水线（`Stage 0–7` + 快速意图路由表） | AI Agent / 一键部署 |
 | [references/vps-guide.md](./references/vps-guide.md) | 买前数据归因、路线 A/B 成本对比、三网/机房红黑榜与验货标准 | 选型决策 / Stage 0 |
-| [references/server-routing-pitfalls.md](./references/server-routing-pitfalls.md) | 路线 B 服务端解耦、12 大血泪坑、**Hysteria 2 Brutal / SS2022 双协议模板**与 AI 排障决策树 | 进阶分流 / Stage 3.5 |
+| [references/server-routing-pitfalls.md](./references/server-routing-pitfalls.md) | 路线 B 服务端解耦、**Hysteria 2 Brutal / SS2022 模板**、1C1G 落地机极致调优、实战避坑与 AI 排障决策树 | 进阶分流 / Stage 3.5 |
 | [references/wifi-doctor-commands.md](./references/wifi-doctor-commands.md) | macOS / Windows 零外部依赖严格串行 Wi-Fi 诊断命令 | Wi-Fi 体检 / Stage 6 |
 | [references/router-tuning-guide.md](./references/router-tuning-guide.md) | AI 风控零改动红线、5GHz 160MHz/DFS 决策树与品牌路由器路径 | 路由器调优 / Stage 6 |
 | [AGENTS.md](./AGENTS.md) | 代码库模块地图、AI-Native Garden v3.0 静态架构不变量与提交门禁 | 仓库开发 / 架构守卫 |
@@ -177,7 +177,7 @@ clearpath/
 ├── docs/                             # 矢量主标（brand/）与 2x Retina 实机截图（images/）
 ├── references/
 │   ├── vps-guide.md                  # 买前选型、成本对比与红黑榜
-│   ├── server-routing-pitfalls.md    # 路线 B 解耦分流（Hysteria 2 Brutal / SS2022）、12 大避坑与排障决策树
+│   ├── server-routing-pitfalls.md    # 路线 B 解耦分流（Hysteria 2 Brutal / SS2022）、1C1G 调优、避坑与排障决策树
 │   ├── sysctl-bbr-tuning.conf        # 1GB 友好跨洋 TCP 内核调优（FQ + BBR + 抗断流）
 │   ├── mihomo-rules.yaml             # 禁 QUIC UDP/443 + 海外 AI 防泄露 + GEOIP no-resolve 规则
 │   ├── clash-verge-dns.yaml          # Clash Verge Rev 防 IPv6 / DNS 污染 Fake-IP 配置

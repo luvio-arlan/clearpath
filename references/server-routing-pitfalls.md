@@ -28,7 +28,7 @@
 
 ---
 
-## 三、十二大实战血泪避坑清单
+## 三、实战血泪避坑清单
 
 ### A. Google 与 AI 防风控（坑 1–3）
 
@@ -110,7 +110,7 @@
 - **根因**：部分 VPS 镜像（如 AkkoCloud）预置更高字典序的 `/etc/sysctl.d/999-sysctl.conf`（含 `net.ipv4.tcp_fastopen = 3`），在 `sysctl --system` 与重启时覆盖 `99-vps-tuning.conf`，引发跨海 SYN 黑洞（偶发 1–3s 卡顿）。
 - **铁律解法**：用 `grep -rn "tcp_fastopen\|tcp_ecn" /etc/sysctl.conf /etc/sysctl.d/` 定位高序号文件并注释冲突项，重载 `sysctl --system` 后用 `sysctl net.ipv4.tcp_fastopen net.ipv4.tcp_ecn net.ipv4.tcp_congestion_control net.core.default_qdisc net.ipv4.tcp_keepalive_time` 复核最终运行值。
 
-### D. 机房间丢包极致调优（坑 12）
+### D. 机房间丢包与 1C1G 纯落地机极致调优（坑 12–14）
 
 #### 坑 12：美西机房间 BGP 绕路 + 10%–20% 丢包，TCP SS2022 偶发卡 1–4 秒、吞吐暴跌至 2 Mbps
 - **现象**：同为加州两台机，去程正常（~13ms 0% 丢包），但回程绕路拥堵（~62ms + 10%–20% 丢包）。单连接 TCP SS2022 频繁触发 1s SYN RTO 与拥塞降速，实测 `claude.ai` 40% 请求卡顿 `>500ms`（最差 `4318ms`），大文件仅 ~2.3 Mbps 超时。
@@ -118,6 +118,21 @@
 - **铁律解法（原生 Hysteria 2 + `force-brutal`）**：
   1. 落地机 `sing-box 1.14+` 开 `hysteria2` 入站（ECDSA P-256 自签证书 + `up_mbps`/`down_mbps` 匹配物理带宽 + 纯 `ipv4_only` DNS 缓存，注意 `sing-box 1.14+` 已弃用 `independent_cache`，无需再写）。
   2. 前置机 `Xray 26.x` 用原生 `protocol: "hysteria"` + `tlsSettings.pinnedPeerCertSha256`。**关键语法坑**：Xray 26.x 中 `up`/`down` 写在 `hysteriaSettings` 里会被静默忽略，**必须写在 `streamSettings.finalmask.quicParams`**（`congestion: "force-brutal"`、`brutalUp`/`brutalDown`、`keepAlivePeriod: 15`、8MB/20MB 接收窗口）。
+
+#### 坑 13：Hysteria 2 Brutal 带宽盲目超配高于物理瓶颈，吞吐反而暴跌 27%
+- **现象**：看到落地机单向测速高，把 `LA up_mbps` / `SJ brutalDown` 从 `100 mbps` 盲目拉到 `150 mbps`，结果 10MB 实测下载从 **`67.2 Mbps` 暴跌至 `49.0 Mbps`**（-27%）。
+- **根因**：Brutal 拥塞控制会按 `目标速率 / (1 - 丢包率)` 恒定发包；一旦高于跨运营商真实 policer 口子，会瞬间触发自伤尾丢包与重传雪崩。
+- **铁律解法**：`up_mbps` / `down_mbps` 严格贴合真实瓶颈口子并做 **A/B 实测**，切忌盲目超配；落地机内核同步为 QUIC 扩充 UDP 缓冲（`rmem_max/wmem_max = 33554432`、`rmem_default/wmem_default = 1048576`、`udp_rmem_min/udp_wmem_min = 16384`）。
+
+#### 坑 14：路线 B 纯落地机在看板「月度流量」恒显示 `0 B` 且旧版显示 419ms 假延迟
+- **现象**：AI 与 Google 流量明明都在走落地机，但 Clearpath 看板显示 `0 B / 600 GB`，且延迟高达 `419ms ±243ms`、健康分仅 65，前置机连接表与落地机 UFW 日志还持续刷出 `SYN_SENT` 拦截记录。
+- **根因**：
+  1. 路线 B 流量由落地机 `sing-box` 承接，不经过 3x-ui Xray 入站，故 `clientStats` 恒为 `0 B`；
+  2. 落地机为最小攻击面已关闭公网面板/443 端口，旧版直连测速只探 HTTP/443 超时后退化为经 Clash → 前置机绕路测 SSH。
+- **铁律解法**：
+  1. **严禁为看流量或刷健康分重开公网 443 / 面板端口**；
+  2. 在落地机安装极轻 **`vnstat`**（< 2MB RAM，跨重启按月记账），Clearpath 会自动在 3x-ui 流量为 0 时优先读取 `vnstat` 本月整机流量（未装或首月装前自动回退主机网卡累计），并通过物理网卡直测 SSH 端口且缓存首通端口，彻底消灭假延迟与 UFW SYN 刷屏；
+  3. 1C1G 落地机同步执行下方 **四.4 极限瘦身模板**（停 KVM 无用守护 + `512MB zstd zram` + `sing-box` `Nice=-10` 调度提优 + `x-ui` 降优限存 + SSH 禁密登录），实测立省 ~60MB 常驻内存、消灭磁盘 Swap 抖动，10MB 实测吞吐提升 ~12%（`60.0 → 67.2 Mbps`）。
 
 ---
 
@@ -267,7 +282,74 @@ sing-box generate rand --base64 16   # -> <SS_PASS>
 }
 ```
 
-### 4. 本地容灾备份命令（脱敏模板）
+### 4. 1C1G 纯落地机极致瘦身、ZRAM、调度提优、`vnstat` 与 SSH 禁密模板
+
+> 执行前务必确认 `test -s /root/.ssh/authorized_keys` 且已用静态 `/etc/resolv.conf`（`fail2ban` 使用 `backend = systemd` 读取 journald，不依赖 `rsyslog`）。保留 1GB `/swapfile` 兜底以维持内核体检 Swap 满分。
+
+```bash
+# 1) 停用 KVM 单盘云主机无用常驻与后台定时抢占（立省 ~45-60MB 内存并消除 CPU 尖峰）
+for u in multipathd.socket multipathd.service systemd-resolved.service rsyslog.service \
+  open-vm-tools.service vgauth.service open-iscsi.service iscsid.socket \
+  apport.service apport-autoreport.timer apport-forward.socket motd-news.timer \
+  apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service \
+  thermald.service lvm2-monitor.service lvm2-lvmpolld.socket; do
+  systemctl disable --now "$u" 2>/dev/null || true
+done
+
+# 2) 启用 512MB zstd ZRAM（高优先级 100 压在磁盘 /swapfile 之前）并刷新陈旧磁盘换页
+cat >/etc/systemd/system/vps-zram.service <<'EOF'
+[Unit]
+Description=Configure 512MB zstd ZRAM compressed swap
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c "modprobe zram && zramctl --find --size 512M --algorithm zstd | xargs -r -I{} sh -c \"mkswap {} && swapon -p 100 {}\""
+ExecStop=/bin/sh -c "for d in /dev/zram*; do [ -b \"$d\" ] && swapoff \"$d\" 2>/dev/null || true; done; rmmod zram 2>/dev/null || true"
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload && systemctl enable --now vps-zram.service
+swapoff /swapfile && swapon -p -2 /swapfile
+
+# 3) 提升 sing-box QUIC 实时调度优先级；降低仅作监控的 x-ui 优先级与 Go 内存上限
+mkdir -p /etc/systemd/system/sing-box.service.d /etc/systemd/system/x-ui.service.d
+cat >/etc/systemd/system/sing-box.service.d/10-perf.conf <<'EOF'
+[Service]
+Nice=-10
+CPUWeight=500
+OOMScoreAdjust=-500
+Environment="GOMEMLIMIT=256MiB"
+EOF
+cat >/etc/systemd/system/x-ui.service.d/20-local-perf.conf <<'EOF'
+[Service]
+Nice=5
+CPUWeight=50
+Environment="GOMEMLIMIT=96MiB"
+EOF
+
+# 4) 扩充 QUIC/UDP 缓冲（32MB 上限 / 1MB 默认 / 16KB 最小 UDP 缓冲）并重载
+# 在 /etc/sysctl.d/99-vps-tuning.conf 中调整：
+#   net.core.rmem_default = 1048576 / net.core.wmem_default = 1048576
+#   net.core.rmem_max = 33554432 / net.core.wmem_max = 33554432
+#   net.ipv4.udp_rmem_min = 16384 / net.ipv4.udp_wmem_min = 16384
+sysctl --system
+
+# 5) 安装轻量 vnstat（跨重启月流量记账，Clearpath 自动读取）并关闭 SSH 密码登录
+DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=180 install -y --no-install-recommends vnstat
+systemctl enable --now vnstat
+cat >/etc/ssh/sshd_config.d/00-clearpath-hardening.conf <<'EOF'
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin prohibit-password
+PubkeyAuthentication yes
+EOF
+sshd -t && systemctl reload ssh && systemctl daemon-reload && systemctl restart sing-box x-ui
+```
+
+### 5. 本地容灾备份命令（脱敏模板）
 
 ```bash
 mkdir -p ~/vps-backups/exit ~/vps-backups/relay
@@ -290,4 +372,6 @@ scp -P <RELAY_SSH_PORT> root@<RELAY_IP>:/usr/local/x-ui/bin/config.json ~/vps-ba
 | `apt-get` 报 `dpkg/lock-frontend` 占用 | `ps -ef \| grep unattended` | 系统自动安全更新正在执行 | 加 `-o DPkg::Lock::Timeout=180` 等待释放，切勿 `kill -9` |
 | 写入 `99-vps-tuning.conf` 后 `tcp_fastopen` 仍为 `3` | `grep -rn tcp_fastopen /etc/sysctl.d/` | 商家镜像预置 `999-sysctl.conf` 晚于 `99` 加载覆盖了配置 | 注释高序号文件冲突项，执行 `sysctl --system` 并复核运行值 |
 | AI 偶发卡 1–4 秒、经落地机下载仅 ~2 Mbps | 两机双向 `mtr -n -r -c 5 <对方IP>` | 机房间 BGP 绕路且存在 `>=5%` 丢包，TCP 触发 SYN RTO 与降速 | 升级机房间协议为原生 `Hysteria 2 + force-brutal`（`pinnedPeerCertSha256` + `finalmask.quicParams`），禁 TCP Mux |
-| Clearpath 看板显示落地机高延迟 / 83 分 | 查落地机 `ufw status` 与系统负载 `uptime` | 落地机为最小攻击面已关闭公网面板/443 端口，看板回退经代理测 SSH 绕路 | 属预期看板假象（只要本机实测 `claude.ai` 与机房间 Hysteria 2 正常即可，**勿为刷分重开公网端口**） |
+| Brutal 调大带宽后实测下载反而变慢 | 对比 `100` vs `150+` Mbps 10MB 下载与 TTFB | 超过跨运营商真实 policer 上限引发 Brutal 自伤丢包 | 退回贴合实际物理瓶颈的 `up_mbps / brutalDown`（以 A/B 实测为准）并确保 UDP 缓冲为 32MB |
+| Clearpath 显示落地机月度流量 `0 B` | 落地机查 `ss -tnp \| grep sing-box` 与 `vnstat --json m 1` | 路线 B 流量走 `sing-box` 不经 3x-ui 入站，旧版仅统计 `clientStats` | 在落地机安装 `vnstat` 并使用新版 Clearpath（自动读取 `vnstat` 本月整机流量或回退网卡累计） |
+| Clearpath 显示落地机高延迟 / UFW 刷 SYN | 查落地机 `ufw status` 与 Clearpath 版本 | 落地机关闭公网面板/443 后，旧版直连测速跳过 SSH 端口退化为经代理绕路 | 升级 Clearpath（物理网卡直测自动按需回退 SSH 端口并缓存），**切勿为刷分重开公网端口** |

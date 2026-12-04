@@ -2,7 +2,7 @@
 
 > **AI Agent 速读导引（SSOT · 买前选型与成本决策）**
 > - **适用时机**：用户询问买哪家 VPS、是否加配 CN2 GIA / 双 ISP 落地、对比套餐性价比或评估退款止损时（`SKILL.md` Stage 0）。
-> - **部署实操边界**：本文只负责「买前数据归因、架构选型、商家红黑榜与验货标准」；路线 B 服务端分流、Hysteria 2 Brutal 抗丢包与 12 大避坑统一见 [server-routing-pitfalls.md](./server-routing-pitfalls.md)。
+> - **部署实操边界**：本文只负责「买前数据归因、架构选型、商家红黑榜与验货标准」；路线 B 服务端分流、Hysteria 2 Brutal 抗丢包、1C1G 落地调优与实战避坑统一见 [server-routing-pitfalls.md](./server-routing-pitfalls.md)。
 
 ---
 

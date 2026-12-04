@@ -193,7 +193,7 @@ export const PopoverHud: React.FC = () => {
 
   const clients = snapshot?.clients ?? [];
   const primaryClient = clients[0];
-  const quota = summarizeQuota(activeNode, clients);
+  const quota = summarizeQuota(activeNode, clients, snapshot?.xui);
   const totalUsed = quota.usedBytes;
   const totalQuota = quota.totalBytes;
   const primaryPct = totalQuota > 0 ? Math.min(100, (totalUsed / totalQuota) * 100) : 0;
@@ -389,8 +389,23 @@ export const PopoverHud: React.FC = () => {
         {/* Quota Progress */}
         <div className="glass-card mt-2.5 rounded-xl px-3 py-2.5">
           <div className="flex items-center justify-between text-[11px]">
-            <span className="font-medium text-zinc-200">
-              {quota.ownerLabel ? `配额 · ${quota.ownerLabel}` : "月度流量配额"}
+            <span
+              className="font-medium text-zinc-200"
+              title={
+                quota.source === "vnstat"
+                  ? "3x-ui 入站无流量，已自动读取主机 vnstat 本月双向网卡流量"
+                  : quota.source === "nic"
+                    ? "3x-ui 入站无流量，已自动回退为主机网卡开机至今双向累计流量"
+                    : undefined
+              }
+            >
+              {quota.source === "vnstat"
+                ? "整机月流量"
+                : quota.source === "nic"
+                  ? "网卡累计流量"
+                  : quota.ownerLabel
+                    ? `配额 · ${quota.ownerLabel}`
+                    : "月度流量配额"}
             </span>
             <span className="font-mono-num text-zinc-400">
               {formatBytes(totalUsed)} / {formatBytes(totalQuota)}

@@ -56,6 +56,11 @@ function billingCycle(resetDay: number, now: Date = new Date()): { start: Date; 
     : { start: resetDateFor(y, m - 1, resetDay), end: thisMonth };
 }
 
+export function billingCycleElapsedMs(resetDay: number, now: Date = new Date()): number {
+  const { start } = billingCycle(resetDay, now);
+  return Math.max(0, now.getTime() - start.getTime());
+}
+
 export function daysUntilReset(resetDay: number, now: Date = new Date()): number {
   const { end } = billingCycle(resetDay, now);
   return Math.max(1, Math.ceil((end.getTime() - now.getTime()) / DAY_MS));

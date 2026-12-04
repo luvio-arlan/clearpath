@@ -18,7 +18,7 @@ node scripts/check.mjs   # 或 bash scripts/check.sh
 | `platform/` | 跨平台原语：`process.rs`（**唯一** `Command::new` + Windows `CREATE_NO_WINDOW`）、`uplink.rs`（物理网卡直连绑定）、系统路径与 ACL |
 | `ssh.rs` | **唯一** SSH 进程构建器（`BatchMode` + `--` 终止选项 + 二次校验） |
 | `panel_tunnel.rs` | 3x-ui 面板 API 的 SSH `-L` 加密隧道（fail-closed，防孤儿进程） |
-| `xui.rs` | 3x-ui API 遥测（Token 优先 + Cookie 兜底、分层缓存） |
+| `xui.rs` | 3x-ui API 遥测（Token 优先 + Cookie 兜底、分层缓存；3x-ui 用户流量为 0 时按 5min 缓存经 SSH 复用读取 `vnstat` 本月整机流量） |
 | `local_probe.rs` | 真实 RTT（macOS `IP_BOUND_IF` / Windows `IP_UNICAST_IF` 绕 TUN）、AI 端点测速、防泄露验真 |
 | `wifi/` | 本机 Wi-Fi 深度串行体检（`mod.rs` / `macos.rs` / `windows.rs` / `speedtest.rs` / `parse.rs` / `tune.rs`）与 AI 风控零改动一键自动调优 |
 | `ip_care.rs` / `ip_care_eval.rs` / `ip_care_models.rs` | 零 Agent 独享 IP 科学养护与防“送中”雷达（`ipquery.io` + 多源 Geo、5 大活跃 DoH DNSBL + `127.255.255.*` 策略码防误报、SSH/代理双通道探测 Google 防送中三核与 AI 风控盾、纯净度评分与漂移告警） |
@@ -46,7 +46,7 @@ node scripts/check.mjs   # 或 bash scripts/check.sh
    - `package.json` / `Cargo.toml` / `tauri.conf.json` 版本一致，且 `CHANGELOG.md` 必须有对应 `## vX.Y.Z` 段落（`CHANGELOG_PARITY`）；前端构建产物受 `BUDGET_CHECK` 约束。
    - 零 TypeScript 逃生舱（禁止 `as any` / `as never` / `as unknown as` / `@ts-ignore`），单源码文件 `<= 800` 行；Rust MSRV 为 `rust-version = "1.90"`。
 4. **测速与代理性能口径**：
-   - RTT：macOS `IP_BOUND_IF` / Windows `IP_UNICAST_IF` 绑定物理网卡握手面板/订阅 HTTP 端口（不碰 Reality 端口），其余平台走 TUN 自适应回退；AI 端点测速采用 IPv4 优先 + HTTP/2 `HEAD` 预热 + 双连发取最小值；三网探测复用 SSH `ControlMaster`。
+   - RTT：macOS `IP_BOUND_IF` / Windows `IP_UNICAST_IF` 绑定物理网卡优先握手面板/订阅 HTTP 端口（普通节点缓存首通端口不碰 Reality/SSH；纯落地机关闭公网 HTTP/443 时按需回退物理网卡直测 SSH 端口并缓存，杜绝绕代理假延迟与 UFW SYN 刷屏），其余平台走 TUN 自适应回退；AI 端点测速采用 IPv4 优先 + HTTP/2 `HEAD` 预热 + 双连发取最小值；三网探测复用 SSH `ControlMaster`。
    - `references/mihomo-rules.yaml` 中所有 `GEOIP` 规则必须携带 `,no-resolve`；SKILL / references 中的 `resolv.conf` 模板禁止 `rotate`（`NO_RESOLV_ROTATE`）。
 5. **UI 极简排版与双皮肤红线**（前端所有视图强制遵守）：
    - **拒绝小字堆砌**：每项信息严格遵守「大号核心数值 + 简短标签（≤ 8 字）+ 必要时最多 1 行精炼说明」，详细技术解释放进 `title` tooltip 或 AI 诊断包。
@@ -58,5 +58,5 @@ node scripts/check.mjs   # 或 bash scripts/check.sh
 
 - **新增 IPC 命令**：`commands.rs` 写 `#[tauri::command]` → `lib.rs` 的 `generate_handler![]` 注册 → `app/src/lib/tauri.ts` 增加类型化方法 → 类型放 `app/src/types/telemetry.ts`。
 - **新增体检项**：在 `ssh_audit.rs` 的 `AUDIT_SCRIPT` 输出 `KEY=value`，在 `build_items` 增加 `AuditItem` 并补单测；前端与 AI 诊断包自动渲染未通过项。
-- **沉淀运维/避坑文档（SSOT 单一真相源，拒绝多处复制）**：买前选型与成本放 `references/vps-guide.md`；路线 B 服务端分流、Hysteria 2 Brutal / SS2022 模板与 12 大避坑放 `references/server-routing-pitfalls.md`；执行编排总索引放 `SKILL.md`。
+- **沉淀运维/避坑文档（SSOT 单一真相源，拒绝多处复制）**：买前选型与成本放 `references/vps-guide.md`；路线 B 服务端分流、Hysteria 2 Brutal / SS2022 模板、1C1G 纯落地机极致调优与实战避坑放 `references/server-routing-pitfalls.md`；执行编排总索引放 `SKILL.md`。
 - **发版**：同步三处版本号 → 在 `CHANGELOG.md` 顶部写 `## vX.Y.Z — 日期` → `node scripts/check.mjs` → 提交并推送 `vX.Y.Z` tag，`release-app.yml` 自动构建 macOS + Windows (NSIS) 签名包与 updater `latest.json`。

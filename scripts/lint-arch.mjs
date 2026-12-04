@@ -31,7 +31,7 @@ for (const manifest of ["app/src-tauri/Cargo.toml", "app/src-tauri/Cargo.lock"])
     failures.push(
       `[KEYCHAIN_BAN] ${manifest}: forbidden 'keyring' dependency detected.\n` +
         `  Why: Unsigned / ad-hoc macOS builds trigger infinite Keychain prompts on polling.\n` +
-        `  Fix: Store node credentials in app/src-tauri/src/storage.rs (~/.config/native-isp-vps/secrets.json, 0600 + OnceLock cache).`
+        `  Fix: Store node credentials in app/src-tauri/src/storage.rs (~/.config/clearpath/secrets.json, 0600 + OnceLock cache).`
     );
   }
 }
@@ -73,7 +73,7 @@ for (const file of feFiles) {
     if (/钥匙串|Keychain/i.test(line)) {
       failures.push(
         `[STALE_KEYCHAIN_COPY] ${r}:${idx + 1}: UI references OS Keychain.\n` +
-          `  Fix: Describe actual local 0600 credential storage (~/.config/native-isp-vps/secrets.json).`
+          `  Fix: Describe actual local 0600 credential storage (~/.config/clearpath/secrets.json).`
       );
     }
     if (/\?\?\s*["']\d+\.\d+\.\d+["']/.test(line)) {
@@ -326,7 +326,7 @@ for (const file of forbiddenSecretFiles) {
   failures.push(
     `[NO_TRACKED_SECRETS] ${rel(file)}: sensitive credential or private key file found in repository.\n` +
       `  Why: SSH keys, signing keys, and node credentials must never enter the Git workspace.\n` +
-      `  Fix: Remove the file from the repository and store it under ~/.config/native-isp-vps/ or ~/.ssh/.`
+      `  Fix: Remove the file from the repository and store it under ~/.config/clearpath/ or ~/.ssh/.`
   );
 }
 

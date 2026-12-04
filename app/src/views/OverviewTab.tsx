@@ -124,7 +124,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   const swapPct = xui && xui.swapTotal > 0 ? (xui.swapUsed / xui.swapTotal) * 100 : 0;
   const diskPct = xui && xui.diskTotal > 0 ? (xui.diskUsed / xui.diskTotal) * 100 : 0;
 
-  const quota = summarizeQuota(node, snapshot?.clients ?? []);
+  const quota = summarizeQuota(node, snapshot?.clients ?? [], xui);
   const forecast = forecastCycleUsage(quota.usedBytes, quota.totalBytes, node.resetDay);
   const transport = describePanelTransport(xui?.panelTransport);
   const ipCareBadge = ipCareFooterBadge(ipCareReport);
@@ -325,9 +325,23 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
 
         <div className="glass-card glass-card-hover col-span-5 flex flex-col justify-between rounded-2xl p-4">
           <div>
-            <div className="flex items-center justify-between">
-              <span className="text-[12px] font-medium text-zinc-200">月度流量</span>
-              <span className="font-mono-num text-[11px] text-zinc-400">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-[12px] font-medium text-zinc-200">月度流量</span>
+                {quota.source !== "xui" && (
+                  <span
+                    title={
+                      quota.source === "vnstat"
+                        ? "3x-ui 入站无流量，已自动读取主机 vnstat 本月双向网卡流量（跨重启持久化）"
+                        : "3x-ui 入站无流量，已自动回退为主机网卡开机至今双向累计流量（装 vnstat 可跨重启按月统计）"
+                    }
+                    className="shrink-0 whitespace-nowrap rounded-full border border-sky-400/20 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-medium text-sky-300"
+                  >
+                    {quota.source === "vnstat" ? "整机月耗" : "网卡累计"}
+                  </span>
+                )}
+              </div>
+              <span className="shrink-0 whitespace-nowrap font-mono-num text-[11px] text-zinc-400">
                 剩余 {daysUntilReset(node.resetDay)} 天
               </span>
             </div>

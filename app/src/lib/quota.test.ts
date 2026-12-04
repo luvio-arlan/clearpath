@@ -64,3 +64,53 @@ test("clientTotalBytes prefers explicit client allowance over node fallback", ()
   assert.equal(clientTotalBytes(BASE_NODE, makeClient({ totalBytes: 300 * GIB })), 300 * GIB);
   assert.equal(clientTotalBytes(BASE_NODE, makeClient({ totalBytes: 0 })), 2000 * GIB);
 });
+
+test("summarizeQuota falls back to NIC traffic on Route B landing nodes when 3x-ui clients are 0", () => {
+  const idleClient = makeClient({ email: "Shared", upBytes: 0, downBytes: 0, totalBytes: 600 * GIB });
+  const now = new Date(2026, 11, 4, 12, 0, 0);
+  const node = { ...BASE_NODE, monthlyTotalGb: 600, resetDay: 4 };
+  const summary = summarizeQuota(
+    node,
+    [idleClient],
+    { netSentTotal: 1.7 * GIB, netRecvTotal: 2.5 * GIB, hostMonthlyBytes: null, uptimeSecs: 36000 },
+    now
+  );
+  assert.equal(summary.source, "nic");
+  assert.equal(summary.usedBytes, 4.2 * GIB);
+  assert.equal(summary.totalBytes, 600 * GIB);
+  assert.equal(summary.ownerLabel, null);
+});
+
+test("summarizeQuota prefers vnstat monthly total and prevents cross-cycle NIC overcount", () => {
+  const idleClient = makeClient({ email: "Shared", upBytes: 0, downBytes: 0, totalBytes: 600 * GIB });
+  const node = { ...BASE_NODE, monthlyTotalGb: 600, resetDay: 4 };
+  // Dec 6 (2 days into cycle) while VPS uptime is 45 days: must trust vnstat, not 45-day boot NIC total
+  const crossCycle = summarizeQuota(
+    node,
+    [idleClient],
+    {
+      netSentTotal: 150 * GIB,
+      netRecvTotal: 150 * GIB,
+      hostMonthlyBytes: 8 * GIB,
+      uptimeSecs: 45 * 86400,
+    },
+    new Date(2026, 11, 6, 12, 0, 0)
+  );
+  assert.equal(crossCycle.source, "vnstat");
+  assert.equal(crossCycle.usedBytes, 8 * GIB);
+
+  // Same-cycle fresh vnstat install (uptime 10h < 12h elapsed): keeps higher boot NIC total so traffic isn't undercounted
+  const freshInstall = summarizeQuota(
+    node,
+    [idleClient],
+    {
+      netSentTotal: 1.7 * GIB,
+      netRecvTotal: 2.5 * GIB,
+      hostMonthlyBytes: 0.1 * GIB,
+      uptimeSecs: 10 * 3600,
+    },
+    new Date(2026, 11, 4, 12, 0, 0)
+  );
+  assert.equal(freshInstall.source, "vnstat");
+  assert.equal(freshInstall.usedBytes, 4.2 * GIB);
+});
