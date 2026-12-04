@@ -58,6 +58,7 @@ const steps = [
   ["Frontend TypeScript typecheck", "pnpm", ["--dir", "app", "exec", "tsc", "--noEmit"]],
   ["Frontend unit tests", "pnpm", ["--dir", "app", "test"]],
   ["Frontend production build", "pnpm", ["--dir", "app", "build"]],
+  ["Frontend bundle budget", process.execPath, ["scripts/check-budget.mjs"]],
   [
     "Rust clippy (zero warnings)",
     "cargo",

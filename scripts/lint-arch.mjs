@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const MAX_LINES = 800;
+const MAX_LINES = 720; // ratchet: only ever lower (was 800 before v1.0)
 const failures = [];
 
 function walk(dir, exts) {
@@ -97,21 +97,9 @@ for (const file of feFiles) {
 }
 
 const rsFiles = walk(path.join(ROOT, "app/src-tauri/src"), [".rs"]);
-const hotAsyncFiles = new Set([
-  "app/src-tauri/src/carrier_probe.rs",
-  "app/src-tauri/src/ip_care.rs",
-  "app/src-tauri/src/ip_care_eval.rs",
-  "app/src-tauri/src/local_probe.rs",
-  "app/src-tauri/src/wifi/mod.rs",
-  "app/src-tauri/src/wifi/macos.rs",
-  "app/src-tauri/src/wifi/windows.rs",
-  "app/src-tauri/src/wifi/speedtest.rs",
-  "app/src-tauri/src/platform/uplink.rs",
-  "app/src-tauri/src/mihomo.rs",
-  "app/src-tauri/src/panel_tunnel.rs",
-  "app/src-tauri/src/poller.rs",
-  "app/src-tauri/src/inbox.rs",
-]);
+// Deny-by-default: only the persistence layer may use blocking std::fs (new modules are covered automatically).
+const BLOCKING_FS_ALLOWED = (r) =>
+  r.startsWith("app/src-tauri/src/storage/") || r === "app/src-tauri/src/platform/fs_sec.rs";
 const SSH_BUILDER = "app/src-tauri/src/ssh.rs";
 const PROCESS_HELPER = "app/src-tauri/src/platform/process.rs";
 
@@ -131,7 +119,7 @@ for (const file of rsFiles) {
     const trimmed = line.trim();
     if (trimmed.startsWith("//")) return;
 
-    if (hotAsyncFiles.has(r) && /\bstd::fs::/.test(line)) {
+    if (!BLOCKING_FS_ALLOWED(r) && /\bstd::fs\b/.test(line)) {
       failures.push(
         `[NO_BLOCKING_FS_IN_HOT_ASYNC] ${r}:${idx + 1}: blocking 'std::fs' in hot async path (${trimmed}).\n` +
           `  Why: Synchronous disk I/O stalls Tokio worker threads during polling/watching.\n` +
@@ -274,7 +262,8 @@ if (fs.existsSync(mihomoRulesPath)) {
   });
 }
 
-const pkgVer = JSON.parse(fs.readFileSync(path.join(ROOT, "app/package.json"), "utf8")).version;
+const pkgJson = fs.readFileSync(path.join(ROOT, "app/package.json"), "utf8");
+const pkgVer = JSON.parse(pkgJson).version;
 const tauriVer = tauriConf.version;
 const cargoToml = fs.readFileSync(path.join(ROOT, "app/src-tauri/Cargo.toml"), "utf8");
 const cargoVer = cargoToml.match(/^version\s*=\s*"([^"]+)"/m)?.[1];
@@ -306,19 +295,13 @@ if (!ciText.includes("windows-latest") || !ciText.includes("scripts/check.mjs"))
   );
 }
 
-const distAssetsDir = path.join(ROOT, "app/dist/assets");
-if (fs.existsSync(distAssetsDir)) {
-  const MAX_DIST_BYTES = 1_500_000;
-  let totalBytes = 0;
-  for (const file of walk(distAssetsDir, [".js", ".css"])) {
-    totalBytes += fs.statSync(file).size;
-  }
-  if (totalBytes > MAX_DIST_BYTES) {
-    failures.push(
-      `[BUDGET_CHECK] app/dist/assets JS+CSS size ${totalBytes} bytes exceeds budget ${MAX_DIST_BYTES} bytes.\n` +
-        `  Fix: Keep heavy preview/optional code lazy-loaded and avoid bloated frontend dependencies.`
-    );
-  }
+const pkgTestScript = JSON.parse(pkgJson).scripts?.test ?? "";
+if (!pkgTestScript.includes("src/**/*.test.ts")) {
+  failures.push(
+    `[TEST_DISCOVERY] app/package.json 'test' script must glob "src/**/*.test.ts" (found: ${pkgTestScript}).\n` +
+      `  Why: A hand-written file list silently skips every newly added *.test.ts (paper gate).\n` +
+      `  Fix: Use 'node --experimental-strip-types --test "src/**/*.test.ts"'.`
+  );
 }
 
 const forbiddenSecretFiles = walk(ROOT, [".key", ".pem", "secrets.json", "nodes.json", "intel_keys.json"]);

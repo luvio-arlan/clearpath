@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test src/lib/format.test.ts src/lib/quota.test.ts src/lib/platform.test.ts src/lib/diagnostic.test.ts src/lib/nodeOrder.test.ts src/lib/updater.test.ts",
+    "test": "node --experimental-strip-types --test \"src/**/*.test.ts\"",
     "build": "tsc --noEmit && vite build",
     "lint": "node ../scripts/lint-arch.mjs",
     "check": "node ../scripts/check.mjs",

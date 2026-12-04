@@ -7,6 +7,7 @@ use crate::models::{
     TelemetrySnapshot, WifiQuickFixResult,
 };
 use crate::panel_tunnel;
+use crate::jobs;
 use crate::poller;
 use crate::state::{self, CockpitState};
 use crate::storage;
@@ -271,7 +272,7 @@ pub async fn run_ssh_audit_cmd(
     app: AppHandle,
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<AuditReport, String> {
-    poller::run_audit_once(&app, &state, node_id, false)
+    jobs::run_audit_once(&app, &state, node_id, false)
         .await?
         .ok_or_else(|| "未找到目标节点".to_string())
 }
@@ -282,7 +283,7 @@ pub async fn run_ip_care_cmd(
     app: AppHandle,
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<IpCareNodeState, String> {
-    poller::run_ip_care_once(&app, &state, node_id, false)
+    jobs::run_ip_care_once(&app, &state, node_id, false)
         .await?
         .ok_or_else(|| "未找到目标节点".to_string())
 }
@@ -306,7 +307,7 @@ pub async fn probe_carrier_quality_cmd(
     app: AppHandle,
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<Option<CarrierQualitySnapshot>, String> {
-    Ok(poller::poll_carriers_once(&app, &state, false).await)
+    Ok(jobs::poll_carriers_once(&app, &state, false).await)
 }
 
 #[tauri::command]
@@ -418,7 +419,7 @@ pub async fn update_settings(
         let active_id = state.active_node_id.read().await.clone();
         poller::activate_node_state(&app, &state, active_id).await;
         if updated.demo_mode {
-            poller::spawn_auto_audit_if_needed(app.clone(), Arc::clone(&state), None, 1);
+            jobs::spawn_auto_audit_if_needed(app.clone(), Arc::clone(&state), None, 1);
         }
     }
     // One wake of the adaptive loop refreshes telemetry and the tray title (no second poll).

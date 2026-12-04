@@ -1,0 +1,271 @@
+//! Pure tray/popover layout math and fixed-width menu bar formatters (unit-tested, no Tauri runtime).
+
+const HUD_LOGICAL_WIDTH: f64 = 420.0;
+const HUD_LOGICAL_HEIGHT: f64 = 520.0;
+const MENU_LOGICAL_WIDTH: f64 = 360.0;
+const MENU_LOGICAL_HEIGHT: f64 = 416.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PopoverMode {
+    Hud,
+    Menu,
+}
+
+impl PopoverMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Hud => "hud",
+            Self::Menu => "menu",
+        }
+    }
+
+    pub(super) fn from_u8(raw: u8) -> Self {
+        if raw == 1 {
+            Self::Menu
+        } else {
+            Self::Hud
+        }
+    }
+
+    pub(super) fn to_u8(self) -> u8 {
+        match self {
+            Self::Hud => 0,
+            Self::Menu => 1,
+        }
+    }
+
+    pub fn logical_size(self) -> (f64, f64) {
+        match self {
+            Self::Hud => (HUD_LOGICAL_WIDTH, HUD_LOGICAL_HEIGHT),
+            Self::Menu => (MENU_LOGICAL_WIDTH, MENU_LOGICAL_HEIGHT),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PopoverPlacement {
+    Top,
+    Bottom,
+}
+impl PopoverPlacement {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Top => "top",
+            Self::Bottom => "bottom",
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PopoverGeometry {
+    pub x: i32,
+    pub y: i32,
+    pub anchor_x: f64,
+    pub placement: PopoverPlacement,
+}
+#[allow(clippy::too_many_arguments)]
+pub fn compute_popover_geometry(
+    tray_x: f64,
+    tray_y: f64,
+    tray_w: f64,
+    tray_h: f64,
+    logical_w: f64,
+    logical_h: f64,
+    scale: f64,
+    monitor_bounds: Option<(f64, f64, f64, f64)>,
+) -> PopoverGeometry {
+    let (width, height) = (logical_w * scale, logical_h * scale);
+    let center = tray_x + tray_w / 2.;
+    let (min_x, min_y, w, h) = monitor_bounds.unwrap_or((0., 0., f64::INFINITY, f64::INFINITY));
+    let x = (center - width / 2.).clamp(min_x, (min_x + w - width).max(min_x));
+    let bottom = tray_y + tray_h / 2. > min_y + h / 2.;
+    let y = if bottom {
+        tray_y - height
+    } else {
+        tray_y + tray_h
+    };
+    PopoverGeometry {
+        x: x.round() as i32,
+        y: y.clamp(min_y, (min_y + h - height).max(min_y)).round() as i32,
+        anchor_x: ((center - x) * 100. / width).clamp(14., 86.),
+        placement: if bottom {
+            PopoverPlacement::Bottom
+        } else {
+            PopoverPlacement::Top
+        },
+    }
+}
+
+/// Pure toggle decision evaluated on `MouseButtonState::Down`:
+/// on macOS, clicking the menu bar icon blurs the popover on MouseDown, and a slow click
+/// (>280ms) used to outlast `was_just_blurred()` and re-open the popover on MouseUp.
+/// Remembering suppression on MouseDown guarantees that clicking the tray icon while
+/// the same popover mode is open (or just blurred by this press) always dismisses cleanly.
+pub(super) fn should_suppress_on_down(
+    is_open: bool,
+    just_blurred: bool,
+    current_mode: PopoverMode,
+    clicked_mode: PopoverMode,
+) -> bool {
+    current_mode == clicked_mode && (is_open || just_blurred)
+}
+
+/// Fixed 4-character compact throughput string (`0.0K`, ` 48K`, `512K`, `6.4M`, ` 24M`)
+/// so the macOS menu bar title never shifts horizontally as speed fluctuates.
+pub fn format_compact_bps(bps: u64) -> String {
+    let gb = bps as f64 / (1024.0 * 1024.0 * 1024.0);
+    if gb >= 0.995 {
+        return format!("{:.1}G", gb.min(9.9));
+    }
+    let mb = bps as f64 / (1024.0 * 1024.0);
+    if mb >= 9.95 {
+        return format!("{:>3.0}M", mb.min(999.0));
+    }
+    if mb >= 0.995 {
+        return format!("{:.1}M", mb);
+    }
+    let kb = bps as f64 / 1024.0;
+    if kb >= 9.95 {
+        return format!("{:>3.0}K", kb.min(999.0));
+    }
+    format!("{:.1}K", kb)
+}
+
+/// Fixed 5-character compact RTT string (` 45ms`, `213ms`, `1.2s `, `  OFF`).
+pub fn format_compact_rtt(rtt_ms: Option<f64>) -> String {
+    match rtt_ms {
+        Some(r) if r >= 999.5 => format!("{:.1}s ", (r / 1000.0).min(9.9)),
+        Some(r) => format!("{:>3.0}ms", r.max(0.0)),
+        None => "  OFF".to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        compute_popover_geometry, format_compact_bps, format_compact_rtt, should_suppress_on_down,
+        PopoverMode,
+    };
+
+    #[test]
+    fn formats_fixed_width_compact_bandwidth_and_rtt() {
+        let speeds = [
+            (0, "0.0K"),
+            (512, "0.5K"),
+            (2048, "2.0K"),
+            (48 * 1024, " 48K"),
+            (512 * 1024, "512K"),
+            (6 * 1024 * 1024, "6.0M"),
+            (24 * 1024 * 1024, " 24M"),
+        ];
+        for (bps, expected) in speeds {
+            let formatted = format_compact_bps(bps);
+            assert_eq!(formatted, expected);
+            assert_eq!(formatted.chars().count(), 4);
+        }
+
+        let rtts = [
+            (Some(45.0), " 45ms"),
+            (Some(213.4), "213ms"),
+            (Some(1200.0), "1.2s "),
+            (None, "  OFF"),
+        ];
+        for (rtt, expected) in rtts {
+            let formatted = format_compact_rtt(rtt);
+            assert_eq!(formatted, expected);
+            assert_eq!(formatted.chars().count(), 5);
+        }
+    }
+
+    #[test]
+    fn popover_modes_define_distinct_sizes_and_labels() {
+        assert_eq!(PopoverMode::Hud.as_str(), "hud");
+        assert_eq!(PopoverMode::Menu.as_str(), "menu");
+        assert_eq!(PopoverMode::Hud.logical_size(), (420.0, 520.0));
+        assert_eq!(PopoverMode::Menu.logical_size(), (360.0, 416.0));
+    }
+
+    #[test]
+    fn computes_centered_and_edge_clamped_popover_geometry() {
+        let (menu_w, menu_h) = PopoverMode::Menu.logical_size();
+        // Centered tray icon on a 3024px-wide Retina display (scale 2.0 -> pop_w = 720)
+        let centered = compute_popover_geometry(
+            1800.0,
+            0.0,
+            280.0,
+            48.0,
+            menu_w,
+            menu_h,
+            2.0,
+            Some((0.0, 0., 3024.0, 1964.)),
+        );
+        assert_eq!(centered.x, 1580);
+        assert_eq!(centered.y, 48);
+        assert_eq!(centered.placement.as_str(), "top");
+        assert!((centered.anchor_x - 50.0).abs() < 0.01);
+
+        // Near right edge: clamped within monitor width, anchor shifts toward right side
+        let right_edge = compute_popover_geometry(
+            2920.0,
+            0.0,
+            80.0,
+            48.0,
+            menu_w,
+            menu_h,
+            2.0,
+            Some((0.0, 0., 3024.0, 1964.)),
+        );
+        assert_eq!(right_edge.x, 2304);
+        assert!(right_edge.anchor_x > 80.0 && right_edge.anchor_x <= 86.0);
+    }
+    #[test]
+    fn bottom_taskbar_and_negative_origin() {
+        for (left, width, height, scale) in [(0., 1920., 1080., 1.), (-3840., 3840., 2160., 1.5)] {
+            let g = compute_popover_geometry(
+                left,
+                height - 40.,
+                24.,
+                24.,
+                420.,
+                520.,
+                scale,
+                Some((left, 0., width, height)),
+            );
+            assert_eq!(g.y, (height - 40. - 520. * scale) as i32);
+            assert_eq!(g.x, left as i32);
+            assert_eq!(g.anchor_x, 14.);
+            assert_eq!(g.placement.as_str(), "bottom");
+        }
+    }
+
+    #[test]
+    fn tray_click_down_suppresses_bounce_back_reopen() {
+        // Clicking tray while same popover is open -> suppress reopen on Up
+        assert!(should_suppress_on_down(
+            true,
+            false,
+            PopoverMode::Hud,
+            PopoverMode::Hud
+        ));
+        // Clicking tray right after macOS Focus(false) fired on MouseDown -> suppress reopen on Up
+        assert!(should_suppress_on_down(
+            false,
+            true,
+            PopoverMode::Hud,
+            PopoverMode::Hud
+        ));
+        // Clicking tray when closed and not just blurred -> allow open on Up
+        assert!(!should_suppress_on_down(
+            false,
+            false,
+            PopoverMode::Hud,
+            PopoverMode::Hud
+        ));
+        // Switching modes (Right-click Menu -> Left-click Hud) -> allow switching on Up
+        assert!(!should_suppress_on_down(
+            true,
+            true,
+            PopoverMode::Menu,
+            PopoverMode::Hud
+        ));
+    }
+}

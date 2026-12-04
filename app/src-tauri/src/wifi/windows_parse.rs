@@ -50,8 +50,9 @@ pub fn parse_windows_ping_output(
         .filter_map(|line| {
             let lower = line.to_ascii_lowercase();
             let before_ttl = lower.split("ttl=").next()?.trim_end();
-            let ms_pos = before_ttl.rfind("ms")?;
-            let prefix = before_ttl[..ms_pos].trim_end();
+            // "ms" (most locales) or "мс" (ru-RU); FR inserts a space before the unit.
+            let unit_pos = before_ttl.rfind("ms").or_else(|| before_ttl.rfind("мс"))?;
+            let prefix = before_ttl[..unit_pos].trim_end();
             let i = prefix.rfind(['=', '<'])?;
             if prefix.as_bytes()[i] == b'<' {
                 Some(0.5)
@@ -102,6 +103,14 @@ mod tests {
         let output = "来自 ams.host 的回复: 字节=32 时间<1ms TTL=64\nReply from ams.host: bytes=32 time=4ms TTL=64\nLost = 1";
         let h = parse_windows_ping_output("gw", "router", "ams.host", output, 3);
         assert_eq!((h.received, h.min_ms, h.max_ms, h.loss_pct), (2, Some(0.5), Some(4.), 33.3));
+    }
+    #[test]
+    fn french_japanese_russian_replies() {
+        let output = "Réponse de 1.1.1.1 : octets=32 temps=12 ms TTL=57\n\
+            1.1.1.1 からの応答: バイト数 =32 時間 =14ms TTL=57\n\
+            Ответ от 1.1.1.1: число байт=32 время=16мс TTL=57";
+        let h = parse_windows_ping_output("intl", "海外", "1.1.1.1", output, 3);
+        assert_eq!((h.received, h.min_ms, h.max_ms), (3, Some(12.), Some(16.)));
     }
     #[test]
     fn physical_metric_order() {
