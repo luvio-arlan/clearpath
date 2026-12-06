@@ -21,47 +21,12 @@
 
 ### 坑 2：重启主机后主网卡队列算法回退，未保持 `fq`
 - **根因**：部分云镜像主网卡在 `sysctl` 加载前已完成初始化，导致仅写 `net.core.default_qdisc = fq` 在重启后无法覆盖默认队列。
-- **标准解法**：热切换主网卡队列并通过 `systemd` 持久化：
-  ```bash
-  IFACE=$(ip route show default | awk '/default/ {print $5; exit}')
-  tc qdisc replace dev "$IFACE" root fq
-  cat >/etc/systemd/system/vps-fq-qdisc.service <<'EOF'
-  [Unit]
-  Description=Ensure FQ qdisc for BBR on default interface
-  After=network-online.target
-  Wants=network-online.target
-
-  [Service]
-  Type=oneshot
-  ExecStart=/bin/sh -c 'IFACE=$(ip route show default | awk "/default/ {print \$5; exit}"); [ -n "$IFACE" ] && /sbin/tc qdisc replace dev "$IFACE" root fq'
-  RemainAfterExit=yes
-
-  [Install]
-  WantedBy=multi-user.target
-  EOF
-  systemctl daemon-reload && systemctl enable --now vps-fq-qdisc.service && tc qdisc show
-  ```
+- **标准解法**：执行幂等脚本 [`scripts/vps-fq-persist.sh`](../scripts/vps-fq-persist.sh)（热切 `fq` + 写入 `vps-fq-qdisc.service` 开机复位）：`ssh <host> 'sudo sh -s' < scripts/vps-fq-persist.sh`。
+- **为何不内联 `ExecStart=/bin/sh -c '...awk $5...'`**：`$` 需同时穿过 systemd 转义与 `sh` 双引号两层，极易静默失效；且 `$5` 在 `default dev wg0` 这类无 `via` 路由上取错网卡。脚本改为落地独立 helper 并按 `dev` 关键字解析。
 
 ### 坑 3：`/etc/resolv.conf` 混入不可达上游并启用 `rotate`，导致随机超时
 - **根因**：部分机房防火墙会屏蔽个别公共 DNS 上游；若 `/etc/resolv.conf` 写入了不可达上游且开启了 `options rotate`，每次解析轮询到坏上游都会白等超时（1–2 秒）。
-- **标准解法**：先实测可达性、仅保留稳定可达的上游，且**严禁使用 `rotate`**：
-  ```bash
-  GOOD_DNS=""
-  for ns in 1.1.1.1 8.8.8.8 1.0.0.1 8.8.4.4 9.9.9.9; do
-    ok=0
-    for i in 1 2 3; do
-      dig +time=1 +tries=1 @"$ns" example.com A >/dev/null 2>&1 && ok=$((ok+1))
-    done
-    [ "$ok" -eq 3 ] && GOOD_DNS="$GOOD_DNS $ns"
-  done
-  if [ -n "$GOOD_DNS" ]; then
-    [ -L /etc/resolv.conf ] && rm -f /etc/resolv.conf
-    {
-      for ns in $(echo "$GOOD_DNS" | cut -d' ' -f1-3); do echo "nameserver $ns"; done
-      echo "options timeout:1 attempts:2"
-    } > /etc/resolv.conf
-  fi
-  ```
+- **标准解法**：执行 [`scripts/vps-dns-harden.sh`](../scripts/vps-dns-harden.sh)：每个候选上游 3 次探测全通过才保留（最多 3 个），原子替换 `resolv.conf` 并首次备份，**永不写入 `rotate`**；全部失败时保持原文件不动。
 
 ---
 

@@ -31,7 +31,7 @@ for (const manifest of ["app/src-tauri/Cargo.toml", "app/src-tauri/Cargo.lock"])
     failures.push(
       `[KEYCHAIN_BAN] ${manifest}: forbidden 'keyring' dependency detected.\n` +
         `  Why: Unsigned / ad-hoc macOS builds trigger infinite Keychain prompts on polling.\n` +
-        `  Fix: Store node credentials in app/src-tauri/src/storage.rs (~/.config/clearpath/secrets.json, 0600 + OnceLock cache).`
+        `  Fix: Store node credentials in app/src-tauri/src/storage/secrets.rs (~/.config/clearpath/secrets.json, 0600 + OnceLock cache).`
     );
   }
 }
@@ -244,13 +244,17 @@ if (!csp || /unsafe-inline|unsafe-eval/.test(scriptSrc)) {
   );
 }
 
-for (const doc of ["SKILL.md", ...walk(path.join(ROOT, "references"), [".md", ".conf", ".yaml"]).map(rel)]) {
+for (const doc of [
+  "SKILL.md",
+  ...walk(path.join(ROOT, "references"), [".md", ".conf", ".yaml"]).map(rel),
+  ...walk(path.join(ROOT, "scripts"), [".sh"]).map(rel),
+]) {
   const full = path.join(ROOT, doc);
   if (!fs.existsSync(full)) continue;
   fs.readFileSync(full, "utf8")
     .split("\n")
     .forEach((line, idx) => {
-      if (/^\s*options\b.*\brotate\b/.test(line)) {
+      if (/^\s*(echo\s+["']?)?options\b.*\brotate\b/.test(line)) {
         failures.push(
           `[NO_RESOLV_ROTATE] ${doc}:${idx + 1}: resolv.conf template uses 'rotate' (${line.trim()}).\n` +
             `  Why: REALITY resolves its camouflage target per connection; with rotate, one unreachable upstream stalls ~1/3 of handshakes by the resolver timeout.\n` +

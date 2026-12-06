@@ -50,30 +50,17 @@ Ubuntu 24.04 新机 `apt-get` 统一加 `-o DPkg::Lock::Timeout=180` 防 `unatte
 
 2. **写入跨地域 TCP 内核调优 + 防高序号文件覆盖 + 持久化 `fq`**：
    - 将 [sysctl-bbr-tuning.conf](./references/sysctl-bbr-tuning.conf) 写入 `/etc/sysctl.d/99-vps-tuning.conf` 并执行 `sysctl --system`。
+     ```bash
+     ssh <host> 'sudo tee /etc/sysctl.d/99-vps-tuning.conf >/dev/null && sudo sysctl --system' < references/sysctl-bbr-tuning.conf
+     ```
    - **防高序号覆盖**：部分云镜像预置 `/etc/sysctl.d/999-sysctl.conf`（可能包含 `net.ipv4.tcp_fastopen = 3`），字典序晚于 `99-vps-tuning.conf` 会静默覆盖调优项。写入后务必复核：
      ```bash
      sysctl net.ipv4.tcp_fastopen net.ipv4.tcp_ecn net.ipv4.tcp_congestion_control net.core.default_qdisc net.ipv4.tcp_keepalive_time
      ```
      若被覆盖，用 `grep -rn "tcp_fastopen\|tcp_ecn" /etc/sysctl.d/` 定位并注释冲突项后重载 `sysctl --system`。
-   - **热切并 `systemd` 持久化主网卡队列 `fq`**（防止重启后网卡早于 `sysctl` 初始化回退默认队列）：
+   - **热切并 `systemd` 持久化主网卡队列 `fq`**（防止重启后网卡早于 `sysctl` 初始化回退默认队列；幂等，单元名 `vps-fq-qdisc.service` 即看板体检项）：
      ```bash
-     IFACE=$(ip route show default | awk '/default/ {print $5; exit}')
-     tc qdisc replace dev "$IFACE" root fq
-     cat >/etc/systemd/system/vps-fq-qdisc.service <<'EOF'
-     [Unit]
-     Description=Ensure FQ qdisc for BBR on default interface
-     After=network-online.target
-     Wants=network-online.target
-
-     [Service]
-     Type=oneshot
-     ExecStart=/bin/sh -c 'IFACE=$(ip route show default | awk "/default/ {print \$5; exit}"); [ -n "$IFACE" ] && /sbin/tc qdisc replace dev "$IFACE" root fq'
-     RemainAfterExit=yes
-
-     [Install]
-     WantedBy=multi-user.target
-     EOF
-     systemctl daemon-reload && systemctl enable --now vps-fq-qdisc.service && tc qdisc show
+     ssh <host> 'sudo sh -s' < scripts/vps-fq-persist.sh
      ```
    - 关键基线：1GB 级内存保持 `256KB / 16MB` 缓冲（2GB+ 千兆口可按需升至 `32MB`）；`tcp_fastopen=0` & `tcp_ecn=0` 避免跨地域中间设备 SYN 黑洞；`tcp_keepalive_time=120` 防止 NAT 静默断连。
 
@@ -81,17 +68,7 @@ Ubuntu 24.04 新机 `apt-get` 统一加 `-o DPkg::Lock::Timeout=180` 防 `unatte
    > [!WARNING]
    > 部分机房屏蔽个别公共 DNS 上游；若 `/etc/resolv.conf` 掺入不可达上游并启用 `rotate`，约 1/3 的解析会随机白等超时。必须先测后写、仅留稳定可达者且**禁用 `rotate`**。
    ```bash
-   command -v dig >/dev/null || apt-get -o DPkg::Lock::Timeout=180 install -y -qq dnsutils >/dev/null 2>&1
-   GOOD_DNS=""
-   for ns in 1.1.1.1 8.8.8.8 1.0.0.1 8.8.4.4 9.9.9.9; do
-     ok=0; for i in 1 2 3; do dig +time=1 +tries=1 @"$ns" example.com A >/dev/null 2>&1 && ok=$((ok+1)); done
-     [ "$ok" -eq 3 ] && GOOD_DNS="$GOOD_DNS $ns"
-   done
-   if [ -n "$GOOD_DNS" ]; then
-     [ -L /etc/resolv.conf ] && rm -f /etc/resolv.conf
-     { for ns in $(echo $GOOD_DNS | cut -d' ' -f1-3); do echo "nameserver $ns"; done
-       echo "options timeout:1 attempts:2"; } > /etc/resolv.conf
-   fi
+   ssh <host> 'sudo sh -s' < scripts/vps-dns-harden.sh   # 3/3 探测通过者最多保留 3 个，全失败则不改动
    ```
 
 4. **小内存配置 Swap / zram**：若 `swapon --show` 为空且磁盘充足，创建 1GB `/swapfile`（`chmod 600`、`mkswap`、`swapon` 并持久化到 `/etc/fstab`）或启用 512MB `zstd` `zram`。

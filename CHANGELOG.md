@@ -3,6 +3,18 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## Unreleased
+
+### 🌐 网络调优脚本化（修复）
+- **`fq` 持久化修复**：新增幂等 `scripts/vps-fq-persist.sh`，取代文档里内联的 `ExecStart=/bin/sh -c '...awk "{print \$5}"...'`——该写法要让 `$` 穿过 systemd 与 `sh` 两层转义，容易静默失效，且在 `default dev wg0` 这类无 `via` 的默认路由上会取错网卡；现改为独立 helper 并按 `dev` 关键字解析。单元名仍为 `vps-fq-qdisc.service`，体检项兼容。
+- **DNS 加固脚本化**：新增 `scripts/vps-dns-harden.sh`，3/3 探测通过才保留（最多 3 个）、原子替换并首次备份、全部失败不改动；修复 pitfalls 文档版本因前导空格只保留 2 个上游的问题。
+- **sysctl 基线**：`nf_conntrack_max` 改为 `-` 前缀，conntrack 未加载时 `sysctl --system` 不再报错。
+
+### 🤖 AI 友好度
+- 新增 `CLAUDE.md`（导入 `AGENTS.md`）、`.github/copilot-instructions.md` 与 `llms.txt`；`AGENTS.md` 增加「AI 快速上手」与改动入口表，模块地图补齐 `models.rs` / `inbox.rs` / `demo/` / `platform/window.rs` / `wifi/speedtest.rs`。
+- 质量门禁新增 `--fast`（lint + tsc + 单测，秒级）与 `--no-xwin`，每步打印耗时并在失败时标明失败步骤；`NO_RESOLV_ROTATE` 覆盖 `scripts/*.sh`。
+- README 重写：以「三段链路归因」为主线，篇幅减半，补充主机调优一行命令与 AI 协作入口。
+
 ## v1.0.0 — 2026-12-04
 
 ### 🧭 1.0 正式版：更准的检测、更快的界面、可演进的数据

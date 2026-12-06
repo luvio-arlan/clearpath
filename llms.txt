@@ -1,0 +1,25 @@
+# Clearpath (澄径)
+
+> Open-source (MIT) Tauri v2 + Rust + React 19 desktop app for macOS & Windows: zero-agent Linux host telemetry over SSH, physical-NIC-bound RTT, Wi-Fi RF diagnostics, read-only IP reputation checks, plus an Agent Skill of Linux network tuning notes. Local-only; no telemetry, no hosted service.
+
+## Start here
+- [AGENTS.md](AGENTS.md): module map, enforced invariants, how to add IPC commands / audit items / schema migrations, quality gate
+- [SKILL.md](SKILL.md): agent runbook (Stage 0–5) for host baseline, kernel tuning, hardening, Wi-Fi tuning, IP reputation
+- [README.md](README.md): product overview, install, compliance statement
+
+## Quality gate
+- `node scripts/check.mjs --fast`: lint-arch + tsc + unit tests (seconds)
+- `node scripts/check.mjs`: full gate (build, bundle budget, clippy -D warnings, cargo test)
+
+## Executable references
+- [scripts/vps-fq-persist.sh](scripts/vps-fq-persist.sh): pin fq qdisc on the default-route NIC across reboots
+- [scripts/vps-dns-harden.sh](scripts/vps-dns-harden.sh): keep only resolvers that pass 3/3 probes, never `rotate`
+- [references/sysctl-bbr-tuning.conf](references/sysctl-bbr-tuning.conf): BBR + fq sysctl baseline for 1 GB hosts
+- [scripts/mac-wifi-diag.sh](scripts/mac-wifi-diag.sh): serial read-only macOS Wi-Fi diagnosis
+
+## Notes
+- [references/server-routing-pitfalls.md](references/server-routing-pitfalls.md): 1C1G host tuning and troubleshooting
+- [references/wifi-doctor-commands.md](references/wifi-doctor-commands.md): cross-platform Wi-Fi diagnostic commands
+- [references/router-tuning-guide.md](references/router-tuning-guide.md): 5 GHz channel / width / DFS decisions
+- [references/vps-guide.md](references/vps-guide.md): host baseline evaluation
+- [docs/release.md](docs/release.md): signing keys and tag-driven release

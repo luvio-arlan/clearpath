@@ -9,17 +9,34 @@
 
 ---
 
-本仓库（**澄径 Clearpath**，原 `native-isp-vps`）遵循 **AI-Native Garden v3.0** 工程规范：所有可静态拦截的不变量均已固化在 `scripts/lint-arch.mjs` 与跨端单测中，提交前务必执行唯一质量门禁：
+本仓库（**澄径 Clearpath**，原 `native-isp-vps`）遵循 **AI-Native Garden v3.0** 工程规范：所有可静态拦截的不变量均已固化在 `scripts/lint-arch.mjs` 与跨端单测中，违规信息自带 `Why` / `Fix`，按提示修即可。
 
-```bash
-node scripts/check.mjs   # 或 bash scripts/check.sh
-```
+## AI 快速上手（先读这一节）
+
+| 命令 | 用途 | 耗时 |
+| --- | --- | --- |
+| `node scripts/check.mjs --fast` | lint-arch + `tsc` + 前端单测，改代码时的内循环 | 秒级 |
+| `node scripts/check.mjs` | **唯一提交门禁**：再加前端构建 / 体积预算 / `clippy -D warnings` / `cargo test`（macOS 装有 `cargo-xwin` 时自动加 Windows 交叉 clippy，`--no-xwin` 跳过） | 分钟级 |
+| `pnpm --dir app tauri dev` | 启动桌面端；`pnpm --dir app dev` 为纯浏览器预览（`lib/preview.ts` 假数据） | — |
+
+| 我要改…… | 先看 |
+| --- | --- |
+| 新增 / 修改 IPC 命令 | `commands.rs` → `lib.rs` `generate_handler![]` → `app/src/lib/tauri.ts` → `app/src/types/telemetry.ts`（四处缺一即被 `IPC_CONTRACT_PARITY` 拦截） |
+| 远端体检项 | `ssh_audit.rs`（`AUDIT_SCRIPT` 输出 `KEY=value` + `build_items` + 单测） |
+| 测速 / 延迟口径 | `local_probe.rs`、`platform/uplink.rs` |
+| 持久化字段 | `storage/` + `storage/schema.rs`（递增 `SCHEMA_VERSION`） |
+| 服务器调优命令 | `scripts/vps-*.sh`（可执行 SSOT）与 `references/`；`SKILL.md` 只做路由不复制脚本 |
+
+**工作约定**：只读 `~/.config/clearpath/` 下的报告与历史，**绝不读取 `secrets.json` / `intel_keys.json`**；不提交任何真实 IP、密钥；改完先 `--fast`，提交前跑完整门禁。
 
 ## 模块地图（`app/src-tauri/src/`，单一职责）
 
 | 模块 | 职责 |
 | --- | --- |
 | `lib.rs` | 仅做 Tauri 装配（插件、命令注册、单实例、退出落盘） |
+| `models.rs` | 跨模块共享的 serde 数据模型与设置白名单（与 `app/src/types/telemetry.ts` 对齐） |
+| `inbox.rs` | 交接收件箱监听：吸收 `cockpit-handoff.*` 投递的配置并覆零删除临时文件 |
+| `demo/` | 首次启动 / 无节点时的内置演示快照（体检、三网、遥测） |
 | `state.rs` | 全局状态与可见窗口定向推送 `emit_to_visible_windows` |
 | `poller.rs` | 分层轮询（2s 可见 / 15s 收起）、1Hz 托盘流式刷新、测量方法切换分段（epoch）与睡眠唤醒复位 |
 | `jobs.rs` | 三网 / 体检 / IP 养护单次任务与每日自动巡检（窗口显示即唤醒） |
@@ -27,12 +44,12 @@ node scripts/check.mjs   # 或 bash scripts/check.sh
 | `updater/` | GitHub Release 检查（跳过 draft/prerelease）与 6h 墙钟后台巡检 |
 | `commands.rs` | IPC 命令收口（参数校验、平台信息、阻塞 I/O 走 `spawn_blocking`） |
 | `validate.rs` | 所有外部输入（交接 JSON / 手动表单 / 旧 nodes.json）的校验 |
-| `platform/` | 跨平台原语：`process.rs`（**唯一** `Command::new` + Windows `CREATE_NO_WINDOW`）、`uplink.rs`（物理网卡直连绑定）、系统路径与 ACL |
+| `platform/` | 跨平台原语：`process.rs`（**唯一** `Command::new` + Windows `CREATE_NO_WINDOW`）、`uplink.rs`（物理网卡直连绑定）、`window.rs`（窗口外观）、`fs_sec.rs`（系统路径与 ACL） |
 | `ssh.rs` | **唯一** SSH 进程构建器（`BatchMode` + `--` 终止选项 + 二次校验） |
 | `panel_tunnel.rs` | 3x-ui 面板 API 的 SSH `-L` 加密隧道（fail-closed，防孤儿进程） |
 | `xui.rs` | 3x-ui API 遥测（Token 优先 + Cookie 兜底、分层缓存；3x-ui 用户流量为 0 时按 5min 缓存经 SSH 复用读取 `vnstat` 本月整机流量） |
 | `local_probe.rs` | 真实 RTT（macOS `IP_BOUND_IF` / Windows `IP_UNICAST_IF` 绕 TUN，失败二次确认后才计丢包，并上报 `rttMethod`）、AI 端点测速、防泄露验真 |
-| `wifi/` | 本机 Wi-Fi 深度串行体检（`macos*.rs` / `windows*.rs`，Windows 走 `WlanScan` + ACM 扫描完成通知）、`parse.rs` / `tune.rs` 与不改出口身份的一键自动调优 |
+| `wifi/` | 本机 Wi-Fi 深度串行体检（`macos*.rs` / `windows*.rs`，Windows 走 `WlanScan` + ACM 扫描完成通知）、`parse.rs` / `tune.rs` 与不改出口身份的一键自动调优、`speedtest.rs` 吞吐 / RPM 测速 |
 | `ip_care*.rs`（编排 / `_exit` 出口探测 / `_intel` 情报解析与 DNSBL / `_eval` 评分 / `_models`） | 零 Agent 云主机 IP 信誉度与地域一致性观测雷达（`ipquery.io` + 多源 Geo、5 大活跃 DoH DNSBL + `127.255.255.*` 策略码防误报、SSH/本地通道连通性探测、纯净度评分与漂移告警） |
 | `carrier_probe.rs` / `ssh_audit.rs` | 零 Agent 三网回程探测 / 内核 + DNS + Xray 防 BT 11 项只读体检（复用 ControlMaster） |
 | `mihomo/` | 本机 Mihomo 防护透视（`mod.rs`）；`ipc.rs` 自动发现 Clash Verge Rev / Clash Party / Sparkle 的 Unix Socket、Named Pipe 与 TCP 控制器；`traffic.rs` 承载 `/traffic` 流 |
@@ -70,6 +87,6 @@ node scripts/check.mjs   # 或 bash scripts/check.sh
 
 - **新增 IPC 命令**：`commands.rs` 写 `#[tauri::command]` → `lib.rs` 的 `generate_handler![]` 注册 → `app/src/lib/tauri.ts` 增加类型化方法 → 类型放 `app/src/types/telemetry.ts`。
 - **新增体检项**：在 `ssh_audit.rs` 的 `AUDIT_SCRIPT` 输出 `KEY=value`，在 `build_items` 增加 `AuditItem` 并补单测；前端与 AI 诊断包自动渲染未通过项。
-- **沉淀运维/避坑文档（SSOT 单一真相源，拒绝多处复制）**：主机选型与网络基线评估放 `references/vps-guide.md`；服务端分流架构、1C1G 轻量主机调优与排障笔记放 `references/server-routing-pitfalls.md`；自动化环境配置总索引放 `SKILL.md`。
+- **沉淀运维/避坑文档（SSOT 单一真相源，拒绝多处复制）**：可执行的远端调优动作写成幂等 `scripts/vps-*.sh`（`ssh <host> 'sudo sh -s' < script` 运行，文档只引用不内联）；主机选型与网络基线评估放 `references/vps-guide.md`；服务端分流架构、1C1G 轻量主机调优与排障笔记放 `references/server-routing-pitfalls.md`；自动化环境配置总索引放 `SKILL.md`。
 - **发版**：同步三处版本号 → 在 `CHANGELOG.md` 顶部写 `## vX.Y.Z — 日期` → `node scripts/check.mjs` → 提交并推送 `vX.Y.Z` tag，`release-app.yml` 自动构建 macOS + Windows (NSIS) 签名包与 updater `latest.json`（签名密钥与 Secrets 配置见 `docs/release.md`）。
 - **数据格式变更**：在 `storage/schema.rs` 递增 `SCHEMA_VERSION` 并向 `MIGRATIONS` 追加一步（编译期断言二者同步），补迁移单测；数据文件保持旧版可读的形状。
