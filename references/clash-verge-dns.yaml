@@ -1,14 +1,7 @@
-# Clash Verge Rev 防 DNS 污染 / 防 IPv6 泄露优化配置模板（dns_config.yaml）
-# 适用场景：国内网络开启 TUN 模式使用原生双 ISP 节点（重点防止 t.co / Google / Claude 触发国内 IPv6 DNS 污染或泄露）
-#
-# 搭配要求（Clash Verge Rev → 设置）：
-# 1. Clash 设置 → 关闭 IPv6（ipv6: false），开启「DNS 覆写」
-# 2. 虚拟网卡模式（TUN）设置 → 开启「严格路由（strict-route: true）」，协议栈锁定为「Mixed」（切勿选 Mips）
-# 3. TUN dns-hijack 同时包含 any:53 与 tcp://any:53
-#
-# 性能说明：
-# - 海外域名：Fake-IP 本机 <1ms 秒返 198.18.x.x，域名直接交给海外 VPS 远程解析（更快且 0 泄露）
-# - 国内域名：通过 nameserver-policy & direct-nameserver 走阿里/腾讯加密 DoH，精准命中国内最近 CDN，不减速
+# 本地加密 DNS（DoH）与 Fake-IP 解析配置示例（dns_config.yaml）
+# 说明：
+# - 仅作为开源本地网络栈 Fake-IP + 加密 DoH 分流解析与 IPv6 关闭的技术配置参考。
+# - 通过 nameserver-policy 与 direct-nameserver 区分本地直连域名的 DoH 解析，降低解析延迟。
 
 dns:
   enable: true

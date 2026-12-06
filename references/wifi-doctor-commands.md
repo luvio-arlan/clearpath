@@ -1,6 +1,6 @@
 # macOS & Windows 串行网络诊断命令手册
 
-> **执行原则**：所有命令分步**串行**运行，禁止并发测速或同时 Ping 多个目标；体检全程只读，绝不改动代理 TUN、分流规则或系统 DNS。
+> **执行原则**：所有命令分步**串行**运行，禁止并发测速或同时 Ping 多个目标；体检全程只读，绝不改动本机虚拟网卡（TUN）、路由规则或系统 DNS。
 
 ---
 
@@ -55,7 +55,7 @@ networkQuality -v
 ```
 *(若需分离上下行排查 Bufferbloat，可额外跑 `networkQuality -s -v`)*
 
-### 5. macOS 零风控风险快捷操作（绝不碰 TUN / 代理节点）
+### 5. macOS 物理层快捷操作（不触碰本机虚拟网卡）
 ```bash
 # 1) 将 Wi-Fi 服务置顶（按实际服务列表补齐其余项），随后立即校验 utun 仍在运行
 networksetup -ordernetworkservices "Wi-Fi" "Thunderbolt Bridge"
@@ -110,8 +110,8 @@ $parts = $out -split " "
 $mbps = [Math]::Round(([double]$parts[0] * 8) / 1000000, 2)
 Write-Host "Downlink: $mbps Mbps | TTFB: $($parts[1])s | Total: $($parts[2])s"
 ```
-- **Windows 零风控风险网卡优先级置顶**：
+- **Windows 网卡优先级置顶（不触碰虚拟网卡路由）**：
 ```powershell
-# 将 Wi-Fi 跃点数调低以提升优先级（需管理员权限，不触碰 Clash/Wintun 路由）
+# 将 Wi-Fi 跃点数调低以提升优先级（需管理员权限，不触碰 Wintun 虚拟网卡路由）
 Set-NetIPInterface -InterfaceAlias "WLAN" -InterfaceMetric 5
 ```

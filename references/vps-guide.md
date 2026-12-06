@@ -1,84 +1,75 @@
-# 澄径 Clearpath · 海外 VPS 与 AI 落地选配实战决策手册
+# 澄径 Clearpath · Linux 云主机网络基线评估与选型技术笔记
 
-> **AI Agent 速读导引（SSOT · 买前选型与成本决策）**
-> - **适用时机**：用户询问买哪家 VPS、是否加配 CN2 GIA / 双 ISP 落地、对比套餐性价比或评估退款止损时（`SKILL.md` Stage 0）。
-> - **部署实操边界**：本文只负责「买前数据归因、架构选型、商家红黑榜与验货标准」；路线 B 服务端分流、Hysteria 2 Brutal 抗丢包、1C1G 落地调优与实战避坑统一见 [server-routing-pitfalls.md](./server-routing-pitfalls.md)。
-
----
-
-## 一、两大黄金架构（先定策略再花钱）
-
-| 架构模式 | 组成与参考成本 | 适合人群 | 核心优缺点 |
-| :--- | :--- | :--- | :--- |
-| **路线 A · 单机省心流**（新手默认） | 1 台美西双 ISP（9929 / CMIN2 / CN2 GIA），约 **¥50–¥79/月** | 轻中度开发者、**已有干净 IP 且够用**的用户 | 零分流心智负担、出口 IP 永久固定；基础带宽偏保守（30–50Mbps），电信走 9929 晚高峰偶发丢包 |
-| **路线 B · 线路与身份解耦流**（速度 + 性价比天花板） | **美西 CN2 GIA 线路机**（~¥42/月 · 1Gbps）＋ **美西年付特价双 ISP 纯落地 VPS**（~¥30/月 · 如 4837 年付 ¥359–¥399/年）或独享静态 ISP SOCKS5（¥18–¥28/月），合计 **~¥72/月** | 电信晚高峰丢包、追求大带宽低延迟、且总价想**低于单买 ¥79/月双 ISP** 的重度 AI 开发者 | 国内吃满 CN2 GIA 零丢包大口子，仅 Google + AI 死锁走干净落地（服务端分流、全端订阅零改动）；落地脏了 5 秒热切换；机房间若有丢包可原生升级 **Hysteria 2 + Brutal** 穿透 |
-
-> [!IMPORTANT]
-> **两条选配铁律**：
-> 1. **干净优先于盲目追快**：现有独享双 ISP 节点内核已 100 分、IP 已养熟且够用时，**不要为省几十块钱盲目开 IP 盲盒**——AI 账号稳定永远排第一。
-> 2. **高风控域名严禁出口横跳**：采用路线 B 时，Claude / OpenAI / Gemini / Google 必须死锁在唯一固定落地，**严禁**放进 `url-test` / `load-balance` 组。
+> **定位说明（SSOT · 厂商中立）**
+> 本文为个人极客开源技术分享笔记，仅总结**云主机硬件规格、Linux 发行版选择、跨地域网络质量量化指标及验收排障方法**，不涉及任何特定商业云厂商推荐、返佣链接或代理服务配置。
 
 ---
 
-## 二、买前先归因：看本机实测数据再掏钱
+## 一、先做本机归因，再评估是否需要调整云主机
 
-升级或换机前，先只读检查 Clearpath 本地遥测（`~/.config/clearpath/`，严禁读取 `secrets.json`）：
+在怀疑远端 Linux 服务器网络不佳、准备迁移机房或升级配置前，建议先做本地量化归因（可结合 Clearpath 桌面看板只读历史，位于 `~/.config/clearpath/`）：
 
-1. **先排软件与 Wi-Fi 瓶颈**：确认「内核体检」已 **100 分**（`fq + BBR`、可达 DNS、禁 TFO/ECN），且「Wi-Fi 医生」无 2.4GHz 回落 / 信道拥堵。
-2. **确认跨洋线路硬瓶颈**：软件满分前提下，若三网探测持续出现 **本机运营商回程丢包（如电信走 9929 丢包 > 10%）** 且本机真实 RTT 长期 `> 220ms`，加配 CN2 GIA 前置提升立竿见影（实测本机 RTT 常直降 30%+、P95 腰斩、晚高峰 0% 丢包）。
-
----
-
-## 三、三网线路匹配与机房红黑榜
-
-### 1. 运营商回程匹配铁律
-- **中国电信**：**认准 `CN2 GIA`（AS4809）**。`9929` 是联通精品网，电信跨网走 9929 晚高峰易出现 10%–20%+ 突发丢包；普通 `163` / `CN2 GT` 晚高峰易拥堵。
-- **中国联通**：`9929` 或 `CN2 GIA` 均稳；`AS4837` 次之。
-- **中国移动**：`CMIN2` 或 `CN2 GIA` 最佳；普通 `CMI` 晚高峰易抖动。
-
-### 2. 搬瓦工（BandwagonHOST）机房防坑
-- **❌ 避坑机房**：`USCA_2`（DC2，标称“三网互联”实为普通直连）、`USCA_3`（DC3，CN2 GT，晚高峰易炸）。
-- **✅ 认准机房**：`DC6` / `DC9`（`CN2 GIA-E`）、`DC1`（`BiggerBox-Pro` / `MegaBox-Pro`）、`DC99`（`BIGGERBOX`）。
-- **码位区分**：老款 DC99 限量款需一码一用的 `bwh_` `Invite Code`（常年枯竭不必死磕）；结账折扣填 `Promotional Code`（如循环折扣码 `BWHCGLUKKB`）。
+1. **先排除本机局域网瓶颈**：运行本机 Wi-Fi 串行诊断（见 [wifi-doctor-commands.md](./wifi-doctor-commands.md)），确认终端未回落 `2.4GHz`、网关 30 包 Ping 抖动 `< 5ms` 且无同频强干扰。
+2. **先排除服务端软件与内核漂移**：确认远端 Linux 主机已生效 `fq + BBR`、`tcp_fastopen=0`、`tcp_ecn=0` 且 `/etc/resolv.conf` 仅包含可达上游（详见 [server-routing-pitfalls.md](./server-routing-pitfalls.md)）。
+3. **再看公网链路硬指标**：在上述基线均正常的前提下，若连续多时段观测仍存在高丢包（`> 5%`）或 RTT P95 剧烈抖动，才属于底层公网路由或机房负载瓶颈。
 
 ---
 
-## 四、主流商家与档位速查
+## 二、轻量 Linux 开发/运维主机推荐硬件基线
 
-| 定位 | 代表商家 / 套餐 | 线路与带宽 | IP 属性 | 核心优缺点与适用场景 |
-| :--- | :--- | :--- | :--- | :--- |
-| **双 ISP 落地首选（路线 B 搭档）** | **LisaHost 丽萨主机 `4837` 年付特价**（¥359–¥399/年 ≈ ¥30/月） | 洛杉矶 4837（100Mbps / 600GB） | 双 ISP（原生美西） | 48h 无条件原路退款、中文支付宝、AI 友好；**已有 CN2 GIA 前置时作纯落地性价比最高**，无需为 9929 回国线重复付费 |
-| **单机双 ISP（路线 A 省心）** | **LisaHost `9929` / `CMIN2` 月付**（~¥50–¥79/月） | 美西 9929 / CMIN2（~30–100Mbps） | 双 ISP（原生美西） | 单机省心；但已有 CN2 GIA 前置后再保留 ¥79/月 9929 属于买重回国线 |
-| **高价真家宽 VDS（慎交焦虑税）** | **Astound / Atlas 等静态住宅 VDS**（~¥899/年） | 美西住宅段托管（100Mbps） | 静态住宅 VDS | **仅退网站余额不退原路**且存换 IP 风险；实测相对干净双 ISP 对 Claude/ChatGPT 防风控增益接近零（Linux TCP 指纹与跨洋 RTT 特征仍在） |
-| **CN2 GIA 前置（现货稳选）** | **AkkoCloud 圣何塞 CN2 GIA mini**（~¥42/月） | 电/联 CN2 GIA + 移 CMIN2（**1Gbps**） | **广播 IP**（非原生） | 7 年老牌、大口子零丢包；**极适合做高速前置/日常大流量直出，严禁裸连高风控 AI 与 Google Play** |
-| **CN2 GIA 前置（月付试水）** | **六六云 美西三网 CN2 GIA**（~¥55/月） | 洛杉矶三网 CN2 GIA（200Mbps） | 美国原生 IP 居多 | 支持月付低成本验效；中小商家建议月付不重仓长年 |
-| **CN2 GIA 天花板（蹲补货）** | **DMIT `MALIBU`** / **搬瓦工 `BiggerBox-Pro`** / **VMRack L3** | 三网 CN2 GIA 或各自精品（500M–2.5Gbps） | 纯 IDC | 折合 ¥20–¥32/月，补货秒空需盯监控 |
-| **高价常驻 / 返佣款（个人慎入）** | **搬瓦工 `E-Commerce SLA`**（~\$66/季）、**GoMami `Pulse`**（~\$23/月起） | 三网顶级精品 + 高配 CPU | IDC / 原生美区 | 社媒 `aff=` 推文常驻；个人代理严重性能过剩，比路线 B 组合贵 3–4 倍 |
-| **廉价普通 BGP（不作主力）** | **RackNerd / CloudCone / ColoCrossing**（\$10–\$25/年） | 普通 163 / 4837 / CMI | 廉价 IDC | 晚高峰高丢包且 IP 脏，仅适合练手 |
+| 维度 | 建议基线 | 说明 |
+| :--- | :--- | :--- |
+| **操作系统** | `Debian 12` / `Ubuntu 24.04 LTS`（`x86_64`） | 内核版本较新，原生支持 `BBR`、`fq` 与 `systemd`，软件生态稳定 |
+| **CPU / 内存** | `>= 1 vCPU` / `>= 1GB RAM` | 512MB 以下实例在 `apt` 更新或高并发连接时极易触发 OOM；1GB 实例建议配 512MB `zram` 或 1GB Swap |
+| **磁盘** | `>= 10GB SSD / NVMe` | 需限制 `journald` 日志体积（如 `SystemMaxUse=200M`）防日志占满根分区 |
+| **网络** | 独立公网 IPv4 | 便于 SSH 运维、端口访问控制与公网 IP 信誉状态观测 |
 
 ---
 
-## 五、选购与验货 4 条避坑准则
+## 三、新机验收核心指标与只读测试命令
 
-1. **广播 IP 的正确边界**：完全不影响 CN2 GIA 速度与零丢包，极适合做前置与日常大流量出口；但容易触发 Google Play 送中或 AI 风控，**绝不拿广播 IP 裸连 Claude / OpenAI / Google Play**（后端接干净双 ISP 落地即可，实操见 [server-routing-pitfalls.md](./server-routing-pitfalls.md)）。
-2. **独享静态 ISP（SOCKS5）防坑**：仅当不愿维护第二台 VPS 时再买 `Dedicated Static ISP`（如 IPRoyal / Proxy-Seller，\$2.4–\$4/月，严禁动态按 GB 轮换池）。**警惕“零欺诈评分高级版”溢价陷阱**（仍可能开出 RIPE 广播段 + 中风险 + 400ms+ 高延迟二手池）：务必先月付买 1 颗 → 交叉核验 `ipquery.io` + Scamalytics + 实测 TTFB → 不达标在 **24h / 500MB 红线内直接原路退款止损**。
-3. **远离 384MB–512MB 廉价港/亚小鸡**：晚高峰母鸡超售抖动剧烈、IP 普遍被 Claude/OpenAI/Gemini 封锁；强行港美双机混用徒增出口跳变封号风险。
-4. **VPS 硬件与计费底线**：独立公网 IPv4 · **`Debian 12` / `Ubuntu 24.04`（x86_64）** · 1 核 / **>= 1GB 内存** / 10GB+ SSD / 600GB–2TB 月流量；若优惠码为**循环续约折扣（Recurring）**，买 **1 年**即可锁定次年折后价，无需为极小年差价锁死 2 年单商家风险。
+拿到一台新的 Linux 云主机后，可通过以下只读命令快速建立性能与网络基线：
 
----
-
-## 六、买好后发给 AI 的一键部署模板
-
-### 场景 1 · 路线 A 单机部署（默认单订阅全员共享总流量）
-```text
-请用 clearpath 帮我全自动部署这台 VPS 并生成万能订阅，顺手加固本机 Clash Verge Rev 并接入本地 Clearpath 看板：
-- 服务器 IP / SSH 端口 / 用户名 / 密码：<VPS_IP> / <PORT> / root / <SSH_PASS>
-- 流量与重置日：单订阅共享全部流量（2000GB/月，每月 25 号重置）
+### 1. 系统版本、内核与硬件规格核验
+```bash
+cat /etc/os-release | grep PRETTY_NAME
+uname -r && nproc && free -h && df -h /
 ```
 
-### 场景 2 · 路线 B 线路机 + AI/Google 干净落地（服务端解耦分流）
-```text
-请用 clearpath 按路线 B 部署：前置机做高速 CN2 GIA 入口与日常流量直出，落地机用 sing-box 仅承接 Google（含 Play 6 域名防送中）、海外 AI 与 1.1.1.1/32（双向测 mtr，若丢包 >=5% 自动升级原生 Hysteria 2 Brutal）：
-- 前置线路机：<RELAY_IP> / SSH <PORT> / root / <PASS>
-- 纯净落地机：<EXIT_IP> / SSH <PORT> / root / <PASS>（或静态 ISP SOCKS5 凭证）
+### 2. 基础下载吞吐与 DNS 响应基准
+```bash
+# 测试公共 CDN 下载速率
+curl -4 -s -o /dev/null -w "Down: %{speed_download} B/s | TTFB: %{time_starttransfer}s | Total: %{time_total}s\n" \
+  "https://speed.cloudflare.com/__down?bytes=25000000"
+
+# 测试 DNS 解析延迟
+for ns in 1.1.1.1 8.8.8.8 9.9.9.9; do
+  dig +time=1 +tries=1 @"$ns" example.com A | grep -E "Query time:|status:"
+done
 ```
+
+### 3. 公网链路往返延迟与丢包评估
+在本地与云主机之间执行 `mtr`（建议避开单次偶然波动，分早晚两个时段抽样）：
+```bash
+mtr -n -r -c 10 <SERVER_IP>
+```
+重点关注：
+- **最后一跳丢包率**：中间路由节点因 ICMP 限速显示的丢包可忽略，应以终点跳的真实丢包为准。
+- **RTT 均值与标准差（StDev）**：相比绝对延迟，低抖动（低 StDev）与零丢包对交互式 SSH 与 API 请求体验影响更大。
+
+### 4. 公网 IP 属性与公开信誉状态核验（只读）
+```bash
+# 查看公网 IP 基础归属信息（只读）
+curl -4 -s https://ipinfo.io
+```
+- 建议通过 Clearpath 桌面看板的只读监测面板核验多源 GeoIP 一致性、5 大活跃 DoH DNSBL 状态（自动过滤 `127.255.255.*` 公共解析器策略码）及出站 25 端口状态。
+- 严禁运行高频探测脚本反复请求外部网站，以免触发目标站点速率限制或影响 IP 信誉。
+
+---
+
+## 四、后续配置入口
+
+完成硬件与网络基线验收后，可继续参考：
+- **内核调优与 1C1G 瘦身避坑**：[server-routing-pitfalls.md](./server-routing-pitfalls.md)
+- **TCP BBR/FQ 参数模板**：[sysctl-bbr-tuning.conf](./sysctl-bbr-tuning.conf)
+- **自动化运维编排流程**：[SKILL.md](../SKILL.md)

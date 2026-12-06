@@ -1,4 +1,13 @@
-# 澄径 Clearpath（原 `native-isp-vps`）· 工程规范 (AGENTS.md)
+# 澄径 Clearpath（原 `native-isp-vps`）· 工程规范与项目记忆 (AGENTS.md)
+
+## 开源定位与法律合规红线（项目记忆）
+
+- **项目状态**：已公开开源（MIT License），定位为**个人极客技术分享、开发环境配置与网络可观测性工程实践项目**（涵盖 Linux 内核网络参数调优、跨地域链路延迟/回程观测、本机 Wi-Fi 射频诊断、云主机 IP 信誉度监测及 Tauri v2 + Rust 原生桌面架构）。
+- **对外文案与文档红线**：`README.md`、GitHub Release Notes、包元信息（`package.json` / `Cargo.toml`）及一切公开文档中，**严禁**出现引导绕过网络监管、提供代理/订阅/节点服务、商业导流/返佣推荐，或针对特定第三方平台风控对抗的宣传表述；统一采用中立、通用的系统运维、环境配置、网络排障与可观测性工程术语。
+- **非商业与零托管边界**：本项目仅为纯开源代码、技术笔记与本地桌面工具，不内置任何远端节点、订阅源、商业接口或用户遥测上报；严禁将真实服务器 IP、SSH 密钥、凭据、API Key 或签名私钥提交至仓库。
+- **合规声明常驻**：`README.md` 必须保留完整的「开源定位与法律合规声明」（非服务声明、合法合规用途边界、禁止用途、MIT 免责与善意下架联系渠道）。
+
+---
 
 本仓库（**澄径 Clearpath**，原 `native-isp-vps`）遵循 **AI-Native Garden v3.0** 工程规范：所有可静态拦截的不变量均已固化在 `scripts/lint-arch.mjs` 与跨端单测中，提交前务必执行唯一质量门禁：
 
@@ -23,8 +32,8 @@ node scripts/check.mjs   # 或 bash scripts/check.sh
 | `panel_tunnel.rs` | 3x-ui 面板 API 的 SSH `-L` 加密隧道（fail-closed，防孤儿进程） |
 | `xui.rs` | 3x-ui API 遥测（Token 优先 + Cookie 兜底、分层缓存；3x-ui 用户流量为 0 时按 5min 缓存经 SSH 复用读取 `vnstat` 本月整机流量） |
 | `local_probe.rs` | 真实 RTT（macOS `IP_BOUND_IF` / Windows `IP_UNICAST_IF` 绕 TUN，失败二次确认后才计丢包，并上报 `rttMethod`）、AI 端点测速、防泄露验真 |
-| `wifi/` | 本机 Wi-Fi 深度串行体检（`macos*.rs` / `windows*.rs`，Windows 走 `WlanScan` + ACM 扫描完成通知）、`parse.rs` / `tune.rs` 与 AI 风控零改动一键自动调优 |
-| `ip_care*.rs`（编排 / `_exit` 出口探测 / `_intel` 情报解析与 DNSBL / `_eval` 评分 / `_models`） | 零 Agent 独享 IP 科学养护与防“送中”雷达（`ipquery.io` + 多源 Geo、5 大活跃 DoH DNSBL + `127.255.255.*` 策略码防误报、SSH/代理双通道探测 Google 防送中三核与 AI 风控盾、纯净度评分与漂移告警） |
+| `wifi/` | 本机 Wi-Fi 深度串行体检（`macos*.rs` / `windows*.rs`，Windows 走 `WlanScan` + ACM 扫描完成通知）、`parse.rs` / `tune.rs` 与不改出口身份的一键自动调优 |
+| `ip_care*.rs`（编排 / `_exit` 出口探测 / `_intel` 情报解析与 DNSBL / `_eval` 评分 / `_models`） | 零 Agent 云主机 IP 信誉度与地域一致性观测雷达（`ipquery.io` + 多源 Geo、5 大活跃 DoH DNSBL + `127.255.255.*` 策略码防误报、SSH/本地通道连通性探测、纯净度评分与漂移告警） |
 | `carrier_probe.rs` / `ssh_audit.rs` | 零 Agent 三网回程探测 / 内核 + DNS + Xray 防 BT 11 项只读体检（复用 ControlMaster） |
 | `mihomo/` | 本机 Mihomo 防护透视（`mod.rs`）；`ipc.rs` 自动发现 Clash Verge Rev / Clash Party / Sparkle 的 Unix Socket、Named Pipe 与 TCP 控制器；`traffic.rs` 承载 `/traffic` 流 |
 | `metrics.rs` | 健康分（平滑曲线 + 7 点中位数 + EWMA）与 24h 多分辨率历史 |
@@ -61,6 +70,6 @@ node scripts/check.mjs   # 或 bash scripts/check.sh
 
 - **新增 IPC 命令**：`commands.rs` 写 `#[tauri::command]` → `lib.rs` 的 `generate_handler![]` 注册 → `app/src/lib/tauri.ts` 增加类型化方法 → 类型放 `app/src/types/telemetry.ts`。
 - **新增体检项**：在 `ssh_audit.rs` 的 `AUDIT_SCRIPT` 输出 `KEY=value`，在 `build_items` 增加 `AuditItem` 并补单测；前端与 AI 诊断包自动渲染未通过项。
-- **沉淀运维/避坑文档（SSOT 单一真相源，拒绝多处复制）**：买前选型与成本放 `references/vps-guide.md`；路线 B 服务端分流、Hysteria 2 Brutal / SS2022 模板、1C1G 纯落地机极致调优与实战避坑放 `references/server-routing-pitfalls.md`；执行编排总索引放 `SKILL.md`。
+- **沉淀运维/避坑文档（SSOT 单一真相源，拒绝多处复制）**：主机选型与网络基线评估放 `references/vps-guide.md`；服务端分流架构、1C1G 轻量主机调优与排障笔记放 `references/server-routing-pitfalls.md`；自动化环境配置总索引放 `SKILL.md`。
 - **发版**：同步三处版本号 → 在 `CHANGELOG.md` 顶部写 `## vX.Y.Z — 日期` → `node scripts/check.mjs` → 提交并推送 `vX.Y.Z` tag，`release-app.yml` 自动构建 macOS + Windows (NSIS) 签名包与 updater `latest.json`（签名密钥与 Secrets 配置见 `docs/release.md`）。
 - **数据格式变更**：在 `storage/schema.rs` 递增 `SCHEMA_VERSION` 并向 `MIGRATIONS` 追加一步（编译期断言二者同步），补迁移单测；数据文件保持旧版可读的形状。
