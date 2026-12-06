@@ -3,7 +3,15 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
-## Unreleased
+## v1.0.1 — 2026-12-06
+
+### ✂️ 产品减法：每个入口都要有用
+- **总览一屏看完**：移除总览页与「链路测速」完全重复的三网回程卡片（三网质量只在「链路测速」展示），1140×780 窗口下总览不再需要滚动。
+- **「用户订阅」按需出现**：面板只有一个客户端时，该页与总览配额卡内容完全相同，现自动隐藏；有多个客户端时才显示，按客户端拆分配额。侧边栏分组「监控与订阅」改为「监控」。
+- **设置页去掉刷新频率**：2 s 活跃 / 15 s 后台的分层轮询是调好的默认值，手动调整只会多耗电或变迟钝；已保存的自定义值仍然生效。外观主题与状态栏显示统一为同一行式分段控件。
+- **AI 诊断包修复**：复制给 AI 的提示词此前引用了 SKILL 中不存在的 Stage 5.5 / 6 / 7，现已对齐到实际的 Stage 0–5；「让 AI 部署」提示改为主机基线验收、内核调优与加固。
+- **用语中性化**：「送中 / 防送中 / 风控盾 / 零风控」等俚语统一改为「地区判定 / 地区一致性 / AI 服务可用性 / 不改出口」。
+- **演示数据不再使用真实公网 IP**，统一改为 RFC 5737 文档地址 `203.0.113.88`。
 
 ### 🌐 网络调优脚本化（修复）
 - **`fq` 持久化修复**：新增幂等 `scripts/vps-fq-persist.sh`，取代文档里内联的 `ExecStart=/bin/sh -c '...awk "{print \$5}"...'`——该写法要让 `$` 穿过 systemd 与 `sh` 两层转义，容易静默失效，且在 `default dev wg0` 这类无 `via` 的默认路由上会取错网卡；现改为独立 helper 并按 `dev` 关键字解析。单元名仍为 `vps-fq-qdisc.service`，体检项兼容。

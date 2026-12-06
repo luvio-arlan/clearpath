@@ -218,7 +218,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
                 <input
                   value={host}
                   onChange={(e) => setHost(e.target.value)}
-                  placeholder="例如 38.55.142.88"
+                  placeholder="例如 203.0.113.88"
                   className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2 font-mono-num text-[12px] text-zinc-100 outline-none focus:border-emerald-500/50"
                 />
               </label>
@@ -247,7 +247,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
               <input
                 value={panelUrl}
                 onChange={(e) => setPanelUrl(e.target.value)}
-                placeholder="http://38.55.142.88:2053/yourpath"
+                placeholder="http://203.0.113.88:2053/yourpath"
                 className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2 font-mono-num text-[12px] text-zinc-100 outline-none focus:border-emerald-500/50"
               />
             </label>
@@ -304,7 +304,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
               <input
                 value={subUrl}
                 onChange={(e) => setSubUrl(e.target.value)}
-                placeholder="http://38.55.142.88:2096/sub/xxxxxxxx"
+                placeholder="http://203.0.113.88:2096/sub/xxxxxxxx"
                 className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2 font-mono-num text-[12px] text-zinc-100 outline-none focus:border-emerald-500/50"
               />
             </label>
@@ -367,7 +367,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
               rows={8}
               value={rawJson}
               onChange={(e) => setRawJson(e.target.value)}
-              placeholder={`{\n  "host": "38.55.142.88",\n  "flag": "🇺🇸",\n  "city": "Los Angeles",\n  "ispTag": "Dual ISP",\n  "panelUrl": "http://38.55.142.88:2053/webbase",\n  "apiToken": "...",\n  "subUrl": "http://38.55.142.88:2096/sub/...",\n  "monthlyTotalGb": 2000,\n  "resetDay": 25\n}`}
+              placeholder={`{\n  "host": "203.0.113.88",\n  "flag": "🇺🇸",\n  "city": "Los Angeles",\n  "ispTag": "Dual ISP",\n  "panelUrl": "http://203.0.113.88:2053/webbase",\n  "apiToken": "...",\n  "subUrl": "http://203.0.113.88:2096/sub/...",\n  "monthlyTotalGb": 2000,\n  "resetDay": 25\n}`}
               className="w-full rounded-xl border border-white/10 bg-black/45 p-3 font-mono-num text-[11.5px] text-zinc-200 outline-none focus:border-emerald-500/50"
             />
             {error && (

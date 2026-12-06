@@ -322,7 +322,7 @@ pub async fn run_ip_care_once(
         let body = if !report.drift_alerts.is_empty() {
             format!("{}：{}", node.name, report.drift_alerts.join("；"))
         } else if report.google_radar.status == "cn_locked" {
-            format!("{} 检测到 Google 送中 (CN)，请及时处置", node.name)
+            format!("{} 检测到 Google 地区判定为 CN，请及时处置", node.name)
         } else {
             format!("{} 命中 {} 项 DNSBL 黑名单", node.name, report.dnsbl_listed)
         };

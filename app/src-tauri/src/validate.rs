@@ -127,7 +127,7 @@ mod tests {
 
     #[test]
     fn host_accepts_ip_and_hostname_rejects_option_injection() {
-        assert_eq!(host(" 38.55.142.88 ").as_deref(), Ok("38.55.142.88"));
+        assert_eq!(host(" 203.0.113.88 ").as_deref(), Ok("203.0.113.88"));
         assert_eq!(host("[2001:db8::1]").as_deref(), Ok("2001:db8::1"));
         assert_eq!(host("VPS.Example.com").as_deref(), Ok("vps.example.com"));
         for bad in ["", "-oProxyCommand=id", "a b.com", "evil;rm -rf", "x..y", "-lead.com"] {

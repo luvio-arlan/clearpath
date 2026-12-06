@@ -124,8 +124,8 @@ mod tests {
     #[test]
     fn redacts_ipv4_sockets_and_ipv6_but_keeps_other_text() {
         assert_eq!(
-            redact("ssh 38.55.142.88:22 failed; v6 2001:db8::1. ok"),
-            "ssh 38.x.x.x:22 failed; v6 <ipv6>. ok"
+            redact("ssh 203.0.113.88:22 failed; v6 2001:db8::1. ok"),
+            "ssh 203.x.x.x:22 failed; v6 <ipv6>. ok"
         );
         assert_eq!(redact("v1.0.0 at 12:30:45, code deadbeef"), "v1.0.0 at 12:30:45, code deadbeef");
     }

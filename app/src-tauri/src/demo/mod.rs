@@ -91,7 +91,7 @@ pub async fn build_demo_snapshot(
         shield.fake_ip_enabled = Some(true);
         shield.quic_blocked = Some(true);
         shield.tcp_concurrent = Some(true);
-        shield.exit_ipv4 = Some("38.55.142.88".to_string());
+        shield.exit_ipv4 = Some("203.0.113.88".to_string());
         shield.ipv6_leak = Some(false);
         shield.matches_vps_ip = Some(true);
     }
@@ -129,7 +129,7 @@ pub async fn build_demo_snapshot(
         reset_day: 25,
         online: true,
         sub_id: Some("demo7a9f2c8e1b4d".to_string()),
-        sub_url: Some("http://38.55.142.88:2096/sub/demo7a9f2c8e1b4d".to_string()),
+        sub_url: Some("http://203.0.113.88:2096/sub/demo7a9f2c8e1b4d".to_string()),
     }];
 
     TelemetrySnapshot {
@@ -279,7 +279,7 @@ pub fn build_demo_ip_care_state() -> IpCareNodeState {
     let checked_at = now.to_rfc3339();
     let report = IpCareReport {
         node_id: DEMO_NODE_ID.into(),
-        ip: "38.55.142.88".into(),
+        ip: "203.0.113.88".into(),
         checked_at: checked_at.clone(),
         checked_at_ms: now_ms,
         score: 96,

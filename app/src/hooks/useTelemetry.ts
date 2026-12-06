@@ -39,12 +39,12 @@ const DEMO_FALLBACK_NODE: NodeConfig = {
   flag: "🇺🇸",
   city: "Los Angeles",
   ispTag: "Dual ISP 9929",
-  host: "38.55.142.88",
+  host: "203.0.113.88",
   vlessPort: 443,
-  panelUrl: "http://38.55.142.88:2053/demo",
+  panelUrl: "http://203.0.113.88:2053/demo",
   panelUsername: "admin",
-  subUrl: "http://38.55.142.88:2096/sub/demo7a9f2c8e1b4d",
-  mihomoSubUrl: "http://38.55.142.88:2096/mihomo/demo7a9f2c8e1b4d",
+  subUrl: "http://203.0.113.88:2096/sub/demo7a9f2c8e1b4d",
+  mihomoSubUrl: "http://203.0.113.88:2096/mihomo/demo7a9f2c8e1b4d",
   sshPort: 22,
   sshUser: "root",
   realityTarget: "www.cisco.com",
@@ -126,7 +126,7 @@ export function useTelemetry(options?: UseTelemetryOptions) {
         storeIpCare(DEMO_NODE.id, preview.ipCareState);
         storeHistory(DEMO_NODE.id, preview.history24h);
         setLeakResult({
-          exitIpv4: "38.55.142.88",
+          exitIpv4: "203.0.113.88",
           ipv6Leak: false,
           matchesVpsIp: true,
           checkedAt: new Date().toISOString(),
@@ -424,7 +424,7 @@ export function useTelemetry(options?: UseTelemetryOptions) {
       } else if (rep.error) {
         showToast(`IP 纯净度体检异常：${rep.error}`);
       } else if (rep.googleRadar.status === "cn_locked") {
-        showToast(`IP 体检完成：${rep.score}/100（检测到 Google 送中，建议立即纠偏）`);
+        showToast(`IP 体检完成：${rep.score}/100（检测到 Google 地区判定为 CN，建议立即纠偏）`);
       } else if (rep.dnsblListed > 0) {
         showToast(`IP 体检完成：${rep.score}/100（命中 ${rep.dnsblListed} 项黑名单）`);
       } else {
@@ -484,7 +484,7 @@ export function useTelemetry(options?: UseTelemetryOptions) {
         totalSteps: includeSpeedTest ? 5 : 4,
         percent: 8,
         stageLabel: "正在初始化严格串行 Wi-Fi 诊断引擎...",
-        detail: "保证单通道串行采样，零并发互扰 · AI 风控零改动",
+        detail: "保证单通道串行采样，零并发互扰 · 不改代理与出口",
       });
       try {
         const report = await api.runLocalWifiDiag(includeSpeedTest);
@@ -507,7 +507,7 @@ export function useTelemetry(options?: UseTelemetryOptions) {
   const runWifiSafeFix = useCallback(
     async (action: WifiFixAction) => {
       if (!isTauriRuntime()) {
-        showToast("预览模式下已演示零风控自动调优");
+        showToast("预览模式下已演示自动调优");
         return;
       }
       setIsRunningWifiFix(true);
@@ -520,7 +520,7 @@ export function useTelemetry(options?: UseTelemetryOptions) {
         stepIndex: 1,
         totalSteps: action === "auto_tune_all" ? 4 : 1,
         percent: 12,
-        stageLabel: action === "auto_tune_all" ? "正在启动一键零风控自动调优..." : "正在执行零风控单项优化...",
+        stageLabel: action === "auto_tune_all" ? "正在启动一键自动调优..." : "正在执行单项优化...",
         detail: "全程不关 TUN、不改代理节点与系统 DNS",
       });
       try {

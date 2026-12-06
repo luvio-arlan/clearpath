@@ -1,4 +1,4 @@
-//! Exit-perspective probes (SSH on the VPS or the local proxy): Google anti-"送中" radar,
+//! Exit-perspective probes (SSH on the VPS or the local proxy): Google region-classification radar,
 //! AI platform risk shields and outbound port 25. Split out of `ip_care.rs`.
 use crate::ip_care::{no_redirect_client, unavailable_radar};
 use crate::ip_care_eval::{

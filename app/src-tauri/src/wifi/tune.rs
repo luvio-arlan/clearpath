@@ -104,7 +104,7 @@ where
                 #[cfg(not(windows))]
                 let lost = false;
                 steps.push(WifiFixStep {
-                    title: "AI 风控 TUN 隧道完整性验真".to_string(),
+                    title: "TUN 隧道完整性验真".to_string(),
                     status: if lost { "failed" } else { "applied" }.into(),
                     detail: if lost {
                         "调优后未检测到此前活动的代理隧道".into()
@@ -122,7 +122,7 @@ where
                     4,
                     4,
                     100,
-                    "本机零风控自动调优完成",
+                    "本机自动调优完成",
                     "正在自动复测并生成调优前后对比...",
                 );
 
@@ -132,7 +132,7 @@ where
                     action: action.to_string(),
                     ok: failed_cnt == 0,
                     message: if failed_cnt == 0 {
-                        format!("一键零风控自动调优完成（生效 {applied_cnt} 项 · TUN 保持完好）")
+                        format!("一键自动调优完成（生效 {applied_cnt} 项 · TUN 保持完好）")
                     } else {
                         format!("已完成自动调优（生效 {applied_cnt} 项，{failed_cnt} 项需关注，详见下方明细）")
                     },

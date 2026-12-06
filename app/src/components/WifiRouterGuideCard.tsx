@@ -109,7 +109,7 @@ export const WifiRouterGuideCard: React.FC<WifiRouterGuideCardProps> = ({
         <button
           onClick={onCopyAiPrompt}
           className="inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 bg-white/6 px-3 py-2 text-[12px] font-medium text-zinc-200 transition hover:bg-white/12"
-          title="复制含路由器品牌、信道基线与 AI 风控红线的诊断包，粘贴给 AI 自动代调"
+          title="复制含路由器品牌、信道基线与安全红线的诊断包，粘贴给 AI 自动代调"
         >
           <AiMark className="text-sky-400" />
           让 AI 代调

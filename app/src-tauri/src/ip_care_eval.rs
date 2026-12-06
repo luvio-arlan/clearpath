@@ -173,7 +173,7 @@ pub fn evaluate_google_radar(radar: &mut IpCareGoogleRadar, expected_country: Op
     }
     if present.iter().any(|c| c.eq_ignore_ascii_case("CN")) {
         radar.status = "cn_locked".into();
-        radar.summary = format!("检测到 Google 送中信号（{}）", present.join(" / "));
+        radar.summary = format!("检测到 Google 地区判定为 CN（{}）", present.join(" / "));
         return;
     }
     if let Some(exp) = expected_country {
@@ -211,7 +211,7 @@ pub fn compute_score_and_findings(report: &IpCareReport) -> (u32, String, Vec<Ip
     match report.google_radar.status.as_str() {
         "cn_locked" => {
             score -= 45;
-            push_finding(&mut f, "P0", "google_cn_locked", "Google 归属已送中 (CN)", report.google_radar.summary.clone(), "立刻停用该 IP 上所有开启定位的移动设备，避免登录国内 Google 账号并等待冷却或换 IP");
+            push_finding(&mut f, "P0", "google_cn_locked", "Google 地区判定为 CN", report.google_radar.summary.clone(), "立刻停用该 IP 上所有开启定位的移动设备，避免登录国内 Google 账号并等待冷却或换 IP");
         }
         "drifted" => {
             score -= 15;
@@ -323,7 +323,7 @@ pub fn detect_drift(prev: Option<&IpCareHistoryPoint>, curr: &IpCareReport) -> V
     };
     let mut alerts = Vec::new();
     if curr.google_radar.status == "cn_locked" && p.google_status != "cn_locked" {
-        alerts.push("新发现 Google 归属送中 (CN)，请立刻停止定位设备使用".into());
+        alerts.push("新发现 Google 地区判定为 CN，请立刻停止定位设备使用".into());
     }
     if p.score.saturating_sub(curr.score) >= 15 {
         alerts.push(format!("纯净度评分骤降：{} → {}", p.score, curr.score));

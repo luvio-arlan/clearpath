@@ -228,7 +228,7 @@ pub(crate) fn analyze_findings_and_score(
                     format!("当前块 {} 个邻居竞争空口", cur.neighbor_count)
                 },
                 action: format!(
-                    "建议切至 {} 并开启 OFDMA（零 AI 风控）",
+                    "建议切至 {} 并开启 OFDMA（不影响出口）",
                     recommended_channel.unwrap_or("干净信道")
                 ),
                 ai_risk_safe: true,
@@ -321,7 +321,7 @@ pub(crate) fn analyze_findings_and_score(
     let (attribution_source, attribution) = if local_wifi_issue {
         (
             "local_wifi".to_string(),
-            "存在本机 Wi-Fi 物理层优化空间，优先处理下方建议（零 AI 风控影响）".to_string(),
+            "存在本机 Wi-Fi 物理层优化空间，优先处理下方建议（不影响出口）".to_string(),
         )
     } else if bufferbloat_issue {
         (
@@ -356,7 +356,7 @@ pub(crate) fn analyze_findings_and_score(
     } else {
         (
             "optimal".to_string(),
-            "本机 Wi-Fi 与代理通道状态良好（AI 风控零冲突）".to_string(),
+            "本机 Wi-Fi 与代理通道状态良好（出口不受影响）".to_string(),
         )
     };
 

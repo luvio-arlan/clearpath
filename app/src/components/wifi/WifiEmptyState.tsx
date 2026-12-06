@@ -30,7 +30,7 @@ export const WifiEmptyState: React.FC<WifiEmptyStateProps> = ({
         查清本地 Wi-Fi 掉速与抖动的真正根源
       </h4>
       <p className="mx-auto mt-2 max-w-[520px] text-[12.5px] leading-relaxed text-zinc-400">
-        依次检测频段降频、5GHz 邻频拥堵、网关与公网跳点延迟及 Bufferbloat 缓冲膨胀；所有本机调优均遵守零风控红线，不改代理规则与出口 IP。
+        依次检测频段降频、5GHz 邻频拥堵、网关与公网跳点延迟及 Bufferbloat 缓冲膨胀；所有本机调优只动物理层，不改代理规则与出口 IP。
       </p>
 
       <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">

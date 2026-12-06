@@ -57,7 +57,7 @@ interface NavItem {
 
 const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
   {
-    title: "监控与订阅",
+    title: "监控",
     items: [
       { id: "overview", label: "节点总览", icon: Gauge },
       { id: "network", label: "链路测速", icon: Activity },
@@ -175,6 +175,13 @@ export const CockpitApp: React.FC = () => {
     if (toast) setCachedToast(toast);
   }, [toast]);
 
+  // Per-client quotas only add information when the panel has several clients;
+  // with one client the overview quota card already shows the same numbers.
+  const showUsersTab = (snapshot?.clients.length ?? 0) > 1;
+  useEffect(() => {
+    if (nav === "users" && snapshot && !showUsersTab) setNav("overview");
+  }, [nav, snapshot, showUsersTab]);
+
   useEffect(() => {
     let active = true;
     let unlisten: (() => void) | null = null;
@@ -270,7 +277,7 @@ export const CockpitApp: React.FC = () => {
               <div className="mb-1 px-1.5 text-[10.5px] font-medium tracking-wider text-zinc-500">
                 {group.title}
               </div>
-              {group.items.map((item) => {
+              {group.items.filter((item) => item.id !== "users" || showUsersTab).map((item) => {
                 const Icon = item.icon;
                 const active = nav === item.id;
                 const showAuditScore =
@@ -315,7 +322,7 @@ export const CockpitApp: React.FC = () => {
                       <span
                         title={
                           ipCareAlertLevel === "high"
-                            ? "检测到 IP 高危或送中警报"
+                            ? "检测到 IP 高危或地区异常"
                             : "检测到 IP 纯净度或区域波动"
                         }
                         className={`h-2 w-2 shrink-0 rounded-full ${
@@ -424,10 +431,7 @@ export const CockpitApp: React.FC = () => {
               <OverviewTab
                 node={activeNode}
                 snapshot={snapshot}
-                carrierQuality={carrierQuality}
                 ipCareReport={latestIpCare}
-                isProbingCarriers={isProbingCarriers}
-                onProbeCarriers={runCarrierProbe}
                 onOpenIpCare={() => setNav("ipcare")}
                 onShowQr={(title, url) => setQrState({ title, url })}
                 onToast={showToast}

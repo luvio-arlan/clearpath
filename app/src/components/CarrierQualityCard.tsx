@@ -7,7 +7,6 @@ interface CarrierQualityCardProps {
   quality: CarrierQualitySnapshot | null;
   isProbing: boolean;
   onProbe: () => void;
-  compact?: boolean;
 }
 
 const SLOTS = 24;
@@ -67,7 +66,7 @@ function buildPaddedSlots(samples: CarrierSample[]): Array<CarrierSample | null>
 }
 
 export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
-  ({ activeNodeId, quality, isProbing, onProbe, compact = false }) => {
+  ({ activeNodeId, quality, isProbing, onProbe }) => {
     const matchedQuality =
       quality && (!activeNodeId || quality.nodeId === activeNodeId) ? quality : null;
     const carriers =
@@ -76,8 +75,8 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
         : FALLBACK_CARRIERS;
 
     return (
-      <div className={`glass-card glass-card-hover rounded-2xl ${compact ? "px-4 py-3.5" : "p-5"}`}>
-        <div className={`${compact ? "mb-2" : "mb-3.5"} flex flex-wrap items-center justify-between gap-2`}>
+      <div className={`glass-card glass-card-hover rounded-2xl p-5`}>
+        <div className={`mb-3.5 flex flex-wrap items-center justify-between gap-2`}>
           <div className="flex items-center gap-2.5">
             <div className="flex items-center gap-2 text-[12.5px] font-semibold tracking-tight text-zinc-100">
               <Activity className="h-3.5 w-3.5 text-emerald-400" />
@@ -112,7 +111,7 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
           </div>
         </div>
 
-        <div className={compact ? "space-y-1.5" : "space-y-2.5"}>
+        <div className="space-y-2.5">
           {carriers.map((line, lineIdx) => {
             const slots = buildPaddedSlots(line.samples);
             const hasSamples = line.samples.length > 0;
@@ -132,7 +131,7 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
               >
                 {/* Left: Latency Capsule Bar */}
                 <div>
-                  <div className={compact ? "mb-1 flex items-baseline justify-between gap-2" : "mb-1.5 flex items-baseline justify-between gap-2"}>
+                  <div className="mb-1.5 flex items-baseline justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2">
                       <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${rttDotColor(line.latestRttMs)}`} />
                       <span className="shrink-0 whitespace-nowrap text-[12px] font-semibold text-zinc-100">
@@ -168,7 +167,7 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
                               } · 丢包 ${sample.lossPct.toFixed(1)}%`
                             : "等待采样"
                         }
-                        className={`${compact ? "h-2" : "h-2.5"} flex-1 rounded-full transition-transform duration-150 hover:scale-y-125 ${
+                        className={`h-2.5 flex-1 rounded-full transition-transform duration-150 hover:scale-y-125 ${
                           sample
                             ? rttBarColor(sample.rttMs, sample.lossPct)
                             : "carrier-slot-empty"
@@ -180,7 +179,7 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
 
                 {/* Right: Loss Rate Capsule Bar */}
                 <div className="border-white/6 sm:border-l sm:pl-5">
-                  <div className={compact ? "mb-1 flex items-baseline justify-between gap-2" : "mb-1.5 flex items-baseline justify-between gap-2"}>
+                  <div className="mb-1.5 flex items-baseline justify-between gap-2">
                     <span className="shrink-0 whitespace-nowrap text-[10.5px] text-zinc-500">
                       {stabilityText}
                     </span>
@@ -202,7 +201,7 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
                             ? `${line.label} · ${formatClock(sample.ts)} · 丢包 ${sample.lossPct.toFixed(1)}%`
                             : "等待采样"
                         }
-                        className={`${compact ? "h-2" : "h-2.5"} flex-1 rounded-full transition-transform duration-150 hover:scale-y-125 ${
+                        className={`h-2.5 flex-1 rounded-full transition-transform duration-150 hover:scale-y-125 ${
                           sample ? lossBarColor(sample.lossPct) : "carrier-slot-empty"
                         }`}
                       />

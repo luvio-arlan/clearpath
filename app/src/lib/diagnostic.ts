@@ -48,7 +48,7 @@ export function describePanelTransport(
       return {
         label: "明文 HTTP ⚠",
         secure: false,
-        hint: "面板 Token 以明文跨公网传输：请按 Stage 5.5 配置 SSH 体检私钥以自动启用加密隧道",
+        hint: "面板 Token 以明文跨公网传输：请按 Stage 3 配置 SSH 体检私钥以自动启用加密隧道",
       };
     default:
       return null;
@@ -60,7 +60,7 @@ export function buildAiDeployPrompt(platform?: string): string {
   const handoffHint = isWin
     ? "本地看板收件箱（`%USERPROFILE%\\.local\\share\\clearpath\\inbox\\`，可经 `scripts/cockpit-handoff.ps1` 原子投递）"
     : "本地看板收件箱（`~/.local/share/clearpath/inbox/`，可经 `scripts/cockpit-handoff.sh` 原子投递）";
-  return `请使用 clearpath skill（原 native-isp-vps）帮我全自动部署并调优海外 VPS（纯 TCP VLESS+Reality+Vision + BBR/FQ 内核加固 + 本机 Clash Verge Rev 优化），完成后按 Stage 5.5 将节点信息自动写入${handoffHint}实现免密自动接入。`;
+  return `请使用 clearpath skill（原 native-isp-vps）帮我按 Stage 0–2 完成这台 Linux 主机的基线验收、BBR/FQ 内核调优、可达 DNS 与安全加固，完成后按 Stage 3 生成只读体检密钥并将主机信息写入${handoffHint}实现免密自动接入。`;
 }
 
 export function ipCareScore(report?: IpCareReport | null): number | null {
@@ -108,7 +108,7 @@ function formatIpCareSummaryLines(ipCareReport: IpCareReport): string[] {
   lines.push(
     `- 纯净度评分：${score}/100（风险等级：${ipCareReport.riskLevel} · 探测视角：${ipCareReport.probeMode}）`,
     `- 出口归属：${ipCareReport.asn ?? "未知 ASN"} ${ipCareReport.org ?? ""} · ${ispDesc} · 归属地 ${location}（多源一致=${ipCareReport.geoConsistent ? "是" : "否"}）`,
-    `- Google 防送中三核：状态=${google.status}（Jump=${google.googleJumpGl ?? "--"} / YT Prem=${google.youtubePremiumGl ?? "--"} / YT Music=${google.youtubeMusicGl ?? "--"}）`,
+    `- Google 地区判定：状态=${google.status}（Jump=${google.googleJumpGl ?? "--"} / YT Prem=${google.youtubePremiumGl ?? "--"} / YT Music=${google.youtubeMusicGl ?? "--"}）`,
     `- 风险与黑名单：DNSBL 命中 ${ipCareReport.dnsblListed}/${ipCareReport.dnsblChecked} · 25 端口出站=${ipCareReport.port25Outbound}${ipCareReport.abuseipdbScore != null ? ` · AbuseIPDB=${ipCareReport.abuseipdbScore}%` : ""}${ipCareReport.ipqsScore != null ? ` · IPQS=${ipCareReport.ipqsScore}` : ""}`
   );
 
@@ -182,7 +182,7 @@ export function buildAiRepairPrompt(
     );
     if (snap.xui.panelTransport === "plaintext") {
       lines.push(
-        "- [安全] 看板访问 3x-ui 面板 API 为明文 HTTP（Token 可被链路窃听）：请按 Stage 5.5 写入 SSH 体检公钥，看板将自动切换为 SSH 加密隧道"
+        "- [安全] 看板访问 3x-ui 面板 API 为明文 HTTP（Token 可被链路窃听）：请按 Stage 3 写入 SSH 体检公钥，看板将自动切换为 SSH 加密隧道"
       );
     }
   }
@@ -216,7 +216,7 @@ export function buildAiRepairPrompt(
   }
 
   if (ipCareReport && (!node || ipCareReport.nodeId === node.id) && hasIpCareAnomaly(ipCareReport)) {
-    lines.push("", "### IP 养护与防送中体检异常：");
+    lines.push("", "### IP 养护体检异常：");
     lines.push(...formatIpCareSummaryLines(ipCareReport));
     if (ipCareReport.error) {
       lines.push("- [体检提示] 部分探测未完成，详细错误仅在本机展示。");
@@ -230,7 +230,7 @@ export function buildAiRepairPrompt(
 
   lines.push(
     "",
-    "请按 `clearpath` skill 的 Stage 1 / Stage 3 / Stage 5（VPS 侧）、Stage 6（本机 Wi-Fi 侧，严守 AI 风控零改动红线：不关 TUN、不改代理节点）与 Stage 7（IP 养护、源头防污染与官方纠偏）逐项核验并修复，修复后重新端到端验真。"
+    "请按 `clearpath` skill 的 Stage 1 / Stage 2（主机内核、DNS 与加固）、Stage 4（本机 Wi-Fi，只调物理层：不关 TUN、不改上层路由）与 Stage 5（IP 信誉只读巡检与申诉）逐项核验并修复，修复后重新端到端验真。"
   );
 
   return diagnosticText(lines, [node?.host, node?.sshKeyPath, ipCareReport?.ip, wifiReport?.gatewayIp]);
@@ -276,7 +276,7 @@ export function buildIpCarePrompt(
   report: IpCareReport | null
 ): string {
   const lines: string[] = [
-    "请使用 `clearpath` skill（原 `native-isp-vps`）的 **Stage 7 · IP 养护、防送中与官方合规纠偏** 帮我分析当前节点 IP 的纯净度与风控状态（以下诊断包已自动脱敏，不含任何 API Key 或密码）：",
+    "请使用 `clearpath` skill（原 `native-isp-vps`）的 **Stage 5 · 云主机公网 IP 信誉度只读巡检** 帮我分析当前节点 IP 的纯净度与风控状态（以下诊断包已自动脱敏，不含任何 API Key 或密码）：",
     "",
   ];
 
@@ -294,15 +294,15 @@ export function buildIpCarePrompt(
       lines.push("- 部分探测未完成，详细错误仅在本机展示。");
     }
   } else {
-    lines.push("", "（当前节点尚未执行 IP 养护体检，请先在 Clearpath 看板的「IP 养护」页面运行一次体检，或按 Stage 7 排查。）");
+    lines.push("", "（当前节点尚未执行 IP 养护体检，请先在 Clearpath 看板的「IP 养护」页面运行一次体检，或按 Stage 5 排查。）");
   }
 
   lines.push(
     "",
     "请重点协助：",
     "1. 核查 VPS 侧源头防污染（Xray 路由拦截 BitTorrent、关闭 25 端口出站、独享防滥用）；",
-    "2. 核查客户端防送中习惯（禁用移动/桌面定位回传、关闭 IPv6 与 QUIC 泄露）；",
-    "3. 若存在 Google 送中/漂移或 DNSBL 命中，给出官方合规纠偏表单提交文案与主机商换 IP 决策建议。"
+    "2. 核查客户端地区一致性（禁用移动/桌面定位回传、关闭 IPv6 与 QUIC 泄露）；",
+    "3. 若存在 Google 地区判定异常/漂移或 DNSBL 命中，给出官方合规纠偏表单提交文案与主机商换 IP 决策建议。"
   );
 
   return diagnosticText(lines, [node?.host, node?.sshKeyPath, report?.ip]);
@@ -316,11 +316,11 @@ export function buildWifiOptimizePrompt(
   const effectivePlatform = (report?.platform ?? platform ?? "").toLowerCase();
   const isWin = effectivePlatform.startsWith("win");
   const lines: string[] = [
-    "请使用 `clearpath` skill（原 `native-isp-vps`）的 **Stage 6 · 本机 Wi-Fi 与路由器深度调优（AI 风控零改动）** 帮我优化本机 Wi-Fi 与路由器配置。",
+    "请使用 `clearpath` skill 的 **Stage 4 · 本机 Wi-Fi 与路由器深度调优** 帮我优化本机 Wi-Fi 与路由器配置。",
     "",
     "### 安全红线（必须严格遵守）",
     "- 本机正在使用海外 AI 工具，**绝对禁止关闭代理 TUN、禁止改动代理规则/VPS 节点、禁止修改 WAN/PPPoE/IPv6、禁止重启路由器或光猫**。",
-    "- 仅聚焦物理层与零风控优化：Wi-Fi 服务优先级、5GHz 干净信道、160MHz/80MHz 频宽、OFDMA、消除贴脸光猫同频干扰，并在改 DFS 信道后校验未回落 2.4GHz。",
+    "- 仅聚焦物理层优化：Wi-Fi 服务优先级、5GHz 干净信道、160MHz/80MHz 频宽、OFDMA、消除贴脸光猫同频干扰，并在改 DFS 信道后校验未回落 2.4GHz。",
   ];
 
   if (report) {
@@ -376,8 +376,8 @@ export function buildWifiOptimizePrompt(
     lines.push(
       "",
       isWin
-        ? "（尚未在看板运行基线体检，请直接在看板点击「快速体检」或按 Stage 6 使用 Windows 原生 WLAN / `netsh wlan show interfaces` + `ping` 串行采集基线。）"
-        : "（尚未在看板运行基线体检，请直接先按 Stage 6 运行严格串行体检脚本 `scripts/mac-wifi-diag.sh` 采集基线。）"
+        ? "（尚未在看板运行基线体检，请直接在看板点击「快速体检」或按 Stage 4 使用 Windows 原生 WLAN / `netsh wlan show interfaces` + `ping` 串行采集基线。）"
+        : "（尚未在看板运行基线体检，请直接先按 Stage 4 运行严格串行体检脚本 `scripts/mac-wifi-diag.sh` 采集基线。）"
     );
   }
 

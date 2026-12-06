@@ -219,7 +219,7 @@ where
         total_steps,
         100,
         "严格串行体检完成",
-        format!("综合评分 {score}/100 · AI 风控 TUN 零改动"),
+        format!("综合评分 {score}/100 · TUN 零改动"),
     );
 
     LocalWifiReport {

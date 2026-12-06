@@ -16,14 +16,12 @@ import {
   Wifi,
 } from "lucide-react";
 import type {
-  CarrierQualitySnapshot,
   IpCareReport,
   NodeConfig,
   TelemetrySnapshot,
 } from "../types/telemetry";
 import { SparklineChart } from "../components/SparklineChart";
 import { GaugeRing } from "../components/GaugeRing";
-import { CarrierQualityCard } from "../components/CarrierQualityCard";
 import {
   daysUntilReset,
   forecastCycleUsage,
@@ -39,10 +37,7 @@ import { summarizeQuota } from "../lib/quota";
 interface OverviewTabProps {
   node: NodeConfig;
   snapshot: TelemetrySnapshot | null;
-  carrierQuality: CarrierQualitySnapshot | null;
   ipCareReport?: IpCareReport | null;
-  isProbingCarriers: boolean;
-  onProbeCarriers: () => void;
   onOpenIpCare: () => void;
   onShowQr: (title: string, url: string) => void;
   onToast: (msg: string) => void;
@@ -53,14 +48,14 @@ function ipCareFooterBadge(report?: IpCareReport | null): { label: string; cls: 
     return {
       label: report ? "IP 养护 · 未知" : "IP 养护 · 待检",
       cls: "border-white/10 bg-white/6 text-zinc-300 hover:bg-white/12",
-      title: report ? "本次体检无有效评分，点击查看详情" : "点击前往「IP 养护」执行纯净度与防送中体检",
+      title: report ? "本次体检无有效评分，点击查看详情" : "点击前往「IP 养护」执行纯净度与地区一致性体检",
     };
   }
   if (report.googleRadar.status === "cn_locked") {
     return {
-      label: "⚠ 送中警报",
+      label: "⚠ 地区异常",
       cls: "border-rose-500/35 bg-rose-500/12 text-rose-300 hover:bg-rose-500/20",
-      title: `检测到 Google/YouTube 区域送中 · 纯净分 ${report.score}/100，点击前往纠偏`,
+      title: `检测到 Google/YouTube 地区判定为 CN · 纯净分 ${report.score}/100，点击前往纠偏`,
     };
   }
   if (report.riskLevel === "high" || report.dnsblListed > 0) {
@@ -89,10 +84,7 @@ function ipCareFooterBadge(report?: IpCareReport | null): { label: string; cls: 
 export const OverviewTab: React.FC<OverviewTabProps> = ({
   node,
   snapshot,
-  carrierQuality,
   ipCareReport,
-  isProbingCarriers,
-  onProbeCarriers,
   onOpenIpCare,
   onShowQr,
   onToast,
@@ -397,16 +389,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
         </div>
       </div>
 
-      {/* Row 3: Komari-style 3-Carrier Return Quality */}
-      <CarrierQualityCard
-        activeNodeId={node.id}
-        quality={carrierQuality}
-        isProbing={isProbingCarriers}
-        onProbe={onProbeCarriers}
-        compact
-      />
-
-      {/* Row 4: Precision Status Instrument Strip */}
+      {/* Row 3: Precision Status Instrument Strip */}
       <div className="glass-card glass-card-hover rounded-2xl px-4 py-2.5">
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 flex-1 items-center">

@@ -86,7 +86,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
       return;
     }
     setCopiedPrompt(true);
-    onToast("已复制脱敏 Wi-Fi 调优包（内置 AI 风控红线）");
+    onToast("已复制脱敏 Wi-Fi 调优包（内置安全红线）");
     setTimeout(() => setCopiedPrompt(false), 2000);
   };
 
@@ -144,11 +144,11 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
                 </h3>
                 <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-emerald-500/30 bg-emerald-500/12 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                  {tunOnline ? "TUN 零风控护盾" : "零改动护盾"}
+                  {tunOnline ? "TUN 保护中" : "零改动护盾"}
                 </span>
               </div>
               <div className="mt-1 truncate text-[12.5px] text-zinc-400">
-                {report ? report.attribution : "射频体检 · 本机一键调优 · 全程不触碰代理与 AI 风控"}
+                {report ? report.attribution : "射频体检 · 本机一键调优 · 全程不触碰代理与出口"}
               </div>
             </div>
           </div>

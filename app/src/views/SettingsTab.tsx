@@ -300,14 +300,14 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         </div>
       </div>
 
-      {/* Menu Bar / System Tray & Polling */}
+      {/* Appearance & menu bar / system tray */}
       <div className="glass-card rounded-2xl p-5">
         <div className="mb-4 flex items-center gap-2 text-[14px] font-semibold text-zinc-100">
           <Sliders className="h-4 w-4 text-sky-400" />
           {platformInfo.supportsTrayTitle ? "外观与状态栏" : "外观与系统托盘"}
         </div>
 
-        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/7 bg-black/30 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/7 bg-black/30 px-4 py-3">
           <div className="text-[12.5px] font-medium text-zinc-100">外观主题</div>
           <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-black/35 p-1">
             {[
@@ -329,93 +329,27 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           </div>
         </div>
 
-        {platformInfo.supportsTrayTitle ? (
-          <div className="grid grid-cols-2 gap-3.5">
-            <div className="rounded-xl border border-white/7 bg-black/30 p-4">
-              <div className="text-[12.5px] font-medium text-zinc-100">状态栏显示</div>
-              <div className="mt-3 grid grid-cols-3 gap-1.5">
-                {[
-                  { id: "speed-rtt", label: "网速+延迟" },
-                  { id: "rtt-only", label: "仅延迟" },
-                  { id: "dot-only", label: "极简图标" },
-                ].map((opt) => (
-                  <button
-                    key={opt.id}
-                    onClick={() => onSaveSettings({ trayDisplay: opt.id })}
-                    className={`shrink-0 whitespace-nowrap rounded-lg py-1.5 text-[11.5px] font-medium transition ${
-                      settings.trayDisplay === opt.id
-                        ? "bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-500/40"
-                        : "bg-white/5 text-zinc-400 hover:bg-white/10"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-white/7 bg-black/30 p-4">
-              <div className="text-[12.5px] font-medium text-zinc-100">刷新频率</div>
-              <div className="mt-3 flex items-center gap-3 font-mono-num text-[12px]">
-                <label className="flex items-center gap-1.5 text-zinc-300">
-                  <span>活跃</span>
-                  <select
-                    value={settings.pollActiveSecs}
-                    onChange={(e) => onSaveSettings({ pollActiveSecs: Number(e.target.value) })}
-                    className="rounded-lg border border-white/10 bg-[#0d1018] px-2 py-1 text-zinc-100"
-                  >
-                    <option value={1}>1s</option>
-                    <option value={2}>2s</option>
-                    <option value={3}>3s</option>
-                    <option value={5}>5s</option>
-                  </select>
-                </label>
-                <label className="flex items-center gap-1.5 text-zinc-300">
-                  <span>后台</span>
-                  <select
-                    value={settings.pollIdleSecs}
-                    onChange={(e) => onSaveSettings({ pollIdleSecs: Number(e.target.value) })}
-                    className="rounded-lg border border-white/10 bg-[#0d1018] px-2 py-1 text-zinc-100"
-                  >
-                    <option value={10}>10s</option>
-                    <option value={15}>15s</option>
-                    <option value={30}>30s</option>
-                    <option value={60}>60s</option>
-                  </select>
-                </label>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/7 bg-black/30 px-4 py-3">
-            <div className="text-[12.5px] font-medium text-zinc-100">刷新频率</div>
-            <div className="flex items-center gap-3 font-mono-num text-[12px]">
-              <label className="flex items-center gap-1.5 text-zinc-300">
-                <span>活跃</span>
-                <select
-                  value={settings.pollActiveSecs}
-                  onChange={(e) => onSaveSettings({ pollActiveSecs: Number(e.target.value) })}
-                  className="rounded-lg border border-white/10 bg-[#0d1018] px-2 py-1 text-zinc-100"
+        {platformInfo.supportsTrayTitle && (
+          <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/7 bg-black/30 px-4 py-3">
+            <div className="text-[12.5px] font-medium text-zinc-100">状态栏显示</div>
+            <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-black/35 p-1">
+              {[
+                { id: "speed-rtt", label: "网速+延迟" },
+                { id: "rtt-only", label: "仅延迟" },
+                { id: "dot-only", label: "极简图标" },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  onClick={() => onSaveSettings({ trayDisplay: opt.id })}
+                  className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-[11.5px] font-medium transition ${
+                    settings.trayDisplay === opt.id
+                      ? "bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-500/40"
+                      : "text-zinc-400 hover:bg-white/10"
+                  }`}
                 >
-                  <option value={1}>1s</option>
-                  <option value={2}>2s</option>
-                  <option value={3}>3s</option>
-                  <option value={5}>5s</option>
-                </select>
-              </label>
-              <label className="flex items-center gap-1.5 text-zinc-300">
-                <span>后台</span>
-                <select
-                  value={settings.pollIdleSecs}
-                  onChange={(e) => onSaveSettings({ pollIdleSecs: Number(e.target.value) })}
-                  className="rounded-lg border border-white/10 bg-[#0d1018] px-2 py-1 text-zinc-100"
-                >
-                  <option value={10}>10s</option>
-                  <option value={15}>15s</option>
-                  <option value={30}>30s</option>
-                  <option value={60}>60s</option>
-                </select>
-              </label>
+                  {opt.label}
+                </button>
+              ))}
             </div>
           </div>
         )}

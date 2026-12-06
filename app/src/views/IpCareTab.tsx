@@ -58,7 +58,7 @@ const ispHeadline = (report: IpCareReport | null) => {
 const googleHeadline = (status?: string | null) => {
   if (status === "ok") return { label: "区域正常", cls: "text-emerald-300" };
   if (status === "drifted") return { label: "发生漂移", cls: "text-amber-300" };
-  if (status === "cn_locked") return { label: "已被送中", cls: "text-rose-300" };
+  if (status === "cn_locked") return { label: "判定为 CN", cls: "text-rose-300" };
   return { label: "待出口探测", cls: "text-zinc-400" };
 };
 
@@ -269,7 +269,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
                 </span>
               ) : (
                 <span className="text-[12px] text-zinc-400">
-                  零污染源头体检 · Google 防送中 · 5 大黑名单与 AI 风控盾
+                  公网属性 · Google 地区判定 · 5 大黑名单 · AI 服务可用性
                 </span>
               )}
               {report && (
@@ -318,7 +318,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
             <div className="min-w-0 space-y-0.5">
               <div className="font-semibold text-rose-200">
                 {report.googleRadar.status === "cn_locked"
-                  ? "检测到 Google / YouTube 区域送中"
+                  ? "检测到 Google / YouTube 地区判定为 CN"
                   : report.dnsblListed > 0
                     ? `检测到命中 ${report.dnsblListed} 项 DNSBL 黑名单`
                     : "检测到 IP 纯净度或区域漂移预警"}
@@ -407,7 +407,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-[12px] font-medium text-zinc-400">
               <Globe className="h-3.5 w-3.5 text-sky-400" />
-              Google 防送中
+              Google 地区判定
             </span>
             <span className="shrink-0 whitespace-nowrap rounded-full border border-white/10 bg-black/25 px-2 py-0.5 font-mono-num text-[10.5px] text-zinc-400">
               期望 {report?.expectedCountry ?? "--"}
@@ -538,7 +538,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
           <div className="mb-3 flex items-center justify-between">
             <span className="flex items-center gap-2 text-[13px] font-semibold text-zinc-100">
               <Sparkles className="h-4 w-4 text-sky-400" />
-              AI 平台风控盾矩阵
+              AI 服务可用性
             </span>
             <span className="shrink-0 whitespace-nowrap font-mono-num text-[11px] text-zinc-400">
               {report?.aiRisks.some((a) => a.status !== "unavailable") ? `${report.aiRisks.filter((a) => a.status === "clean").length}/${report.aiRisks.length} 纯净` : "未测"}
@@ -567,7 +567,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
             </div>
           ) : (
             <div className="flex flex-1 items-center justify-center rounded-xl border border-white/6 bg-black/25 py-8 text-[12px] text-zinc-400">
-              运行体检后展示 Claude / ChatGPT / Gemini 风控盾状态
+              运行体检后展示 Claude / ChatGPT / Gemini 可用性
             </div>
           )}
         </div>

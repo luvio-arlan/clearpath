@@ -20,9 +20,9 @@ const SAMPLE_NODE: NodeConfig = {
   flag: "🇺🇸",
   city: "Los Angeles",
   ispTag: "Dual ISP",
-  host: "38.55.142.88",
+  host: "203.0.113.88",
   vlessPort: 443,
-  panelUrl: "http://38.55.142.88:2053/demo",
+  panelUrl: "http://203.0.113.88:2053/demo",
   sshPort: 22,
   sshUser: "root",
   monthlyTotalGb: 2000,
@@ -33,7 +33,7 @@ const SAMPLE_NODE: NodeConfig = {
 
 const ANOMALY_IP_CARE: IpCareReport = {
   nodeId: "node-us-la",
-  ip: "38.55.142.88",
+  ip: "203.0.113.88",
   checkedAt: "2026-12-03T10:00:00Z",
   checkedAtMs: 1796292000000,
   score: 52,
@@ -71,7 +71,7 @@ const ANOMALY_IP_CARE: IpCareReport = {
     youtubePremiumGl: "CN",
     youtubeMusicGl: "US",
     status: "cn_locked",
-    summary: "Google 搜索与 YouTube Premium 识别为 CN（疑似送中）",
+    summary: "Google 搜索与 YouTube Premium 识别为 CN（地区判定异常）",
   },
   aiRisks: [
     { key: "claude", name: "Claude", status: "challenge", httpCode: 403, region: "US", detail: "CF Challenge" },
@@ -82,7 +82,7 @@ const ANOMALY_IP_CARE: IpCareReport = {
     {
       severity: "P0",
       code: "google_cn_locked",
-      title: "Google 区域已送中",
+      title: "Google 地区判定为 CN",
       evidence: "Jump=CN / YT Prem=CN",
       action: "提交 Google 位置纠偏表单并排查客户端定位泄露",
     },
@@ -125,10 +125,10 @@ test("buildWifiOptimizePrompt adapts baseline guidance for Windows without repor
 
 test("buildAiRepairPrompt appends sanitized IP care anomaly section when drifted or listed", () => {
   const prompt = buildAiRepairPrompt(SAMPLE_NODE, null, null, null, ANOMALY_IP_CARE);
-  assert.match(prompt, /### IP 养护与防送中体检异常/);
+  assert.match(prompt, /### IP 养护体检异常/);
   assert.match(prompt, /cn_locked/);
   assert.match(prompt, /Spamhaus ZEN/);
-  assert.match(prompt, /Stage 7/);
+  assert.match(prompt, /Stage 5/);
 
   const cleanReport: IpCareReport = {
     ...ANOMALY_IP_CARE,
@@ -149,19 +149,19 @@ test("buildAiRepairPrompt appends sanitized IP care anomaly section when drifted
     driftAlerts: [],
   };
   const cleanPrompt = buildAiRepairPrompt(SAMPLE_NODE, null, null, null, cleanReport);
-  assert.doesNotMatch(cleanPrompt, /### IP 养护与防送中体检异常/);
+  assert.doesNotMatch(cleanPrompt, /### IP 养护体检异常/);
 });
 
 test("buildIpCareAppealSummary and buildIpCarePrompt format structured geolocation details", () => {
   const appeal = buildIpCareAppealSummary(SAMPLE_NODE, ANOMALY_IP_CARE);
-  assert.match(appeal, /IP Address: 38\.55\.142\.88/);
+  assert.match(appeal, /IP Address: 203\.0\.113\.88/);
   assert.match(appeal, /AS174 \/ Cogent Residential/);
   assert.match(appeal, /Expected Location: US \/ Los Angeles/);
   assert.match(appeal, /Google Search\/Jump=CN/);
   assert.match(appeal, /ipapi\.is: US, Los Angeles/);
 
   const ipPrompt = buildIpCarePrompt(SAMPLE_NODE, ANOMALY_IP_CARE);
-  assert.match(ipPrompt, /Stage 7/);
+  assert.match(ipPrompt, /Stage 5/);
   assert.match(ipPrompt, /Spamhaus ZEN/);
   assert.match(ipPrompt, /Claude=challenge/);
 });
