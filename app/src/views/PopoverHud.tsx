@@ -244,8 +244,8 @@ export const PopoverHud: React.FC = () => {
             api.hidePopover().catch(() => {});
           }
         }}
-        className={`flex h-screen w-screen flex-col items-center bg-transparent px-3 ${
-          placement === "bottom" ? "justify-end pt-4 pb-2" : "justify-start pt-1.5 pb-4"
+        className={`flex h-screen w-screen flex-col items-center bg-transparent px-6 ${
+          placement === "bottom" ? "justify-end pt-8 pb-2" : "justify-start pt-2 pb-8"
         }`}
       >
         <div

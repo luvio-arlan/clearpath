@@ -2,8 +2,8 @@
 
 const HUD_LOGICAL_WIDTH: f64 = 420.0;
 const HUD_LOGICAL_HEIGHT: f64 = 520.0;
-const MENU_LOGICAL_WIDTH: f64 = 360.0;
-const MENU_LOGICAL_HEIGHT: f64 = 380.0;
+const MENU_LOGICAL_WIDTH: f64 = 384.0;
+const MENU_LOGICAL_HEIGHT: f64 = 420.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MonitorRect {
@@ -296,13 +296,13 @@ mod tests {
         assert_eq!(PopoverMode::Hud.as_str(), "hud");
         assert_eq!(PopoverMode::Menu.as_str(), "menu");
         assert_eq!(PopoverMode::Hud.logical_size(), (420.0, 520.0));
-        assert_eq!(PopoverMode::Menu.logical_size(), (360.0, 380.0));
+        assert_eq!(PopoverMode::Menu.logical_size(), (384.0, 420.0));
     }
 
     #[test]
     fn computes_centered_and_edge_clamped_popover_geometry() {
         let (menu_w, menu_h) = PopoverMode::Menu.logical_size();
-        // Centered tray icon on a 3024px-wide Retina display (scale 2.0 -> pop_w = 720)
+        // Centered tray icon on a 3024px-wide Retina display (scale 2.0 -> pop_w = 768)
         let centered = compute_popover_geometry(
             1800.0,
             0.0,
@@ -313,7 +313,7 @@ mod tests {
             2.0,
             Some((0.0, 0., 3024.0, 1964.)),
         );
-        assert_eq!(centered.x, 1580);
+        assert_eq!(centered.x, 1556);
         assert_eq!(centered.y, 48);
         assert_eq!(centered.placement.as_str(), "top");
         assert!((centered.anchor_x - 50.0).abs() < 0.01);
@@ -329,7 +329,7 @@ mod tests {
             2.0,
             Some((0.0, 0., 3024.0, 1964.)),
         );
-        assert_eq!(right_edge.x, 2304);
+        assert_eq!(right_edge.x, 2256);
         assert!(right_edge.anchor_x > 80.0 && right_edge.anchor_x <= 86.0);
     }
     #[test]
