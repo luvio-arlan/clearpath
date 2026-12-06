@@ -3,6 +3,17 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v1.1.0 — 2026-12-06
+
+### ⚡ 零门槛接入与轻量化观测
+- **一键自动识别接入**（`exit_detect.rs` / `mihomo/` / `AddNodeModal.tsx`）：打开「接入观测节点」默认自动探测当前本机公网出口 IP、地区、ASN/运营商及本机活跃代理名称，无需配置 3x-ui 面板或 SSH 密钥即可一键接入，开启延迟测速、防泄露与 IP 纯净度监测。
+- **轻量化观测模式**：未绑定面板的节点不再误扣健康分或弹出缺失面板告警，总览页同步显示「轻量化观测 / 本机直测」；手动与 JSON 接入也放宽为仅需公网 IP 或域名。
+
+### 🎨 托盘菜单精简与定位加固
+- **托盘右键菜单精简与显示优化**（`TrayContextMenu.tsx` / `PopoverHud.tsx` / `format.ts` / `index.css`）：精简高频入口（顶部节点卡内点击地址即可复制并内置刷新按钮，下方保留「驾驶舱 / Wi-Fi / 防泄露」三宫格与状态栏/主题切换），收窄菜单内容并扩充透明窗体外边距与阴影范围，彻底消除浅色模式下外阴影被窗体边缘裁切或底部圆角截断的问题；多节点标签支持同名城市自动消歧与自动换行，隐藏多余滚动条。
+- **右键弹窗定位防飘移加固**（`tray/layout.rs` / `tray/mod.rs`）：基于物理点击坐标锁定目标显示器，过滤 macOS/Windows 偶发的脏 `rect` 坐标并在异常时回退至点击坐标；切换 HUD 与菜单高度时先调整尺寸再定位并在 `show()` 后复核坐标，macOS 启用 `set_visible_on_all_workspaces(true)` 避免跨桌面空间飘移。
+- **文案清理**：移除接入向导与 AI 诊断提示词中的历史旧项目名称引用。
+
 ## v1.0.2 — 2026-12-06
 
 ### 🎨 图表与截图
