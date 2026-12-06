@@ -3,7 +3,7 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
-## Unreleased
+## v1.0.2 — 2026-12-06
 
 ### 🎨 图表与截图
 - **折线图按真实宽度绘制**（`SparklineChart.tsx`）：此前固定 620 宽的 `viewBox` 在宽卡片（链路延迟）里两侧留白居中、在窄卡片（总览吞吐、IP 趋势）里整体缩小导致刻度文字只有 7–8px；现用 `ResizeObserver` 按容器实际宽度 1:1 绘制，悬停定位同步变准。总览吞吐图加高以填满一屏。
