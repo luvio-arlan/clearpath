@@ -195,7 +195,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           <div className="mt-2.5">
             <SparklineChart
               data={speedSeries}
-              height={106}
+              height={186}
               formatValue={formatSpeedInline}
             />
           </div>

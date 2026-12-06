@@ -1,4 +1,4 @@
-import React, { useId, useMemo, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 
 interface SeriesPoint {
   ts: number;
@@ -51,7 +51,22 @@ export const SparklineChart: React.FC<SparklineChartProps> = React.memo(({
 }) => {
   const uid = useId().replace(/:/g, "");
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
-  const width = compact ? 320 : 620;
+  // Draw in real CSS pixels: a fixed viewBox would letterbox on wide cards and shrink text on narrow ones.
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [measuredWidth, setMeasuredWidth] = useState<number | null>(null);
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const update = () => {
+      const w = Math.round(el.clientWidth);
+      if (w > 0) setMeasuredWidth((prev) => (prev === w ? prev : w));
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const width = measuredWidth ?? (compact ? 320 : 620);
   const padX = 4;
   const padTop = 12;
   const padBottom = 6;
@@ -115,7 +130,7 @@ export const SparklineChart: React.FC<SparklineChartProps> = React.memo(({
   const activeCoord = hoverIdx != null ? computed.primaryPts[hoverIdx] : null;
 
   return (
-    <div className="relative w-full select-none">
+    <div ref={wrapRef} className="relative w-full select-none">
       <svg
         viewBox={`0 0 ${width} ${height}`}
         className="w-full overflow-visible"
