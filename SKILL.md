@@ -17,7 +17,7 @@ description: >-
 | :--- | :--- | :--- |
 | 评估云主机网络基线 / 硬件验收 / 先归因再升级 | **[Stage 0](#stage-0--本机归因与云主机基线验收)** | [vps-guide.md](./references/vps-guide.md) |
 | Linux 内核 TCP 调优（FQ+BBR）、可达 DNS 与 Swap | **[Stage 1](#stage-1--linux-内核调优可达-dns-与-swap)** | [sysctl-bbr-tuning.conf](./references/sysctl-bbr-tuning.conf) |
-| 1C1G 轻量主机瘦身、UFW、Fail2ban 与 SSH 公钥加固 | **[Stage 2](#stage-2--1c1g-轻量主机瘦身与安全加固)** | [server-routing-pitfalls.md](./references/server-routing-pitfalls.md) |
+| 1C1G 轻量主机瘦身、UFW、Fail2ban、SSH 加固与多跳零断流备用入口 | **[Stage 2](#stage-2--1c1g-轻量主机瘦身与安全加固)** | [server-routing-pitfalls.md](./references/server-routing-pitfalls.md) |
 | 安装并接入 Clearpath 桌面看板 / 脱敏诊断包排障 | **[Stage 3](#stage-3--clearpath-看板安装与本地-0600-安全交接)** | [cockpit-handoff.sh](./scripts/cockpit-handoff.sh) · [cockpit-handoff.ps1](./scripts/cockpit-handoff.ps1) |
 | 本机 Wi-Fi 慢、抖动、路由器 5GHz 信道与频宽调优 | **[Stage 4](#stage-4--本机-wi-fi-与路由器深度调优)** | [wifi-doctor-commands.md](./references/wifi-doctor-commands.md) · [router-tuning-guide.md](./references/router-tuning-guide.md) |
 | 公网 IP 信誉度 / DNSBL 黑名单 / 地域一致性只读巡检 | **[Stage 5](#stage-5--云主机公网-ip-信誉度与合规状态只读巡检-sop)** | Clearpath「IP 养护雷达」脱敏诊断包 |
@@ -88,6 +88,8 @@ Ubuntu 24.04 新机 `apt-get` 统一加 `-o DPkg::Lock::Timeout=180` 防 `unatte
 3. **Fail2ban 与 SSH 公钥登录加固**：
    - 配置 `/etc/fail2ban/jail.local` 守护实际 SSH 端口（`backend = systemd`、`bantime = 1h`、`findtime = 10m`、`maxretry = 5`）。
    - 确认本地公钥写入 `~/.ssh/authorized_keys`（`chmod 600`）并另开会话验证登录无误后，写入 `/etc/ssh/sshd_config.d/00-clearpath-hardening.conf` 关闭密码登录（`PasswordAuthentication no`、`PermitRootLogin prohibit-password`）并执行 `sshd -t && systemctl reload ssh`。
+4. **多跳架构默认配套「入口纯直出维护备用」**：
+   - 当用户采用「入口 + 后端落地」串联架构时，默认在入口主机增配独立端口的纯直出维护备用入口（复用同一配置清单、保留底层防泄露安全过滤规则、后端继续仅对入口 IP 放行），并主动向用户说明主入口与直出备用的区别：日常推荐保持手动切换模式锁定主入口（防偶发抖动导致出口 ASN 反复漂移），维护或重启后端前手动切至直出备用即可零断流过渡（详见 [server-routing-pitfalls.md](./references/server-routing-pitfalls.md)）。
 
 ---
 
