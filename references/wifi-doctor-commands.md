@@ -30,9 +30,13 @@ networksetup -listnetworkserviceorder
 ps aux | grep -iE "clash|mihomo|sing-box|surge|shadowrocket|v2ray|xray|flclash|verge|stash|loon|tailscale|wireguard|openvpn" | grep -v grep | head -n 10
 ```
 
-### 3. 30 包串行 Ping + DNS 解析 + 5 跳路由追踪
+### 3. 30 包串行 Ping + 网关指纹/上游光猫探测 + DNS 解析 + 5 跳路由追踪
 ```bash
 GW=$(route -n get default 2>/dev/null | awk '/gateway:/{print $2; exit}')
+# 识别主路由 MAC 前缀（OUI 品牌）并探测上游光猫是否处于路由模式（ttl=63 表示浏览器可直达 192.168.1.1）
+arp -n "$GW"
+[ "$GW" != "192.168.1.1" ] && ping -c 2 -W 1000 192.168.1.1 | tail -n 3
+
 for target in "$GW" 223.5.5.5 1.1.1.1 8.8.8.8; do
   echo "=== Ping $target (30 pkts) ==="
   ping -c 30 -i 0.2 -W 1000 "$target" | tail -n 3
@@ -51,9 +55,12 @@ traceroute -n -m 5 -w 1 -q 2 8.8.8.8
 
 ### 4. 上下行吞吐与负载延迟（Bufferbloat / RPM）
 ```bash
+# 经当前默认路径测速
 networkQuality -v
+# 绑定物理网卡 en0 直测（隔离本机虚拟网卡，专门归因本地 Wi-Fi + 路由器 + 家宽 Bufferbloat）
+networkQuality -I en0 -v
 ```
-*(若需分离上下行排查 Bufferbloat，可额外跑 `networkQuality -s -v`)*
+*(若需分离上下行或输出 JSON 精确查看满载 TCP 握手与 H2 尾延迟，可用 `networkQuality -I en0 -s -v` 或 `networkQuality -I en0 -c`；空载正常但 RPM < 400 且满载延迟飙升至秒级，即为典型的非对称上行 Bufferbloat。)*
 
 ### 5. macOS 物理层快捷操作（不触碰本机虚拟网卡）
 ```bash
