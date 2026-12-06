@@ -846,3 +846,11 @@
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(120, 126, 140, 0.42);
 }
+
+.scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}

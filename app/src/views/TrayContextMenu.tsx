@@ -3,19 +3,16 @@ import {
   Check,
   Copy,
   Gauge,
-  Link2,
-  Minimize2,
   Moon,
   Power,
   RefreshCw,
   ShieldCheck,
   Sun,
-  Terminal,
   Wifi,
 } from "lucide-react";
 import { StatusBadge } from "../components/StatusBadge";
 import { copyText } from "../lib/clipboard";
-import { formatSpeedInline } from "../lib/format";
+import { formatNodeSwitchLabel, formatSpeedInline } from "../lib/format";
 import { api } from "../lib/tauri";
 import type { ThemeId } from "../lib/theme";
 import type { AppSettings, AppSettingsPatch, NodeConfig, TelemetrySnapshot } from "../types/telemetry";
@@ -35,11 +32,10 @@ interface TrayContextMenuProps {
   onSaveSettings: (patch: AppSettingsPatch) => Promise<void>;
 }
 
-type CopyFeedback = "sub" | "addr" | null;
 type RefreshFeedback = "idle" | "spinning" | "done";
 
 const JUMP_ITEMS: Array<{
-  tab: "overview" | "wifi" | "shield" | "audit";
+  tab: "overview" | "wifi" | "shield";
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   badgeClass: string;
@@ -61,12 +57,6 @@ const JUMP_ITEMS: Array<{
     label: "防泄露",
     icon: ShieldCheck,
     badgeClass: "border-emerald-500/20 bg-emerald-500/15 text-emerald-400",
-  },
-  {
-    tab: "audit",
-    label: "节点审计",
-    icon: Terminal,
-    badgeClass: "border-amber-500/20 bg-amber-500/15 text-amber-400",
   },
 ];
 
@@ -98,7 +88,7 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
   onRefresh,
   onSaveSettings,
 }) => {
-  const [copyFeedback, setCopyFeedback] = useState<CopyFeedback>(null);
+  const [copiedAddr, setCopiedAddr] = useState(false);
   const [refreshState, setRefreshState] = useState<RefreshFeedback>("idle");
   const copyTimerRef = useRef<number | null>(null);
   const refreshTimerRef = useRef<number | null>(null);
@@ -114,19 +104,8 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
     ? snapshot.localShield.localDownBps
     : snapshot?.xui.netDownBps ?? 0;
 
-  const primaryClient = snapshot?.clients[0];
-  const subUrl = primaryClient?.subUrl || activeNode.subUrl || "";
   const nodeAddr = `${activeNode.host}:${activeNode.vlessPort}`;
   const currentTrayMode = settings?.trayDisplay ?? "speed-rtt";
-
-  const flashCopy = (kind: Exclude<CopyFeedback, null>) => {
-    setCopyFeedback(kind);
-    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
-    copyTimerRef.current = window.setTimeout(() => {
-      setCopyFeedback((prev) => (prev === kind ? null : prev));
-      copyTimerRef.current = null;
-    }, 1500);
-  };
 
   const handleRefresh = async () => {
     if (refreshState === "spinning") return;
@@ -143,23 +122,18 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
     }
   };
 
-  const handleCopySub = async () => {
-    if (!subUrl || !(await copyText(subUrl))) return;
-    flashCopy("sub");
-  };
-
   const handleCopyAddr = async () => {
     if (!(await copyText(nodeAddr))) return;
-    flashCopy("addr");
+    setCopiedAddr(true);
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopiedAddr(false);
+      copyTimerRef.current = null;
+    }, 1500);
   };
 
-  const handleJump = (tab: "overview" | "wifi" | "shield" | "audit") => {
+  const handleJump = (tab: "overview" | "wifi" | "shield") => {
     api.openMainTab(tab).catch(() => {});
-  };
-
-  const handleCollapse = () => {
-    api.collapseToTray().catch(() => {});
-    api.hidePopover().catch(() => {});
   };
 
   const handleQuit = () => {
@@ -193,48 +167,80 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
         </div>
 
         <div className="mt-1.5 flex items-center justify-between gap-2">
-          <span
-            title={nodeAddr}
-            className="truncate font-mono-num text-[11px] text-zinc-500"
+          <button
+            type="button"
+            onClick={handleCopyAddr}
+            title="点击复制节点地址"
+            className="group inline-flex min-w-0 items-center gap-1 rounded-md px-1 py-0.5 font-mono-num text-[11px] text-zinc-400 transition hover:bg-white/8 hover:text-zinc-200"
           >
-            {nodeAddr}
-          </span>
-          <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-white/8 bg-black/25 px-2 py-0.5 font-mono-num text-[10.5px] text-zinc-300">
-            <span className="font-medium text-emerald-400">
-              {snapshot?.rttMs != null ? `${Math.round(snapshot.rttMs)}ms` : "离线"}
+            {copiedAddr ? (
+              <Check className="h-3 w-3 shrink-0 text-emerald-400" />
+            ) : (
+              <Copy className="h-3 w-3 shrink-0 text-zinc-500 transition group-hover:text-zinc-300" />
+            )}
+            <span className={`truncate ${copiedAddr ? "text-emerald-400" : ""}`}>
+              {copiedAddr ? "已复制地址" : nodeAddr}
             </span>
-            <span className="text-zinc-500">·</span>
-            <span>↓{formatSpeedInline(downBps)}</span>
-          </span>
+          </button>
+
+          <div className="flex shrink-0 items-center gap-1">
+            <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-white/8 bg-black/25 px-2 py-0.5 font-mono-num text-[11px] text-zinc-300">
+              <span className="font-medium text-emerald-400">
+                {snapshot?.rttMs != null ? `${Math.round(snapshot.rttMs)}ms` : "离线"}
+              </span>
+              <span className="text-zinc-500">·</span>
+              <span>↓{formatSpeedInline(downBps)}</span>
+            </span>
+            <button
+              type="button"
+              onClick={handleRefresh}
+              title="立即刷新遥测"
+              aria-label="立即刷新遥测"
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-white/8 bg-black/25 text-zinc-300 transition hover:bg-white/10 hover:text-zinc-100"
+            >
+              {refreshState === "done" ? (
+                <Check className="h-3 w-3 text-emerald-400" />
+              ) : (
+                <RefreshCw
+                  className={`h-3 w-3 text-emerald-400 ${
+                    refreshState === "spinning" ? "animate-spin" : ""
+                  }`}
+                />
+              )}
+            </button>
+          </div>
         </div>
 
         {/* Integrated Node Switcher (multi-node only) */}
         {nodes.length > 1 && (
-          <div className="mt-2 flex max-h-[30px] items-center gap-1.5 overflow-x-auto border-t border-white/8 pt-2">
-            {nodes.map((n) => {
-              const selected = !isDemo && n.id === activeNode.id;
-              return (
-                <button
-                  key={n.id}
-                  onClick={() => onSelectNode(n.id)}
-                  title={`${n.city} · ${n.host}`}
-                  className={`inline-flex max-w-[136px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-0.5 text-[10.5px] font-medium transition ${
-                    selected
-                      ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-200"
-                      : "border-white/8 bg-white/5 text-zinc-400 hover:bg-white/10 hover:text-zinc-200"
-                  }`}
-                >
-                  <span className="shrink-0">{n.flag}</span>
-                  <span className="truncate">{n.city}</span>
-                </button>
-              );
-            })}
+          <div className="mt-2 border-t border-white/8 pt-2">
+            <div className="scrollbar-none flex max-h-[56px] flex-wrap items-center gap-1.5 overflow-x-hidden overflow-y-auto">
+              {nodes.map((n) => {
+                const selected = !isDemo && n.id === activeNode.id;
+                const label = formatNodeSwitchLabel(n, nodes);
+                return (
+                  <button
+                    key={n.id}
+                    onClick={() => onSelectNode(n.id)}
+                    title={`${n.city}${n.ispTag ? ` · ${n.ispTag}` : ""} · ${n.host}`}
+                    className={`inline-flex max-w-full shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-0.5 text-[11px] leading-[16px] font-medium transition ${
+                      selected
+                        ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-200"
+                        : "border-white/8 bg-white/5 text-zinc-400 hover:bg-white/10 hover:text-zinc-200"
+                    }`}
+                  >
+                    <span className="shrink-0 leading-none">{n.flag}</span>
+                    <span className="min-w-0 truncate">{label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>
 
-      {/* 4-Column Quick Launch Dock */}
-      <div className="grid grid-cols-4 gap-1.5">
+      {/* 3-Column Quick Launch Dock */}
+      <div className="grid grid-cols-3 gap-1.5">
         {JUMP_ITEMS.map(({ tab, label, icon: Icon, badgeClass }) => (
           <button
             key={tab}
@@ -253,82 +259,9 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
         ))}
       </div>
 
-      {/* Unified Control Deck: 2x2 Quick Actions + Inline Preferences */}
-      <div className="glass-card rounded-xl p-2">
-        <div className="grid grid-cols-2 gap-1.5">
-          <button
-            onClick={handleRefresh}
-            className="flex items-center gap-2 rounded-lg border border-white/8 bg-black/20 px-2.5 py-1.5 text-[11.5px] font-medium text-zinc-200 transition hover:bg-white/10"
-          >
-            {refreshState === "done" ? (
-              <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-            ) : (
-              <RefreshCw
-                className={`h-3.5 w-3.5 shrink-0 text-emerald-400 ${
-                  refreshState === "spinning" ? "animate-spin" : ""
-                }`}
-              />
-            )}
-            <span
-              className={`shrink-0 whitespace-nowrap ${
-                refreshState === "done" ? "text-emerald-400" : ""
-              }`}
-            >
-              {refreshState === "done" ? "已刷新遥测" : "立即刷新遥测"}
-            </span>
-          </button>
-
-          <button
-            onClick={handleCopySub}
-            disabled={!subUrl}
-            className="flex items-center gap-2 rounded-lg border border-white/8 bg-black/20 px-2.5 py-1.5 text-[11.5px] font-medium text-zinc-200 transition hover:bg-white/10 disabled:opacity-45"
-          >
-            {copyFeedback === "sub" ? (
-              <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-            ) : (
-              <Link2 className="h-3.5 w-3.5 shrink-0 text-sky-400" />
-            )}
-            <span
-              className={`shrink-0 whitespace-nowrap ${
-                copyFeedback === "sub" ? "text-emerald-400" : ""
-              }`}
-            >
-              {copyFeedback === "sub" ? "已复制订阅" : "复制订阅链接"}
-            </span>
-          </button>
-
-          <button
-            onClick={handleCopyAddr}
-            className="flex items-center gap-2 rounded-lg border border-white/8 bg-black/20 px-2.5 py-1.5 text-[11.5px] font-medium text-zinc-200 transition hover:bg-white/10"
-          >
-            {copyFeedback === "addr" ? (
-              <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-            ) : (
-              <Copy className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
-            )}
-            <span
-              className={`shrink-0 whitespace-nowrap ${
-                copyFeedback === "addr" ? "text-emerald-400" : ""
-              }`}
-            >
-              {copyFeedback === "addr" ? "已复制地址" : "复制节点地址"}
-            </span>
-          </button>
-
-          <button
-            onClick={handleCollapse}
-            className="flex items-center gap-2 rounded-lg border border-white/8 bg-black/20 px-2.5 py-1.5 text-[11.5px] font-medium text-zinc-200 transition hover:bg-white/10"
-          >
-            <Minimize2 className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
-            <span className="shrink-0 whitespace-nowrap">
-              {supportsTrayTitle ? "收缩到状态栏" : "收起至系统托盘"}
-            </span>
-          </button>
-        </div>
-
-        <div className="my-2 border-t border-white/8" />
-
-        <div className="space-y-1.5 px-0.5">
+      {/* Compact Preferences */}
+      <div className="glass-card rounded-xl px-2.5 py-2">
+        <div className="space-y-1.5">
           {supportsTrayTitle && (
             <div className="flex items-center justify-between gap-2">
               <span className="shrink-0 whitespace-nowrap text-[11.5px] font-medium text-zinc-400">
@@ -389,7 +322,7 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
       {/* Slim Footer Row */}
       <div className="flex items-center justify-between gap-2 border-t border-white/8 px-1 pt-1.5">
         <div className="flex min-w-0 items-center gap-1.5">
-          <span className="shrink-0 whitespace-nowrap font-mono-num text-[10.5px] text-zinc-500">
+          <span className="shrink-0 whitespace-nowrap font-mono-num text-[11px] text-zinc-500">
             Clearpath · v{pkg.version}
           </span>
           {availableUpdateTag && (
@@ -397,7 +330,7 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
               type="button"
               onClick={() => api.openMainTab("settings").catch(() => {})}
               title={`发现新版本 ${availableUpdateTag}，前往设置一键自动更新`}
-              className="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 font-mono-num text-[9.5px] font-medium text-emerald-300 transition hover:bg-emerald-500/25"
+              className="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 font-mono-num text-[11px] font-medium text-emerald-300 transition hover:bg-emerald-500/25"
             >
               升级 {availableUpdateTag}
             </button>

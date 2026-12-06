@@ -247,6 +247,129 @@ fn split_direct_proxy<'a>(outbounds: impl Iterator<Item = Option<&'a String>>) -
     })
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ActiveProxyInfo {
+    pub connected: bool,
+    pub mode: Option<String>,
+    pub proxy_name: Option<String>,
+}
+
+fn is_non_proxy_outbound(name: &str) -> bool {
+    matches!(
+        name.trim().to_ascii_uppercase().as_str(),
+        "" | "DIRECT" | "REJECT" | "REJECT-DROP" | "PASS" | "COMPATIBLE"
+    )
+}
+
+fn is_group_type(kind: &str) -> bool {
+    matches!(
+        kind.trim().to_ascii_lowercase().as_str(),
+        "selector" | "urltest" | "fallback" | "loadbalance" | "relay"
+    )
+}
+
+/// Resolves the currently active leaf proxy name from live connections first, then `/proxies` selector chains.
+fn resolve_active_proxy_name(
+    proxies_val: Option<&serde_json::Value>,
+    conns: &[MihomoConnEntry],
+) -> Option<String> {
+    let mut counts: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    for conn in conns {
+        if let Some(first) = conn.chains.first().map(String::as_str) {
+            if !is_non_proxy_outbound(first) {
+                *counts.entry(first).or_insert(0) += 1;
+            }
+        }
+    }
+    if let Some((best, _)) = counts
+        .into_iter()
+        .max_by(|(name_a, count_a), (name_b, count_b)| {
+            count_a.cmp(count_b).then_with(|| name_b.cmp(name_a))
+        })
+    {
+        return Some(best.to_string());
+    }
+
+    let map = proxies_val?.get("proxies")?.as_object()?;
+    let follow_chain = |start: &str| -> Option<String> {
+        let mut curr = start.to_string();
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..8 {
+            if !seen.insert(curr.clone()) || is_non_proxy_outbound(&curr) {
+                return None;
+            }
+            let Some(entry) = map.get(&curr) else {
+                return Some(curr);
+            };
+            let kind = entry.get("type").and_then(|v| v.as_str()).unwrap_or("");
+            if is_non_proxy_outbound(kind) {
+                return None;
+            }
+            if let Some(now) = entry
+                .get("now")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+            {
+                curr = now.to_string();
+                continue;
+            }
+            if !is_group_type(kind) {
+                return Some(curr);
+            }
+            return None;
+        }
+        None
+    };
+
+    if let Some(leaf) = follow_chain("GLOBAL") {
+        return Some(leaf);
+    }
+
+    let mut selectors: Vec<&str> = map
+        .iter()
+        .filter_map(|(name, entry)| {
+            let kind = entry.get("type").and_then(|v| v.as_str())?;
+            (name != "GLOBAL"
+                && kind.eq_ignore_ascii_case("Selector")
+                && entry.get("now").and_then(|v| v.as_str()).is_some())
+            .then_some(name.as_str())
+        })
+        .collect();
+    selectors.sort_by_key(|name| {
+        let lower = name.to_ascii_lowercase();
+        let preferred = lower.contains("proxy") || name.contains("节点") || name.contains("选择");
+        (!preferred, *name)
+    });
+    for root in selectors {
+        if let Some(leaf) = follow_chain(root) {
+            return Some(leaf);
+        }
+    }
+    None
+}
+
+/// Detects the active local Mihomo controller mode and current outbound proxy name (best-effort).
+pub async fn detect_active_proxy() -> ActiveProxyInfo {
+    let (cfg_res, proxies_res, conns_res) = tokio::join!(
+        ipc::get_typed::<MihomoConfigsResp>("/configs"),
+        ipc::get_typed::<serde_json::Value>("/proxies"),
+        ipc::get_typed::<MihomoConnectionsResp>("/connections"),
+    );
+    let Ok((cfg, _)) = cfg_res else {
+        return ActiveProxyInfo::default();
+    };
+    let proxies_val = proxies_res.ok().map(|(v, _)| v);
+    let conns = conns_res
+        .ok()
+        .map(|(c, _)| c.connections)
+        .unwrap_or_default();
+    ActiveProxyInfo {
+        connected: true,
+        mode: cfg.mode,
+        proxy_name: resolve_active_proxy_name(proxies_val.as_ref(), &conns),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -255,5 +378,42 @@ mod tests {
     fn reject_outbounds_are_neither_direct_nor_proxied() {
         let chains = ["DIRECT", "🇺🇸 US-1", "REJECT", "reject-drop", "direct"].map(String::from);
         assert_eq!(split_direct_proxy(chains.iter().map(Some).chain([None])), (2, 2));
+    }
+
+    #[test]
+    fn resolve_active_proxy_prefers_live_connections_and_follows_selectors() {
+        let conns = vec![
+            MihomoConnEntry { chains: vec!["DIRECT".into()] },
+            MihomoConnEntry { chains: vec!["REJECT-DROP".into()] },
+            MihomoConnEntry { chains: vec!["🇺🇸 LA-01".into(), "PROXY".into()] },
+            MihomoConnEntry { chains: vec!["🇺🇸 LA-01".into(), "PROXY".into()] },
+            MihomoConnEntry { chains: vec!["🇯🇵 JP-02".into(), "PROXY".into()] },
+        ];
+        assert_eq!(
+            resolve_active_proxy_name(None, &conns).as_deref(),
+            Some("🇺🇸 LA-01")
+        );
+
+        let proxies = serde_json::json!({
+            "proxies": {
+                "GLOBAL": { "type": "Selector", "now": "DIRECT" },
+                "节点选择": { "type": "Selector", "now": "美国自动" },
+                "美国自动": { "type": "URLTest", "now": "🇺🇸 San Jose" },
+                "🇺🇸 San Jose": { "type": "Vless" }
+            }
+        });
+        assert_eq!(
+            resolve_active_proxy_name(Some(&proxies), &[]).as_deref(),
+            Some("🇺🇸 San Jose")
+        );
+
+        let cyclic = serde_json::json!({
+            "proxies": {
+                "GLOBAL": { "type": "Selector", "now": "A" },
+                "A": { "type": "Selector", "now": "B" },
+                "B": { "type": "Selector", "now": "A" }
+            }
+        });
+        assert_eq!(resolve_active_proxy_name(Some(&cyclic), &[]), None);
     }
 }

@@ -92,7 +92,7 @@ fn ai_probe_client() -> Option<&'static Client> {
     AI_PROBE_CLIENT.get()
 }
 
-fn leak_v4_client() -> Option<&'static Client> {
+pub(crate) fn leak_v4_client() -> Option<&'static Client> {
     if LEAK_V4_CLIENT.get().is_none() {
         if let Ok(c) = Client::builder()
             .timeout(Duration::from_secs(4))

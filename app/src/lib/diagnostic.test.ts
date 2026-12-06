@@ -104,14 +104,19 @@ test("describePanelTransport distinguishes secure and plaintext modes", () => {
 test("buildAiDeployPrompt adapts handoff script and Clearpath inbox path for Windows vs macOS", () => {
   const macPrompt = buildAiDeployPrompt("macos");
   assert.match(macPrompt, /clearpath/);
+  assert.doesNotMatch(macPrompt, /native-isp-vps/);
   assert.match(macPrompt, /~\/\.local\/share\/clearpath\/inbox\//);
   assert.match(macPrompt, /cockpit-handoff\.sh/);
   assert.doesNotMatch(macPrompt, /cockpit-handoff\.ps1/);
 
   const winPrompt = buildAiDeployPrompt("windows");
   assert.match(winPrompt, /clearpath/);
+  assert.doesNotMatch(winPrompt, /native-isp-vps/);
   assert.match(winPrompt, /%USERPROFILE%\\\.local\\share\\clearpath\\inbox\\/);
   assert.match(winPrompt, /cockpit-handoff\.ps1/);
+
+  assert.doesNotMatch(buildAiRepairPrompt(SAMPLE_NODE, null, null), /native-isp-vps/);
+  assert.doesNotMatch(buildIpCarePrompt(SAMPLE_NODE, ANOMALY_IP_CARE), /native-isp-vps/);
 });
 
 test("buildWifiOptimizePrompt adapts baseline guidance for Windows without report", () => {

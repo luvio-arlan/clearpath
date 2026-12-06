@@ -392,7 +392,7 @@ pub async fn fetch_xui_telemetry(
     };
 
     if node.panel_url.trim().is_empty() {
-        status.error = Some("未配置 3x-ui 面板地址".to_string());
+        status.panel_transport = "none".to_string();
         return (status, Vec::new());
     }
 

@@ -51,6 +51,17 @@ pub async fn activate_node_state(app: &AppHandle, state: &Arc<CockpitState>, nod
     if node_id.as_ref().is_some_and(|id| !nodes.iter().any(|n| n.id == *id)) {
         return;
     }
+    let active_meta = node_id
+        .as_deref()
+        .and_then(|id| nodes.iter().find(|n| n.id == id))
+        .map(|n| {
+            !n.panel_url.trim().is_empty()
+                || n.ssh_key_path
+                    .as_deref()
+                    .is_some_and(|k| !k.trim().is_empty())
+        })
+        .unwrap_or(false);
+
     let mut active = state.active_node_id.write().await;
     *active = node_id.clone();
     let cached_carrier = match node_id.as_deref() {
@@ -92,7 +103,7 @@ pub async fn activate_node_state(app: &AppHandle, state: &Arc<CockpitState>, nod
     let carrier_stale = cached_carrier.as_ref().is_none_or(|c| {
         Utc::now().timestamp_millis() - c.updated_at > CARRIER_FRESH_MS
     });
-    if carrier_stale {
+    if carrier_stale && (demo || active_meta) {
         let bg_app = app.clone();
         let bg_state = Arc::clone(state);
         tauri::async_runtime::spawn(async move {
@@ -101,7 +112,7 @@ pub async fn activate_node_state(app: &AppHandle, state: &Arc<CockpitState>, nod
             let _ = poll_carriers_once(&bg_app, &bg_state, false).await;
         });
     }
-    if cached_audit.is_none() && node_id.is_some() && !demo {
+    if cached_audit.is_none() && node_id.is_some() && !demo && active_meta {
         spawn_auto_audit_if_needed(app.clone(), Arc::clone(state), node_id.clone(), 1);
     }
     if cached_ip_care.is_none() && node_id.is_some() && !demo {
@@ -256,7 +267,7 @@ pub async fn poll_once(
                 xui_fail_streak,
             );
             let fast_react = smoothed_rtt.is_none()
-                || xui_fail_streak >= 2
+                || (xui_fail_streak >= 2 && xui_status.panel_transport != "none")
                 || (xui_status.connected && xui_status.xray_state != "running")
                 || shield.ipv6_leak == Some(true);
             let (score, status) = store.smooth_health_score(&node.id, raw_score, fast_react);

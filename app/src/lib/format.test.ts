@@ -6,6 +6,7 @@ import {
   forecastCycleUsage,
   formatBytes,
   formatCheckedAt,
+  formatNodeSwitchLabel,
   formatSpeed,
   formatSpeedInline,
   formatUptime,
@@ -77,4 +78,19 @@ test("describeRttMethod labels each measurement method and falls back before the
   assert.equal(describeRttMethod("http-head").label, "HTTP 往返");
   assert.match(describeRttMethod("uplink-tcp").detail, /物理网卡/);
   assert.equal(describeRttMethod(undefined).label, "链路");
+});
+
+test("formatNodeSwitchLabel disambiguates duplicate cities via unique ispTag or host", () => {
+  const nodes = [
+    { city: "San Jose", ispTag: "CN2 GIA", host: "198.51.100.1" },
+    { city: "Los Angeles", ispTag: "9929", host: "198.51.100.2" },
+    { city: "Los Angeles", ispTag: "CMIN2", host: "198.51.100.3" },
+    { city: "Tokyo", ispTag: "BGP", host: "198.51.100.4" },
+    { city: "Tokyo", ispTag: "BGP", host: "198.51.100.5" },
+  ];
+  assert.equal(formatNodeSwitchLabel(nodes[0], nodes), "San Jose");
+  assert.equal(formatNodeSwitchLabel(nodes[1], nodes), "Los Angeles · 9929");
+  assert.equal(formatNodeSwitchLabel(nodes[2], nodes), "Los Angeles · CMIN2");
+  assert.equal(formatNodeSwitchLabel(nodes[3], nodes), "Tokyo · 198.51.100.4");
+  assert.equal(formatNodeSwitchLabel({ city: " ", ispTag: "CN2", host: "198.51.100.6" }, nodes), "198.51.100.6");
 });

@@ -146,10 +146,10 @@ pub fn compute_health_score_with_streak(
         score -= (loss_pct * 2.0).round().clamp(1.0, 25.0) as i32;
     }
 
-    if !xui.connected {
+    if !xui.connected && xui.panel_transport != "none" {
         // Single transient panel hiccup deducts -4; confirmed 2+ consecutive failures deduct -18
         score -= if xui_fail_streak >= 2 { 18 } else { 4 };
-    } else {
+    } else if xui.connected {
         if xui.xray_state != "running" {
             score -= 25;
         }
@@ -669,5 +669,7 @@ mod tests {
             "score spread should stay tight (<=4 pts), got {:?}",
             scores
         );
+        let lite_xui = XuiStatus { panel_transport: "none".into(), ..Default::default() };
+        assert_eq!(compute_health_score(Some(140.0), 0.0, &lite_xui, &shield).0, 100);
     }
 }

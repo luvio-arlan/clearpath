@@ -1,6 +1,7 @@
 mod carrier_probe;
 mod commands;
 mod demo;
+mod exit_detect;
 mod inbox;
 mod ip_care;
 mod ip_care_eval;
@@ -89,6 +90,7 @@ pub fn run() {
             commands::get_recent_logs,
             commands::get_active_node_id,
             commands::set_active_node,
+            commands::detect_current_exit_node,
             commands::upsert_node,
             commands::delete_node,
             commands::reorder_nodes,

@@ -239,6 +239,11 @@ export const PopoverHud: React.FC = () => {
   if (mode === "menu") {
     return (
       <div
+        onClick={(e) => {
+          if (e.target === e.currentTarget) {
+            api.hidePopover().catch(() => {});
+          }
+        }}
         className={`flex h-screen w-screen flex-col items-center bg-transparent px-3 ${
           placement === "bottom" ? "justify-end pt-4 pb-2" : "justify-start pt-1.5 pb-4"
         }`}

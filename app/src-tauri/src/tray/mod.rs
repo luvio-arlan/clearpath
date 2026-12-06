@@ -250,6 +250,30 @@ pub fn collapse_to_tray_internal(app: &AppHandle) {
     }
 }
 
+fn collect_monitors(app: &AppHandle) -> Vec<MonitorRect> {
+    app.available_monitors()
+        .ok()
+        .into_iter()
+        .flatten()
+        .map(|m| {
+            let pos = m.position();
+            let size = m.size();
+            let area = m.work_area();
+            MonitorRect {
+                x: pos.x as f64,
+                y: pos.y as f64,
+                width: size.width as f64,
+                height: size.height as f64,
+                work_x: area.position.x as f64,
+                work_y: area.position.y as f64,
+                work_w: area.size.width as f64,
+                work_h: area.size.height as f64,
+                scale: m.scale_factor(),
+            }
+        })
+        .collect()
+}
+
 pub fn toggle_popover_at(
     app: &AppHandle,
     tray_x: f64,
@@ -271,43 +295,48 @@ pub fn toggle_popover_at(
             return;
         }
 
-        let target_monitor = app.available_monitors().ok().and_then(|monitors| {
-            monitors.into_iter().find(|m| {
-                let pos = m.position();
-                let size = m.size();
-                let x_ok = tray_x >= pos.x as f64 && tray_x < (pos.x + size.width as i32) as f64;
-                let y_ok = tray_y >= pos.y as f64 && tray_y < (pos.y + size.height as i32) as f64;
-                x_ok && y_ok
-            })
-        });
+        let monitors = collect_monitors(app);
+        let target_monitor = pick_monitor_for_point(
+            &monitors,
+            tray_x + tray_w / 2.0,
+            tray_y + tray_h / 2.0,
+        )
+        .and_then(|idx| monitors.get(idx).copied());
 
         let scale = target_monitor
-            .as_ref()
-            .map(|m| m.scale_factor())
+            .map(|m| m.scale)
             .or_else(|| pop.scale_factor().ok())
-            .unwrap_or(2.0);
+            .unwrap_or(if cfg!(target_os = "macos") { 2.0 } else { 1.0 });
         let (logical_w, logical_h) = mode.logical_size();
         let monitor_bounds = target_monitor
-            .or_else(|| pop.current_monitor().ok().flatten())
             .map(|m| {
-                let area = m.work_area();
-                let pos = m.position();
-                let size = m.size();
                 if cfg!(windows) {
-                    (
-                        area.position.x as f64,
-                        area.position.y as f64,
-                        area.size.width as f64,
-                        area.size.height as f64,
-                    )
+                    (m.work_x, m.work_y, m.work_w, m.work_h)
                 } else {
-                    (
-                        pos.x as f64,
-                        pos.y as f64,
-                        size.width as f64,
-                        size.height as f64,
-                    )
+                    (m.x, m.y, m.width, m.height)
                 }
+            })
+            .or_else(|| {
+                pop.current_monitor().ok().flatten().map(|m| {
+                    let area = m.work_area();
+                    let pos = m.position();
+                    let size = m.size();
+                    if cfg!(windows) {
+                        (
+                            area.position.x as f64,
+                            area.position.y as f64,
+                            area.size.width as f64,
+                            area.size.height as f64,
+                        )
+                    } else {
+                        (
+                            pos.x as f64,
+                            pos.y as f64,
+                            size.width as f64,
+                            size.height as f64,
+                        )
+                    }
+                })
             });
         let geom = compute_popover_geometry(
             tray_x,
@@ -330,11 +359,13 @@ pub fn toggle_popover_at(
             (logical_w * scale).round() as u32,
             (logical_h * scale).round() as u32,
         );
-        let _ = pop.set_position(PhysicalPosition::new(geom.x, geom.y));
+        let phys_pos = PhysicalPosition::new(geom.x, geom.y);
+        // Resize before positioning and re-apply position after show so AppKit/Win32 never drifts
+        // when switching between HUD (420x520) and Menu (360x380) heights.
         let _ = pop.set_size(phys_size);
-        #[cfg(windows)]
-        let _ = pop.set_position(PhysicalPosition::new(geom.x, geom.y));
+        let _ = pop.set_position(phys_pos);
         let _ = pop.show();
+        let _ = pop.set_position(phys_pos);
         let _ = pop.set_focus();
         let _ = app.emit_to(
             EventTarget::webview_window("popover"),
@@ -381,6 +412,7 @@ pub fn setup_tray_and_windows(app: &App, state: Arc<CockpitState>) -> tauri::Res
             if let TrayIconEvent::Click {
                 button,
                 button_state,
+                position,
                 rect,
                 ..
             } = event
@@ -411,9 +443,12 @@ pub fn setup_tray_and_windows(app: &App, state: Arc<CockpitState>) -> tauri::Res
                     }
                 }
 
-                let fallback_scale = app_handle
-                    .get_webview_window("popover")
-                    .and_then(|w| w.scale_factor().ok())
+                let monitors = collect_monitors(app_handle);
+                let target_monitor = pick_monitor_for_point(&monitors, position.x, position.y)
+                    .and_then(|idx| monitors.get(idx));
+                let scale = target_monitor
+                    .map(|m| m.scale)
+                    .or_else(|| app_handle.get_webview_window("popover").and_then(|w| w.scale_factor().ok()))
                     .or_else(|| {
                         app_handle
                             .primary_monitor()
@@ -422,30 +457,25 @@ pub fn setup_tray_and_windows(app: &App, state: Arc<CockpitState>) -> tauri::Res
                             .map(|m| m.scale_factor())
                     })
                     .unwrap_or(if cfg!(target_os = "macos") { 2.0 } else { 1.0 });
-                let raw_pos = rect.position.to_physical::<f64>(fallback_scale);
-                let scale = app_handle
-                    .available_monitors()
-                    .ok()
-                    .and_then(|monitors| {
-                        monitors.into_iter().find(|m| {
-                            let p = m.position();
-                            let s = m.size();
-                            raw_pos.x >= p.x as f64
-                                && raw_pos.x < (p.x + s.width as i32) as f64
-                                && raw_pos.y >= p.y as f64
-                                && raw_pos.y < (p.y + s.height as i32) as f64
-                        })
-                    })
-                    .map(|m| m.scale_factor())
-                    .unwrap_or(fallback_scale);
-                let pos = rect.position.to_physical::<f64>(scale);
-                let size = rect.size.to_physical::<f64>(scale);
+                let to_tuple = |r: tauri::Rect| {
+                    let p = r.position.to_physical::<f64>(scale);
+                    let s = r.size.to_physical::<f64>(scale);
+                    (p.x, p.y, s.width, s.height)
+                };
+                let live_rect = tray.rect().ok().flatten().map(to_tuple);
+                let event_rect = Some(to_tuple(rect));
+                let (ax, ay, aw, ah) = resolve_tray_anchor(
+                    live_rect,
+                    event_rect,
+                    (position.x, position.y),
+                    target_monitor,
+                );
                 toggle_popover_at(
                     app_handle,
-                    pos.x,
-                    pos.y,
-                    size.width,
-                    size.height,
+                    ax,
+                    ay,
+                    aw,
+                    ah,
                     mode,
                     &state_for_tray,
                 );
@@ -474,6 +504,8 @@ pub fn setup_tray_and_windows(app: &App, state: Arc<CockpitState>) -> tauri::Res
 
     if let Some(pop_win) = app.get_webview_window("popover") {
         let _ = pop_win.set_shadow(false);
+        #[cfg(target_os = "macos")]
+        let _ = pop_win.set_visible_on_all_workspaces(true);
         let handle = app.handle().clone();
         pop_win.on_window_event(move |event| {
             if let WindowEvent::Focused(false) = event {

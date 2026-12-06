@@ -71,7 +71,7 @@ export interface XuiStatus {
   hostMonthlyBytes?: number | null;
 }
 
-export type PanelTransport = "ssh-tunnel" | "tls" | "plaintext" | "paused";
+export type PanelTransport = "ssh-tunnel" | "tls" | "plaintext" | "paused" | "none";
 
 export interface ClientQuota {
   email: string;
@@ -466,6 +466,21 @@ export interface IpCareStatusEvent {
   running: boolean;
   autoTriggered: boolean;
   nodeId?: string | null;
+}
+
+export interface DetectedExitNode {
+  host: string;
+  vlessPort: number;
+  flag: string;
+  city: string;
+  countryCode?: string | null;
+  ispTag: string;
+  asn?: string | null;
+  org?: string | null;
+  proxyName?: string | null;
+  mihomoConnected: boolean;
+  mihomoMode?: string | null;
+  alreadyExists: boolean;
 }
 
 export interface CachedDiagnostics {

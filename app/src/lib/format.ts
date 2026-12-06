@@ -1,4 +1,4 @@
-import type { RttMethod } from "../types/telemetry";
+import type { NodeConfig, RttMethod } from "../types/telemetry";
 
 export function formatSpeed(bytesPerSec: number): { value: string; unit: string } {
   if (!Number.isFinite(bytesPerSec) || bytesPerSec <= 0) {
@@ -152,4 +152,20 @@ const RTT_METHOD_INFO: Record<RttMethod, { label: string; detail: string }> = {
 /** Short label + tooltip for the RTT measurement method shown next to latency charts. */
 export function describeRttMethod(method?: RttMethod | null): { label: string; detail: string } {
   return (method && RTT_METHOD_INFO[method]) || { label: "链路", detail: "等待首个延迟样本" };
+}
+
+/** Compact label for the tray node switcher: disambiguates duplicate city names via ispTag or host. */
+export function formatNodeSwitchLabel(
+  node: Pick<NodeConfig, "city" | "ispTag" | "host">,
+  nodes: ReadonlyArray<Pick<NodeConfig, "city" | "ispTag">>
+): string {
+  const city = node.city.trim();
+  if (!city) return node.host;
+  const sameCity = nodes.filter((n) => n.city.trim() === city);
+  if (sameCity.length <= 1) return city;
+  const tag = node.ispTag.trim();
+  if (tag && tag !== city && sameCity.filter((n) => n.ispTag.trim() === tag).length === 1) {
+    return `${city} · ${tag}`;
+  }
+  return `${city} · ${node.host}`;
 }

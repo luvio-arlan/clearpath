@@ -60,7 +60,7 @@ export function buildAiDeployPrompt(platform?: string): string {
   const handoffHint = isWin
     ? "本地看板收件箱（`%USERPROFILE%\\.local\\share\\clearpath\\inbox\\`，可经 `scripts/cockpit-handoff.ps1` 原子投递）"
     : "本地看板收件箱（`~/.local/share/clearpath/inbox/`，可经 `scripts/cockpit-handoff.sh` 原子投递）";
-  return `请使用 clearpath skill（原 native-isp-vps）帮我按 Stage 0–2 完成这台 Linux 主机的基线验收、BBR/FQ 内核调优、可达 DNS 与安全加固，完成后按 Stage 3 生成只读体检密钥并将主机信息写入${handoffHint}实现免密自动接入。`;
+  return `请使用 clearpath skill 帮我按 Stage 0–2 完成这台 Linux 主机的基线验收、BBR/FQ 内核调优、可达 DNS 与安全加固，完成后按 Stage 3 生成只读体检密钥并将主机信息写入${handoffHint}实现免密自动接入。`;
 }
 
 export function ipCareScore(report?: IpCareReport | null): number | null {
@@ -164,7 +164,7 @@ export function buildAiRepairPrompt(
   recentLogs: string[] = []
 ): string {
   const lines: string[] = [
-    "请使用 `clearpath` skill（原 `native-isp-vps`）帮我排查并修复以下本地看板检测到的异常（以下诊断信息已自动脱敏）：",
+    "请使用 `clearpath` skill 帮我排查并修复以下本地看板检测到的异常（以下诊断信息已自动脱敏）：",
     "",
     `- 节点目标端口：${node?.vlessPort ?? 443}/tcp`,
   ];
@@ -276,7 +276,7 @@ export function buildIpCarePrompt(
   report: IpCareReport | null
 ): string {
   const lines: string[] = [
-    "请使用 `clearpath` skill（原 `native-isp-vps`）的 **Stage 5 · 云主机公网 IP 信誉度只读巡检** 帮我分析当前节点 IP 的纯净度与风控状态（以下诊断包已自动脱敏，不含任何 API Key 或密码）：",
+    "请使用 `clearpath` skill 的 **Stage 5 · 云主机公网 IP 信誉度只读巡检** 帮我分析当前节点 IP 的纯净度与风控状态（以下诊断包已自动脱敏，不含任何 API Key 或密码）：",
     "",
   ];
 

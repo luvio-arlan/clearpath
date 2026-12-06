@@ -3,7 +3,88 @@
 const HUD_LOGICAL_WIDTH: f64 = 420.0;
 const HUD_LOGICAL_HEIGHT: f64 = 520.0;
 const MENU_LOGICAL_WIDTH: f64 = 360.0;
-const MENU_LOGICAL_HEIGHT: f64 = 416.0;
+const MENU_LOGICAL_HEIGHT: f64 = 380.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MonitorRect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub work_x: f64,
+    pub work_y: f64,
+    pub work_w: f64,
+    pub work_h: f64,
+    pub scale: f64,
+}
+
+/// Picks the monitor containing `(px, py)`, falling back to the nearest monitor on edge/notch rounding.
+pub fn pick_monitor_for_point(monitors: &[MonitorRect], px: f64, py: f64) -> Option<usize> {
+    if monitors.is_empty() {
+        return None;
+    }
+    if let Some(idx) = monitors.iter().position(|m| {
+        px >= m.x && px < m.x + m.width && py >= m.y && py < m.y + m.height
+    }) {
+        return Some(idx);
+    }
+    monitors
+        .iter()
+        .enumerate()
+        .min_by(|(_, a), (_, b)| {
+            let dist_sq = |m: &MonitorRect| {
+                let cx = px.clamp(m.x, (m.x + m.width).max(m.x));
+                let cy = py.clamp(m.y, (m.y + m.height).max(m.y));
+                (px - cx).powi(2) + (py - cy).powi(2)
+            };
+            dist_sq(a).total_cmp(&dist_sq(b))
+        })
+        .map(|(i, _)| i)
+}
+
+/// Validates tray icon rects against the live click position and falls back to `click_pos`
+/// when macOS/Windows reports a stale `(0, 0)` or wrong-display rect.
+pub fn resolve_tray_anchor(
+    tray_rect: Option<(f64, f64, f64, f64)>,
+    event_rect: Option<(f64, f64, f64, f64)>,
+    click_pos: (f64, f64),
+    monitor: Option<&MonitorRect>,
+) -> (f64, f64, f64, f64) {
+    let scale = monitor.map_or(1.0, |m| m.scale.max(0.5));
+    let (px, py) = click_pos;
+    let is_valid = |r: (f64, f64, f64, f64)| -> bool {
+        let (x, y, w, h) = r;
+        if !x.is_finite() || !y.is_finite() || !w.is_finite() || !h.is_finite() {
+            return false;
+        }
+        if w <= 0.0 || h <= 0.0 {
+            return false;
+        }
+        if !px.is_finite() || !py.is_finite() {
+            return true;
+        }
+        let dx = if px < x { x - px } else if px > x + w { px - (x + w) } else { 0.0 };
+        let dy = if py < y { y - py } else if py > y + h { py - (y + h) } else { 0.0 };
+        dx <= 240.0 * scale && dy <= 120.0 * scale
+    };
+
+    if let Some(r) = tray_rect.filter(|&r| is_valid(r)) {
+        return r;
+    }
+    if let Some(r) = event_rect.filter(|&r| is_valid(r)) {
+        return r;
+    }
+
+    let w = 28.0 * scale;
+    let h = 24.0 * scale;
+    let x = if px.is_finite() { px - w / 2.0 } else { 0.0 };
+    let y = match monitor {
+        Some(m) if py.is_finite() && py <= m.y + m.height / 2.0 => m.y,
+        _ if py.is_finite() => py - h / 2.0,
+        _ => 0.0,
+    };
+    (x, y, w, h)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PopoverMode {
@@ -215,7 +296,7 @@ mod tests {
         assert_eq!(PopoverMode::Hud.as_str(), "hud");
         assert_eq!(PopoverMode::Menu.as_str(), "menu");
         assert_eq!(PopoverMode::Hud.logical_size(), (420.0, 520.0));
-        assert_eq!(PopoverMode::Menu.logical_size(), (360.0, 416.0));
+        assert_eq!(PopoverMode::Menu.logical_size(), (360.0, 380.0));
     }
 
     #[test]
@@ -313,5 +394,76 @@ mod tests {
         assert_eq!(px(12, 12), [1, 2, 3, 255]);
         assert_eq!(super::health_badge_rgb("demo"), None);
         assert!(super::health_badge_rgb("critical").is_some());
+    }
+
+    #[test]
+    fn pick_monitor_matches_containment_and_nearest_edge() {
+        let monitors = [
+            super::MonitorRect {
+                x: 0.0,
+                y: 0.0,
+                width: 3024.0,
+                height: 1964.0,
+                work_x: 0.0,
+                work_y: 0.0,
+                work_w: 3024.0,
+                work_h: 1964.0,
+                scale: 2.0,
+            },
+            super::MonitorRect {
+                x: 3024.0,
+                y: 0.0,
+                width: 3840.0,
+                height: 2160.0,
+                work_x: 3024.0,
+                work_y: 0.0,
+                work_w: 3840.0,
+                work_h: 2160.0,
+                scale: 2.0,
+            },
+        ];
+        assert_eq!(super::pick_monitor_for_point(&monitors, 2500.0, 20.0), Some(0));
+        assert_eq!(super::pick_monitor_for_point(&monitors, 4200.0, 12.0), Some(1));
+        assert_eq!(super::pick_monitor_for_point(&monitors, 4200.0, -4.0), Some(1));
+        assert_eq!(super::pick_monitor_for_point(&[], 10.0, 10.0), None);
+    }
+
+    #[test]
+    fn resolve_tray_anchor_rejects_stale_rects_and_falls_back_to_click() {
+        let mon = super::MonitorRect {
+            x: 0.0,
+            y: 0.0,
+            width: 3024.0,
+            height: 1964.0,
+            work_x: 0.0,
+            work_y: 0.0,
+            work_w: 3024.0,
+            work_h: 1964.0,
+            scale: 2.0,
+        };
+        let live = (2400.0, 0.0, 120.0, 48.0);
+        let event = (2390.0, 0.0, 120.0, 48.0);
+        assert_eq!(
+            super::resolve_tray_anchor(Some(live), Some(event), (2450.0, 20.0), Some(&mon)),
+            live
+        );
+        // Stale live rect at (0, 0) far from click falls back to valid event rect
+        assert_eq!(
+            super::resolve_tray_anchor(
+                Some((0.0, 0.0, 20.0, 20.0)),
+                Some(event),
+                (2450.0, 20.0),
+                Some(&mon),
+            ),
+            event
+        );
+        // Both rects stale/missing -> synthesize clean anchor around click_pos
+        let fallback = super::resolve_tray_anchor(
+            Some((0.0, 0.0, 0.0, 0.0)),
+            Some((200.0, 0.0, 40.0, 48.0)),
+            (2450.0, 20.0),
+            Some(&mon),
+        );
+        assert_eq!(fallback, (2450.0 - 28.0, 0.0, 56.0, 48.0));
     }
 }

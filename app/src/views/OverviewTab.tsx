@@ -234,7 +234,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               节点健康
             </span>
             <span className="font-mono-num text-[11px] text-zinc-500">
-              Xray {xui?.xrayVersion || "Reality"}
+              {node.panelUrl ? `Xray ${xui?.xrayVersion || "Reality"}` : "轻量化观测"}
             </span>
           </div>
 
@@ -248,7 +248,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                     ? "轻微波动"
                     : "需要排查"
               }
-              sublabel={`Uptime ${formatUptime(xui?.uptimeSecs ?? 0)}`}
+              sublabel={node.panelUrl ? `Uptime ${formatUptime(xui?.uptimeSecs ?? 0)}` : "本机直测"}
               size={90}
               invertColor
             />

@@ -1,10 +1,11 @@
 use crate::demo;
+use crate::exit_detect;
 use crate::local_probe;
 use crate::models::{
     AiProbeResult, AppSettings, AppSettingsPatch, AuditReport, CachedDiagnostics,
-    CarrierQualitySnapshot, GitHubReleaseInfo, HandoffPayload, HistoryBucket, IpCareNodeState,
-    IpIntelKeysPatch, IpIntelKeysStatus, LeakCheckResult, LocalWifiReport, NodeConfig,
-    TelemetrySnapshot, WifiQuickFixResult,
+    CarrierQualitySnapshot, DetectedExitNode, GitHubReleaseInfo, HandoffPayload, HistoryBucket,
+    IpCareNodeState, IpIntelKeysPatch, IpIntelKeysStatus, LeakCheckResult, LocalWifiReport,
+    NodeConfig, TelemetrySnapshot, WifiQuickFixResult,
 };
 use crate::panel_tunnel;
 use crate::jobs;
@@ -62,6 +63,20 @@ pub async fn set_active_node(
     poller::activate_node_state(&app, &state, Some(node_id)).await;
     poller::spawn_forced_poll(&app, &state);
     Ok(())
+}
+
+#[tauri::command]
+pub async fn detect_current_exit_node(
+    state: State<'_, Arc<CockpitState>>,
+) -> Result<DetectedExitNode, String> {
+    let existing_hosts: Vec<String> = state
+        .nodes
+        .read()
+        .await
+        .iter()
+        .map(|n| n.host.clone())
+        .collect();
+    exit_detect::detect_current_exit_node(&existing_hosts).await
 }
 
 #[tauri::command]

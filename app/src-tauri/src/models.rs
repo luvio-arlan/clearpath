@@ -92,6 +92,23 @@ pub struct HandoffPayload {
     pub source: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DetectedExitNode {
+    pub host: String,
+    pub vless_port: u16,
+    pub flag: String,
+    pub city: String,
+    pub country_code: Option<String>,
+    pub isp_tag: String,
+    pub asn: Option<String>,
+    pub org: Option<String>,
+    pub proxy_name: Option<String>,
+    pub mihomo_connected: bool,
+    pub mihomo_mode: Option<String>,
+    pub already_exists: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct XuiStatus {
