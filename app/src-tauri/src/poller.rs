@@ -87,6 +87,8 @@ pub async fn activate_node_state(app: &AppHandle, state: &Arc<CockpitState>, nod
     drop(nodes);
     drop(settings);
 
+    panel_tunnel::set_active(if demo { None } else { node_id.as_deref() }).await;
+
     let carrier_stale = cached_carrier.as_ref().is_none_or(|c| {
         Utc::now().timestamp_millis() - c.updated_at > CARRIER_FRESH_MS
     });
@@ -448,6 +450,7 @@ async fn on_system_resume(state: &CockpitState) {
     local_probe::reset_network_state();
     if let Some(id) = state.active_node_id.read().await.clone() {
         state.history.write().await.mark_rtt_epoch(&id, Utc::now().timestamp_millis());
+        panel_tunnel::reset(&id).await;
     }
     tokio::time::sleep(RESUME_SETTLE).await;
 }

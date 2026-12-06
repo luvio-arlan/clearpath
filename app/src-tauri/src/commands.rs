@@ -58,13 +58,8 @@ pub async fn set_active_node(
         return Err("未找到目标节点".to_string());
     }
     let state = Arc::clone(&state);
-    let previous = state.active_node_id.read().await.clone();
     poller::set_demo_mode(&app, &state, false).await;
-    poller::activate_node_state(&app, &state, Some(node_id.clone())).await;
-    if let Some(prev) = previous.filter(|prev| *prev != node_id) {
-        // Non-active nodes must not keep a resident `ssh -L` child.
-        panel_tunnel::release(&prev).await;
-    }
+    poller::activate_node_state(&app, &state, Some(node_id)).await;
     poller::spawn_forced_poll(&app, &state);
     Ok(())
 }
@@ -83,7 +78,6 @@ pub async fn upsert_node(
     xui::evict_client(&node.id);
     panel_tunnel::forget(&node.id).await;
     let state = Arc::clone(&state);
-    let previous = state.active_node_id.read().await.clone();
     {
         let mut guard = state.nodes.write().await;
         *guard = nodes.clone();
@@ -91,9 +85,6 @@ pub async fn upsert_node(
     let _ = app.emit("cockpit://nodes-updated", &nodes);
     poller::set_demo_mode(&app, &state, false).await;
     poller::activate_node_state(&app, &state, Some(node.id.clone())).await;
-    if let Some(prev) = previous.filter(|prev| *prev != node.id) {
-        panel_tunnel::release(&prev).await;
-    }
     poller::spawn_forced_poll(&app, &state);
     Ok(node)
 }

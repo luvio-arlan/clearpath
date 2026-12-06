@@ -7,9 +7,9 @@ use std::time::{Duration, Instant};
 use tokio::process::{Child, ChildStdin};
 use tokio::sync::Mutex;
 
-const READY_TIMEOUT: Duration = Duration::from_secs(8);
+const READY_TIMEOUT: Duration = Duration::from_secs(15);
 const FIRST_FAILURE_BACKOFF: Duration = Duration::from_secs(120);
-const RECONNECT_BACKOFF: Duration = Duration::from_secs(10);
+const RECONNECT_BACKOFF: Duration = Duration::from_secs(4);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PanelTransport {
@@ -46,6 +46,15 @@ struct Tunnel {
 }
 
 #[derive(Default)]
+enum ActiveScope {
+    /// Before the first explicit activation (startup / standalone tests): any node may resolve.
+    #[default]
+    Any,
+    /// After activation / demo toggle: only this node may own a resident tunnel.
+    Only(Option<String>),
+}
+
+#[derive(Default)]
 struct Registry {
     tunnels: HashMap<String, Tunnel>,
     retry_after: HashMap<String, (Instant, Option<String>)>,
@@ -53,8 +62,9 @@ struct Registry {
     proven: HashSet<String>,
     /// Per-node spawn serialization so the registry lock is never held across `spawn_tunnel`.
     spawn_locks: HashMap<String, Arc<Mutex<()>>>,
-    /// Bumped by `forget`/`release`; a spawn that finishes under a stale epoch is discarded.
+    /// Bumped ONLY by `forget` (credentials changed or node deleted).
     epochs: HashMap<String, u64>,
+    active: ActiveScope,
 }
 
 impl Registry {
@@ -64,6 +74,37 @@ impl Registry {
 
     fn bump_epoch(&mut self, node_id: &str) {
         *self.epochs.entry(node_id.to_string()).or_insert(0) += 1;
+    }
+
+    fn is_active(&self, node_id: &str) -> bool {
+        match &self.active {
+            ActiveScope::Any => true,
+            ActiveScope::Only(active) => active.as_deref() == Some(node_id),
+        }
+    }
+
+    fn should_discard_spawn(&self, node_id: &str, epoch: u64) -> bool {
+        self.epoch(node_id) != epoch || !self.is_active(node_id)
+    }
+
+    fn set_active(&mut self, node_id: Option<&str>) {
+        self.active = ActiveScope::Only(node_id.map(str::to_string));
+        self.tunnels.retain(|id, _| Some(id.as_str()) == node_id);
+        if let Some(id) = node_id {
+            self.retry_after.remove(id);
+        }
+    }
+
+    fn reset(&mut self, node_id: &str) {
+        self.tunnels.remove(node_id);
+        self.retry_after.remove(node_id);
+    }
+
+    fn forget(&mut self, node_id: &str) {
+        self.bump_epoch(node_id);
+        self.tunnels.remove(node_id);
+        self.retry_after.remove(node_id);
+        self.proven.remove(node_id);
     }
 }
 
@@ -129,6 +170,9 @@ pub async fn resolve(node: &NodeConfig) -> PanelRoute {
 
     let (proven, epoch) = {
         let mut reg = registry().lock().await;
+        if !reg.is_active(&node.id) {
+            return paused();
+        }
         let reusable = reg.tunnels.get_mut(&node.id).and_then(|t| {
             let alive = t.fingerprint == fingerprint && matches!(t.child.try_wait(), Ok(None));
             alive.then_some(t.local_port)
@@ -158,9 +202,9 @@ pub async fn resolve(node: &NodeConfig) -> PanelRoute {
     let spawned = spawn_tunnel(node, panel_port, &path).await;
 
     let mut reg = registry().lock().await;
-    if reg.epoch(&node.id) != epoch {
-        // The node was forgotten / released mid-spawn (settings changed or deleted): drop the
-        // stale child (kill_on_drop) and stay fail-closed until the next tick re-resolves.
+    if reg.should_discard_spawn(&node.id, epoch) {
+        // The node was forgotten (settings changed/deleted) or switched away mid-spawn: drop the
+        // child (`kill_on_drop`) and stay fail-closed.
         return paused();
     }
     match spawned {
@@ -267,19 +311,18 @@ async fn spawn_tunnel(node: &NodeConfig, panel_port: u16, path: &str) -> Result<
 }
 
 pub async fn forget(node_id: &str) {
-    let mut reg = registry().lock().await;
-    reg.bump_epoch(node_id);
-    reg.tunnels.remove(node_id);
-    reg.retry_after.remove(node_id);
-    reg.proven.remove(node_id);
+    registry().lock().await.forget(node_id);
 }
 
-/// Reaps the resident `ssh -L` of a node that is no longer active while keeping its
-/// fail-closed `proven` flag, so switching back never downgrades credentials to plaintext.
-pub async fn release(node_id: &str) {
-    let mut reg = registry().lock().await;
-    reg.bump_epoch(node_id);
-    reg.tunnels.remove(node_id);
+/// Switches tunnel ownership to `node_id` (or `None` in demo mode): reaps non-active `ssh -L`
+/// children while keeping fail-closed `proven` flags, and clears backoff on the newly active node.
+pub async fn set_active(node_id: Option<&str>) {
+    registry().lock().await.set_active(node_id);
+}
+
+/// Drops a potentially stale pre-sleep `ssh -L` child and backoff while keeping `proven`.
+pub async fn reset(node_id: &str) {
+    registry().lock().await.reset(node_id);
 }
 
 /// Best-effort synchronous teardown for `RunEvent::Exit` (stdin EOF covers the crash path).
@@ -300,7 +343,7 @@ pub fn shutdown_all() {
 
 #[cfg(test)]
 mod tests {
-    use super::split_http_panel;
+    use super::*;
 
     #[test]
     fn splits_http_panel_url_into_port_and_base_path() {
@@ -314,5 +357,36 @@ mod tests {
         );
         assert_eq!(split_http_panel("https://panel.example.com:8443/x"), None);
         assert_eq!(split_http_panel(""), None);
+    }
+
+    #[test]
+    fn fast_switch_back_keeps_healthy_spawn_while_switch_away_and_forget_discard() {
+        let mut reg = Registry::default();
+        reg.proven.insert("a".into());
+        reg.retry_after.insert("b".into(), (Instant::now() + Duration::from_secs(10), Some("timeout".into())));
+
+        let epoch_a = reg.epoch("a");
+        // Switching A -> B discards A's in-flight spawn and clears B's stale backoff.
+        reg.set_active(Some("b"));
+        assert!(reg.should_discard_spawn("a", epoch_a));
+        assert!(reg.is_active("b"));
+        assert!(!reg.retry_after.contains_key("b"));
+        assert!(reg.proven.contains("a"));
+
+        // Rapidly switching back B -> A before spawn completes keeps A's valid tunnel (no fake Paused).
+        reg.set_active(Some("a"));
+        assert!(!reg.should_discard_spawn("a", epoch_a));
+
+        // Credential/config update (`forget`) invalidates the in-flight spawn even when A is active.
+        reg.forget("a");
+        assert!(reg.should_discard_spawn("a", epoch_a));
+        assert!(!reg.proven.contains("a"));
+
+        // Wake-from-sleep reset clears backoff but keeps fail-closed `proven` intact.
+        reg.proven.insert("a".into());
+        reg.retry_after.insert("a".into(), (Instant::now() + Duration::from_secs(10), Some("err".into())));
+        reg.reset("a");
+        assert!(reg.proven.contains("a"));
+        assert!(!reg.retry_after.contains_key("a"));
     }
 }
