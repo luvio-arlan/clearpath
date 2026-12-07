@@ -27,7 +27,7 @@ async fn ping(
 pub(super) async fn run_windows_diag<F: Fn(WifiDiagProgress)>(
     include_speed_test: bool,
     vps_rtt_ms: Option<f64>,
-    hint: bool,
+    _hint: bool,
     on_progress: F,
 ) -> LocalWifiReport {
     let (mode, total) = if include_speed_test {
@@ -43,7 +43,16 @@ pub(super) async fn run_windows_diag<F: Fn(WifiDiagProgress)>(
         "阶段 1 · Wi-Fi 射频扫描",
         "正在读取当前 WLAN 与邻近基站",
     );
-    let scan = wlan::scan(true).await;
+    let net = network().await;
+    let wifi_route = net.as_ref().ok().and_then(|net| {
+        net.route.and_then(|(index, _)| {
+            net.adapters
+                .iter()
+                .any(|a| a.wifi && a.index == index)
+                .then_some(index)
+        })
+    });
+    let scan = wlan::scan(true, wifi_route).await;
     let mut error = scan.as_ref().err().cloned();
     let scan = scan.unwrap_or_default();
     let radio = scan.radio;
@@ -53,7 +62,6 @@ pub(super) async fn run_windows_diag<F: Fn(WifiDiagProgress)>(
         "阶段 2 · 物理网关与 TUN",
         "正在读取 IPv4 路由与网卡顺位",
     );
-    let net = network().await;
     if let Err(e) = &net {
         error = match error {
             Some(prev) => Some(format!("{prev}; {e}")),
@@ -61,7 +69,7 @@ pub(super) async fn run_windows_diag<F: Fn(WifiDiagProgress)>(
         };
     }
     let net = net.unwrap_or_default();
-    let speed_interface = if net.tun_active || hint {
+    let speed_interface = if net.tun_active {
         Some("Mihomo TUN".into())
     } else {
         net.route.and_then(|(index, _)| {
@@ -72,7 +80,7 @@ pub(super) async fn run_windows_diag<F: Fn(WifiDiagProgress)>(
                 .cloned()
         })
     };
-    let tun_active = net.tun_active || hint;
+    let tun_active = net.tun_active;
     let gateway_ip = net.route.map(|(_, ip)| ip.to_string());
     let adapters = net
         .adapters
@@ -113,8 +121,16 @@ pub(super) async fn run_windows_diag<F: Fn(WifiDiagProgress)>(
     if scan.denied || error.is_some() {
         findings.retain(|f| f.code != "ALL_OPTIMAL");
     }
-    let recommended_channel = if scan.denied { None } else { recommended_channel };
-    let congestion_5ghz = if scan.denied { Vec::new() } else { congestion_5ghz };
+    let recommended_channel = if scan.denied {
+        None
+    } else {
+        recommended_channel
+    };
+    let congestion_5ghz = if scan.denied {
+        Vec::new()
+    } else {
+        congestion_5ghz
+    };
     if scan.denied {
         findings.push(WifiFinding {
             severity: "P2".into(),
@@ -226,10 +242,11 @@ pub(super) async fn prioritize(_hint: bool) -> WifiFixStep {
     else {
         return step(TITLE, "failed", "未找到活动的物理 Wi-Fi 网卡");
     };
-    if net
-        .adapters
-        .iter()
-        .all(|other| other.wifi || (other.metric, &other.alias) >= (a.metric, &a.alias))
+    if net.route.is_some_and(|(index, _)| index == a.index)
+        && net
+            .adapters
+            .iter()
+            .all(|other| other.wifi || (other.metric, &other.alias) >= (a.metric, &a.alias))
     {
         return step(TITLE, "skipped", "Wi-Fi 已排第 1 位");
     }
@@ -260,6 +277,7 @@ pub(super) async fn prioritize(_hint: bool) -> WifiFixStep {
     match network().await {
         Ok(after)
             if (!net.tun_active || after.tun_active)
+                && after.route.is_some_and(|(selected, _)| selected == index)
                 && after
                     .adapters
                     .iter()
@@ -279,7 +297,9 @@ pub(super) async fn prioritize(_hint: bool) -> WifiFixStep {
         _ => step(
             TITLE,
             "failed",
-            elevated.err().unwrap_or_else(|| "未能确认 Wi-Fi 顺位或 TUN 状态".into()),
+            elevated
+                .err()
+                .unwrap_or_else(|| "未能确认 Wi-Fi 顺位或 TUN 状态".into()),
         ),
     }
 }
@@ -289,7 +309,8 @@ const RECONNECT_POLLS: u32 = 13;
 pub(super) async fn reconnect(force: bool) -> (WifiFixStep, Option<String>, Option<u32>) {
     const TITLE: &str = "5GHz 安全重连";
     let result = async {
-        let before = wlan::scan(false).await?;
+        let (index, _) = network().await?.route.ok_or("未找到物理默认路由")?;
+        let before = wlan::scan(false, Some(index)).await?;
         if !force && matches!(before.radio.band.as_str(), "5GHz" | "6GHz") {
             return Ok((
                 step(TITLE, "skipped", "已连接高频段"),
@@ -305,15 +326,20 @@ pub(super) async fn reconnect(force: bool) -> (WifiFixStep, Option<String>, Opti
         .await?;
         // Re-association + DHCP can take well over 6 s (WPA3/enterprise): poll instead of
         // judging after a fixed delay, so a slow-but-successful reconnect is not reported failed.
-        let mut after = wlan::scan(false).await?.radio;
+        let mut after = wlan::scan(false, Some(index)).await?.radio;
         for _ in 0..RECONNECT_POLLS {
             if after.connected && matches!(after.band.as_str(), "5GHz" | "6GHz") {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-            after = wlan::scan(false).await?.radio;
+            after = wlan::scan(false, Some(index)).await?.radio;
         }
-        let recovered = matches!(after.band.as_str(), "5GHz" | "6GHz");
+        let recovered = after.connected
+            && matches!(after.band.as_str(), "5GHz" | "6GHz")
+            && network()
+                .await?
+                .route
+                .is_some_and(|(selected, _)| selected == index);
         Ok::<_, String>((
             step(
                 TITLE,

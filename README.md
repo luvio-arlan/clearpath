@@ -55,23 +55,24 @@
 **源码构建**（Node 22+、pnpm、Rust 1.90+、[Tauri v2 依赖](https://v2.tauri.app/start/prerequisites/)）：
 
 ```bash
-git clone https://github.com/luvio-arlan/clearpath.git && cd clearpath/app
-pnpm install && pnpm tauri dev
+git clone https://github.com/luvio-arlan/clearpath.git && cd clearpath
+pnpm --dir app install && pnpm --dir app tauri dev
 ```
 
 **调优自己的 Linux 主机**（幂等，可重复执行）：
 
 ```bash
 ssh <host> 'sudo tee /etc/sysctl.d/99-vps-tuning.conf >/dev/null && sudo sysctl --system' < references/sysctl-bbr-tuning.conf
-ssh <host> 'sudo sh -s' < scripts/vps-fq-persist.sh   # fq 队列开机持久化
-ssh <host> 'sudo sh -s' < scripts/vps-dns-harden.sh   # 只保留 3/3 可达的 DNS，禁用 rotate
+ssh <host> 'sudo sh -s' < scripts/vps-fq-persist.sh        # fq 队列开机持久化
+ssh <host> 'sudo sh -s' < scripts/vps-dns-harden.sh        # 只保留 3/3 可达 DNS，禁用 rotate
+ssh <host> 'sudo sh -s' < scripts/vps-watchdog-harden.sh   # 假死自愈 + 6h 防循环冷却
 ```
 
 ## 给 AI 编程助手
 
-仓库按 AI 协作设计：规则写成可执行门禁，违规时提示自带 `Why` / `Fix`。
+仓库按 **AI-Native Garden** 门禁设计：规则直接写成可执行阻断门禁，违规提示自带 `Why` / `Fix`。
 
-- **改代码**：[AGENTS.md](./AGENTS.md)（Claude Code 经 `CLAUDE.md` 自动加载）给出模块地图、不变量与常见改动入口；`node scripts/check.mjs --fast` 秒级自检，`node scripts/check.mjs` 是唯一提交门禁。
+- **改代码**：[AGENTS.md](./AGENTS.md)（`CLAUDE.md` 为指向它的软链接）给出模块地图、可执行门禁与常见改动入口；`bash scripts/check.sh --fast` 秒级自检，`bash scripts/check.sh`（或 `node scripts/check.mjs`）是唯一提交门禁。
 - **做运维**：把仓库放进 `~/.claude/skills/clearpath/`（或 Cursor / Gemini 的 skills 目录），[SKILL.md](./SKILL.md) 按意图路由到 Stage 0–5，例如：
   > 「用 clearpath 帮我排查本机 5 GHz 抖动，再检查这台 Linux 主机的 BBR / fq 是否持久化。」
 - **速览**：[llms.txt](./llms.txt) 是面向模型的一页索引。

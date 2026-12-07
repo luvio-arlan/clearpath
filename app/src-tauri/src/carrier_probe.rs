@@ -36,6 +36,7 @@ pub const DEFAULT_CARRIERS: [CarrierTarget; 3] = [
 /// Sends 5 lightweight 64-byte ICMP probes per carrier in parallel (~960 bytes total, ~1s wall time),
 /// refining single-packet loss granularity from 33.3% to 20% while leaving zero resident processes or open ports on the VPS.
 const CARRIER_PROBE_FN: &str = r#"
+export LC_ALL=C
 probe_one() {
   k="$1"; ip="$2"
   out=$(ping -4 -n -c 5 -i 0.2 -W 2 "$ip" 2>/dev/null)
@@ -64,6 +65,9 @@ pub struct CarrierHistoryStore {
 }
 
 impl CarrierHistoryStore {
+    pub fn mark_dirty(&mut self) {
+        self.dirty = true;
+    }
     pub fn load() -> Self {
         let mut by_node = storage::load_carrier_history();
         for carriers in by_node.values_mut() {
@@ -87,10 +91,7 @@ impl CarrierHistoryStore {
     ) -> CarrierQualitySnapshot {
         let node_map = self.by_node.entry(node_id.to_string()).or_default();
         for carrier in DEFAULT_CARRIERS {
-            let (rtt_ms, loss_pct) = readings
-                .get(carrier.key)
-                .copied()
-                .unwrap_or((None, 100.0));
+            let (rtt_ms, loss_pct) = readings.get(carrier.key).copied().unwrap_or((None, 100.0));
             let queue = node_map.entry(carrier.key.to_string()).or_default();
             queue.push_back(CarrierSample {
                 ts,
@@ -191,7 +192,7 @@ pub fn parse_carrier_probe_output(stdout: &str) -> HashMap<String, (Option<f64>,
         let mut rtt_ms = None;
         for part in parts {
             if let Some(v) = part.strip_prefix("LOSS=") {
-                if let Ok(parsed) = v.trim().parse::<f64>() {
+                if let Some(parsed) = v.trim().parse::<f64>().ok().filter(|v| v.is_finite()) {
                     loss_pct = parsed.clamp(0.0, 100.0);
                 }
             } else if let Some(v) = part.strip_prefix("RTT=") {
@@ -210,24 +211,18 @@ pub fn parse_carrier_probe_output(stdout: &str) -> HashMap<String, (Option<f64>,
 pub async fn probe_node_carriers(
     node: &NodeConfig,
 ) -> Result<HashMap<String, (Option<f64>, f64)>, String> {
-    let mut cmd = ssh::command(
+    let cmd = ssh::command(
         node,
         SshMode::Multiplexed { persist_secs: 180 },
         &[],
         &carrier_probe_script(&DEFAULT_CARRIERS),
     )?;
-    let output = tokio::time::timeout(std::time::Duration::from_secs(10), cmd.output())
-        .await
-        .map_err(|_| "SSH 三网探测超时".to_string())?
-        .map_err(crate::ssh::spawn_error)?;
+    let output =
+        ssh::run_output_bounded(cmd, std::time::Duration::from_secs(12), 64 * 1024).await?;
 
     if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(if stderr.is_empty() {
-            "SSH 免密认证失败，无法采样三网质量".to_string()
-        } else {
-            stderr
-        });
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(ssh::format_failure(output.status.code(), &stderr, "采样三网质量"));
     }
 
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -300,6 +295,10 @@ CARRIER=cu|LOSS=33.3333|RTT=165.4
 CARRIER=cm|LOSS=100|RTT=NA
 ";
         let parsed = parse_carrier_probe_output(raw);
+        assert_eq!(
+            parse_carrier_probe_output("CARRIER=ct|LOSS=NaN")["ct"].1,
+            100.0
+        );
         assert_eq!(parsed.get("ct"), Some(&(Some(184.2), 0.0)));
         assert_eq!(parsed.get("cu"), Some(&(Some(165.4), 33.3333)));
         assert_eq!(parsed.get("cm"), Some(&(None, 100.0)));
@@ -312,16 +311,26 @@ CARRIER=cm|LOSS=100|RTT=NA
             let mut readings = HashMap::new();
             readings.insert("ct".to_string(), (Some(180.0 + i as f64), 0.0));
             readings.insert("cu".to_string(), (Some(165.0), 0.0));
-            let cm_loss = if i == MAX_CARRIER_SAMPLES + 2 { 33.3 } else { 0.0 };
+            let cm_loss = if i == MAX_CARRIER_SAMPLES + 2 {
+                33.3
+            } else {
+                0.0
+            };
             readings.insert("cm".to_string(), (Some(179.0), cm_loss));
             store.record_batch("node-1", 1_700_000_000_000 + i as i64 * 60_000, &readings);
         }
 
-        let snap = store.get_cached_snapshot("node-1").expect("cached snapshot");
+        let snap = store
+            .get_cached_snapshot("node-1")
+            .expect("cached snapshot");
         assert_eq!(snap.carriers.len(), 3);
         assert_eq!(snap.carriers[0].samples.len(), MAX_CARRIER_SAMPLES);
         assert_eq!(snap.carriers[0].loss_pct, 0.0);
         // 33.3 / 24 = 1.3875 -> 1.4%
         assert_eq!(snap.carriers[2].loss_pct, 1.4);
+        assert!(store.take_persist_snapshot().is_some());
+        assert!(store.take_persist_snapshot().is_none());
+        store.mark_dirty();
+        assert!(store.take_persist_snapshot().is_some());
     }
 }

@@ -54,9 +54,8 @@ export function useUpdater(autoCheck = true) {
   const urlPreviewMode = useMemo(() => !isTauriRuntime() && isUpdatePreviewRequested(), []);
   const [previewMode, setPreviewMode] = useState<boolean>(urlPreviewMode);
   const [stage, setStage] = useState<UpdateStage>(() => (urlPreviewMode ? "downloading" : "idle"));
-  const [releaseInfo, setReleaseInfo] = useState<GitHubReleaseInfo | null>(() =>
-    urlPreviewMode ? buildPreviewRelease() : null,
-  );
+  const [releaseInfo, setReleaseInfo] = useState<GitHubReleaseInfo | null>(null);
+  const previewRelease = useMemo(() => previewMode ? buildPreviewRelease() : null, [previewMode]);
   const [tauriUpdate, setTauriUpdate] = useState<Update | null>(null);
   const [progressPct, setProgressPct] = useState<number>(() => (urlPreviewMode ? 24 : 0));
   const [downloadedBytes, setDownloadedBytes] = useState<number>(0);
@@ -70,9 +69,17 @@ export function useUpdater(autoCheck = true) {
   const stageRef = useRef<UpdateStage>(stage);
   const lastCheckedAtRef = useRef<number | null>(null);
   const tauriUpdateRef = useRef<Update | null>(null);
-  const hydratingRef = useRef(false);
+  const releaseInfoRef = useRef<GitHubReleaseInfo | null>(null);
+  const installingRef = useRef(false);
+  const checkRef = useRef<number | null>(null);
+  const mountedRef = useRef(false);
 
   stageRef.current = stage;
+
+  const publishRelease = useCallback((info: GitHubReleaseInfo) => {
+    releaseInfoRef.current = info;
+    setReleaseInfo(info);
+  }, []);
 
   const replaceTauriUpdate = useCallback((next: Update | null) => {
     const prev = tauriUpdateRef.current;
@@ -84,7 +91,11 @@ export function useUpdater(autoCheck = true) {
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
+      requestSeqRef.current++;
+      checkRef.current = null;
       const handle = tauriUpdateRef.current;
       tauriUpdateRef.current = null;
       if (handle) {
@@ -95,23 +106,16 @@ export function useUpdater(autoCheck = true) {
 
   const hydrateTauriHandle = useCallback(
     (seq: number, expectedVersion?: string | null) => {
-      if (hydratingRef.current) return;
-      if (expectedVersion && tauriUpdateRef.current?.version === expectedVersion) return;
-      hydratingRef.current = true;
+      if (!expectedVersion || tauriUpdateRef.current?.version === expectedVersion) return;
       check({ timeout: UPDATER_CHECK_TIMEOUT_MS })
         .then((upd) => {
-          if (seq === requestSeqRef.current) {
+          if (seq === requestSeqRef.current && upd?.version === expectedVersion) {
             replaceTauriUpdate(upd);
           } else if (upd) {
             void upd.close().catch(() => {});
           }
         })
-        .catch(() => {
-          // On-demand check() will retry inside installUpdate() when user initiates update.
-        })
-        .finally(() => {
-          hydratingRef.current = false;
-        });
+        .catch(() => {});
     },
     [replaceTauriUpdate],
   );
@@ -119,9 +123,10 @@ export function useUpdater(autoCheck = true) {
   const checkForUpdates = useCallback(
     async (silent = false) => {
       if (!isTauriRuntime()) return;
-      if (stageRef.current === "downloading" || stageRef.current === "installing") return;
+      if (!mountedRef.current || installingRef.current || checkRef.current !== null) return;
 
       const seq = ++requestSeqRef.current;
+      checkRef.current = seq;
       if (!silent) {
         setStage("checking");
         setStageDetail("正在通过加密通道核对官方签名发布清单…");
@@ -137,7 +142,7 @@ export function useUpdater(autoCheck = true) {
         setLastCheckedAt(now);
 
         if (gh.latestVersion && !gh.hasUpdate) {
-          setReleaseInfo(gh);
+          publishRelease(gh);
           replaceTauriUpdate(null);
           setStage("up-to-date");
           setStageDetail(null);
@@ -145,7 +150,8 @@ export function useUpdater(autoCheck = true) {
         }
 
         if (gh.hasUpdate) {
-          setReleaseInfo(gh);
+          publishRelease(gh);
+          if (tauriUpdateRef.current?.version !== gh.latestVersion || !gh.updaterReady) replaceTauriUpdate(null);
           setStage("available");
           setStageDetail(null);
           if (gh.updaterReady) {
@@ -163,7 +169,7 @@ export function useUpdater(autoCheck = true) {
           }
           if (upd) {
             replaceTauriUpdate(upd);
-            setReleaseInfo({
+            publishRelease({
               ...gh,
               latestVersion: upd.version,
               hasUpdate: true,
@@ -175,7 +181,7 @@ export function useUpdater(autoCheck = true) {
             setStageDetail(null);
           } else {
             replaceTauriUpdate(null);
-            setReleaseInfo({
+            publishRelease({
               ...gh,
               latestVersion: gh.currentVersion,
               hasUpdate: false,
@@ -185,7 +191,8 @@ export function useUpdater(autoCheck = true) {
           }
         } catch (err) {
           if (seq !== requestSeqRef.current) return;
-          setReleaseInfo(gh);
+          publishRelease(gh);
+          replaceTauriUpdate(null);
           if (!silent) {
             setStage("error");
             setErrorMsg(formatUpdateError(err));
@@ -199,9 +206,11 @@ export function useUpdater(autoCheck = true) {
           setStage("error");
           setErrorMsg(formatUpdateError(err));
         }
+      } finally {
+        if (checkRef.current === seq) checkRef.current = null;
       }
     },
-    [hydrateTauriHandle, replaceTauriUpdate],
+    [hydrateTauriHandle, publishRelease, replaceTauriUpdate],
   );
 
   // Startup check + 6-hour periodic auto-check + wake/online catch-up
@@ -213,7 +222,7 @@ export function useUpdater(autoCheck = true) {
     }, 1500);
 
     const maybeRecheck = () => {
-      if (stageRef.current === "downloading" || stageRef.current === "installing") return;
+      if (installingRef.current) return;
       if (isPeriodicCheckDue(lastCheckedAtRef.current, Date.now())) {
         void checkForUpdates(true);
       }
@@ -240,26 +249,29 @@ export function useUpdater(autoCheck = true) {
     let active = true;
     let unlisten: (() => void) | null = null;
     subscribeEvent<GitHubReleaseInfo>("cockpit://update-available", (info) => {
-      if (!active || !info.hasUpdate) return;
+      if (!active || !info.hasUpdate || installingRef.current) return;
+      const seq = ++requestSeqRef.current;
+      checkRef.current = null;
       const now = Date.now();
       lastCheckedAtRef.current = now;
       setLastCheckedAt(now);
-      setReleaseInfo(info);
-      if (stageRef.current === "downloading" || stageRef.current === "installing") return;
+      publishRelease(info);
+      if (tauriUpdateRef.current?.version !== info.latestVersion || !info.updaterReady) replaceTauriUpdate(null);
       setStage("available");
+      setStageDetail(null);
       setErrorMsg(null);
       if (info.updaterReady) {
-        hydrateTauriHandle(requestSeqRef.current, info.latestVersion);
+        hydrateTauriHandle(seq, info.latestVersion);
       }
     }).then((fn) => {
       if (active) unlisten = fn;
       else fn();
-    });
+    }).catch(() => {});
     return () => {
       active = false;
       unlisten?.();
     };
-  }, [hydrateTauriHandle]);
+  }, [hydrateTauriHandle, publishRelease, replaceTauriUpdate]);
 
   // Preview animation loop for `?preview=update`
   useEffect(() => {
@@ -269,7 +281,6 @@ export function useUpdater(autoCheck = true) {
     let phase: "downloading" | "verifying" | "extracting" = "downloading";
     let ticks = 0;
 
-    setReleaseInfo(buildPreviewRelease());
     setTotalBytes(total);
     setDownloadedBytes(Math.round((pct / 100) * total));
     setProgressPct(pct);
@@ -311,7 +322,7 @@ export function useUpdater(autoCheck = true) {
   }, [previewMode, overlayOpen]);
 
   const installUpdate = useCallback(async () => {
-    if (stageRef.current === "downloading" || stageRef.current === "installing") {
+    if (installingRef.current) {
       setOverlayOpen(true);
       return;
     }
@@ -320,6 +331,20 @@ export function useUpdater(autoCheck = true) {
       setPreviewMode(true);
       setOverlayOpen(true);
       return;
+    }
+    if (!mountedRef.current) return;
+    installingRef.current = true;
+    const seq = ++requestSeqRef.current;
+    checkRef.current = null;
+    const info = releaseInfoRef.current;
+    const expectedVersion = info?.hasUpdate ? info.latestVersion : null;
+    let upd = tauriUpdateRef.current;
+    if (upd && expectedVersion && upd.version !== expectedVersion) {
+      replaceTauriUpdate(null);
+      upd = null;
+    } else if (upd) {
+      tauriUpdateRef.current = null;
+      setTauriUpdate(null);
     }
 
     setOverlayOpen(true);
@@ -331,19 +356,16 @@ export function useUpdater(autoCheck = true) {
     setStageDetail("正在连接签名更新服务器…");
 
     try {
-      let upd = tauriUpdateRef.current;
-      if (!upd) {
+      if (!upd && expectedVersion) {
         upd = await check({ timeout: UPDATER_CHECK_TIMEOUT_MS });
-        if (upd) {
-          replaceTauriUpdate(upd);
-        }
       }
+      if (seq !== requestSeqRef.current) return;
 
-      if (!upd) {
+      if (!upd || !expectedVersion || upd.version !== expectedVersion) {
         setStage("error");
         setStageDetail(null);
         setErrorMsg(
-          releaseInfo?.updaterReady === false
+          info?.updaterReady === false
             ? "该版本暂未附带应用内自动更新包，请点击下方手动下载最新版本"
             : "当前构建未匹配到签名更新包，请点击下方手动下载最新版本",
         );
@@ -356,6 +378,7 @@ export function useUpdater(autoCheck = true) {
 
       await upd.downloadAndInstall(
         (event) => {
+          if (seq !== requestSeqRef.current) return;
           if (event.event === "Started") {
             total = event.data.contentLength ?? 0;
             downloaded = 0;
@@ -376,16 +399,21 @@ export function useUpdater(autoCheck = true) {
         { timeout: UPDATER_DOWNLOAD_TIMEOUT_MS },
       );
 
+      if (seq !== requestSeqRef.current) return;
       setProgressPct(100);
       setStage("installing");
       setStageDetail("安装完成，正在自动重启 Clearpath…");
       await relaunch();
     } catch (err) {
+      if (seq !== requestSeqRef.current) return;
       setStage("error");
       setStageDetail(null);
       setErrorMsg(formatUpdateError(err));
+    } finally {
+      if (upd) await upd.close().catch(() => {});
+      installingRef.current = false;
     }
-  }, [releaseInfo?.updaterReady, replaceTauriUpdate]);
+  }, [replaceTauriUpdate]);
 
   const retryUpdate = useCallback(() => {
     if (releaseInfo?.hasUpdate) {
@@ -413,12 +441,15 @@ export function useUpdater(autoCheck = true) {
       setPreviewMode(false);
       setStage("idle");
       setStageDetail(null);
+      setProgressPct(0);
+      setDownloadedBytes(0);
+      setTotalBytes(0);
     }
   }, [previewMode]);
 
   return {
     stage,
-    releaseInfo,
+    releaseInfo: previewRelease ?? releaseInfo,
     hasNativeUpdater: Boolean(tauriUpdate || releaseInfo?.updaterReady),
     progressPct,
     downloadedBytes,

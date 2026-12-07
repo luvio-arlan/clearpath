@@ -23,7 +23,7 @@ fn build_client() -> Result<Client, String> {
     Client::builder()
         .cookie_store(true)
         .no_proxy()
-        .danger_accept_invalid_certs(true)
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(6))
         .connect_timeout(Duration::from_secs(4))
         .pool_idle_timeout(Duration::from_secs(90))
@@ -66,11 +66,7 @@ fn parse_vnstat_monthly_bytes(raw: &str) -> Option<u64> {
         .iter()
         .filter(|iface| iface.get("name").and_then(|v| v.as_str()) != Some("lo"))
         .filter_map(|iface| {
-            let latest = iface
-                .get("traffic")?
-                .get("month")?
-                .as_array()?
-                .last()?;
+            let latest = iface.get("traffic")?.get("month")?.as_array()?.last()?;
             let rx = latest.get("rx").and_then(|v| v.as_u64()).unwrap_or(0);
             let tx = latest.get("tx").and_then(|v| v.as_u64()).unwrap_or(0);
             let total = rx.saturating_add(tx);
@@ -97,18 +93,16 @@ async fn fetch_host_monthly_bytes(node: &NodeConfig, force_refresh: bool) -> Opt
             }
         }
     }
-    let mut cmd = ssh::command(
+    let cmd = ssh::command(
         node,
         SshMode::Multiplexed { persist_secs: 60 },
         &[],
         "vnstat --json m 1 2>/dev/null || true",
     )
     .ok()?;
-    cmd.kill_on_drop(true);
-    let parsed = tokio::time::timeout(Duration::from_secs(4), cmd.output())
+    let parsed = ssh::run_output_bounded(cmd, Duration::from_secs(6), 64 * 1024)
         .await
         .ok()
-        .and_then(Result::ok)
         .filter(|out| out.status.success())
         .and_then(|out| String::from_utf8(out.stdout).ok())
         .and_then(|text| parse_vnstat_monthly_bytes(&text));
@@ -148,7 +142,11 @@ fn get_or_create_client(node_id: &str, cache_key: &str) -> Result<Client, String
 fn last_known_clients(node_id: &str) -> Vec<ClientQuota> {
     CLIENTS_CACHE
         .get()
-        .and_then(|m| m.lock().ok().and_then(|g| g.get(node_id).map(|(_, v)| v).cloned()))
+        .and_then(|m| {
+            m.lock()
+                .ok()
+                .and_then(|g| g.get(node_id).map(|(_, v)| v).cloned())
+        })
         .unwrap_or_default()
 }
 
@@ -190,10 +188,9 @@ async fn login_with_cookie(
     if !resp.status().is_success() {
         return Err(format!("3x-ui login HTTP {}", resp.status()));
     }
-    let body: Value = resp
-        .json()
-        .await
-        .map_err(|e| format!("3x-ui login JSON parse failed: {e}"))?;
+    let body: Value =
+        serde_json::from_slice(&crate::local_probe::bounded_body(resp, 2 * 1024 * 1024).await?)
+            .map_err(|e| format!("3x-ui login JSON parse failed: {e}"))?;
     if body.get("success").and_then(|v| v.as_bool()) == Some(true) {
         Ok(())
     } else {
@@ -229,8 +226,24 @@ async fn fetch_authed_json(
     if !status.is_success() {
         return Err(format!("HTTP {}", status));
     }
-    let text = resp.text().await.map_err(|e| e.to_string())?;
-    serde_json::from_str(&text).map_err(|e| format!("non-JSON response ({e})"))
+    let bytes = crate::local_probe::bounded_body(resp, 2 * 1024 * 1024).await?;
+    let body: Value =
+        serde_json::from_slice(&bytes).map_err(|e| format!("non-JSON response ({e})"))?;
+    validate_envelope(&body, url.ends_with("/status"))?;
+    Ok(body)
+}
+
+fn validate_envelope(body: &Value, status: bool) -> Result<(), String> {
+    let valid_obj = if status {
+        body["obj"].is_object()
+    } else {
+        body["obj"].is_array()
+    };
+    if body["success"].as_bool() == Some(true) && valid_obj {
+        Ok(())
+    } else {
+        Err("Invalid panel API response".into())
+    }
 }
 
 fn parse_status_obj(status: &mut XuiStatus, val: &Value) {
@@ -326,7 +339,7 @@ fn parse_clients(
                                     let r_day = c
                                         .get("reset")
                                         .and_then(|v| v.as_u64())
-                                        .map(|v| v as u32)
+                                        .and_then(|v| u32::try_from(v).ok())
                                         .filter(|&d| d > 0)
                                         .unwrap_or(node.reset_day);
                                     meta_map.insert(email.to_string(), (sub_id, r_day));
@@ -354,7 +367,7 @@ fn parse_clients(
                         let stat_reset = stat
                             .get("reset")
                             .and_then(|v| v.as_u64())
-                            .map(|v| v as u32)
+                            .and_then(|v| u32::try_from(v).ok())
                             .filter(|&d| d > 0)
                             .unwrap_or(reset_day);
 
@@ -417,8 +430,9 @@ pub async fn fetch_xui_telemetry(
     let route = panel_tunnel::resolve(node).await;
     status.panel_transport = route.transport.as_str().to_string();
     if route.transport == PanelTransport::Paused {
-        status.error =
-            Some(route.error.unwrap_or_else(||"SSH 加密隧道重连中：为防面板 Token 明文泄露，已暂停面板 API".to_string()));
+        status.error = Some(route.error.unwrap_or_else(|| {
+            "SSH 加密隧道重连中：为防面板 Token 明文泄露，已暂停面板 API".to_string()
+        }));
         return (status, last_known_clients(&node.id));
     }
 
@@ -457,7 +471,12 @@ pub async fn fetch_xui_telemetry(
             .get_or_init(|| Mutex::new(HashMap::new()))
             .lock()
             .ok()
-            .and_then(|m| m.get(&node.id).filter(|(ts, _)| ts.elapsed() < CLIENTS_CACHE_TTL).map(|(_, list)| list).cloned())
+            .and_then(|m| {
+                m.get(&node.id)
+                    .filter(|(ts, _)| ts.elapsed() < CLIENTS_CACHE_TTL)
+                    .map(|(_, list)| list)
+                    .cloned()
+            })
     } else {
         None
     };
@@ -482,11 +501,11 @@ pub async fn fetch_xui_telemetry(
 
     let mut used_fallback_login = false;
     let status_json = match first_try {
-        Ok(v) if v.get("success").and_then(|s| s.as_bool()) == Some(true) => {
+        Ok(v) => {
             mark_session_warm(&cache_key, true);
             Ok(v)
         }
-        first_err => {
+        Err(first_err) => {
             mark_session_warm(&cache_key, false);
             if let (Some(user), Some(pass)) = (
                 node.panel_username.as_deref(),
@@ -498,8 +517,8 @@ pub async fn fetch_xui_telemetry(
                     used_fallback_login = true;
                     active_token = None;
                     let retry = match fetch_authed_json(&client, &status_url, false, None).await {
-                        Ok(v) if v.get("success").and_then(|s| s.as_bool()) == Some(true) => Ok(v),
-                        _ => fetch_authed_json(&client, &legacy_status_url, true, None).await,
+                        Ok(v) => Ok(v),
+                        Err(_) => fetch_authed_json(&client, &legacy_status_url, true, None).await,
                     };
                     if retry.is_ok() {
                         mark_session_warm(&cache_key, true);
@@ -513,14 +532,7 @@ pub async fn fetch_xui_telemetry(
                     retry
                 }
             } else {
-                match first_err {
-                    Ok(v) => Err(v
-                        .get("msg")
-                        .and_then(|m| m.as_str())
-                        .unwrap_or("3x-ui API 鉴权失败")
-                        .to_string()),
-                    Err(e) => Err(e),
-                }
+                Err(first_err)
             }
         }
     };
@@ -535,7 +547,10 @@ pub async fn fetch_xui_telemetry(
     }
 
     if let Some(fresh_cached) = cached_clients {
-        if fresh_cached.iter().all(|c| c.up_bytes.saturating_add(c.down_bytes) == 0) {
+        if fresh_cached
+            .iter()
+            .all(|c| c.up_bytes.saturating_add(c.down_bytes) == 0)
+        {
             status.host_monthly_bytes = fetch_host_monthly_bytes(node, false).await;
         }
         return (status, fresh_cached);
@@ -554,21 +569,25 @@ pub async fn fetch_xui_telemetry(
     // A transient `inbounds/list` failure must not blank the Users tab / quota / HUD.
     if inbounds_res.is_err() {
         let cached = last_known_clients(&node.id);
-        if cached.iter().all(|c| c.up_bytes.saturating_add(c.down_bytes) == 0) {
+        if cached
+            .iter()
+            .all(|c| c.up_bytes.saturating_add(c.down_bytes) == 0)
+        {
             status.host_monthly_bytes = fetch_host_monthly_bytes(node, false).await;
         }
         return (status, cached);
     }
     let clients = parse_clients(node, online_res, inbounds_res);
-    if !clients.is_empty() {
-        if let Ok(mut m) = CLIENTS_CACHE
-            .get_or_init(|| Mutex::new(HashMap::new()))
-            .lock()
-        {
-            m.insert(node.id.clone(), (Instant::now(), clients.clone()));
-        }
+    if let Ok(mut m) = CLIENTS_CACHE
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+    {
+        m.insert(node.id.clone(), (Instant::now(), clients.clone()));
     }
-    if clients.iter().all(|c| c.up_bytes.saturating_add(c.down_bytes) == 0) {
+    if clients
+        .iter()
+        .all(|c| c.up_bytes.saturating_add(c.down_bytes) == 0)
+    {
         status.host_monthly_bytes = fetch_host_monthly_bytes(node, force_slow).await;
     }
 
@@ -578,6 +597,14 @@ pub async fn fetch_xui_telemetry(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distinguishes_empty_inbounds_from_invalid_envelopes() {
+        let empty = serde_json::json!({"success":true,"obj":[]});
+        assert!(validate_envelope(&empty, false).is_ok());
+        assert!(validate_envelope(&empty, true).is_err());
+        assert!(validate_envelope(&serde_json::json!({"success":false,"obj":[]}), false).is_err());
+    }
 
     #[test]
     fn parse_vnstat_monthly_bytes_picks_latest_non_loopback_month() {
@@ -594,7 +621,9 @@ mod tests {
         }"#;
         assert_eq!(parse_vnstat_monthly_bytes(sample), Some(2_400_000_000));
         assert_eq!(
-            parse_vnstat_monthly_bytes(r#"{"interfaces":[{"name":"ens17","traffic":{"month":[]}}]}"#),
+            parse_vnstat_monthly_bytes(
+                r#"{"interfaces":[{"name":"ens17","traffic":{"month":[]}}]}"#
+            ),
             None
         );
         assert_eq!(parse_vnstat_monthly_bytes(""), None);

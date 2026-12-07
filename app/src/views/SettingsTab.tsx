@@ -67,6 +67,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 }) => {
   const [abuseKeyInput, setAbuseKeyInput] = useState("");
   const [ipqsKeyInput, setIpqsKeyInput] = useState("");
+  const [releaseLinkFailed, setReleaseLinkFailed] = useState(false);
   const [savingKey, setSavingKey] = useState<"abuseipdb" | "ipqs" | null>(null);
 
   if (!settings) return null;
@@ -80,12 +81,19 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   const releaseNotesSummary = summarizeReleaseNotes(releaseInfo?.releaseNotes, 84);
   const releasePageUrl = releaseInfo?.releaseUrl || FALLBACK_RELEASES_URL;
 
-  const openReleasePage = () => {
-    if (isTauriRuntime()) {
-      void openUrl(releasePageUrl);
-      return;
+  const openReleasePage = async () => {
+    setReleaseLinkFailed(false);
+    try {
+      const url = new URL(releasePageUrl);
+      if (!releasePageUrl.startsWith("https://") || url.username || url.password) {
+        setReleaseLinkFailed(true);
+        return;
+      }
+      if (isTauriRuntime()) await openUrl(url.href);
+      else window.open(url.href, "_blank", "noopener,noreferrer");
+    } catch {
+      setReleaseLinkFailed(true);
     }
-    window.open(releasePageUrl, "_blank", "noopener,noreferrer");
   };
 
   const handleSaveAbuseKey = async () => {
@@ -186,6 +194,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               </button>
             </div>
 
+            {releaseLinkFailed && <p role="status" className="text-[12px] text-rose-300">无法打开更新页面</p>}
             <p
               className="mt-1 truncate text-[12px] text-zinc-400"
               title={isUpdateActive && releaseInfo?.releaseNotes ? releaseInfo.releaseNotes : undefined}

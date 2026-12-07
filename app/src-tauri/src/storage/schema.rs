@@ -1,15 +1,10 @@
-//! Data-dir schema manifest (`schema.json`): ordered forward migrations and downgrade protection.
-//! Data files keep their bare JSON shape so older builds can still read them; the manifest
-//! only records which format version last touched the directory.
 use super::write_atomic_file;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// Bump when an on-disk format changes, and append the upgrade step to `MIGRATIONS`.
 pub const SCHEMA_VERSION: u32 = 1;
-/// `MIGRATIONS[i]` upgrades the data dir from version `i + 1` to `i + 2`.
 type Migration = fn(&Path) -> Result<(), String>;
 const MIGRATIONS: &[Migration] = &[];
 const _: () = assert!(MIGRATIONS.len() + 1 == SCHEMA_VERSION as usize);
@@ -29,9 +24,7 @@ struct Manifest {
 pub(super) enum SchemaStatus {
     Current,
     Migrated { from: u32 },
-    /// Written by a newer build: every write is refused so a downgrade cannot clobber it.
     NewerThanApp { found: u32 },
-    /// Unparsable manifest: stay read-only rather than guess a version and migrate wrongly.
     Unreadable,
 }
 
@@ -48,7 +41,14 @@ pub(super) fn apply(status: &SchemaStatus) {
     READ_ONLY.store(read_only, Ordering::Relaxed);
 }
 
-/// A missing manifest means pre-1.0 data (implicitly version 1) or a fresh install.
+fn classify_post_upgrade(found: u32, target: u32) -> SchemaStatus {
+    if found >= 1 && found < target {
+        SchemaStatus::Migrated { from: found }
+    } else {
+        SchemaStatus::Current
+    }
+}
+
 pub(super) fn reconcile(dir: &Path) -> Result<SchemaStatus, String> {
     let path = dir.join(MANIFEST);
     let found = match fs::read(&path) {
@@ -72,7 +72,7 @@ pub(super) fn reconcile(dir: &Path) -> Result<SchemaStatus, String> {
         return Ok(SchemaStatus::Current);
     }
     write_manifest(&path, SCHEMA_VERSION)?;
-    Ok(if found <= 1 { SchemaStatus::Current } else { SchemaStatus::Migrated { from: found } })
+    Ok(classify_post_upgrade(found, SCHEMA_VERSION))
 }
 
 fn write_manifest(path: &Path, version: u32) -> Result<(), String> {
@@ -117,5 +117,12 @@ mod tests {
         fs::write(dir.join(MANIFEST), b"{oops").unwrap();
         assert_eq!(reconcile(&dir).unwrap(), SchemaStatus::Unreadable);
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn migration_from_v1_reports_migrated_not_current() {
+        assert_eq!(classify_post_upgrade(0, 1), SchemaStatus::Current);
+        assert_eq!(classify_post_upgrade(1, 2), SchemaStatus::Migrated { from: 1 });
+        assert_eq!(classify_post_upgrade(2, 2), SchemaStatus::Current);
     }
 }

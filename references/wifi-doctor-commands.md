@@ -55,21 +55,26 @@ traceroute -n -m 5 -w 1 -q 2 8.8.8.8
 
 ### 4. 上下行吞吐与负载延迟（Bufferbloat / RPM）
 ```bash
+# 先动态识别本机 Wi-Fi 物理设备（如 en0 / en1）与网络服务名，避免硬编码 en0
+WIFI_DEV=$(networksetup -listallhardwareports | awk '/Wi-Fi|AirPort/{getline; print $2; exit}')
+WIFI_SVC=$(networksetup -listnetworkserviceorder | awk -v dev="$WIFI_DEV" 'index($0, "Device: " dev ")") {print prev; exit} {sub(/^\([0-9]+\) /, ""); prev=$0}')
+echo "Wi-Fi Device=${WIFI_DEV:-unknown} Service=${WIFI_SVC:-unknown}"
+
 # 经当前默认路径测速
 networkQuality -v
-# 绑定物理网卡 en0 直测（隔离本机虚拟网卡，专门归因本地 Wi-Fi + 路由器 + 家宽 Bufferbloat）
-networkQuality -I en0 -v
+# 绑定实测 Wi-Fi 物理网卡直测（隔离本机虚拟网卡，专门归因本地 Wi-Fi + 路由器 + 家宽 Bufferbloat）
+[ -n "$WIFI_DEV" ] && networkQuality -I "$WIFI_DEV" -v
 ```
-*(若需分离上下行或输出 JSON 精确查看满载 TCP 握手与 H2 尾延迟，可用 `networkQuality -I en0 -s -v` 或 `networkQuality -I en0 -c`；空载正常但 RPM < 400 且满载延迟飙升至秒级，即为典型的非对称上行 Bufferbloat。)*
+*(若需分离上下行或输出 JSON 精确查看满载 TCP 握手与 H2 尾延迟，可用 `networkQuality -I "$WIFI_DEV" -s -v` 或 `networkQuality -I "$WIFI_DEV" -c`；空载正常但 RPM < 400 且满载延迟飙升至秒级，即为典型的非对称上行 Bufferbloat。)*
 
 ### 5. macOS 物理层快捷操作（不触碰本机虚拟网卡）
 ```bash
-# 1) 将 Wi-Fi 服务置顶（按实际服务列表补齐其余项），随后立即校验 utun 仍在运行
-networksetup -ordernetworkservices "Wi-Fi" "Thunderbolt Bridge"
+# 1) 将实测 Wi-Fi 服务置顶（按 networksetup -listnetworkserviceorder 补齐其余项），随后校验 utun 仍在运行
+networksetup -ordernetworkservices "$WIFI_SVC" "Thunderbolt Bridge"
 ifconfig | grep -E "^utun[0-9]+:"
 
 # 2) 路由器切换 DFS 信道后若掉回 2.4GHz，强制重连回 5GHz（重连后等待 10-15s 避开刚关联期扫描毛刺）
-networksetup -setairportpower en0 off && sleep 2 && networksetup -setairportpower en0 on && sleep 12
+networksetup -setairportpower "$WIFI_DEV" off && sleep 2 && networksetup -setairportpower "$WIFI_DEV" on && sleep 12
 ```
 
 ---

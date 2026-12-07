@@ -27,7 +27,7 @@ description: >-
 ## Stage 0 · 本机归因与云主机基线验收
 
 ### 0.1 先查本机实测数据再归因
-1. 若本机存在 `~/.config/clearpath/`（或旧 `~/.config/native-isp-vps/`），先只读核查 `audit_reports.json`、`carrier_history.json` 与 `history.json`（**严禁读取 `secrets.json`**），量化远端内核基线、链路丢包与本机真实 RTT。
+1. 若本机存在 `~/.config/clearpath/`（或旧 `~/.config/native-isp-vps/`），先只读核查 `audit_reports.json`、`carrier_history.json` 与 `history.json`（**严禁读取 `secrets.json` 与 `intel_keys.json`**），量化远端内核基线、链路丢包与本机真实 RTT。
 2. 按 [vps-guide.md](./references/vps-guide.md) 排除本机 Wi-Fi 与软件配置漂移后，再判断是否存在公网链路硬瓶颈。
 
 ### 0.2 上机前信息确认
@@ -83,35 +83,36 @@ Ubuntu 24.04 新机 `apt-get` 统一加 `-o DPkg::Lock::Timeout=180` 防 `unatte
    - 若无需 Snap，卸载 `snapd` 并清理残留目录；
    - 限制 `systemd-journald` 日志上限为 `SystemMaxUse=200M`；
    - 安装 `vnstat` 用于低开销整机流量统计；
-   - 部署 [scripts/vps-watchdog-harden.sh](./scripts/vps-watchdog-harden.sh)（`kernel.panic=10` + 控制台降噪 + 带 6 小时防循环冷却的 5 分钟零常驻网卡失联自愈定时器）。
+   - 部署 [scripts/vps-watchdog-harden.sh](./scripts/vps-watchdog-harden.sh)（`kernel.hung_task_timeout_secs=60` + `hung_task_panic=1` + `panic=5` 纯内核态磁盘卡死自救 + 控制台降噪 + 带 6 小时防循环冷却的 5 分钟零常驻网卡失联自愈定时器）。
 2. **UFW 防火墙（最小暴露，严禁远程 `ufw reset`）**：
    - 先放行实际 `<SSH_PORT>/tcp` 及合法业务端口，再执行 `ufw default deny incoming && ufw default allow outgoing && ufw --force enable && ufw reload`，并用 `ufw status numbered` 逐条复核。
 3. **Fail2ban 与 SSH 公钥登录加固**：
    - 配置 `/etc/fail2ban/jail.local` 守护实际 SSH 端口（`backend = systemd`、`bantime = 1h`、`findtime = 10m`、`maxretry = 5`）。
    - 确认本地公钥写入 `~/.ssh/authorized_keys`（`chmod 600`）并另开会话验证登录无误后，写入 `/etc/ssh/sshd_config.d/00-clearpath-hardening.conf` 关闭密码登录（`PasswordAuthentication no`、`PermitRootLogin prohibit-password`）并执行 `sshd -t && systemctl reload ssh`。
-4. **多跳架构默认配套「入口纯直出维护备用」**：
-   - 当用户采用「入口 + 后端落地」串联架构时，默认在入口主机增配独立端口的纯直出维护备用入口（复用同一配置清单、保留底层防泄露安全过滤规则、后端继续仅对入口 IP 放行），并主动向用户说明主入口与直出备用的区别：日常推荐保持手动切换模式锁定主入口（防偶发抖动导致出口 ASN 反复漂移），维护或重启后端前手动切至直出备用即可零断流过渡（详见 [server-routing-pitfalls.md](./references/server-routing-pitfalls.md)）。
+4. **多跳架构默认配套「入口纯直出维护备用」与「源头 DNS/Sniffer 补齐」**：
+   - 当用户采用「入口 + 后端落地」串联架构时，默认在入口主机增配独立端口的纯直出维护备用入口（复用同一配置清单、保留底层防泄露安全过滤规则、后端继续仅对入口 IP 放行），并主动向用户说明主入口与直出备用的区别：日常推荐保持手动切换模式锁定主入口（防偶发抖动导致出口 ASN 反复漂移），维护或重启后端前手动切至直出备用即可零断流过渡；
+   - 若服务端下发的 YAML 清单默认缺少 `dns:` / `sniffer:` 块，默认从源头补齐防泄露 `dns:`（`fake-ip` + `respect-rules: true` + `ipv6: false`，不写 `:53` 也不写废弃的 `global-client-fingerprint`）并用真实内核 `-t` 验真，确保新终端导入即零配置生效（详见 [server-routing-pitfalls.md](./references/server-routing-pitfalls.md)）。
 
 ---
 
 ## Stage 3 · Clearpath 看板安装与本地 `0600` 安全交接
 
 1. **安装或本地构建 Clearpath 桌面端**：
-   - 从 [GitHub Releases](https://github.com/luvio-arlan/clearpath/releases/latest) 安装 macOS（`.dmg`）或 Windows（`.exe` NSIS），或在 `app/` 目录运行 `pnpm install && pnpm tauri build`。
-2. **独立只读体检 SSH 密钥与本地原子交接**：
-   - 为本地监控生成独立 Ed25519 密钥 `~/.ssh/id_ed25519_native_isp`，将 `.pub` 追加到目标主机 `~/.ssh/authorized_keys`（`chmod 600`）。
-   - 使用 [cockpit-handoff.sh](./scripts/cockpit-handoff.sh)（Windows 用 [cockpit-handoff.ps1](./scripts/cockpit-handoff.ps1)）向 `~/.local/share/clearpath/inbox/` 原子投递配置清单；看板在 1 秒内以 `0600` / 用户 ACL 权限吸收至 `~/.config/clearpath/secrets.json` 并覆零粉碎临时文件。
+   - 从 [GitHub Releases](https://github.com/luvio-arlan/clearpath/releases/latest) 安装 macOS（`.dmg`）或 Windows（`.exe` NSIS），或在仓库根目录运行 `pnpm --dir app install && pnpm --dir app tauri build`。
+2. **独立监控 SSH 密钥与本地原子交接**：
+   - 为本地监控生成独立 Ed25519 密钥（推荐 `~/.ssh/id_ed25519_clearpath`，已有 `~/.ssh/id_ed25519_native_isp` 可继续沿用），将 `.pub` 追加到目标账号 `~/.ssh/authorized_keys`（`chmod 600`）。注意：仅追加公钥会授予该系统账号对应的 SSH 登录权限（如仅需只读巡检，建议使用受限专用用户或按需配置 `authorized_keys` 约束）；面板 API 隧道仅使用本地端口转发。
+   - 使用 [cockpit-handoff.sh](./scripts/cockpit-handoff.sh)（Windows 用 [cockpit-handoff.ps1](./scripts/cockpit-handoff.ps1)）向 `~/.local/share/clearpath/inbox/` 原子投递配置清单（单文件上限 `64 KiB`）；看板在运行期间按约 1 秒异步轮询吸收，以 `0600` / 用户 ACL 写入 `~/.config/clearpath/secrets.json` 后尽力覆零删除临时文件（格式或校验失败的文件会被隔离为 `.json.invalid`）。
 3. **3 步全链路卡顿速查（脱敏诊断包自愈闭环）**：
-   - 收到用户从 Clearpath 复制的「脱敏诊断上下文快照」时，按归因分流：
-     1. **第一跳 Wi-Fi**：未掉 `2.4GHz`、网关抖动 `< 5ms`、无贴脸光猫干扰 → Stage 4；
-     2. **服务端内核与 DNS**：`tc qdisc show` 为 `fq`、`tcp_fastopen=0`、`tcp_ecn=0`、`resolv.conf` 均可达且无 `rotate` → Stage 1 / Stage 2；
-     3. **公网链路与 IP 信誉**：双向 `mtr` 核验丢包，按需执行只读信誉巡检 → Stage 5。
+   - 收到用户从 Clearpath 复制的「脱敏诊断上下文快照」时，按异常归因分流：
+     1. **第一跳 Wi-Fi 异常**：掉回 `2.4GHz`、网关抖动 `>= 5ms` 或存在强同频干扰 → Stage 4；
+     2. **服务端内核与 DNS 异常**：默认路由网卡 `tc qdisc` 非 `fq`、`tcp_fastopen != 0`、`tcp_ecn != 0` 或 `resolv.conf` 含不可达上游 / `rotate` → Stage 1 / Stage 2；
+     3. **公网链路与 IP 信誉异常**：双向 `mtr` 核验丢包，按需执行只读信誉巡检 → Stage 5。
 
 ---
 
 ## Stage 4 · 本机 Wi-Fi 与路由器深度调优
 
-> 严格串行排查最后一公里瓶颈，**绝不中断本机虚拟网卡（TUN）或上层开发连接**。完整跨平台命令见 [wifi-doctor-commands.md](./references/wifi-doctor-commands.md)，5GHz 信道/频宽决策树与品牌路由器路径见 [router-tuning-guide.md](./references/router-tuning-guide.md)。
+> 严格串行排查最后一公里瓶颈，**不关闭本机虚拟网卡（TUN）或改动上层路由规则**（切换信道或重连 5GHz 时无线射频会有数秒短暂重连）。完整跨平台命令见 [wifi-doctor-commands.md](./references/wifi-doctor-commands.md)，5GHz 信道/频宽决策树与品牌路由器路径见 [router-tuning-guide.md](./references/router-tuning-guide.md)。
 
 ### 核心铁律
 1. **严格串行，禁止并发测速**：射频扫描、路由/虚拟网卡/服务顺序、30 包 Ping、DNS 耗时、5 跳追踪与 RPM 吞吐测试必须逐项串行。

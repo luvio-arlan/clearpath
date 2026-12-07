@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, Copy, Smartphone, X } from "lucide-react";
 import { AnimatedModal } from "./AnimatedModal";
 import { copyText } from "../lib/clipboard";
+import { useTransientFlag } from "../hooks/useTransientFlag";
 
 interface QrModalProps {
   title: string;
@@ -10,39 +11,42 @@ interface QrModalProps {
 }
 
 export const QrModal: React.FC<QrModalProps> = ({ title, url, onClose }) => {
-  const [dataUrl, setDataUrl] = useState<string>("");
-  const [copied, setCopied] = useState(false);
-  const [cached, setCached] = useState<{ title: string; url: string }>({ title: "", url: "" });
+  const [generated, setGenerated] = useState<{ url: string; dataUrl: string | null } | null>(null);
+  const [copied, flashCopied] = useTransientFlag(1800, url);
+  const session = useRef(0);
+  useLayoutEffect(() => {
+    session.current++;
+    return () => { session.current++; };
+  }, [url]);
 
   useEffect(() => {
+    setGenerated(null);
     if (!url) return;
     let active = true;
-    setCached({ title, url });
-    setCopied(false);
-    // qrcode (~25 KB) is only needed once a QR is opened: keep it out of the startup bundle.
     import("qrcode")
       .then(({ default: QRCode }) =>
         QRCode.toDataURL(url, { width: 220, margin: 2, color: { dark: "#0b0d14", light: "#ffffff" } })
       )
       .then((out) => {
-        if (active) setDataUrl(out);
+        if (active) setGenerated({ url, dataUrl: out });
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) setGenerated({ url, dataUrl: null });
+      });
 
     return () => {
       active = false;
     };
-  }, [title, url]);
+  }, [url]);
 
-  const activeTitle = url ? title : cached.title;
-  const activeUrl = url ?? cached.url;
+  const current = generated?.url === url ? generated : null;
 
   return (
-    <AnimatedModal open={Boolean(url)} onClose={onClose} panelClassName="max-w-xs text-center">
+    <AnimatedModal open={Boolean(url)} onClose={onClose} aria-label={title} panelClassName="max-w-xs text-center">
       <div className="mb-3 flex items-center justify-between">
         <div className="flex items-center gap-1.5 text-[13px] font-semibold text-zinc-100">
           <Smartphone className="h-4 w-4 text-emerald-400" />
-          {activeTitle}
+          {title}
         </div>
         <button
           onClick={onClose}
@@ -54,21 +58,21 @@ export const QrModal: React.FC<QrModalProps> = ({ title, url, onClose }) => {
       </div>
 
       <div className="mx-auto flex h-[228px] w-[228px] items-center justify-center rounded-xl bg-white p-2 shadow-inner">
-        {dataUrl && (
+        {current?.dataUrl ? (
           <img
-            src={dataUrl}
+            src={current.dataUrl}
             alt="Subscription QR"
             className="h-full w-full rounded-lg transition-opacity duration-200"
           />
-        )}
+        ) : url && <span role="status" className="text-sm text-zinc-800">{current ? "二维码生成失败" : "正在生成二维码…"}</span>}
       </div>
 
       <button
         onClick={async () => {
-          if (!activeUrl || !(await copyText(activeUrl))) return;
-          setCopied(true);
-          setTimeout(() => setCopied(false), 1800);
+          const requestSession = session.current;
+          if (url && await copyText(url) && requestSession === session.current) flashCopied();
         }}
+        disabled={!url}
         className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/6 py-2 text-[12px] font-medium text-zinc-100 transition hover:bg-white/12"
       >
         {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useLayoutEffect, useRef, useState } from "react";
 import {
   Check,
   Copy,
@@ -10,11 +10,13 @@ import {
   X,
 } from "lucide-react";
 import type { DetectedExitNode, HandoffPayload } from "../types/telemetry";
+import { parseNodeInput, validateNodeInput } from "../lib/nodeInput";
 import { buildAiDeployPrompt } from "../lib/diagnostic";
 import { api, isTauriRuntime } from "../lib/tauri";
 import { AnimatedModal } from "./AnimatedModal";
 import { AiMark } from "./AiBrandIcon";
 import { copyText } from "../lib/clipboard";
+import { useTransientFlag } from "../hooks/useTransientFlag";
 
 interface AddNodeModalProps {
   open: boolean;
@@ -48,18 +50,19 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
 }) => {
   const [tab, setTab] = useState<"auto" | "ai" | "manual">("auto");
   const [manualMode, setManualMode] = useState<"form" | "json">("form");
-  const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [copiedPrompt, flashCopiedPrompt] = useTransientFlag(2000, open);
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  const detectingRef = useRef(false);
+  const sessionRef = useRef(0);
   const [error, setError] = useState<string | null>(null);
 
-  // Auto-detect state
   const [detecting, setDetecting] = useState(false);
   const [detectError, setDetectError] = useState<string | null>(null);
   const [detected, setDetected] = useState<DetectedExitNode | null>(null);
   const [autoCity, setAutoCity] = useState("");
   const [autoIspTag, setAutoIspTag] = useState("");
 
-  // Manual form state
   const [host, setHost] = useState("");
   const [city, setCity] = useState("");
   const [flag, setFlag] = useState("");
@@ -73,13 +76,11 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
   const [resetDay, setResetDay] = useState("25");
   const [sshKeyPath, setSshKeyPath] = useState("");
 
-  // JSON import
   const [rawJson, setRawJson] = useState("");
 
   const resetForm = useCallback(() => {
     setError(null);
     setDetectError(null);
-    setCopiedPrompt(false);
     setDetected(null);
     setAutoCity("");
     setAutoIspTag("");
@@ -99,29 +100,43 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
   }, []);
 
   const runDetect = useCallback(async () => {
+    if (detectingRef.current) return;
+    detectingRef.current = true;
+    const session = sessionRef.current;
     setDetecting(true);
     setDetectError(null);
     try {
       const result = isTauriRuntime()
         ? await api.detectCurrentExitNode()
         : PREVIEW_DETECTED_NODE;
+      if (session !== sessionRef.current) return;
       setDetected(result);
       setAutoCity(result.city);
       setAutoIspTag(result.ispTag);
     } catch (err) {
+      if (session !== sessionRef.current) return;
       setDetected(null);
       setDetectError(err instanceof Error ? err.message : String(err));
     } finally {
-      setDetecting(false);
+      if (session === sessionRef.current) {
+        detectingRef.current = false;
+        setDetecting(false);
+      }
     }
   }, []);
 
   const handleClose = useCallback(() => {
+    sessionRef.current++;
     resetForm();
     onClose();
   }, [onClose, resetForm]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    sessionRef.current++;
+    submittingRef.current = false;
+    detectingRef.current = false;
+    setSubmitting(false);
+    setDetecting(false);
     if (!open) {
       resetForm();
     } else {
@@ -129,101 +144,89 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
       setTab("auto");
       void runDetect();
     }
+    return () => { sessionRef.current++; };
   }, [open, resetForm, runDetect]);
 
   const deployPrompt = buildAiDeployPrompt(platform);
 
   const handleCopyPrompt = async () => {
-    if (!(await copyText(deployPrompt))) {
+    const session = sessionRef.current;
+    const success = await copyText(deployPrompt);
+    if (session !== sessionRef.current) return;
+    if (!success) {
       setError("复制失败，请手动选中文本复制");
       return;
     }
-    setCopiedPrompt(true);
-    setTimeout(() => setCopiedPrompt(false), 2000);
+    flashCopiedPrompt();
   };
 
-  const handleAutoSubmit = async () => {
-    if (!detected) return;
+  const submit = async (payload: HandoffPayload) => {
+    if (!open || submittingRef.current) return;
+    submittingRef.current = true;
+    const session = sessionRef.current;
     setError(null);
     setSubmitting(true);
     try {
-      await onSubmit({
-        host: detected.host,
-        vlessPort: detected.vlessPort,
-        flag: detected.flag,
-        city: autoCity.trim() || detected.city,
-        ispTag: autoIspTag.trim() || detected.ispTag,
-        panelUrl: "",
-        source: "auto-detect",
-      });
-      resetForm();
-      onClose();
+      await onSubmit(validateNodeInput(payload));
+      if (session === sessionRef.current) handleClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (session === sessionRef.current) setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setSubmitting(false);
+      if (session === sessionRef.current) {
+        submittingRef.current = false;
+        setSubmitting(false);
+      }
     }
   };
 
-  const handleManualSubmit = async (e: React.FormEvent) => {
+  const handleAutoSubmit = () => {
+    if (!detected) return;
+    void submit({
+      host: detected.host,
+      vlessPort: detected.vlessPort,
+      flag: detected.flag,
+      city: autoCity.trim() || detected.city,
+      ispTag: autoIspTag.trim() || detected.ispTag,
+      panelUrl: "",
+      source: "auto-detect",
+    });
+  };
+
+  const handleManualSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
+    if (submittingRef.current) return;
     if (!host.trim()) {
       setError("请填写节点公网 IP 或域名");
       return;
     }
-    setSubmitting(true);
-    try {
-      await onSubmit({
-        host: host.trim(),
-        city: city.trim() || host.trim(),
-        flag: flag.trim() || "🌐",
-        ispTag: ispTag.trim() || "Dual ISP",
-        panelUrl: panelUrl.trim(),
-        apiToken: apiToken.trim() || undefined,
-        panelUsername: panelUsername.trim() || undefined,
-        panelPassword: panelPassword.trim() || undefined,
-        subUrl: subUrl.trim() || undefined,
-        monthlyTotalGb: Number(monthlyTotalGb) || 2000,
-        resetDay: Number(resetDay) || 1,
-        sshKeyPath: sshKeyPath.trim() || undefined,
-        source: "manual",
-      });
-      resetForm();
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSubmitting(false);
-    }
+    void submit({
+      host: host.trim(),
+      city: city.trim() || host.trim(),
+      flag: flag.trim() || "🌐",
+      ispTag: ispTag.trim() || "Dual ISP",
+      panelUrl: panelUrl.trim(),
+      apiToken: apiToken.trim() || undefined,
+      panelUsername: panelUsername.trim() || undefined,
+      panelPassword: panelPassword.trim() || undefined,
+      subUrl: subUrl.trim() || undefined,
+      monthlyTotalGb: Number(monthlyTotalGb),
+      resetDay: resetDay.trim() ? Number(resetDay) : NaN,
+      sshKeyPath: sshKeyPath.trim() || undefined,
+      source: "manual",
+    });
   };
 
-  const handleJsonSubmit = async () => {
-    setError(null);
+  const handleJsonSubmit = () => {
+    if (submittingRef.current) return;
     try {
-      const parsed = JSON.parse(rawJson) as Partial<HandoffPayload>;
-      if (!parsed.host?.trim()) {
-        setError("JSON 需至少包含 host 字段");
-        return;
-      }
-      setSubmitting(true);
-      await onSubmit({
-        ...parsed,
-        host: parsed.host.trim(),
-        panelUrl: parsed.panelUrl?.trim() ?? "",
-        source: parsed.source ?? "ai-handoff",
-      });
-      resetForm();
-      onClose();
+      void submit(parseNodeInput(rawJson));
     } catch (err) {
-      setError(`JSON 解析或保存失败：${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setSubmitting(false);
+      setError(`JSON 解析失败：${err instanceof Error ? err.message : String(err)}`);
     }
   };
 
   return (
-    <AnimatedModal open={open} onClose={handleClose} panelClassName="max-w-xl">
+    <AnimatedModal open={open} onClose={handleClose} aria-label="接入观测节点" panelClassName="max-w-xl">
       <div className="mb-4 flex items-center justify-between">
         <h2 className="text-[16px] font-semibold text-zinc-100">接入观测节点</h2>
         <button
@@ -402,6 +405,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
               </button>
             </div>
             <p className="select-text text-[12px] leading-relaxed text-zinc-200">{deployPrompt}</p>
+            {error && <p role="status" className="mt-2 text-[12px] text-rose-300">{error}</p>}
           </div>
         </div>
       )}

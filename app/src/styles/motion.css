@@ -1,0 +1,433 @@
+@keyframes pulse-ring {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.75;
+  }
+  70% {
+    transform: scale(2.15);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.15);
+    opacity: 0;
+  }
+}
+
+.animate-pulse-ring {
+  animation: pulse-ring 2.2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+}
+
+.modal-backdrop {
+  background-color: rgba(4, 6, 12, 0.66);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  opacity: 0;
+  pointer-events: none;
+  will-change: opacity;
+  transition: opacity 170ms cubic-bezier(0.4, 0, 1, 1);
+}
+
+.modal-backdrop[data-state="open"] {
+  opacity: 1;
+  pointer-events: auto;
+  transition: opacity 230ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.modal-panel {
+  opacity: 0;
+  transform: translate3d(0, 10px, 0) scale(0.955);
+  transform-origin: center center;
+  will-change: transform, opacity;
+  transition:
+    opacity 165ms cubic-bezier(0.4, 0, 1, 1),
+    transform 175ms cubic-bezier(0.4, 0, 1, 1);
+}
+
+.modal-panel[data-state="open"] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    opacity 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 300ms cubic-bezier(0.22, 1.12, 0.36, 1);
+}
+
+@keyframes popover-suction-out {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -18px, 0) scale(0.56, 0.42);
+  }
+  10% {
+    opacity: 0.48;
+    transform: translate3d(0, -14.8px, 0) scale(0.635, 0.518);
+  }
+  20% {
+    opacity: 0.9;
+    transform: translate3d(0, -9.2px, 0) scale(0.774, 0.702);
+  }
+  30% {
+    opacity: 1;
+    transform: translate3d(0, -3.8px, 0) scale(0.906, 0.876);
+  }
+  40% {
+    opacity: 1;
+    transform: translate3d(0, -0.4px, 0) scale(0.989, 0.986);
+  }
+  50% {
+    opacity: 1;
+    transform: translate3d(0, 1.8px, 0) scale(1.019, 1.026);
+  }
+  60% {
+    opacity: 1;
+    transform: translate3d(0, 1.2px, 0) scale(1.014, 1.019);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(0, 0.3px, 0) scale(1.004, 1.006);
+  }
+  80% {
+    opacity: 1;
+    transform: translate3d(0, -0.2px, 0) scale(0.998, 0.998);
+  }
+  90% {
+    opacity: 1;
+    transform: translate3d(0, -0.05px, 0) scale(0.999, 0.999);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1, 1);
+  }
+}
+
+@keyframes popover-suction-in {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1, 1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -18px, 0) scale(0.48, 0.32);
+  }
+}
+
+@keyframes popover-suction-out-bottom {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.56, 0.42);
+  }
+  10% {
+    opacity: 0.48;
+    transform: translate3d(0, 14.8px, 0) scale(0.635, 0.518);
+  }
+  20% {
+    opacity: 0.9;
+    transform: translate3d(0, 9.2px, 0) scale(0.774, 0.702);
+  }
+  30% {
+    opacity: 1;
+    transform: translate3d(0, 3.8px, 0) scale(0.906, 0.876);
+  }
+  40% {
+    opacity: 1;
+    transform: translate3d(0, 0.4px, 0) scale(0.989, 0.986);
+  }
+  50% {
+    opacity: 1;
+    transform: translate3d(0, -1.8px, 0) scale(1.019, 1.026);
+  }
+  60% {
+    opacity: 1;
+    transform: translate3d(0, -1.2px, 0) scale(1.014, 1.019);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(0, -0.3px, 0) scale(1.004, 1.006);
+  }
+  80% {
+    opacity: 1;
+    transform: translate3d(0, 0.2px, 0) scale(0.998, 0.998);
+  }
+  90% {
+    opacity: 1;
+    transform: translate3d(0, 0.05px, 0) scale(0.999, 0.999);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1, 1);
+  }
+}
+
+@keyframes popover-suction-in-bottom {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1, 1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.48, 0.32);
+  }
+}
+
+.popover-motion {
+  opacity: 0;
+  transform: translate3d(0, -18px, 0) scale(0.56, 0.42);
+  transform-origin: 50% 0%;
+  pointer-events: none;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.popover-motion[data-placement="bottom"] {
+  transform: translate3d(0, 18px, 0) scale(0.56, 0.42);
+  transform-origin: 50% 100%;
+}
+
+.popover-motion[data-state="open"] {
+  pointer-events: auto;
+  animation: popover-suction-out 350ms linear both;
+}
+
+.popover-motion[data-placement="bottom"][data-state="open"] {
+  animation: popover-suction-out-bottom 350ms linear both;
+}
+
+.popover-motion[data-state="closing"] {
+  pointer-events: none;
+  animation: popover-suction-in 195ms cubic-bezier(0.45, 0.02, 0.85, 0.25) both;
+}
+
+.popover-motion[data-placement="bottom"][data-state="closing"] {
+  animation: popover-suction-in-bottom 195ms cubic-bezier(0.45, 0.02, 0.85, 0.25) both;
+}
+
+.toast-motion {
+  opacity: 0;
+  transform: translate3d(0, 10px, 0) scale(0.96);
+  pointer-events: none;
+  will-change: transform, opacity;
+  transition:
+    opacity 160ms cubic-bezier(0.4, 0, 1, 1),
+    transform 170ms cubic-bezier(0.4, 0, 1, 1);
+}
+
+.toast-motion[data-state="open"] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  pointer-events: auto;
+  transition:
+    opacity 210ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 280ms cubic-bezier(0.22, 1.12, 0.36, 1);
+}
+
+@keyframes modal-tab-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 5px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-modal-tab {
+  animation: modal-tab-enter 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes progress-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+.progress-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+  animation: progress-shimmer 1.6s ease-in-out infinite;
+}
+
+@keyframes update-condense-in {
+  from {
+    opacity: 0;
+    transform: scale(0.965) translateY(8px);
+    filter: blur(2.5px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+    filter: blur(0);
+  }
+}
+
+@keyframes update-orbital-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes update-core-breathe {
+  0%, 100% {
+    transform: scale(0.94);
+    opacity: 0.86;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+}
+
+@keyframes update-ambient-breathe {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes update-text-shimmer {
+  0% {
+    background-position: 180% 50%;
+  }
+  100% {
+    background-position: -80% 50%;
+  }
+}
+
+@keyframes update-bar-shimmer {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+@keyframes update-bar-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  50% {
+    transform: translateX(160%);
+  }
+  100% {
+    transform: translateX(-100%);
+  }
+}
+
+.update-condense-in {
+  animation: update-condense-in 280ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.update-ambient-glow {
+  animation: update-ambient-breathe 4.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.update-orbital-arc {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: update-orbital-spin 1.18s linear infinite;
+  will-change: transform;
+}
+
+.update-orbital-core {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: update-core-breathe 2.4s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.update-orbital-aura {
+  animation: update-core-breathe 2.4s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.update-shimmer-text {
+  background-image: linear-gradient(
+    90deg,
+    var(--update-shimmer-base) 0%,
+    var(--update-shimmer-base) 34%,
+    var(--update-shimmer-peak) 50%,
+    var(--update-shimmer-base) 66%,
+    var(--update-shimmer-base) 100%
+  );
+  background-size: 240% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: update-text-shimmer 2.2s linear infinite;
+  will-change: background-position;
+}
+
+.update-meter-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.update-meter-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 65%;
+  background: var(--update-progress-shimmer);
+  animation: update-bar-shimmer 1.8s cubic-bezier(0.35, 0.08, 0.25, 1) infinite;
+  will-change: transform;
+  pointer-events: none;
+}
+
+.update-meter-indeterminate {
+  width: 44%;
+  animation: update-bar-indeterminate 1.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+.update-primary-cta {
+  background: var(--update-cta-bg);
+  color: var(--update-cta-fg);
+  border: 1px solid var(--update-cta-border);
+  box-shadow: var(--update-cta-shadow);
+  transition: filter 150ms ease-out, opacity 150ms ease-out;
+}
+
+.update-primary-cta:hover:not(:disabled) {
+  filter: brightness(1.07);
+}
+
+.update-primary-cta:active:not(:disabled) {
+  filter: brightness(0.95);
+}
+
+.update-surface-btn {
+  background: var(--update-surface-btn);
+  border: 1px solid var(--update-surface-border);
+  color: var(--update-label);
+  transition: background-color 150ms ease-out, color 150ms ease-out;
+}
+
+.update-surface-btn:hover:not(:disabled) {
+  background: var(--update-surface-btn-hover);
+  color: var(--update-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 1ms !important;
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}

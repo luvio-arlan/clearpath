@@ -4,7 +4,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const MAX_LINES = 680; // ratchet: only ever lower (800 before v1.0)
+const MAX_LINES = 680;
+const SMALL_TEXT_MAX = 47;
 const failures = [];
 
 function walk(dir, exts) {
@@ -36,19 +37,28 @@ for (const manifest of ["app/src-tauri/Cargo.toml", "app/src-tauri/Cargo.lock"])
   }
 }
 
+const cssFiles = walk(path.join(ROOT, "app/src"), [".css"]);
+const allCss = cssFiles.map((f) => fs.readFileSync(f, "utf8")).join("\n");
+for (const file of cssFiles) {
+  const count = fs.readFileSync(file, "utf8").split("\n").length;
+  if (count > MAX_LINES) {
+    failures.push(
+      `[FILE_SIZE] ${rel(file)}: ${count} lines exceeds max ${MAX_LINES}.\n` +
+        `  Fix: Split cohesive stylesheets under app/src/styles/.`
+    );
+  }
+}
+
+const mappedBlackAlphas = new Set(
+  [...allCss.matchAll(/\[data-theme="titanium"\]\s+\.bg-black\\\/(\d+)/g)].map((m) => m[1])
+);
+
 const feFiles = walk(path.join(ROOT, "app/src"), [".ts", ".tsx"]);
 const escapeHatchRe = /\b(as\s+any|as\s+never|as\s+unknown\s+as)\b|@ts-ignore|@ts-expect-error/;
 const rawInvokeRe = /from\s+["']@tauri-apps\/api\/core["']/;
-const titaniumCssPath = path.join(ROOT, "app/src/index.css");
-const titaniumCss = fs.existsSync(titaniumCssPath) ? fs.readFileSync(titaniumCssPath, "utf8") : "";
-const mappedBlackAlphas = new Set(
-  [...titaniumCss.matchAll(/\[data-theme="titanium"\]\s+\.bg-black\\\/(\d+)/g)].map((m) => m[1])
-);
-
-// Ratchet: sub-11px text is the "small-print pile-up" the UI rules forbid; the count may only go down.
-const SMALL_TEXT_MAX = 50;
-const smallTextRe = /text-\[10(?:\.5)?px\]/g;
+const smallTextRe = /text-\[(?:[0-9](?:\.\d+)?|10(?:\.5)?)px\]/g;
 let smallTextCount = 0;
+const subscribedEvents = new Map();
 
 for (const file of feFiles) {
   const text = fs.readFileSync(file, "utf8");
@@ -61,6 +71,10 @@ for (const file of feFiles) {
       `[FILE_SIZE] ${r}: ${lines.length} lines exceeds max ${MAX_LINES}.\n` +
         `  Fix: Split cohesive responsibilities into focused modules under app/src/.`
     );
+  }
+
+  for (const m of text.matchAll(/subscribeEvent(?:<[^()]*>)?\(\s*"(cockpit:\/\/[a-z0-9-]+)"/g)) {
+    subscribedEvents.set(m[1], r);
   }
 
   lines.forEach((line, idx) => {
@@ -93,9 +107,9 @@ for (const file of feFiles) {
       const alpha = m[1];
       if (!mappedBlackAlphas.has(alpha) && Number(alpha) <= 50) {
         failures.push(
-          `[TITANIUM_SURFACE_PARITY] ${r}:${idx + 1}: 'bg-black/${alpha}' has no [data-theme="titanium"] override in app/src/index.css.\n` +
+          `[TITANIUM_SURFACE_PARITY] ${r}:${idx + 1}: 'bg-black/${alpha}' has no [data-theme="titanium"] override in app/src/**/*.css.\n` +
             `  Why: Unmapped dark translucent fills turn into muddy gray boxes in Titanium light theme.\n` +
-            `  Fix: Use a mapped surface token (e.g. bg-black/25 or bg-black/30) or add a [data-theme="titanium"] override in app/src/index.css.`
+            `  Fix: Use a mapped surface token (e.g. bg-black/25 or bg-black/30) or add a [data-theme="titanium"] override in app/src/styles/titanium.css.`
         );
       }
     }
@@ -104,18 +118,18 @@ for (const file of feFiles) {
 
 if (smallTextCount > SMALL_TEXT_MAX) {
   failures.push(
-    `[SMALL_TEXT_RATCHET] app/src: ${smallTextCount} uses of text-[10px]/text-[10.5px] exceed ratchet ${SMALL_TEXT_MAX}.\n` +
-      `  Why: AGENTS.md UI rule 5 forbids small-print pile-ups; secondary text should be >= 11px.\n` +
+    `[SMALL_TEXT_RATCHET] app/src: ${smallTextCount} uses of sub-11px text exceed ratchet ${SMALL_TEXT_MAX}.\n` +
+      `  Why: AGENTS.md UI rules forbid small-print pile-ups; secondary text should be >= 11px.\n` +
       `  Fix: Use text-[11px]+ or move the detail into a title tooltip.`
   );
 }
 
 const rsFiles = walk(path.join(ROOT, "app/src-tauri/src"), [".rs"]);
-// Deny-by-default: only the persistence layer may use blocking std::fs (new modules are covered automatically).
 const BLOCKING_FS_ALLOWED = (r) =>
   r.startsWith("app/src-tauri/src/storage/") || r === "app/src-tauri/src/platform/fs_sec.rs";
 const SSH_BUILDER = "app/src-tauri/src/ssh.rs";
 const PROCESS_HELPER = "app/src-tauri/src/platform/process.rs";
+const emittedEvents = new Map();
 
 for (const file of rsFiles) {
   const text = fs.readFileSync(file, "utf8");
@@ -132,6 +146,10 @@ for (const file of rsFiles) {
   lines.forEach((line, idx) => {
     const trimmed = line.trim();
     if (trimmed.startsWith("//")) return;
+
+    for (const m of line.matchAll(/"(cockpit:\/\/[a-z0-9-]+)"/g)) {
+      emittedEvents.set(m[1], `${r}:${idx + 1}`);
+    }
 
     if (!BLOCKING_FS_ALLOWED(r) && /\bstd::fs\b/.test(line)) {
       failures.push(
@@ -156,8 +174,32 @@ for (const file of rsFiles) {
     ) {
       failures.push(
         `[SSH_BUILDER_ONLY] ${r}:${idx + 1}: direct ssh command construction outside ${SSH_BUILDER}.\n` +
-          `  Why: Node fields come from AI handoff JSON; only the central builder validates host/user and inserts '--' so values like '-oProxyCommand=...' can never become ssh options.\n` +
+          `  Why: Only the central builder validates host/user/port and inserts '--' before destination.\n` +
           `  Fix: Use 'ssh::command(node, SshMode::..., &extra_args, remote_cmd)' from ${SSH_BUILDER}.`
+      );
+    }
+
+    if (/danger_accept_invalid_certs\s*\(\s*true\s*\)/.test(line)) {
+      failures.push(
+        `[NO_DANGER_INVALID_CERTS] ${r}:${idx + 1}: disabled TLS certificate verification.\n` +
+          `  Why: Accepting arbitrary TLS certificates exposes authenticated requests to MITM.\n` +
+          `  Fix: Keep TLS verification enabled or route panel API over SSH local forwarding.`
+      );
+    }
+
+    if (/\bmpsc::channel\b/.test(line) || /\buse\s+std::sync::mpsc::\{[^}]*\bchannel\b/.test(line)) {
+      failures.push(
+        `[NO_UNBOUNDED_MPSC] ${r}:${idx + 1}: unbounded std::sync::mpsc::channel detected.\n` +
+          `  Why: Unbounded channels can grow without limit under error storms.\n` +
+          `  Fix: Use bounded std::sync::mpsc::sync_channel(...) with try_send.`
+      );
+    }
+
+    if (line.includes("/tmp/nisp-")) {
+      failures.push(
+        `[NO_SHARED_TMP_CONTROL_PATH] ${r}:${idx + 1}: shared /tmp SSH ControlPath fallback detected.\n` +
+          `  Why: Shared /tmp paths risk symlink or socket collisions on multi-user systems.\n` +
+          `  Fix: Keep ControlPath inside user-private config_dir or disable ControlMaster when too long.`
       );
     }
 
@@ -178,7 +220,7 @@ for (const file of rsFiles) {
     if (/\.emit\(\s*"cockpit:\/\/(telemetry|carrier-quality-updated)"/.test(line)) {
       failures.push(
         `[NO_GLOBAL_TELEMETRY_BROADCAST] ${r}:${idx + 1}: global telemetry emit detected (${trimmed}).\n` +
-          `  Why: Broadcasting periodic telemetry wakes hidden WebViews (main/popover) and wastes CPU/battery.\n` +
+          `  Why: Broadcasting periodic telemetry wakes hidden WebViews and wastes CPU/battery.\n` +
           `  Fix: Call 'state::emit_to_visible_windows(app, ...)' in app/src-tauri/src/state.rs.`
       );
     }
@@ -220,16 +262,20 @@ if (fs.existsSync(tauriTsPath) && fs.existsSync(rustLibPath)) {
   }
 }
 
-const rustSources = rsFiles.map((f) => fs.readFileSync(f, "utf8")).join("\n");
-for (const file of feFiles) {
-  const text = fs.readFileSync(file, "utf8");
-  for (const m of text.matchAll(/subscribeEvent(?:<[^()]*>)?\(\s*"(cockpit:\/\/[a-z0-9-]+)"/g)) {
-    if (!rustSources.includes(`"${m[1]}"`)) {
-      failures.push(
-        `[EVENT_CONTRACT_PARITY] ${rel(file)} subscribes to '${m[1]}' but no Rust source under app/src-tauri/src emits it.\n` +
-          `  Fix: Emit it via app.emit / state::emit_to_visible_windows, or fix the event name.`
-      );
-    }
+for (const [ev, src] of subscribedEvents) {
+  if (!emittedEvents.has(ev)) {
+    failures.push(
+      `[EVENT_CONTRACT_PARITY] ${src} subscribes to '${ev}' but no Rust source emits it.\n` +
+        `  Fix: Emit '${ev}' via app.emit / state::emit_to_visible_windows, or remove the dead subscription.`
+    );
+  }
+}
+for (const [ev, src] of emittedEvents) {
+  if (!subscribedEvents.has(ev)) {
+    failures.push(
+      `[EVENT_CONTRACT_PARITY] ${src} emits '${ev}' but no frontend file subscribes to it.\n` +
+        `  Fix: Subscribe in app/src/ via subscribeEvent("${ev}", ...) or remove the dead emit.`
+    );
   }
 }
 
@@ -238,8 +284,7 @@ const csp = tauriConf?.app?.security?.csp;
 const scriptSrc = typeof csp === "string" ? csp : csp?.["script-src"] ?? csp?.["default-src"] ?? "";
 if (!csp || /unsafe-inline|unsafe-eval/.test(scriptSrc)) {
   failures.push(
-    `[CSP_REQUIRED] app/src-tauri/tauri.conf.json: app.security.csp must be set and script-src must not allow 'unsafe-inline'/'unsafe-eval' (got ${JSON.stringify(csp)}).\n` +
-      `  Why: Without CSP any injected markup (e.g. a crafted node name) could run script with IPC access.\n` +
+    `[CSP_REQUIRED] app/src-tauri/tauri.conf.json: app.security.csp must be set and script-src must not allow 'unsafe-inline'/'unsafe-eval'.\n` +
       `  Fix: Restore the object CSP with script-src 'self' and connect-src 'ipc: http://ipc.localhost'.`
   );
 }
@@ -257,7 +302,6 @@ for (const doc of [
       if (/^\s*(echo\s+["']?)?options\b.*\brotate\b/.test(line)) {
         failures.push(
           `[NO_RESOLV_ROTATE] ${doc}:${idx + 1}: resolv.conf template uses 'rotate' (${line.trim()}).\n` +
-            `  Why: REALITY resolves its camouflage target per connection; with rotate, one unreachable upstream stalls ~1/3 of handshakes by the resolver timeout.\n` +
             `  Fix: Probe upstreams first, keep only reachable ones in order, and use 'options timeout:1 attempts:2'.`
         );
       }
@@ -266,18 +310,18 @@ for (const doc of [
 
 const mihomoRulesPath = path.join(ROOT, "references/mihomo-rules.yaml");
 if (fs.existsSync(mihomoRulesPath)) {
-  const ruleLines = fs.readFileSync(mihomoRulesPath, "utf8").split("\n");
-  ruleLines.forEach((line, idx) => {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) return;
-    if (/^GEOIP,/i.test(trimmed) && !/,no-resolve$/i.test(trimmed)) {
-      failures.push(
-        `[NO_GEOIP_WITHOUT_NO_RESOLVE] references/mihomo-rules.yaml:${idx + 1}: '${trimmed}' is missing ',no-resolve'.\n` +
-          `  Why: GEOIP without 'no-resolve' forces synchronous local DoH lookups for every uncached overseas domain (+150-400ms latency), breaking Fake-IP instant dispatch.\n` +
-          `  Fix: Append ',no-resolve' to the GEOIP rule.`
-      );
-    }
-  });
+  fs.readFileSync(mihomoRulesPath, "utf8")
+    .split("\n")
+    .forEach((line, idx) => {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) return;
+      if (/^GEOIP,/i.test(trimmed) && !/,no-resolve$/i.test(trimmed)) {
+        failures.push(
+          `[NO_GEOIP_WITHOUT_NO_RESOLVE] references/mihomo-rules.yaml:${idx + 1}: '${trimmed}' is missing ',no-resolve'.\n` +
+            `  Fix: Append ',no-resolve' to the GEOIP rule.`
+        );
+      }
+    });
 }
 
 const pkgJson = fs.readFileSync(path.join(ROOT, "app/package.json"), "utf8");
@@ -287,9 +331,8 @@ const cargoToml = fs.readFileSync(path.join(ROOT, "app/src-tauri/Cargo.toml"), "
 const cargoVer = cargoToml.match(/^version\s*=\s*"([^"]+)"/m)?.[1];
 if (!(pkgVer && tauriVer && cargoVer && pkgVer === tauriVer && tauriVer === cargoVer)) {
   failures.push(
-    `[VERSION_PARITY] Version mismatch across manifests: package.json=${pkgVer}, Cargo.toml=${cargoVer}, tauri.conf.json=${tauriVer}.\n` +
-      `  Why: Release tags & Tauri updater rely on identical version numbers across JS/Rust/Tauri configs.\n` +
-      `  Fix: Align 'version' in app/package.json, app/src-tauri/Cargo.toml, and app/src-tauri/tauri.conf.json.`
+    `[VERSION_PARITY] Version mismatch: package.json=${pkgVer}, Cargo.toml=${cargoVer}, tauri.conf.json=${tauriVer}.\n` +
+      `  Fix: Align 'version' across app/package.json, app/src-tauri/Cargo.toml, and app/src-tauri/tauri.conf.json.`
   );
 }
 
@@ -298,27 +341,32 @@ const changelog = fs.existsSync(changelogPath) ? fs.readFileSync(changelogPath, 
 if (!new RegExp(`^## v${pkgVer.replace(/\./g, "\\.")}\\b`, "m").test(changelog)) {
   failures.push(
     `[CHANGELOG_PARITY] CHANGELOG.md has no '## v${pkgVer}' section.\n` +
-      `  Why: .github/workflows/release-app.yml uses that section as the GitHub Release body.\n` +
-      `  Fix: Add a '## v${pkgVer} — <date>' section at the top of CHANGELOG.md describing the release.`
+      `  Fix: Add a '## v${pkgVer} — <date>' section at the top of CHANGELOG.md.`
   );
 }
 
 const ciPath = path.join(ROOT, ".github/workflows/ci.yml");
 const ciText = fs.existsSync(ciPath) ? fs.readFileSync(ciPath, "utf8") : "";
-if (!ciText.includes("windows-latest") || !ciText.includes("scripts/check.mjs")) {
+if (!ciText.includes("windows-latest") || !ciText.includes("scripts/check.sh")) {
   failures.push(
-    `[WINDOWS_CI_PARITY] .github/workflows/ci.yml must test 'windows-latest' via 'node scripts/check.mjs'.\n` +
-      `  Why: Cross-platform regressions must be blocked in CI before merge.\n` +
-      `  Fix: Include 'windows-latest' in quality-gate matrix and run 'node scripts/check.mjs'.`
+    `[WINDOWS_CI_PARITY] .github/workflows/ci.yml must test 'windows-latest' via 'bash scripts/check.sh'.\n` +
+      `  Fix: Include 'windows-latest' in quality-gate matrix and run 'bash scripts/check.sh'.`
   );
 }
 
 const pkgTestScript = JSON.parse(pkgJson).scripts?.test ?? "";
-if (!pkgTestScript.includes("src/**/*.test.ts")) {
+if (!pkgTestScript.includes("node --test") || !pkgTestScript.includes("src/**/*.test.ts")) {
   failures.push(
-    `[TEST_DISCOVERY] app/package.json 'test' script must glob "src/**/*.test.ts" (found: ${pkgTestScript}).\n` +
-      `  Why: A hand-written file list silently skips every newly added *.test.ts (paper gate).\n` +
-      `  Fix: Use 'node --experimental-strip-types --test "src/**/*.test.ts"'.`
+    `[TEST_DISCOVERY] app/package.json 'test' script must run 'node --test' globbing "src/**/*.test.ts" (found: ${pkgTestScript}).\n` +
+      `  Fix: Use 'node --test --experimental-strip-types "src/**/*.test.ts"'.`
+  );
+}
+
+const budgetPath = path.join(ROOT, "app/budget.json");
+if (!fs.existsSync(budgetPath)) {
+  failures.push(
+    `[BUDGET_CONFIG_REQUIRED] app/budget.json missing.\n` +
+      `  Fix: Declare bundle entry budgets in app/budget.json for scripts/check-budget.mjs.`
   );
 }
 
@@ -326,7 +374,6 @@ const forbiddenSecretFiles = walk(ROOT, [".key", ".pem", "secrets.json", "nodes.
 for (const file of forbiddenSecretFiles) {
   failures.push(
     `[NO_TRACKED_SECRETS] ${rel(file)}: sensitive credential or private key file found in repository.\n` +
-      `  Why: SSH keys, signing keys, and node credentials must never enter the Git workspace.\n` +
       `  Fix: Remove the file from the repository and store it under ~/.config/clearpath/ or ~/.ssh/.`
   );
 }
@@ -337,5 +384,5 @@ if (failures.length > 0) {
 }
 
 console.log(
-  `lint-arch PASS (${feFiles.length} TS/TSX files, ${rsFiles.length} Rust files, IPC/version/Windows CI parity v${pkgVer} verified, 0 violations)`
+  `lint-arch PASS (${feFiles.length} TS/TSX, ${cssFiles.length} CSS, ${rsFiles.length} Rust, ${smallTextCount}/${SMALL_TEXT_MAX} sub-11px, v${pkgVer}, 0 violations)`
 );

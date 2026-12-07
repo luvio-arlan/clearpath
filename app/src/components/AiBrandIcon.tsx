@@ -13,7 +13,7 @@ interface AiMarkProps {
 export const AiMark: React.FC<AiMarkProps> = ({ className = "" }) => (
   <span
     aria-hidden="true"
-    className={`inline-flex h-[17px] shrink-0 items-center justify-center rounded-[5px] border border-current/25 bg-current/[0.08] px-1 font-mono-num text-[9.5px] font-semibold leading-none tracking-[0.06em] ${className}`}
+    className={`inline-flex h-[17px] shrink-0 items-center justify-center rounded-[5px] border border-current/25 bg-current/[0.08] px-1 font-mono-num text-[11px] font-semibold leading-none tracking-[0.04em] ${className}`}
   >
     AI
   </span>

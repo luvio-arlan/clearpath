@@ -1,9 +1,7 @@
-//! Exit-perspective probes (SSH on the VPS or the local proxy): Google region-classification radar,
-//! AI platform risk shields and outbound port 25. Split out of `ip_care.rs`.
-use crate::ip_care::{no_redirect_client, unavailable_radar};
-use crate::ip_care_eval::{
+use super::eval::{
     build_ai_risk_items, extract_youtube_gl, normalize_cc, parse_google_jump_gl,
 };
+use super::{no_redirect_client, unavailable_radar};
 use crate::models::{IpCareAiRiskItem, IpCareGoogleRadar, NodeConfig};
 use crate::ssh::{self, SshMode};
 use reqwest::Client;
@@ -92,15 +90,16 @@ pub(crate) async fn probe_exit_perspective(
 }
 
 async fn probe_via_ssh(node: &NodeConfig) -> Option<ExitProbeData> {
-    let mut cmd = ssh::command(
+    let cmd = ssh::command(
         node,
         SshMode::Multiplexed { persist_secs: 180 },
         &[],
         SSH_EXIT_PROBE_SCRIPT,
     )
     .ok()?;
-    cmd.kill_on_drop(true);
-    let output = tokio::time::timeout(Duration::from_secs(55), cmd.output()).await.ok()?.ok()?;
+    let output = ssh::run_output_bounded(cmd, Duration::from_secs(55), 256 * 1024)
+        .await
+        .ok()?;
     if !output.status.success() {
         return None;
     }

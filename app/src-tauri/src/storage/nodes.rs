@@ -1,13 +1,9 @@
 use super::*;
 
-/// Non-empty, trimmed optional string.
 fn present(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|s| !s.is_empty())
 }
 
-/// Validates a handoff payload and merges it over the existing node with the same host:
-/// fields omitted by the payload keep their stored value (re-running an AI handoff only
-/// rotates credentials instead of wiping quota / SSH settings), and `createdAt` is preserved.
 fn merge_handoff(payload: &HandoffPayload, existing: Option<&NodeConfig>) -> Result<NodeConfig, String> {
     let host = validate::host(&payload.host)?;
     let panel_url = if payload.panel_url.trim().is_empty() {
@@ -52,14 +48,22 @@ fn merge_handoff(payload: &HandoffPayload, existing: Option<&NodeConfig>) -> Res
         city,
         isp_tag,
         host,
-        vless_port: payload.vless_port.or(existing.map(|n| n.vless_port)).unwrap_or(443),
+        vless_port: payload
+            .vless_port
+            .filter(|&p| p > 0)
+            .or(existing.map(|n| n.vless_port))
+            .unwrap_or(443),
         panel_url,
         panel_username: present(payload.panel_username.as_deref())
             .map(validate::label)
             .or_else(|| existing.and_then(|n| n.panel_username.clone())),
         sub_url,
         mihomo_sub_url,
-        ssh_port: payload.ssh_port.or(existing.map(|n| n.ssh_port)).unwrap_or(22),
+        ssh_port: payload
+            .ssh_port
+            .filter(|&p| p > 0)
+            .or(existing.map(|n| n.ssh_port))
+            .unwrap_or(22),
         ssh_user,
         ssh_key_path,
         reality_target: present(payload.reality_target.as_deref())
@@ -78,7 +82,6 @@ fn merge_handoff(payload: &HandoffPayload, existing: Option<&NodeConfig>) -> Res
     })
 }
 
-/// Returns the stored node together with the full, freshly saved node list.
 pub fn upsert_from_handoff(payload: HandoffPayload) -> Result<(NodeConfig, Vec<NodeConfig>), String> {
     let _nodes_guard = lock_ignoring_poison(&NODES_LOCK);
     let mut nodes: Vec<NodeConfig> = load_json_for_write(&nodes_file())?.unwrap_or_default();
@@ -120,23 +123,13 @@ pub fn remove_node(node_id: &str) -> Result<Vec<NodeConfig>, String> {
     Ok(nodes)
 }
 
-fn reorder_nodes_inner(nodes: Vec<NodeConfig>, ordered_ids: &[String]) -> Vec<NodeConfig> {
-    let mut by_id: HashMap<String, usize> = HashMap::with_capacity(nodes.len());
-    let mut slots: Vec<Option<NodeConfig>> = Vec::with_capacity(nodes.len());
-    for (idx, node) in nodes.into_iter().enumerate() {
-        by_id.insert(node.id.clone(), idx);
-        slots.push(Some(node));
+fn reorder_nodes_inner(mut nodes: Vec<NodeConfig>, ordered_ids: &[String]) -> Vec<NodeConfig> {
+    let mut rank: HashMap<&str, usize> = HashMap::with_capacity(ordered_ids.len());
+    for (idx, id) in ordered_ids.iter().enumerate() {
+        rank.entry(id.as_str()).or_insert(idx);
     }
-    let mut reordered = Vec::with_capacity(slots.len());
-    for id in ordered_ids {
-        if let Some(idx) = by_id.remove(id) {
-            if let Some(node) = slots[idx].take() {
-                reordered.push(node);
-            }
-        }
-    }
-    reordered.extend(slots.into_iter().flatten());
-    reordered
+    nodes.sort_by_key(|n| rank.get(n.id.as_str()).copied().unwrap_or(usize::MAX));
+    nodes
 }
 
 pub fn reorder_nodes(ordered_ids: &[String]) -> Result<Vec<NodeConfig>, String> {

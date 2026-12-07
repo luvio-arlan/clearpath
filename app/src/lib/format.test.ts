@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  buildNodeSwitchLabelMap,
   daysUntilReset,
   describeRttMethod,
   forecastCycleUsage,
@@ -88,9 +89,30 @@ test("formatNodeSwitchLabel disambiguates duplicate cities via unique ispTag or 
     { city: "Tokyo", ispTag: "BGP", host: "198.51.100.4" },
     { city: "Tokyo", ispTag: "BGP", host: "198.51.100.5" },
   ];
-  assert.equal(formatNodeSwitchLabel(nodes[0], nodes), "San Jose");
-  assert.equal(formatNodeSwitchLabel(nodes[1], nodes), "Los Angeles · 9929");
-  assert.equal(formatNodeSwitchLabel(nodes[2], nodes), "Los Angeles · CMIN2");
-  assert.equal(formatNodeSwitchLabel(nodes[3], nodes), "Tokyo · 198.51.100.4");
-  assert.equal(formatNodeSwitchLabel({ city: " ", ispTag: "CN2", host: "198.51.100.6" }, nodes), "198.51.100.6");
+  const counts = buildNodeSwitchLabelMap(nodes);
+  assert.equal(formatNodeSwitchLabel(nodes[0], counts), "San Jose");
+  assert.equal(formatNodeSwitchLabel(nodes[1], counts), "Los Angeles · 9929");
+  assert.equal(formatNodeSwitchLabel(nodes[2], counts), "Los Angeles · CMIN2");
+  assert.equal(formatNodeSwitchLabel(nodes[3], counts), "Tokyo · 198.51.100.4");
+  assert.equal(formatNodeSwitchLabel({ city: " ", ispTag: "CN2", host: "198.51.100.6" }, counts), "198.51.100.6");
+});
+
+test("formatSpeed promotes rounded 1024 values to the next unit", () => {
+  assert.equal(formatSpeedInline(1023.49 * 1024), "1023 KB/s");
+  assert.equal(formatSpeedInline(1023.5 * 1024), "1.00 MB/s");
+  assert.equal(formatSpeedInline(1023.5 * 1024 ** 2), "1.00 GB/s");
+});
+
+test("daysUntilReset counts calendar days across DST fall-back", () => {
+  const previous = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  try {
+    const start = new Date(2026, 10, 1);
+    const end = new Date(2026, 10, 2);
+    assert.equal(end.getTime() - start.getTime(), 25 * 3600_000);
+    assert.equal(daysUntilReset(2, start), 1);
+  } finally {
+    if (previous === undefined) delete process.env.TZ;
+    else process.env.TZ = previous;
+  }
 });

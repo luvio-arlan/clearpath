@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   Copy,
@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { StatusBadge } from "../components/StatusBadge";
 import { copyText } from "../lib/clipboard";
-import { formatNodeSwitchLabel, formatSpeedInline } from "../lib/format";
+import { buildNodeSwitchLabelMap, formatNodeSwitchLabel, formatSpeedInline } from "../lib/format";
 import { api } from "../lib/tauri";
 import type { ThemeId } from "../lib/theme";
 import type { AppSettings, AppSettingsPatch, NodeConfig, TelemetrySnapshot } from "../types/telemetry";
@@ -88,13 +88,18 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
   onRefresh,
   onSaveSettings,
 }) => {
+  const labels = useMemo(() => buildNodeSwitchLabelMap(nodes), [nodes]);
   const [copiedAddr, setCopiedAddr] = useState(false);
   const [refreshState, setRefreshState] = useState<RefreshFeedback>("idle");
   const copyTimerRef = useRef<number | null>(null);
   const refreshTimerRef = useRef<number | null>(null);
+  const refreshing = useRef(false);
+  const mounted = useRef(false);
 
   useEffect(() => {
+    mounted.current = true;
     return () => {
+      mounted.current = false;
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
       if (refreshTimerRef.current !== null) window.clearTimeout(refreshTimerRef.current);
     };
@@ -108,22 +113,27 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
   const currentTrayMode = settings?.trayDisplay ?? "speed-rtt";
 
   const handleRefresh = async () => {
-    if (refreshState === "spinning") return;
+    if (refreshing.current) return;
+    refreshing.current = true;
+    if (refreshTimerRef.current !== null) window.clearTimeout(refreshTimerRef.current);
     setRefreshState("spinning");
     try {
       await onRefresh();
-    } finally {
+      if (!mounted.current) return;
       setRefreshState("done");
-      if (refreshTimerRef.current !== null) window.clearTimeout(refreshTimerRef.current);
       refreshTimerRef.current = window.setTimeout(() => {
         setRefreshState("idle");
         refreshTimerRef.current = null;
       }, 1200);
+    } catch {
+      if (mounted.current) setRefreshState("idle");
+    } finally {
+      refreshing.current = false;
     }
   };
 
   const handleCopyAddr = async () => {
-    if (!(await copyText(nodeAddr))) return;
+    if (!(await copyText(nodeAddr)) || !mounted.current) return;
     setCopiedAddr(true);
     if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
     copyTimerRef.current = window.setTimeout(() => {
@@ -217,7 +227,7 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
             <div className="scrollbar-none flex max-h-[56px] flex-wrap items-center gap-1.5 overflow-x-hidden overflow-y-auto">
               {nodes.map((n) => {
                 const selected = !isDemo && n.id === activeNode.id;
-                const label = formatNodeSwitchLabel(n, nodes);
+                const label = formatNodeSwitchLabel(n, labels);
                 return (
                   <button
                     key={n.id}

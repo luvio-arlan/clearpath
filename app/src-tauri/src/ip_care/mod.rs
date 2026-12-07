@@ -1,14 +1,18 @@
-use crate::ip_care_eval::{
-    classify_dnsbl_answer, compute_geo_consistency, compute_score_and_findings,
-    detect_drift, evaluate_google_radar, flag_to_country_code, merge_bool_flag,
-    normalize_cc, parse_ipapi_json, parse_ipquery_json, IpapiData,
-};
+mod eval;
+mod exit;
+pub mod intel;
+pub mod models;
+
 use crate::models::{
     IpCareDnsblItem, IpCareGeoCrossCheck, IpCareGoogleRadar, IpCareHistoryPoint,
     IpCareReport, IpIntelKeys, NodeConfig,
 };
-use crate::ip_care_exit;
 use chrono::Utc;
+use eval::{compute_geo_consistency, compute_score_and_findings, detect_drift, evaluate_google_radar};
+use intel::{
+    classify_dnsbl_answer, flag_to_country_code, merge_bool_flag, normalize_cc,
+    parse_ipapi_json, parse_ipquery_json, IpapiData,
+};
 use reqwest::Client;
 use serde_json::Value;
 use std::net::{IpAddr, Ipv4Addr};
@@ -41,6 +45,22 @@ fn http_client() -> Option<&'static Client> {
         }
     }
     IP_CARE_CLIENT.get()
+}
+
+const MAX_HTTP_BODY_BYTES: usize = 512 * 1024;
+
+async fn read_bounded_json(mut resp: reqwest::Response) -> Option<Value> {
+    if resp.content_length().is_some_and(|len| len > MAX_HTTP_BODY_BYTES as u64) {
+        return None;
+    }
+    let mut buf = Vec::new();
+    while let Ok(Some(chunk)) = resp.chunk().await {
+        if buf.len().saturating_add(chunk.len()) > MAX_HTTP_BODY_BYTES {
+            return None;
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&buf).ok()
 }
 
 pub(crate) fn no_redirect_client() -> Option<&'static Client> {
@@ -105,7 +125,7 @@ pub async fn run_ip_care_check(
         };
     };
     let ip_str = ip.to_string();
-    let expected_from_flag = flag_to_country_code(&node.flag).map(str::to_string);
+    let expected_from_flag = flag_to_country_code(&node.flag);
 
     let (ipquery, ipapi, geo_ipwho, geo_ipinfo, third_party, dnsbl_items, exit_data) = tokio::join!(
         fetch_ipquery(&ip_str),
@@ -114,7 +134,7 @@ pub async fn run_ip_care_check(
         fetch_ipinfo(&ip_str),
         fetch_third_party_intel(&ip_str, keys),
         query_all_dnsbl(ip),
-        ip_care_exit::probe_exit_perspective(node, &ip_str),
+        exit::probe_exit_perspective(node, &ip_str),
     );
     let intel = merge_ip_intel(ipquery, ipapi);
 
@@ -252,7 +272,7 @@ async fn fetch_ipquery(ip: &str) -> IpapiData {
     if !resp.status().is_success() {
         return fallback;
     }
-    resp.json::<Value>().await.map(|v| parse_ipquery_json(&v)).unwrap_or(fallback)
+    read_bounded_json(resp).await.map(|v| parse_ipquery_json(&v)).unwrap_or(fallback)
 }
 
 async fn fetch_ipapi(ip: &str) -> IpapiData {
@@ -265,7 +285,7 @@ async fn fetch_ipapi(ip: &str) -> IpapiData {
     if !resp.status().is_success() {
         return fallback;
     }
-    resp.json::<Value>().await.map(|v| parse_ipapi_json(&v)).unwrap_or(fallback)
+    read_bounded_json(resp).await.map(|v| parse_ipapi_json(&v)).unwrap_or(fallback)
 }
 
 async fn fetch_ipwho(ip: &str) -> IpCareGeoCrossCheck {
@@ -278,7 +298,7 @@ async fn fetch_ipwho(ip: &str) -> IpCareGeoCrossCheck {
     if !resp.status().is_success() {
         return item;
     }
-    let Ok(v) = resp.json::<Value>().await else { return item };
+    let Some(v) = read_bounded_json(resp).await else { return item };
     if v.get("success").and_then(Value::as_bool) == Some(false) {
         return item;
     }
@@ -305,7 +325,7 @@ async fn fetch_ipinfo(ip: &str) -> IpCareGeoCrossCheck {
     if !resp.status().is_success() {
         return item;
     }
-    let Ok(v) = resp.json::<Value>().await else { return item };
+    let Some(v) = read_bounded_json(resp).await else { return item };
     item.country_code = normalize_cc(v.get("country").and_then(Value::as_str));
     item.city = v.get("city").and_then(Value::as_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     if let Some(trimmed) = v.get("org").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
@@ -356,7 +376,7 @@ async fn fetch_abuseipdb(ip: &str, key: Option<&str>) -> (Option<u32>, Option<u3
     if !resp.status().is_success() {
         return (None, None);
     }
-    let Ok(v) = resp.json::<Value>().await else { return (None, None) };
+    let Some(v) = read_bounded_json(resp).await else { return (None, None) };
     (
         v.pointer("/data/abuseConfidenceScore").and_then(Value::as_u64).map(|n| n.min(100) as u32),
         v.pointer("/data/totalReports").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()),
@@ -380,7 +400,7 @@ async fn fetch_ipqs(ip: &str, key: Option<&str>) -> (Option<u32>, Option<bool>, 
     if !resp.status().is_success() {
         return (None, None, None, None);
     }
-    let Ok(v) = resp.json::<Value>().await else { return (None, None, None, None) };
+    let Some(v) = read_bounded_json(resp).await else { return (None, None, None, None) };
     if v.get("success").and_then(Value::as_bool) != Some(true) {
         return (None, None, None, None);
     }
@@ -401,7 +421,7 @@ async fn doh_query_a(name: &str) -> Result<Vec<String>, String> {
     ] {
         match client.get(&url).header("Accept", "application/dns-json").send().await {
             Ok(resp) if resp.status().is_success() => {
-                if let Ok(v) = resp.json::<Value>().await {
+                if let Some(v) = read_bounded_json(resp).await {
                     match parse_doh_answer(&v) {
                         Ok(ips) => return Ok(ips),
                         Err(err) => last_err = err,

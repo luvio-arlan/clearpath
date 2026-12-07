@@ -13,20 +13,55 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use uuid::Uuid;
 
-// NOTE: Do NOT use macOS Keychain (`keyring`) for ad-hoc / unsigned desktop builds.
-// Ad-hoc binaries cannot reliably persist "Always Allow" ACLs in macOS Keychain,
-// causing repeated password prompts on every poll tick. Keep secrets in an in-memory
-// cache backed by a 0600 local file (`~/.config/clearpath/secrets.json`).
 static SECRETS_CACHE: OnceLock<Mutex<HashMap<String, NodeSecrets>>> = OnceLock::new();
-/// Serializes secrets writers (clone + persist) without blocking `load_secrets` readers on fsync.
 static SECRETS_WRITE_LOCK: Mutex<()> = Mutex::new(());
 static INTEL_KEYS_CACHE: OnceLock<Mutex<IpIntelKeys>> = OnceLock::new();
 static INTEL_KEYS_WRITE_LOCK: Mutex<()> = Mutex::new(());
-/// Held across `nodes.json` load -> modify -> save so concurrent imports never lose an update.
 static NODES_LOCK: Mutex<()> = Mutex::new(());
-/// One writer at a time per target file (temp names are unique as well).
 static FILE_LOCKS: OnceLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = OnceLock::new();
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+pub struct SaveGate {
+    latest: AtomicU64,
+    write_lock: Mutex<()>,
+}
+
+impl SaveGate {
+    pub const fn new() -> Self {
+        Self {
+            latest: AtomicU64::new(0),
+            write_lock: Mutex::new(()),
+        }
+    }
+
+    pub fn bump(&self) -> u64 {
+        self.latest.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    pub fn save_if_latest(
+        &self,
+        gen: u64,
+        write: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
+        let _guard = lock_ignoring_poison(&self.write_lock);
+        if self.latest.load(Ordering::SeqCst) != gen {
+            return Ok(());
+        }
+        write()
+    }
+}
+
+impl Default for SaveGate {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+pub static HISTORY_SAVE: SaveGate = SaveGate::new();
+pub static CARRIER_SAVE: SaveGate = SaveGate::new();
+pub static AUDIT_SAVE: SaveGate = SaveGate::new();
+pub static IP_CARE_SAVE: SaveGate = SaveGate::new();
+pub static SETTINGS_SAVE: SaveGate = SaveGate::new();
 
 fn lock_ignoring_poison<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -37,17 +72,23 @@ fn file_lock(path: &Path) -> Arc<Mutex<()>> {
     Arc::clone(lock_ignoring_poison(locks).entry(path.to_path_buf()).or_default())
 }
 
-/// `nodes.json` -> `nodes.corrupt-<ts>.json` next to the original.
 fn corrupt_backup_path(path: &Path) -> PathBuf {
     let stem = path.file_stem().map_or_else(|| "data".into(), |s| s.to_string_lossy().to_string());
     let ts = Utc::now().format("%Y%m%dT%H%M%S%.3f");
     path.with_file_name(format!("{stem}.corrupt-{ts}.json"))
 }
 
-/// Strict loader for write paths: a missing file is `Ok(None)`; an unreadable file is an error;
-/// an unparsable file is moved aside to `<name>.corrupt-<ts>.json` and reported as an error, so a
-/// read-modify-write never silently replaces user data with an empty collection.
+fn load_json_readonly<T: DeserializeOwned + Default>(path: &Path) -> T {
+    fs::read(path)
+        .ok()
+        .and_then(|raw| serde_json::from_slice::<T>(&raw).ok())
+        .unwrap_or_default()
+}
+
 fn load_json_for_write<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, String> {
+    if schema::is_read_only() {
+        return Err(schema::read_only_error());
+    }
     let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().to_string());
     let raw = match fs::read(path) {
         Ok(raw) => raw,
@@ -244,11 +285,15 @@ pub fn initialize() -> Result<(), String> {
     let status = schema::reconcile(&config_dir())?;
     schema::apply(&status);
     log::record("info", &format!("storage schema v{}: {status:?}", schema::SCHEMA_VERSION));
-    if !schema::is_read_only() {
+    let (secrets, keys) = if schema::is_read_only() {
+        (load_json_readonly(&secrets_file()), load_json_readonly(&intel_keys_file()))
+    } else {
         migrate_legacy_dir_inner(&legacy_config_dir(), &config_dir())?;
-    }
-    let secrets = load_json_for_write(&secrets_file())?.unwrap_or_default();
-    let keys = load_json_for_write(&intel_keys_file())?.unwrap_or_default();
+        (
+            load_json_for_write(&secrets_file())?.unwrap_or_default(),
+            load_json_for_write(&intel_keys_file())?.unwrap_or_default(),
+        )
+    };
     *lock_ignoring_poison(secrets_cache()) = secrets;
     *lock_ignoring_poison(intel_keys_cache()) = keys;
     Ok(())
@@ -297,6 +342,7 @@ pub fn load_settings() -> AppSettings {
         AppSettings::default()
     };
     settings.inbox_dir = inbox_dir().to_string_lossy().to_string();
+    settings.normalize();
     settings
 }
 
@@ -482,4 +528,22 @@ mod tests {
         fs::remove_dir_all(target).unwrap();
     }
 
+    #[test]
+    fn save_gate_skips_stale_generations_and_keeps_latest() {
+        let gate = SaveGate::new();
+        let g1 = gate.bump();
+        let g2 = gate.bump();
+        let mut applied = Vec::new();
+        gate.save_if_latest(g1, || {
+            applied.push(g1);
+            Ok(())
+        })
+        .unwrap();
+        gate.save_if_latest(g2, || {
+            applied.push(g2);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(applied, vec![g2]);
+    }
 }

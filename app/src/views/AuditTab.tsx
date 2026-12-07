@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
@@ -21,6 +21,7 @@ import type {
 import { GaugeRing } from "../components/GaugeRing";
 import { AiMark } from "../components/AiBrandIcon";
 import { auditOutcome, buildAiRepairPrompt, partitionAudit, summarizeAudit } from "../lib/diagnostic";
+import { useTransientFlag } from "../hooks/useTransientFlag";
 import { copyText } from "../lib/clipboard";
 import { api, isTauriRuntime } from "../lib/tauri";
 import { formatCheckedAt } from "../lib/format";
@@ -46,8 +47,11 @@ export const AuditTab: React.FC<AuditTabProps> = ({
   onRunAudit,
   onToast,
 }) => {
-  const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [copiedPrompt, flashCopiedPrompt] = useTransientFlag(2000, node.id);
+  const copyRequest = useRef(0);
   const [nowTick, setNowTick] = useState(() => Date.now());
+
+  useLayoutEffect(() => () => { copyRequest.current++; }, [node.id]);
 
   useEffect(() => {
     if (!report?.checkedAt) return;
@@ -60,15 +64,18 @@ export const AuditTab: React.FC<AuditTabProps> = ({
   const auditGroups = partitionAudit(report?.items ?? []);
 
   const handleCopyRepair = async () => {
-    const logs = isTauriRuntime() ? await api.getRecentLogs(60).catch((): string[] => []) : [];
+    const request = ++copyRequest.current;
+    const logs = isTauriRuntime() ? await api.getRecentLogs(60).catch(() => []) : [];
+    if (request !== copyRequest.current) return;
     const prompt = buildAiRepairPrompt(node, snapshot, report, wifiReport, ipCareReport, logs);
-    if (!(await copyText(prompt))) {
+    const copied = await copyText(prompt);
+    if (request !== copyRequest.current) return;
+    if (!copied) {
       onToast("复制失败，请先点击窗口后重试");
       return;
     }
-    setCopiedPrompt(true);
-    onToast("已复制脱敏 AI 诊断修复包，直接粘贴给 AI 即可自动修复");
-    setTimeout(() => setCopiedPrompt(false), 2000);
+    flashCopiedPrompt();
+    onToast("已复制脱敏诊断包");
   };
 
   return (

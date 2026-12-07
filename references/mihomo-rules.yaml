@@ -1,16 +1,5 @@
-# 本地网络路由与 DNS 解析规则示例（Mihomo 语法参考）
-# 说明：
-# 1. 仅作为开源本地网络规则语法与性能优化（禁 UDP/443 回退 HTTP/2、GEOIP 携带 no-resolve 避免同步解析阻塞）的技术示例。
-# 2. 规则自上而下匹配：先放行私有/目标主机 IP 防回环，再按需回退 HTTP/3 QUIC 至 HTTP/2 TCP，并放行局域网与直连网段。
-# 3. 架构不变量：所有 GEOIP 规则必须携带 `,no-resolve`，避免 Fake-IP 模式下触发多余的本地同步 DNS 解析延迟。
-
-# === 0. 目标服务器自身 IP 直连（避免管理通道回环）===
-# IP-CIDR,<SERVER_IP>/32,DIRECT,no-resolve
-
-# === 1. HTTP/3 QUIC (UDP/443) 回退为 HTTP/2 TCP（可选，用于高丢包网络降抖动）===
+# Mihomo routing rules reference (GEOIP must carry ,no-resolve under Fake-IP)
 AND,((NETWORK,UDP),(DST-PORT,443)),REJECT
-
-# === 2. 局域网、私有网段与本地直连 ===
 DOMAIN-SUFFIX,cn,DIRECT
 GEOSITE,CN,DIRECT
 GEOIP,PRIVATE,DIRECT,no-resolve

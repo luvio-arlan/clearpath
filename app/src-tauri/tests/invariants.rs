@@ -1,0 +1,215 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use native_isp_cockpit_lib::ip_care::intel::flag_to_country_code;
+use native_isp_cockpit_lib::metrics::{downsample_buckets, HistoryStore};
+use native_isp_cockpit_lib::models::{
+    AppSettings, AppSettingsPatch, HistoryBucket, NodeConfig, TelemetryPoint,
+};
+use native_isp_cockpit_lib::ssh::{build_ssh_args, SshMode};
+use native_isp_cockpit_lib::storage::{log::redact, SaveGate};
+use native_isp_cockpit_lib::validate;
+use std::sync::{Arc, Mutex};
+
+fn sample_node(host: &str, user: &str, ssh_port: u16) -> NodeConfig {
+    NodeConfig {
+        id: "node-1".into(),
+        name: "Test".into(),
+        flag: "🇫🇷".into(),
+        city: "Paris".into(),
+        isp_tag: "ISP".into(),
+        host: host.into(),
+        vless_port: 443,
+        panel_url: "http://127.0.0.1:2053".into(),
+        panel_username: None,
+        sub_url: None,
+        mihomo_sub_url: None,
+        ssh_port,
+        ssh_user: user.into(),
+        ssh_key_path: None,
+        reality_target: None,
+        monthly_total_gb: 1000.0,
+        reset_day: 1,
+        created_at: String::new(),
+        source: "test".into(),
+    }
+}
+
+#[test]
+fn settings_normalize_clamps_corrupt_disk_values() {
+    let mut settings = AppSettings {
+        tray_display: "invalid-mode".into(),
+        poll_active_secs: 0,
+        poll_idle_secs: 9999,
+        theme: "neon".into(),
+        ..AppSettings::default()
+    };
+    settings.normalize();
+    assert_eq!(settings.tray_display, "speed-rtt");
+    assert_eq!(settings.poll_active_secs, 1);
+    assert_eq!(settings.poll_idle_secs, 120);
+    assert_eq!(settings.theme, "titanium");
+
+    let patch = AppSettingsPatch {
+        poll_active_secs: Some(99),
+        poll_idle_secs: Some(1),
+        theme: Some("obsidian".into()),
+        ..Default::default()
+    };
+    patch.apply_to(&mut settings);
+    assert_eq!(settings.poll_active_secs, 30);
+    assert_eq!(settings.poll_idle_secs, 5);
+    assert_eq!(settings.theme, "obsidian");
+}
+
+#[test]
+fn ssh_builder_enforces_option_termination_and_valid_port() {
+    let valid = sample_node("203.0.113.10", "ops", 2222);
+    let args = build_ssh_args(&valid, SshMode::Dedicated, &[], "uptime", false).unwrap();
+    let sep = args.iter().position(|a| a == "--").unwrap();
+    assert_eq!(args[sep + 1], "ops@203.0.113.10");
+    assert_eq!(args[sep + 2], "uptime");
+
+    assert!(build_ssh_args(&sample_node("203.0.113.10", "ops", 0), SshMode::Dedicated, &[], "id", false).is_err());
+    assert!(build_ssh_args(&sample_node("-oProxyCommand=id", "ops", 22), SshMode::Dedicated, &[], "id", false).is_err());
+    assert!(validate::http_url("javascript:alert(1)", "panelUrl").is_err());
+}
+
+#[test]
+fn save_gate_blocks_stale_concurrent_writers() {
+    let gate = Arc::new(SaveGate::new());
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let g1 = gate.bump();
+    let g2 = gate.bump();
+    let g3 = gate.bump();
+
+    let handles: Vec<_> = [g1, g2, g3]
+        .into_iter()
+        .map(|gen| {
+            let gate = Arc::clone(&gate);
+            let log = Arc::clone(&log);
+            std::thread::spawn(move || {
+                gate.save_if_latest(gen, || {
+                    log.lock().unwrap().push(gen);
+                    Ok(())
+                })
+                .unwrap();
+            })
+        })
+        .collect();
+    for h in handles {
+        h.join().unwrap();
+    }
+    assert_eq!(*log.lock().unwrap(), vec![g3]);
+}
+
+#[test]
+fn redaction_and_flag_decoding_handle_edge_cases() {
+    assert_eq!(
+        redact("err 198.51.100.9:443 v6 2001:db8:: and 2001:db8::. end"),
+        "err 198.x.x.x:443 v6 <ipv6> and <ipv6>. end"
+    );
+    assert_eq!(flag_to_country_code("🇫🇷").as_deref(), Some("FR"));
+    assert_eq!(flag_to_country_code("🇨🇭").as_deref(), Some("CH"));
+    assert_eq!(flag_to_country_code("🌐"), None);
+}
+
+#[test]
+fn history_downsampling_handles_invalid_group_and_clamps_bounds() {
+    let buckets = vec![HistoryBucket {
+        ts: 60_000,
+        avg_rtt_ms: Some(42.0),
+        p95_rtt_ms: Some(50.0),
+        rtt_method: Some("uplink-tcp".into()),
+        loss_pct: 150.0,
+        avg_local_down_bps: 1_000,
+        avg_vps_down_bps: Some(2_000),
+        xui_connected: Some(true),
+        samples: 2,
+    }];
+    assert!(downsample_buckets(&buckets, 0).is_empty());
+    let grouped = downsample_buckets(&buckets, 600_000);
+    assert_eq!(grouped.len(), 1);
+    assert!(grouped[0].loss_pct <= 100.0);
+    assert_eq!(grouped[0].avg_vps_down_bps, Some(2_000));
+    assert_eq!(grouped[0].rtt_method.as_deref(), Some("uplink-tcp"));
+
+    let mut store = HistoryStore::default();
+    store.mark_rtt_epoch("n1", 1000);
+    store.remove_node("n1");
+    assert_eq!(store.rtt_epoch("n1"), i64::MIN);
+}
+
+#[test]
+fn disconnected_panel_bucket_stays_none_and_preserves_rtt_method() {
+    let mut store = HistoryStore::empty();
+    store.record_real(
+        "n1",
+        TelemetryPoint {
+            ts: 60_000,
+            rtt_ms: Some(120.0),
+            rtt_method: Some("http-head".into()),
+            vps_down_bps: 0,
+            xui_connected: Some(false),
+            local_down_bps: 500,
+            ..Default::default()
+        },
+    );
+    store.record_real(
+        "n1",
+        TelemetryPoint {
+            ts: 360_000,
+            rtt_ms: Some(115.0),
+            rtt_method: Some("uplink-tcp".into()),
+            vps_down_bps: 0,
+            xui_connected: Some(true),
+            local_down_bps: 0,
+            ..Default::default()
+        },
+    );
+    let chart = store.get_24h_buckets("n1", 400_000);
+    assert_eq!(chart.len(), 2);
+    assert_eq!(chart[0].xui_connected, Some(false));
+    assert_eq!(chart[0].avg_vps_down_bps, None);
+    assert_eq!(chart[0].rtt_method.as_deref(), Some("http-head"));
+    assert_eq!(chart[1].xui_connected, Some(true));
+    assert_eq!(chart[1].avg_vps_down_bps, Some(0));
+    assert_eq!(chart[1].rtt_method.as_deref(), Some("uplink-tcp"));
+
+    let legacy: HistoryBucket = serde_json::from_str(
+        r#"{"ts":60000,"avgRttMs":120.0,"p95RttMs":130.0,"lossPct":0.0,"avgLocalDownBps":10,"avgVpsDownBps":20,"samples":1}"#,
+    )
+    .unwrap();
+    assert_eq!(legacy.avg_vps_down_bps, Some(20));
+    assert_eq!(legacy.xui_connected, None);
+}
+
+#[test]
+fn chart_window_excludes_stale_and_future_buckets() {
+    let mut store = HistoryStore::empty();
+    let day = 24 * 60 * 60 * 1000_i64;
+    let base = 10 * day;
+    store.record_real(
+        "n1",
+        TelemetryPoint {
+            ts: base - day - 3_600_000,
+            rtt_ms: Some(500.0),
+            ..Default::default()
+        },
+    );
+    for minute in 0..=10 {
+        store.record_real(
+            "n1",
+            TelemetryPoint {
+                ts: base + minute * 60_000,
+                rtt_ms: Some(200.0),
+                ..Default::default()
+            },
+        );
+    }
+    let chart = store.get_24h_buckets("n1", base + 10 * 60_000);
+    assert!(store.get_24h_buckets("n1", base - 1).is_empty());
+    assert!(chart.iter().all(|b| b.ts >= base - day));
+    assert!(chart.iter().all(|b| b.avg_rtt_ms == Some(200.0)));
+    assert!(chart.len() <= 3);
+    assert!(chart.windows(2).all(|w| w[1].ts - w[0].ts == 300_000));
+}

@@ -5,10 +5,10 @@ export function formatSpeed(bytesPerSec: number): { value: string; unit: string 
     return { value: "0.0", unit: "KB/s" };
   }
   const gb = bytesPerSec / (1024 * 1024 * 1024);
-  if (gb >= 1) return { value: gb.toFixed(2), unit: "GB/s" };
   const mb = bytesPerSec / (1024 * 1024);
-  if (mb >= 1) return { value: mb.toFixed(mb >= 100 ? 0 : mb >= 10 ? 1 : 2), unit: "MB/s" };
+  if (mb >= 1023.5) return { value: gb.toFixed(2), unit: "GB/s" };
   const kb = bytesPerSec / 1024;
+  if (kb >= 1023.5) return { value: mb.toFixed(mb >= 100 ? 0 : mb >= 10 ? 1 : 2), unit: "MB/s" };
   return { value: kb >= 10 ? kb.toFixed(0) : kb.toFixed(1), unit: "KB/s" };
 }
 
@@ -65,7 +65,8 @@ export function billingCycleElapsedMs(resetDay: number, now: Date = new Date()):
 
 export function daysUntilReset(resetDay: number, now: Date = new Date()): number {
   const { end } = billingCycle(resetDay, now);
-  return Math.max(1, Math.ceil((end.getTime() - now.getTime()) / DAY_MS));
+  const calendarTime = (date: Date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  return Math.max(1, (calendarTime(end) - calendarTime(now)) / DAY_MS);
 }
 
 export function forecastCycleUsage(
@@ -154,17 +155,32 @@ export function describeRttMethod(method?: RttMethod | null): { label: string; d
   return (method && RTT_METHOD_INFO[method]) || { label: "链路", detail: "等待首个延迟样本" };
 }
 
-/** Compact label for the tray node switcher: disambiguates duplicate city names via ispTag or host. */
+type NodeLabel = Pick<NodeConfig, "city" | "ispTag" | "host">;
+type CityCounts = Map<string, { total: number; tags: Map<string, number> }>;
+
+export function buildNodeSwitchLabelMap(nodes: readonly NodeLabel[]): CityCounts {
+  const counts: CityCounts = new Map();
+  for (const node of nodes) {
+    const city = node.city.trim();
+    const tag = node.ispTag.trim();
+    const group = counts.get(city) ?? { total: 0, tags: new Map<string, number>() };
+    group.total++;
+    group.tags.set(tag, (group.tags.get(tag) ?? 0) + 1);
+    counts.set(city, group);
+  }
+  return counts;
+}
+
 export function formatNodeSwitchLabel(
-  node: Pick<NodeConfig, "city" | "ispTag" | "host">,
-  nodes: ReadonlyArray<Pick<NodeConfig, "city" | "ispTag">>
+  node: NodeLabel,
+  counts: CityCounts,
 ): string {
   const city = node.city.trim();
   if (!city) return node.host;
-  const sameCity = nodes.filter((n) => n.city.trim() === city);
-  if (sameCity.length <= 1) return city;
+  const group = counts.get(city);
+  if (!group || group.total <= 1) return city;
   const tag = node.ispTag.trim();
-  if (tag && tag !== city && sameCity.filter((n) => n.ispTag.trim() === tag).length === 1) {
+  if (tag && tag !== city && group.tags.get(tag) === 1) {
     return `${city} · ${tag}`;
   }
   return `${city} · ${node.host}`;

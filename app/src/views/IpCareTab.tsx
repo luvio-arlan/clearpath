@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   AlertTriangle, Check, CheckCircle2, Clock, Copy, ExternalLink, Globe, HelpCircle,
@@ -8,6 +8,7 @@ import type { IpCareNodeState, IpCareReport, IpIntelKeysStatus, NodeConfig } fro
 import { GaugeRing } from "../components/GaugeRing";
 import { SparklineChart } from "../components/SparklineChart";
 import { AiBrandIcon, AiMark } from "../components/AiBrandIcon";
+import { useTransientFlag } from "../hooks/useTransientFlag";
 import { copyText } from "../lib/clipboard";
 import { buildIpCareAppealSummary, buildIpCarePrompt, ipCareScore } from "../lib/diagnostic";
 import { formatCheckedAt } from "../lib/format";
@@ -92,13 +93,13 @@ const port25BadgeMeta = (status?: string | null) => {
   }
   if (status === "blocked") {
     return {
-      label: "发信端口已关",
-      cls: "border-emerald-500/30 bg-emerald-500/12 text-emerald-300 hover:bg-emerald-500/20",
-      dotCls: "bg-emerald-400",
-      heading: "邮件发信端口（SMTP 25）已关闭",
+      label: "发信探测不通",
+      cls: "border-white/10 bg-white/6 text-zinc-400 hover:bg-white/10",
+      dotCls: "bg-zinc-400",
+      heading: "邮件发信端口（SMTP 25）探测不可达",
       detail:
-        "服务器已封堵 25 端口直连发信，可防止异常发信牵连 IP 进入反垃圾黑名单，不影响正常代理与日常邮件收发。",
-      note: "已开启防垃圾信保护",
+        "未能连通探测目标的 25 端口；可能被过滤，也可能是目标或链路不可达。",
+      note: "无法确认防火墙配置",
     };
   }
   return {
@@ -127,18 +128,19 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
   onOpenSettings,
   onToast,
 }) => {
-  const [copiedPrompt, setCopiedPrompt] = useState(false);
-  const [copiedAppeal, setCopiedAppeal] = useState(false);
+  const [copiedPrompt, flashCopiedPrompt] = useTransientFlag(2000);
+  const [copiedAppeal, flashCopiedAppeal] = useTransientFlag();
   const [port25Hovered, setPort25Hovered] = useState(false);
   const [port25Pinned, setPort25Pinned] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const appealSectionRef = useRef<HTMLDivElement | null>(null);
   const port25WrapRef = useRef<HTMLDivElement | null>(null);
 
+  const port25HelpId = useId();
   const port25PopoverOpen = port25Hovered || port25Pinned;
 
   useEffect(() => {
-    if (!port25Pinned) return;
+    if (!port25PopoverOpen) return;
     const onPointerDown = (ev: PointerEvent) => {
       if (port25WrapRef.current && !port25WrapRef.current.contains(ev.target as Node)) {
         setPort25Pinned(false);
@@ -156,7 +158,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
       window.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [port25Pinned]);
+  }, [port25PopoverOpen]);
 
   const report = state?.latest ?? null;
   const history = state?.history ?? [];
@@ -221,14 +223,13 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
     }
   };
 
-  const copyWithFeedback = async (text: string, okMsg: string, setFlag: (v: boolean) => void) => {
+  const copyWithFeedback = async (text: string, okMsg: string, flash: () => void) => {
     if (!(await copyText(text))) {
       onToast("复制失败，请先点击窗口后重试");
       return;
     }
-    setFlag(true);
+    flash();
     onToast(okMsg);
-    setTimeout(() => setFlag(false), 2000);
   };
 
   const appealLinks: Array<{ label: string; url: string; title?: string }> = [
@@ -291,7 +292,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
               copyWithFeedback(
                 buildIpCarePrompt(node, report),
                 "已复制脱敏 IP 养护诊断包，可直接发给 AI",
-                setCopiedPrompt
+                flashCopiedPrompt
               )
             }
             className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 bg-white/6 px-3.5 py-2 text-[12px] font-medium text-zinc-200 transition hover:bg-white/12"
@@ -465,6 +466,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
               <button
                 type="button"
                 aria-expanded={port25PopoverOpen}
+                aria-controls={port25HelpId}
                 aria-label={`${port25Meta.heading}：点击查看说明`}
                 onClick={() => setPort25Pinned((v) => !v)}
                 className={`inline-flex shrink-0 cursor-help items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10.5px] font-medium transition ${port25Meta.cls}`}
@@ -472,8 +474,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
                 <span>{port25Meta.label}</span>
                 <HelpCircle className="h-3 w-3 shrink-0 opacity-75" />
               </button>
-              {port25PopoverOpen && (
-                <div className="absolute right-0 top-full z-30 pt-2">
+                <div id={port25HelpId} hidden={!port25PopoverOpen} className="absolute right-0 top-full z-30 pt-2">
                   <div
                     role="tooltip"
                     style={{
@@ -496,7 +497,6 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
                     )}
                   </div>
                 </div>
-              )}
             </div>
           </div>
           <div className="my-2.5" title={dnsblTooltip}>
@@ -620,7 +620,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
               copyWithFeedback(
                 buildIpCareAppealSummary(node, report),
                 "已复制纠偏申诉信息，可直接粘贴到官方表单或工单",
-                setCopiedAppeal
+                flashCopiedAppeal
               )
             }
             className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/10 bg-white/6 px-3 py-1.5 text-[11.5px] font-medium text-zinc-200 transition hover:bg-white/12"

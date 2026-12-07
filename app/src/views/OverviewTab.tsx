@@ -30,6 +30,7 @@ import {
   formatSpeedInline,
   formatUptime,
 } from "../lib/format";
+import { useTransientFlag } from "../hooks/useTransientFlag";
 import { copyText } from "../lib/clipboard";
 import { describePanelTransport, ipCareScore } from "../lib/diagnostic";
 import { summarizeQuota } from "../lib/quota";
@@ -90,7 +91,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   onToast,
 }) => {
   const [source, setSource] = useState<"local" | "vps">("local");
-  const [copied, setCopied] = useState(false);
+  const [copied, flashCopied] = useTransientFlag(1800, node.id);
 
   const useLocal = source === "local" && Boolean(snapshot?.localShield.mihomoConnected);
   const downBps = useLocal
@@ -105,11 +106,17 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
 
   const speedSeries = useMemo(
     () =>
-      (snapshot?.history ?? []).map((pt) => ({
-        ts: pt.ts,
-        primary: useLocal ? pt.localDownBps : pt.vpsDownBps,
-        secondary: useLocal ? pt.localUpBps : pt.vpsUpBps,
-      })),
+      (snapshot?.history ?? []).flatMap((pt) =>
+        !useLocal && pt.xuiConnected === false
+          ? []
+          : [
+              {
+                ts: pt.ts,
+                primary: useLocal ? pt.localDownBps : pt.vpsDownBps,
+                secondary: useLocal ? pt.localUpBps : pt.vpsUpBps,
+              },
+            ]
+      ),
     [snapshot?.history, useLocal]
   );
 
@@ -119,7 +126,8 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   const diskPct = xui && xui.diskTotal > 0 ? (xui.diskUsed / xui.diskTotal) * 100 : 0;
 
   const quota = summarizeQuota(node, snapshot?.clients ?? [], xui);
-  const forecast = forecastCycleUsage(quota.usedBytes, quota.totalBytes, node.resetDay);
+  const forecast = quota.canForecast ? forecastCycleUsage(quota.usedBytes, quota.totalBytes, quota.resetDay) : null;
+  const quotaPct = quota.totalBytes > 0 ? Math.min(100, 100 * quota.usedBytes / quota.totalBytes) : 0;
   const transport = describePanelTransport(xui?.panelTransport);
   const ipCareBadge = ipCareFooterBadge(ipCareReport);
 
@@ -134,9 +142,8 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       onToast("复制失败，请先点击窗口后重试");
       return;
     }
-    setCopied(true);
+    flashCopied();
     onToast("万能订阅链接已复制到剪贴板");
-    setTimeout(() => setCopied(false), 1800);
   };
 
   return (
@@ -336,7 +343,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                 )}
               </div>
               <span className="shrink-0 whitespace-nowrap font-mono-num text-[11px] text-zinc-400">
-                剩余 {daysUntilReset(node.resetDay)} 天
+                {quota.canForecast ? `剩余 ${daysUntilReset(quota.resetDay)} 天` : "开机至今"}
               </span>
             </div>
 
@@ -350,22 +357,22 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/8">
               <div
                 className={`h-full rounded-full transition-all duration-500 ${
-                  forecast.pct > 85
+                  quotaPct > 85
                     ? "bg-gradient-to-r from-amber-500 to-rose-500"
                     : "bg-gradient-to-r from-emerald-500 to-sky-400"
                 }`}
-                style={{ width: `${Math.max(2, forecast.pct)}%` }}
+                style={{ width: `${Math.max(2, quotaPct)}%` }}
               />
             </div>
 
-            <div className="mt-2 flex items-center justify-between text-[11px]">
+            {forecast && <div className="mt-2 flex items-center justify-between text-[11px]">
               <span className="font-mono-num text-zinc-400">
                 预计月耗 {formatBytes(forecast.projectedBytes)}
               </span>
               <span className={forecast.willExceed ? "font-medium text-amber-300" : "font-medium text-emerald-300"}>
                 {forecast.willExceed ? "预计偏紧" : "配额充裕"}
               </span>
-            </div>
+            </div>}
           </div>
 
           <div className="mt-2.5 flex gap-2 border-t border-white/6 pt-2.5">

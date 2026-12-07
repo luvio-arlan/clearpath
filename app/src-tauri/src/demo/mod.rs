@@ -50,8 +50,10 @@ pub async fn build_demo_snapshot(
             init.push_back(TelemetryPoint {
                 ts: now_ms - (i as i64) * 2000,
                 rtt_ms: Some((134.0 + p.sin() * 6.5).round()),
+                rtt_method: Some("uplink-tcp".to_string()),
                 vps_down_bps: d,
                 vps_up_bps: u,
+                xui_connected: Some(true),
                 local_down_bps: (d as f64 * 0.9) as u64,
                 local_up_bps: (u as f64 * 0.85) as u64,
             });
@@ -66,8 +68,10 @@ pub async fn build_demo_snapshot(
             TelemetryPoint {
                 ts: now_ms,
                 rtt_ms: Some(rtt),
+                rtt_method: Some("uplink-tcp".to_string()),
                 vps_down_bps: vps_down,
                 vps_up_bps: vps_up,
+                xui_connected: Some(true),
                 local_down_bps: local_down,
                 local_up_bps: local_up,
             },
@@ -163,9 +167,11 @@ pub fn build_demo_history_24h() -> Vec<HistoryBucket> {
                 ts,
                 avg_rtt_ms: Some(avg),
                 p95_rtt_ms: Some(p95),
+                rtt_method: Some("uplink-tcp".to_string()),
                 loss_pct: 0.0,
                 avg_local_down_bps: (2_600_000.0 + p.cos().abs() * 3_200_000.0) as u64,
-                avg_vps_down_bps: (2_900_000.0 + p.cos().abs() * 3_500_000.0) as u64,
+                avg_vps_down_bps: Some((2_900_000.0 + p.cos().abs() * 3_500_000.0) as u64),
+                xui_connected: Some(true),
                 samples: 30,
             }
         })
@@ -276,11 +282,10 @@ pub fn build_demo_audit_report() -> AuditReport {
 pub fn build_demo_ip_care_state() -> IpCareNodeState {
     let now = Utc::now();
     let now_ms = now.timestamp_millis();
-    let checked_at = now.to_rfc3339();
     let report = IpCareReport {
         node_id: DEMO_NODE_ID.into(),
         ip: "203.0.113.88".into(),
-        checked_at: checked_at.clone(),
+        checked_at: now.to_rfc3339(),
         checked_at_ms: now_ms,
         score: 96,
         risk_level: "clean".into(),
@@ -428,7 +433,8 @@ pub fn build_demo_ip_care_state() -> IpCareNodeState {
     .map(|(ts, score)| IpCareHistoryPoint {
         checked_at_ms: ts,
         checked_at: chrono::DateTime::from_timestamp_millis(ts)
-            .map_or_else(|| checked_at.clone(), |dt| dt.to_rfc3339()),
+            .unwrap_or(now)
+            .to_rfc3339(),
         score,
         risk_level: "clean".into(),
         google_status: "ok".into(),

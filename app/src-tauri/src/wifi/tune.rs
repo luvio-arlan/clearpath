@@ -58,7 +58,6 @@ where
                     "自动调优 1/4 · 校验并置顶 Wi-Fi 服务优先级",
                     "确保 Wi-Fi 优先于未连接虚拟网卡 / 雷电桥接...",
                 );
-                #[cfg(windows)]
                 let tun_before = check_tun_active(mihomo_tun_hint).await;
                 steps.push(prioritize(mihomo_tun_hint).await);
 
@@ -96,13 +95,10 @@ where
                     4,
                     94,
                     "自动调优 4/4 · 核验代理 TUN 隧道完整性",
-                    "确认 Claude / ChatGPT 代理出口纹丝不动...",
+                    "正在检查活动隧道接口...",
                 );
                 let tun_ok = check_tun_active(mihomo_tun_hint).await;
-                #[cfg(windows)]
                 let lost = tun_before && !tun_ok;
-                #[cfg(not(windows))]
-                let lost = false;
                 steps.push(WifiFixStep {
                     title: "TUN 隧道完整性验真".to_string(),
                     status: if lost { "failed" } else { "applied" }.into(),
@@ -111,7 +107,7 @@ where
                     } else if cfg!(windows) && tun_ok {
                         "Windows 代理隧道在线".into()
                     } else if tun_ok {
-                        "utun 代理隧道完整在线，出口 IP 零变化".to_string()
+                        "utun 隧道在线".to_string()
                     } else {
                         "当前未启用代理 TUN，本地直连状态稳定".to_string()
                     },

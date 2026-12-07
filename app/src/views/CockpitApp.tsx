@@ -45,7 +45,7 @@ const ShieldTab = lazy(() => loadShieldTab().then((m) => ({ default: m.ShieldTab
 const IpCareTab = lazy(() => loadIpCareTab().then((m) => ({ default: m.IpCareTab })));
 const WifiDoctorTab = lazy(() => loadWifiDoctorTab().then((m) => ({ default: m.WifiDoctorTab })));
 const SettingsTab = lazy(() => loadSettingsTab().then((m) => ({ default: m.SettingsTab })));
-const prefetchTabs = () => [loadNetworkTab, loadUsersTab, loadAuditTab, loadShieldTab, loadIpCareTab, loadWifiDoctorTab, loadSettingsTab].forEach((load) => void load());
+const prefetchTabs = () => [loadNetworkTab, loadUsersTab, loadAuditTab, loadShieldTab, loadIpCareTab, loadWifiDoctorTab, loadSettingsTab].forEach((load) => void load().catch(() => {}));
 
 type NavKey = "overview" | "network" | "wifi" | "users" | "audit" | "shield" | "ipcare" | "settings";
 
@@ -77,6 +77,15 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
     title: "系统",
     items: [{ id: "settings", label: "系统设置", icon: Settings }],
   },
+];
+
+const NAV_GROUPS_NO_USERS: Array<{ title: string; items: NavItem[] }> = [
+  {
+    title: NAV_GROUPS[0].title,
+    items: NAV_GROUPS[0].items.filter((item) => item.id !== "users"),
+  },
+  NAV_GROUPS[1],
+  NAV_GROUPS[2],
 ];
 
 const ALL_NAV_IDS: NavKey[] = NAV_GROUPS.flatMap((g) => g.items.map((i) => i.id));
@@ -167,6 +176,10 @@ export const CockpitApp: React.FC = () => {
   const toastPresence = useAnimatedPresence(Boolean(toast), 180);
 
   useEffect(() => {
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(prefetchTabs, { timeout: 1500 });
+      return () => window.cancelIdleCallback(id);
+    }
     const id = window.setTimeout(prefetchTabs, 1500);
     return () => window.clearTimeout(id);
   }, []);
@@ -175,9 +188,8 @@ export const CockpitApp: React.FC = () => {
     if (toast) setCachedToast(toast);
   }, [toast]);
 
-  // Per-client quotas only add information when the panel has several clients;
-  // with one client the overview quota card already shows the same numbers.
   const showUsersTab = (snapshot?.clients.length ?? 0) > 1;
+  const visibleNavGroups = showUsersTab ? NAV_GROUPS : NAV_GROUPS_NO_USERS;
   useEffect(() => {
     if (nav === "users" && snapshot && !showUsersTab) setNav("overview");
   }, [nav, snapshot, showUsersTab]);
@@ -194,7 +206,7 @@ export const CockpitApp: React.FC = () => {
     }).then((fn) => {
       if (active) unlisten = fn;
       else fn();
-    });
+    }).catch(() => {});
     return () => {
       active = false;
       unlisten?.();
@@ -272,12 +284,12 @@ export const CockpitApp: React.FC = () => {
 
         {/* Grouped Navigation Links */}
         <nav className="mt-1.5 flex-1 space-y-3 overflow-y-auto px-3 pb-2">
-          {NAV_GROUPS.map((group) => (
+          {visibleNavGroups.map((group) => (
             <div key={group.title} className="space-y-0.5">
               <div className="mb-1 px-1.5 text-[10.5px] font-medium tracking-wider text-zinc-500">
                 {group.title}
               </div>
-              {group.items.filter((item) => item.id !== "users" || showUsersTab).map((item) => {
+              {group.items.map((item) => {
                 const Icon = item.icon;
                 const active = nav === item.id;
                 const showAuditScore =
@@ -346,7 +358,7 @@ export const CockpitApp: React.FC = () => {
         {/* Bottom Collapse Button */}
         <div className="border-t border-white/[0.07] p-3">
           <button
-            onClick={() => api.collapseToTray()}
+            onClick={() => api.collapseToTray().catch(() => {})}
             className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/8 bg-white/[0.04] py-2 text-[12px] font-medium text-zinc-300 transition hover:border-white/15 hover:bg-white/[0.08] hover:text-zinc-100"
           >
             <Minimize2 className="h-3.5 w-3.5 text-emerald-400" />

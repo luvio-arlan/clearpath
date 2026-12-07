@@ -1,18 +1,15 @@
-//! Local rolling log (`~/.config/clearpath/logs/clearpath.log`, one `.1` generation, 512 KB each).
-//! `record` never blocks: lines go through a channel to one writer thread. IP addresses are
-//! redacted before anything touches disk, so logs can ride along in the AI diagnostic package.
 use chrono::Local;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddrV4};
 use std::path::PathBuf;
-use std::sync::mpsc::{channel, Sender};
+use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::{Mutex, OnceLock};
 
 const MAX_BYTES: u64 = 512 * 1024;
 const MAX_LINE_CHARS: usize = 400;
-static WRITER: OnceLock<Mutex<Sender<String>>> = OnceLock::new();
-/// Serializes the writer thread and the synchronous panic path.
+const LOG_QUEUE_CAP: usize = 256;
+static WRITER: OnceLock<Mutex<SyncSender<String>>> = OnceLock::new();
 static FILE_GUARD: Mutex<()> = Mutex::new(());
 
 fn log_file() -> PathBuf {
@@ -38,27 +35,24 @@ fn format_line(level: &str, msg: &str) -> String {
     format!("{} [{level}] {}", Local::now().format("%Y-%m-%d %H:%M:%S"), msg.replace('\n', " ⏎ "))
 }
 
-/// Fire-and-forget; drops the line if the writer thread cannot be started.
 pub fn record(level: &str, msg: &str) {
     let line = format_line(level, msg);
     let sender = WRITER.get_or_init(|| {
-        let (tx, rx) = channel::<String>();
+        let (tx, rx) = sync_channel::<String>(LOG_QUEUE_CAP);
         let _ = std::thread::Builder::new()
             .name("clearpath-log".into())
             .spawn(move || rx.into_iter().for_each(|line| append_now(&line)));
         Mutex::new(tx)
     });
-    let _ = sender.lock().unwrap_or_else(|p| p.into_inner()).send(line);
+    let _ = sender.lock().unwrap_or_else(|p| p.into_inner()).try_send(line);
 }
 
-/// Records a failed background persist that callers cannot surface to the UI.
 pub fn warn_on_err<T>(what: &str, result: Result<T, String>) {
     if let Err(e) = result {
         record("warn", &format!("{what}: {e}"));
     }
 }
 
-/// Panics are written synchronously: the process may be about to exit.
 pub fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -67,7 +61,6 @@ pub fn install_panic_hook() {
     }));
 }
 
-/// Last `n` lines across the current and previous generation (blocking; call off the async runtime).
 pub fn recent(n: usize) -> Vec<String> {
     let path = log_file();
     let mut text = fs::read_to_string(path.with_extension("log.1")).unwrap_or_default();
@@ -89,17 +82,27 @@ fn redact_token(token: &str) -> Option<String> {
         .flatten()
 }
 
-/// Masks IPv4 (keeps the first octet for context) and IPv6 literals.
 pub fn redact(input: &str) -> String {
     let is_addr_char = |c: char| c.is_ascii_hexdigit() || c == '.' || c == ':';
     let mut out = String::with_capacity(input.len());
     let mut run = String::new();
     let flush = |run: &mut String, out: &mut String| {
-        let trimmed = run.trim_end_matches(['.', ':']);
-        match redact_token(trimmed) {
-            Some(masked) => {
+        let mut split = run.len();
+        let mut matched = None;
+        loop {
+            if let Some(masked) = redact_token(&run[..split]) {
+                matched = Some((masked, split));
+                break;
+            }
+            match run.as_bytes()[..split].last() {
+                Some(b'.' | b':') => split -= 1,
+                _ => break,
+            }
+        }
+        match matched {
+            Some((masked, end)) => {
                 out.push_str(&masked);
-                out.push_str(&run[trimmed.len()..]);
+                out.push_str(&run[end..]);
             }
             None => out.push_str(run),
         }
@@ -126,6 +129,10 @@ mod tests {
         assert_eq!(
             redact("ssh 203.0.113.88:22 failed; v6 2001:db8::1. ok"),
             "ssh 203.x.x.x:22 failed; v6 <ipv6>. ok"
+        );
+        assert_eq!(
+            redact("prefix 2001:db8:: and 2001:db8::. and ::1:"),
+            "prefix <ipv6> and <ipv6>. and <ipv6>:"
         );
         assert_eq!(redact("v1.0.0 at 12:30:45, code deadbeef"), "v1.0.0 at 12:30:45, code deadbeef");
     }

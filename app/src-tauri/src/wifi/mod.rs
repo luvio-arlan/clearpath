@@ -27,7 +27,6 @@ fn router_probe_client() -> Option<&'static Client> {
     if ROUTER_PROBE_CLIENT.get().is_none() {
         if let Ok(c) = Client::builder()
             .no_proxy()
-            .danger_accept_invalid_certs(true)
             .redirect(reqwest::redirect::Policy::limited(2))
             .timeout(Duration::from_millis(1400))
             .connect_timeout(Duration::from_millis(900))
@@ -68,6 +67,9 @@ pub(crate) async fn serial_tcp_probe(
     ports: &[u16],
     count: u32,
 ) -> Option<PingHopStats> {
+    if count == 0 {
+        return None;
+    }
     let mut chosen_port: Option<u16> = None;
     let mut samples: Vec<f64> = Vec::with_capacity(count as usize);
 
@@ -198,7 +200,8 @@ async fn detect_router_info(gateway_ip: Option<&str>) -> (Option<String>, Option
                 fp.push_str(srv);
                 fp.push(' ');
             }
-            if let Ok(body) = resp.text().await {
+            if let Ok(bytes) = crate::local_probe::bounded_body(resp, 32 * 1024).await {
+                let body = String::from_utf8_lossy(&bytes);
                 let sample: String = body.chars().take(2400).collect();
                 fp.push_str(&sample);
             }
@@ -208,12 +211,9 @@ async fn detect_router_info(gateway_ip: Option<&str>) -> (Option<String>, Option
     (brand, Some(admin_url))
 }
 
-pub(crate) async fn check_tun_active(mihomo_tun_hint: bool) -> bool {
+pub(crate) async fn check_tun_active(_mihomo_tun_hint: bool) -> bool {
     #[cfg(target_os = "macos")]
     {
-        if mihomo_tun_hint {
-            return true;
-        }
         let Some(out) = run_cmd("/sbin/ifconfig", &[], 4).await else {
             return false;
         };
@@ -232,11 +232,11 @@ pub(crate) async fn check_tun_active(mihomo_tun_hint: bool) -> bool {
         crate::platform::uplink::network()
             .await
             .map(|net| net.tun_active)
-            .unwrap_or(mihomo_tun_hint)
+            .unwrap_or(false)
     }
     #[cfg(not(any(target_os = "macos", windows)))]
     {
-        mihomo_tun_hint
+        _mihomo_tun_hint
     }
 }
 

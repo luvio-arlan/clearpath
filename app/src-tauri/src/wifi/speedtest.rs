@@ -46,16 +46,10 @@ mod engine {
     use super::*;
     use reqwest::Client;
     use std::{
-        sync::{
-            atomic::{AtomicU64, Ordering},
-            Arc,
-        },
+        sync::atomic::{AtomicU64, Ordering},
         time::Duration,
     };
-    use tokio::{
-        task::JoinSet,
-        time::{sleep, timeout, Instant},
-    };
+    use tokio::time::{sleep, timeout, Instant};
     const IDLE: &str = "https://speed.cloudflare.com/__down?bytes=0";
     async fn probe(client: &Client) -> Option<f64> {
         let start = Instant::now();
@@ -69,45 +63,39 @@ mod engine {
         Some(start.elapsed().as_secs_f64() * 1000.)
     }
     async fn phase(client: &Client, upload: bool, loaded: &mut Vec<f64>) -> Option<f64> {
-        let count = Arc::new(AtomicU64::new(0));
-        let mut tasks = JoinSet::new();
+        let count = AtomicU64::new(0);
         let start = Instant::now();
         let deadline = Duration::from_secs(if upload { 6 } else { 8 });
         let upload_chunk = upload.then(|| bytes::Bytes::from(vec![0u8; 512_000]));
-        for _ in 0..if upload { 2 } else { 4 } {
-            let client = client.clone();
-            let count = Arc::clone(&count);
-            let chunk = upload_chunk.clone();
-            tasks.spawn(async move {
-                if let Some(payload) = chunk {
-                    for _ in 0..8 {
-                        client
-                            .post("https://speed.cloudflare.com/__up")
-                            .body(payload.slice(..))
-                            .send()
-                            .await?
-                            .error_for_status()?;
-                        count.fetch_add(payload.len() as u64, Ordering::Relaxed);
-                    }
-                } else {
-                    let mut response = client
-                        .get("https://speed.cloudflare.com/__down?bytes=10000000")
+        let transfer = || async {
+            if let Some(payload) = &upload_chunk {
+                for _ in 0..8 {
+                    client
+                        .post("https://speed.cloudflare.com/__up")
+                        .body(payload.slice(..))
                         .send()
                         .await?
                         .error_for_status()?;
-                    let mut remaining = 10_000_000;
-                    while remaining > 0 {
-                        let Some(chunk) = response.chunk().await? else {
-                            break;
-                        };
-                        let n = remaining.min(chunk.len());
-                        count.fetch_add(n as u64, Ordering::Relaxed);
-                        remaining -= n;
-                    }
+                    count.fetch_add(payload.len() as u64, Ordering::Relaxed);
                 }
-                Ok::<_, reqwest::Error>(())
-            });
-        }
+            } else {
+                let mut response = client
+                    .get("https://speed.cloudflare.com/__down?bytes=10000000")
+                    .send()
+                    .await?
+                    .error_for_status()?;
+                let mut remaining = 10_000_000;
+                while remaining > 0 {
+                    let Some(chunk) = response.chunk().await? else {
+                        break;
+                    };
+                    let n = remaining.min(chunk.len());
+                    count.fetch_add(n as u64, Ordering::Relaxed);
+                    remaining -= n;
+                }
+            }
+            Ok::<_, reqwest::Error>(())
+        };
         let sample = async {
             loop {
                 let tick = Instant::now();
@@ -117,13 +105,19 @@ mod engine {
                 tokio::time::sleep_until(tick + Duration::from_millis(250)).await;
             }
         };
+        let transfers = async {
+            if upload {
+                let _ = tokio::join!(transfer(), transfer());
+            } else {
+                let _ = tokio::join!(transfer(), transfer(), transfer(), transfer());
+            }
+        };
         tokio::select! {
             _ = sleep(deadline) => {},
-            _ = async { while tasks.join_next().await.is_some() {} } => {},
+            _ = transfers => {},
             _ = sample => {},
         }
         let elapsed = start.elapsed().as_secs_f64().max(0.001);
-        tasks.shutdown().await;
         let bytes = count.load(Ordering::Relaxed);
         (bytes > 0).then(|| bytes as f64 * 8. / 1e6 / elapsed)
     }

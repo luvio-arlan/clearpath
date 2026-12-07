@@ -3,7 +3,7 @@ import { Copy, QrCode, Users } from "lucide-react";
 import type { ClientQuota, NodeConfig } from "../types/telemetry";
 import { daysUntilReset, forecastCycleUsage, formatBytes } from "../lib/format";
 import { copyText } from "../lib/clipboard";
-import { clientTotalBytes } from "../lib/quota";
+import { clientTotalBytes, summarizeQuota } from "../lib/quota";
 
 interface UsersTabProps {
   node: NodeConfig;
@@ -13,6 +13,7 @@ interface UsersTabProps {
 }
 
 export const UsersTab: React.FC<UsersTabProps> = ({ node, clients, onShowQr, onToast }) => {
+  const { resetDay } = summarizeQuota(node, clients);
   const copyUrl = async (url: string, label: string) => {
     onToast((await copyText(url)) ? `已复制 ${label} 的万能订阅链接` : "复制失败，请先点击窗口后重试");
   };
@@ -25,10 +26,10 @@ export const UsersTab: React.FC<UsersTabProps> = ({ node, clients, onShowQr, onT
           订阅与配额
         </div>
         <div className="inline-flex items-center gap-2 rounded-xl border border-white/8 bg-black/35 px-3 py-1.5 font-mono-num text-[12px]">
-          <span className="text-zinc-400">每月 {node.resetDay} 日重置</span>
+          <span className="text-zinc-400">每月 {resetDay} 日重置</span>
           <span className="text-zinc-600">·</span>
           <span className="font-semibold text-emerald-300">
-            剩余 {daysUntilReset(node.resetDay)} 天
+            剩余 {daysUntilReset(resetDay)} 天
           </span>
         </div>
       </div>
@@ -39,14 +40,14 @@ export const UsersTab: React.FC<UsersTabProps> = ({ node, clients, onShowQr, onT
         </div>
       ) : (
         <div className={clients.length === 1 ? "grid max-w-xl grid-cols-1 gap-4" : "grid grid-cols-2 gap-4"}>
-          {clients.map((client) => {
+          {clients.map((client, index) => {
             const used = client.upBytes + client.downBytes;
             const total = clientTotalBytes(node, client);
-            const fc = forecastCycleUsage(used, total, client.resetDay || node.resetDay);
+            const fc = forecastCycleUsage(used, total, client.resetDay > 0 ? client.resetDay : node.resetDay);
             const subUrl = client.subUrl || node.subUrl;
 
             return (
-              <div key={client.email} className="glass-card glass-card-hover rounded-2xl p-5">
+              <div key={`${client.subId ?? client.email}:${index}`} className="glass-card glass-card-hover rounded-2xl p-5">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
                     <span

@@ -7,8 +7,6 @@ use std::time::{Duration, Instant};
 use tokio::net::TcpStream;
 
 const RTT_STRATEGY_TTL: Duration = Duration::from_secs(300);
-/// A failed probe is re-tried once after this pause before it counts as a lost sample, so one
-/// dropped SYN / Wi-Fi roam blip is not reported as packet loss.
 const CONFIRM_RETRY_DELAY: Duration = Duration::from_millis(800);
 
 /// How an RTT sample was measured. Methods are not comparable with each other (HEAD includes
@@ -43,8 +41,6 @@ pub struct RttSample {
 }
 
 static RTT_PREFER_HEAD: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();
-/// Tracks `(last_probe_instant, running_baseline_ms)` per panel URL so cold TLS handshakes
-/// or brief server-side contention spikes never ratchet up the baseline threshold.
 static LAST_HEAD_PROBE: OnceLock<Mutex<HashMap<String, (Instant, f64)>>> = OnceLock::new();
 static RTT_HTTP_CLIENT: OnceLock<Client> = OnceLock::new();
 static AI_PROBE_CLIENT: OnceLock<Client> = OnceLock::new();
@@ -62,7 +58,6 @@ pub async fn tcping(host: &str, port: u16) -> Option<f64> {
 fn rtt_http_client() -> Option<&'static Client> {
     if RTT_HTTP_CLIENT.get().is_none() {
         if let Ok(c) = Client::builder()
-            .danger_accept_invalid_certs(true)
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(3))
@@ -119,7 +114,7 @@ fn leak_v6_client() -> Option<&'static Client> {
     LEAK_V6_CLIENT.get()
 }
 
-async fn probe_panel_head_rtt(trimmed_panel: &str) -> Option<f64> {
+async fn probe_panel_head_rtt(node_id: &str, trimmed_panel: &str) -> Option<f64> {
     if trimmed_panel.is_empty() {
         return None;
     }
@@ -130,7 +125,7 @@ async fn probe_panel_head_rtt(trimmed_panel: &str) -> Option<f64> {
         .get_or_init(|| Mutex::new(HashMap::new()))
         .lock()
         .ok()
-        .and_then(|m| m.get(trimmed_panel).copied());
+        .and_then(|m| m.get(node_id).copied());
 
     let start = Instant::now();
     if client.head(&url).send().await.is_err() {
@@ -177,7 +172,7 @@ async fn probe_panel_head_rtt(trimmed_panel: &str) -> Option<f64> {
         .get_or_init(|| Mutex::new(HashMap::new()))
         .lock()
     {
-        m.insert(trimmed_panel.to_string(), (Instant::now(), next_baseline));
+        m.insert(node_id.to_string(), (Instant::now(), next_baseline));
     }
 
     Some(measured)
@@ -187,11 +182,17 @@ async fn probe_panel_head_rtt(trimmed_panel: &str) -> Option<f64> {
 pub async fn probe_real_rtt(node: &NodeConfig) -> Option<RttSample> {
     #[cfg(any(target_os = "macos", windows))]
     if let Ok(ip) = node.host.parse::<std::net::IpAddr>() {
-        if let Some(ms) = crate::platform::uplink::probe_candidates(&node.host, ip, &uplink_probe_ports(node)).await {
-            return Some(RttSample { ms, method: RttMethod::UplinkTcp });
+        if let Some(ms) =
+            crate::platform::uplink::probe_candidates(&node.host, ip, &uplink_probe_ports(node))
+                .await
+        {
+            return Some(RttSample {
+                ms,
+                method: RttMethod::UplinkTcp,
+            });
         }
     }
-    probe_rtt_adaptive(&node.host, node.vless_port, node.ssh_port, &node.panel_url).await
+    probe_rtt_adaptive(node).await
 }
 
 /// `probe_real_rtt` with one confirming retry: only two consecutive failures count as loss.
@@ -240,50 +241,53 @@ fn uplink_probe_ports(node: &NodeConfig) -> Vec<u16> {
 
 /// TUN-aware fallback: adaptively bypasses Clash TUN's local SYN-ACK hijack via panel `HEAD`
 /// keep-alive probes (or SSH banner timing) when a plain TCP handshake is suspiciously fast.
-async fn probe_rtt_adaptive(
-    host: &str,
-    vless_port: u16,
-    ssh_port: u16,
-    panel_url: &str,
-) -> Option<RttSample> {
-    let trimmed_panel = panel_url.trim().trim_end_matches('/');
-    let key = format!("{}:{}", host, vless_port);
+async fn probe_rtt_adaptive(node: &NodeConfig) -> Option<RttSample> {
+    let host = node.host.as_str();
+    let ssh_port = node.ssh_port;
+    let trimmed_panel = node.panel_url.trim().trim_end_matches('/');
+    let key = node.id.as_str();
     let prefer_head = RTT_PREFER_HEAD
         .get_or_init(|| Mutex::new(HashMap::new()))
         .lock()
         .ok()
-        .and_then(|m| m.get(&key).copied())
+        .and_then(|m| m.get(key).copied())
         .is_some_and(|t| t.elapsed() < RTT_STRATEGY_TTL);
 
-    let head = |ms| RttSample { ms, method: RttMethod::HttpHead };
+    let head = |ms| RttSample {
+        ms,
+        method: RttMethod::HttpHead,
+    };
     if prefer_head {
-        if let Some(ms) = probe_panel_head_rtt(trimmed_panel).await {
+        if let Some(ms) = probe_panel_head_rtt(key, trimmed_panel).await {
             return Some(head(ms));
         }
     }
 
-    let tcp_rtt = tcping(host, vless_port).await;
+    let tcp_rtt = tcping(host, node.vless_port).await;
     if let Some(ms) = tcp_rtt {
         if ms >= 15.0 {
             if let Ok(mut m) = RTT_PREFER_HEAD
                 .get_or_init(|| Mutex::new(HashMap::new()))
                 .lock()
             {
-                m.remove(&key);
+                m.remove(key);
             }
-            return Some(RttSample { ms, method: RttMethod::Tcp });
+            return Some(RttSample {
+                ms,
+                method: RttMethod::Tcp,
+            });
         }
         if !trimmed_panel.is_empty() {
             if let Ok(mut m) = RTT_PREFER_HEAD
                 .get_or_init(|| Mutex::new(HashMap::new()))
                 .lock()
             {
-                m.insert(key, Instant::now());
+                m.insert(key.to_owned(), Instant::now());
             }
         }
     }
 
-    if let Some(ms) = probe_panel_head_rtt(trimmed_panel).await {
+    if let Some(ms) = probe_panel_head_rtt(key, trimmed_panel).await {
         return Some(head(ms));
     }
 
@@ -300,13 +304,73 @@ async fn probe_rtt_adaptive(
                 if n > 0 {
                     let one_rtt =
                         ((start.elapsed().as_secs_f64() * 1000.0 / 2.0) * 10.0).round() / 10.0;
-                    return Some(RttSample { ms: one_rtt, method: RttMethod::SshBanner });
+                    return Some(RttSample {
+                        ms: one_rtt,
+                        method: RttMethod::SshBanner,
+                    });
                 }
             }
         }
     }
 
-    tcp_rtt.map(|ms| RttSample { ms, method: RttMethod::Tcp })
+    let verified_probe_attempted = !trimmed_panel.is_empty() || ssh_port > 0;
+    accept_fallback_tcp_rtt(host, tcp_rtt, verified_probe_attempted)
+}
+
+fn is_private_or_loopback_host(host: &str) -> bool {
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    match host.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V4(v4)) => v4.is_loopback() || v4.is_private() || v4.is_link_local(),
+        Ok(std::net::IpAddr::V6(v6)) => {
+            v6.is_loopback() || v6.is_unique_local() || v6.is_unicast_link_local()
+        }
+        Err(_) => false,
+    }
+}
+
+fn accept_fallback_tcp_rtt(
+    host: &str,
+    tcp_rtt: Option<f64>,
+    verified_probe_attempted: bool,
+) -> Option<RttSample> {
+    let ms = tcp_rtt?;
+    if ms >= 15.0 || (is_private_or_loopback_host(host) && !verified_probe_attempted) {
+        Some(RttSample {
+            ms,
+            method: RttMethod::Tcp,
+        })
+    } else {
+        None
+    }
+}
+
+pub fn evict_node(node_id: &str, host: &str) {
+    if let Some(Ok(mut cache)) = RTT_PREFER_HEAD.get().map(Mutex::lock) {
+        cache.remove(node_id);
+    }
+    if let Some(Ok(mut cache)) = LAST_HEAD_PROBE.get().map(Mutex::lock) {
+        cache.remove(node_id);
+    }
+    #[cfg(any(target_os = "macos", windows))]
+    crate::platform::uplink::forget_host(host);
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let _ = host;
+}
+
+pub(crate) async fn bounded_body(
+    mut response: reqwest::Response,
+    limit: usize,
+) -> Result<Vec<u8>, String> {
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
+        if chunk.len() > limit - body.len() {
+            return Err("HTTP response exceeds size limit".into());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
 }
 
 pub(crate) async fn fetch_exit_ipv4(client: &Client) -> Option<String> {
@@ -318,7 +382,8 @@ pub(crate) async fn fetch_exit_ipv4(client: &Client) -> Option<String> {
     for url in PROVIDERS {
         if let Ok(resp) = client.get(url).send().await {
             if resp.status().is_success() {
-                if let Ok(text) = resp.text().await {
+                if let Ok(body) = bounded_body(resp, 4096).await {
+                    let text = String::from_utf8_lossy(&body);
                     let trimmed = text.trim();
                     if !trimmed.is_empty() && trimmed.parse::<std::net::Ipv4Addr>().is_ok() {
                         return Some(trimmed.to_string());
@@ -330,7 +395,29 @@ pub(crate) async fn fetch_exit_ipv4(client: &Client) -> Option<String> {
     None
 }
 
-pub async fn run_leak_check(vps_host: Option<&str>) -> LeakCheckResult {
+fn ipv6_answer(body: &[u8]) -> Option<bool> {
+    let trimmed = std::str::from_utf8(body).ok()?.trim();
+    trimmed
+        .parse::<std::net::Ipv6Addr>()
+        .is_ok()
+        .then_some(true)
+}
+
+async fn matches_vps(exit: Option<&str>, host: Option<&str>) -> Option<bool> {
+    let exit = exit?.parse::<std::net::Ipv4Addr>().ok()?;
+    let host = host?;
+    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+        return Some(ip == std::net::IpAddr::V4(exit));
+    }
+    let mut addresses =
+        tokio::time::timeout(Duration::from_secs(2), tokio::net::lookup_host((host, 443)))
+            .await
+            .ok()?
+            .ok()?;
+    Some(addresses.any(|addr| addr.ip() == std::net::IpAddr::V4(exit)))
+}
+
+pub async fn run_leak_check(node_id: Option<&str>, vps_host: Option<&str>) -> LeakCheckResult {
     let client_v4 = leak_v4_client();
     let client_v6 = leak_v6_client();
 
@@ -344,27 +431,26 @@ pub async fn run_leak_check(vps_host: Option<&str>) -> LeakCheckResult {
         async {
             if let Some(c) = client_v6 {
                 match c.get("https://api6.ipify.org").send().await {
-                    Ok(resp) if resp.status().is_success() => resp
-                        .text()
+                    Ok(resp) if resp.status().is_success() => bounded_body(resp, 4096)
                         .await
                         .ok()
-                        .is_some_and(|s| s.contains(':')),
-                    _ => false,
+                        .as_deref()
+                        .and_then(ipv6_answer),
+                    Err(_) => Some(false),
+                    Ok(_) => None,
                 }
             } else {
-                false
+                None
             }
         }
     );
 
-    let matches_vps_ip = match (exit_ipv4.as_deref(), vps_host) {
-        (Some(exit), Some(host)) => exit == host,
-        _ => false,
-    };
+    let matches_vps_ip = matches_vps(exit_ipv4.as_deref(), vps_host).await;
 
     LeakCheckResult {
+        node_id: node_id.map(str::to_owned),
+        ipv6_leak: exit_ipv4.as_ref().and(ipv6_leak),
         exit_ipv4,
-        ipv6_leak,
         matches_vps_ip,
         checked_at: Utc::now().to_rfc3339(),
     }
@@ -372,15 +458,27 @@ pub async fn run_leak_check(vps_host: Option<&str>) -> LeakCheckResult {
 
 pub async fn probe_ai_endpoints() -> Vec<AiProbeResult> {
     let targets = [
-        ("Anthropic API", "api.anthropic.com", "https://api.anthropic.com/"),
-        ("OpenAI API", "api.openai.com", "https://api.openai.com/v1/models"),
+        (
+            "Anthropic API",
+            "api.anthropic.com",
+            "https://api.anthropic.com/",
+        ),
+        (
+            "OpenAI API",
+            "api.openai.com",
+            "https://api.openai.com/v1/models",
+        ),
         (
             "Gemini API",
             "generativelanguage.googleapis.com",
             "https://generativelanguage.googleapis.com/",
         ),
         ("GitHub API", "api.github.com", "https://api.github.com/zen"),
-        ("Google 204", "www.google.com", "https://www.google.com/generate_204"),
+        (
+            "Google 204",
+            "www.google.com",
+            "https://www.google.com/generate_204",
+        ),
     ];
 
     let Some(client) = ai_probe_client() else {
@@ -423,7 +521,11 @@ pub async fn probe_ai_endpoints() -> Vec<AiProbeResult> {
                         status_code: Some(code),
                         latency_ms: Some(best_warm_ms.unwrap_or(cold_ms)),
                         cold_latency_ms: Some(cold_ms),
-                        error: if ok { None } else { Some(format!("HTTP {}", code)) },
+                        error: if ok {
+                            None
+                        } else {
+                            Some(format!("HTTP {}", code))
+                        },
                     }
                 }
                 Err(e) => AiProbeResult {
@@ -451,6 +553,25 @@ pub async fn probe_ai_endpoints() -> Vec<AiProbeResult> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn leak_answers_distinguish_valid_addresses_and_unknowns() {
+        assert_eq!(ipv6_answer(b" ::1\n"), Some(true));
+        assert_eq!(ipv6_answer(b"Error: unavailable"), None);
+        assert_eq!(matches_vps(None, Some("localhost")).await, None);
+        assert_eq!(matches_vps(Some("127.0.0.1"), None).await, None);
+        assert_eq!(
+            matches_vps(Some("127.0.0.1"), Some("localhost")).await,
+            Some(true)
+        );
+    }
+
+    #[tokio::test]
+    async fn http_body_limit_is_inclusive() {
+        let response = || hyper::Response::new(vec![0u8; 4096]).into();
+        assert_eq!(bounded_body(response(), 4096).await.unwrap().len(), 4096);
+        assert!(bounded_body(response(), 4095).await.is_err());
+    }
 
     #[test]
     fn uplink_ports_prefer_http_listeners_and_dedupe_reality_port() {
@@ -492,5 +613,26 @@ mod tests {
             ..node
         };
         assert_eq!(uplink_probe_ports(&no_ssh), vec![443]);
+    }
+
+    #[test]
+    fn offline_tun_fake_syn_ack_is_rejected_not_returned_as_2ms() {
+        assert!(accept_fallback_tcp_rtt("203.0.113.10", Some(2.0), true).is_none());
+        assert!(accept_fallback_tcp_rtt("203.0.113.10", Some(2.0), false).is_none());
+        assert!(accept_fallback_tcp_rtt("192.168.1.5", Some(2.0), true).is_none());
+        assert_eq!(
+            accept_fallback_tcp_rtt("192.168.1.5", Some(2.0), false),
+            Some(RttSample {
+                ms: 2.0,
+                method: RttMethod::Tcp,
+            })
+        );
+        assert_eq!(
+            accept_fallback_tcp_rtt("203.0.113.10", Some(120.0), true),
+            Some(RttSample {
+                ms: 120.0,
+                method: RttMethod::Tcp,
+            })
+        );
     }
 }

@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# mac-wifi-diag.sh - macOS 严格串行 Wi-Fi 与本地网络深度体检脚本（只读零改动，不影响代理 TUN 与 AI 风控）
 # 用法: bash scripts/mac-wifi-diag.sh [--quick]
-#   --quick  跳过周边完整扫描、dig 与 traceroute，用于优化后快速复测
 
 set -u
 
@@ -11,15 +9,8 @@ if [[ "${1:-}" == "--quick" ]]; then
 fi
 
 GW="$(/sbin/route -n get default 2>/dev/null | awk '/gateway:/{print $2; exit}')"
-WIFI_SERVICE="$(networksetup -listallhardwareports 2>/dev/null | awk -F': ' '
-  /^Hardware Port:/ {
-    port = $2
-    if (tolower(port) ~ /wi-fi|airport/) {
-      print port
-      exit
-    }
-  }
-')"
+WIFI_DEVICE="$(networksetup -listallhardwareports | awk -F': ' '/^Hardware Port:/ {wifi=tolower($2) ~ /^(wi-fi|airport)$/} /^Device:/ && wifi {print $2; exit}')"
+WIFI_SERVICE="$(networksetup -listnetworkserviceorder | awk -v dev="$WIFI_DEVICE" '/^\(/ && !/^\(Hardware Port:/ {svc=$0; sub(/^\([^)]*\) /,"",svc)} dev!="" && index($0,", Device: " dev ")") {print svc; exit}')"
 
 echo "=================================================="
 echo "  Clearpath · macOS Serial Wi-Fi Doctor ($(date '+%Y-%m-%d %H:%M:%S'))"
@@ -34,8 +25,8 @@ else
 fi
 
 echo ""
-echo "[2/4] 路由、代理 TUN 与服务顺序（只读校验）"
-ifconfig | grep -E "^(en0|utun)|inet |mtu |status:" | head -n 40
+echo "[2/4] 路由、接口与服务顺序 · Wi-Fi 接口: ${WIFI_DEVICE:-未检测到}"
+if [[ -n "$WIFI_DEVICE" ]]; then ifconfig "$WIFI_DEVICE"; fi
 echo "--- Service Order ---"
 networksetup -listnetworkserviceorder
 echo "--- Wi-Fi DNS (${WIFI_SERVICE:-未检测到}) ---"

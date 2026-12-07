@@ -11,7 +11,8 @@ use std::time::Duration;
 const AUDIT_SCRIPT: &str = r#"
 export LC_ALL=C
 set -f
-echo "QDISC=$(tc qdisc show 2>/dev/null | head -n 4 | tr '\n' ';')"
+dev=$(ip -o route show default | awk '{for (i = 1; i < NF; i++) if ($i == "dev") { print $(i + 1); exit }}')
+echo "QDISC=$(tc qdisc show dev "$dev" 2>/dev/null | awk '/ root( |$)/ {print; exit}')"
 echo "QDISC_SVC=$(systemctl is-enabled vps-fq-qdisc.service 2>/dev/null)"
 echo "CC=$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null)"
 echo "TFO=$(sysctl -n net.ipv4.tcp_fastopen 2>/dev/null)"
@@ -83,7 +84,14 @@ fn failed_report(node: &NodeConfig, error: String) -> AuditReport {
     }
 }
 
-fn item(key: &str, label: &str, passed: impl Into<Option<bool>>, actual: String, expected: &str, severity: &str) -> AuditItem {
+fn item(
+    key: &str,
+    label: &str,
+    passed: impl Into<Option<bool>>,
+    actual: String,
+    expected: &str,
+    severity: &str,
+) -> AuditItem {
     AuditItem {
         key: key.into(),
         label: label.into(),
@@ -98,7 +106,9 @@ fn item(key: &str, label: &str, passed: impl Into<Option<bool>>, actual: String,
 fn dns_health(kv: &HashMap<String, String>) -> (Option<bool>, String) {
     let total: u32 = kv.get("DNS_TOTAL").and_then(|s| s.parse().ok()).unwrap_or(0);
     let bad = kv.get("DNS_BAD").map(|s| s.trim()).unwrap_or_default();
-    let rotate = kv.get("DNS_ROTATE").is_some_and(|s| s.trim() != "0" && !s.trim().is_empty());
+    let rotate = kv
+        .get("DNS_ROTATE")
+        .is_some_and(|s| s.trim() != "0" && !s.trim().is_empty());
     if bad == "unknown" {
         return (None, "未探测（VPS 缺少 python3 / dig）".into());
     }
@@ -108,7 +118,11 @@ fn dns_health(kv: &HashMap<String, String>) -> (Option<bool>, String) {
     if bad.is_empty() {
         return (Some(true), format!("{total} 个上游均可达"));
     }
-    let rotate_note = if rotate { " · rotate 放大为约 1/3 解析卡顿" } else { "" };
+    let rotate_note = if rotate {
+        " · rotate 放大为约 1/3 解析卡顿"
+    } else {
+        ""
+    };
     (Some(false), format!("不可达：{bad}{rotate_note}"))
 }
 
@@ -141,9 +155,30 @@ fn build_items(kv: &HashMap<String, String>) -> Vec<AuditItem> {
             "fq",
             "critical",
         ),
-        item("bbr", "TCP 拥塞控制算法", get("CC") == "bbr", get("CC"), "bbr", "critical"),
-        item("tfo", "TCP Fast Open (防 SYN 黑洞)", get("TFO") == "0", get("TFO"), "0 (禁用)", "warn"),
-        item("ecn", "TCP ECN (防运营商丢包)", get("ECN") == "0", get("ECN"), "0 (禁用)", "warn"),
+        item(
+            "bbr",
+            "TCP 拥塞控制算法",
+            get("CC") == "bbr",
+            get("CC"),
+            "bbr",
+            "critical",
+        ),
+        item(
+            "tfo",
+            "TCP Fast Open (防 SYN 黑洞)",
+            get("TFO") == "0",
+            get("TFO"),
+            "0 (禁用)",
+            "warn",
+        ),
+        item(
+            "ecn",
+            "TCP ECN (防运营商丢包)",
+            get("ECN") == "0",
+            get("ECN"),
+            "0 (禁用)",
+            "warn",
+        ),
         item(
             "keepalive",
             "TCP Keepalive 保活周期",
@@ -152,7 +187,14 @@ fn build_items(kv: &HashMap<String, String>) -> Vec<AuditItem> {
             "120s",
             "warn",
         ),
-        item("xui", "3x-ui / Xray 守护进程", get("XUI") == "active", get("XUI"), "active", "critical"),
+        item(
+            "xui",
+            "3x-ui / Xray 守护进程",
+            get("XUI") == "active",
+            get("XUI"),
+            "active",
+            "critical",
+        ),
         item(
             "ufw",
             "UFW 最小暴露防火墙",
@@ -173,8 +215,12 @@ fn build_items(kv: &HashMap<String, String>) -> Vec<AuditItem> {
             "swap",
             "小内存 Swap 防 OOM 保护",
             swap_cnt > 0,
-            if swap_cnt > 0 { "已启用".into() } else { "未配置".into() },
-            ">= 1GB Swap",
+            if swap_cnt > 0 {
+                "已启用".into()
+            } else {
+                "未配置".into()
+            },
+            "至少一个活动交换区",
             "info",
         ),
         item(
@@ -206,27 +252,43 @@ fn audit_score(items: &[AuditItem]) -> u32 {
 }
 
 pub async fn run_ssh_audit(node: &NodeConfig) -> AuditReport {
-    let mut cmd = match ssh::command(node, SshMode::Multiplexed { persist_secs: 180 }, &[], AUDIT_SCRIPT) {
+    let cmd = match ssh::command(node, SshMode::Multiplexed { persist_secs: 180 }, &[], AUDIT_SCRIPT) {
         Ok(cmd) => cmd,
         Err(_) => return failed_report(node, "SSH 主机或用户名无效".into()),
     };
-    cmd.kill_on_drop(true);
-    let output = match tokio::time::timeout(Duration::from_secs(20), cmd.output()).await {
-        Ok(Ok(out)) => out,
-        Ok(Err(e)) => return failed_report(node, crate::ssh::spawn_error(e)),
-        Err(_) => {
-            return failed_report(
-                node,
-                "SSH 连接超时（请确认本机已配置免密公钥或 ssh-agent）".to_string(),
-            )
-        }
+    let output = match ssh::run_output_bounded(cmd, Duration::from_secs(16), 256 * 1024).await {
+        Ok(out) => out,
+        Err(e) => return failed_report(node, e),
     };
 
     if !output.status.success() {
-        return failed_report(node, "SSH 体检失败，请检查连接、主机指纹和免密认证".into());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return failed_report(
+            node,
+            ssh::format_failure(output.status.code(), &stderr, "完成主机体检"),
+        );
     }
 
-    let Some(kv) = parse_probe_fields(&output.stdout, &["QDISC", "QDISC_SVC", "CC", "TFO", "ECN", "KEEPALIVE", "XUI", "UFW", "SWAP", "F2B_CUR", "F2B_TOT", "DNS_TOTAL", "DNS_BAD", "DNS_ROTATE", "BT_BLOCK"]) else {
+    let Some(kv) = parse_probe_fields(
+        &output.stdout,
+        &[
+            "QDISC",
+            "QDISC_SVC",
+            "CC",
+            "TFO",
+            "ECN",
+            "KEEPALIVE",
+            "XUI",
+            "UFW",
+            "SWAP",
+            "F2B_CUR",
+            "F2B_TOT",
+            "DNS_TOTAL",
+            "DNS_BAD",
+            "DNS_ROTATE",
+            "BT_BLOCK",
+        ],
+    ) else {
         return failed_report(node, "SSH 体检响应格式无效".into());
     };
     let items = build_items(&kv);
@@ -245,8 +307,14 @@ pub async fn run_ssh_audit(node: &NodeConfig) -> AuditReport {
 
 pub(crate) fn parse_probe_fields(stdout: &[u8], required: &[&str]) -> Option<HashMap<String, String>> {
     let mut fields = HashMap::new();
-    for (key, value) in std::str::from_utf8(stdout).ok()?.lines().filter_map(|line| line.split_once('=')) {
-        if !required.contains(&key) { continue; }
+    for (key, value) in std::str::from_utf8(stdout)
+        .ok()?
+        .lines()
+        .filter_map(|line| line.split_once('='))
+    {
+        if !required.contains(&key) {
+            continue;
+        }
         let value = value.trim_matches([' ', '\t']);
         if value.len() > 8192 || value.chars().any(char::is_control) || fields.contains_key(key) {
             return None;
@@ -319,7 +387,14 @@ mod tests {
     #[test]
     fn unknown_dns_and_bt_are_excluded_from_the_score() {
         let items = build_items(&kv(&[("DNS_BAD", "unknown"), ("BT_BLOCK", "unknown"), ("CC", "bbr")]));
-        assert_eq!(items.iter().filter(|i| i.passed.is_none()).map(|i| i.key.as_str()).collect::<Vec<_>>(), ["dns", "bt_block"]);
+        assert_eq!(
+            items
+                .iter()
+                .filter(|i| i.passed.is_none())
+                .map(|i| i.key.as_str())
+                .collect::<Vec<_>>(),
+            ["dns", "bt_block"]
+        );
         assert_eq!(audit_score(&items), 11); // One pass out of nine checked.
     }
 }

@@ -1,0 +1,160 @@
+@layer base {
+  :root,
+  [data-theme="obsidian"] {
+    color-scheme: dark;
+    --chart-grid: rgba(255, 255, 255, 0.055);
+    --chart-cursor: rgba(255, 255, 255, 0.22);
+    --chart-axis: rgba(255, 255, 255, 0.4);
+    --chart-dot-fill: #0b0d14;
+    --gauge-track: rgba(255, 255, 255, 0.075);
+    --slot-empty: rgba(255, 255, 255, 0.085);
+    --tooltip-bg: rgba(13, 16, 24, 0.94);
+    --tooltip-border: rgba(255, 255, 255, 0.11);
+    --update-canvas-bg: #090b12;
+    --update-surface-btn: rgba(255, 255, 255, 0.065);
+    --update-surface-btn-hover: rgba(255, 255, 255, 0.12);
+    --update-surface-border: rgba(255, 255, 255, 0.11);
+    --update-ink: #f4f5f7;
+    --update-label: #a6aebc;
+    --update-subtle: #848e9f;
+    --update-track: rgba(255, 255, 255, 0.1);
+    --update-progress-start: rgb(56 152 255);
+    --update-progress-end: rgb(105 193 255);
+    --update-progress-glow: 0 0 14px rgb(78 172 255 / 0.48), 0 0 5px rgb(105 193 255 / 0.36);
+    --update-verify-start: rgb(16 185 129);
+    --update-verify-end: rgb(52 211 153);
+    --update-verify-glow: 0 0 14px rgb(52 211 153 / 0.42), 0 0 5px rgb(16 185 129 / 0.3);
+    --update-progress-shimmer: linear-gradient(
+      112deg,
+      transparent 18%,
+      rgb(255 255 255 / 0.14) 38%,
+      rgb(255 255 255 / 0.54) 50%,
+      rgb(255 255 255 / 0.14) 62%,
+      transparent 82%
+    );
+    --update-ring-track: rgb(255 255 255 / 0.15);
+    --update-ring-head: rgb(244 245 247);
+    --update-ring-verify: rgb(52 211 153);
+    --update-ring-fail: rgb(251 113 133);
+    --update-shimmer-base: rgb(148 156 168);
+    --update-shimmer-peak: rgb(248 249 251);
+    --update-aura-running: radial-gradient(circle, rgb(56 152 255 / 0.2) 0%, rgb(105 193 255 / 0.06) 48%, transparent 72%);
+    --update-aura-verifying: radial-gradient(circle, rgb(52 211 153 / 0.2) 0%, rgb(16 185 129 / 0.06) 48%, transparent 72%);
+    --update-aura-failed: radial-gradient(circle, rgb(251 113 133 / 0.18) 0%, rgb(251 113 133 / 0.05) 48%, transparent 72%);
+    --update-ambient-running: radial-gradient(520px 380px at 50% 42%, rgb(56 152 255 / 0.14), transparent 72%);
+    --update-ambient-verifying: radial-gradient(520px 380px at 50% 42%, rgb(16 185 129 / 0.13), transparent 72%);
+    --update-ambient-failed: radial-gradient(520px 380px at 50% 42%, rgb(245 158 11 / 0.12), transparent 72%);
+    --update-cta-bg: linear-gradient(180deg, rgb(244 245 247), rgb(224 227 232));
+    --update-cta-fg: #14171d;
+    --update-cta-border: rgb(255 255 255 / 0.65);
+    --update-cta-shadow: 0 2px 10px rgb(0 0 0 / 0.35);
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background: transparent;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "PingFang SC", "Hiragino Sans GB", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    user-select: none;
+  }
+}
+
+.font-mono-num {
+  font-family: "SF Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.cockpit-shell {
+  background:
+    radial-gradient(900px 420px at 82% -10%, rgba(16, 185, 129, 0.08), transparent 62%),
+    radial-gradient(640px 360px at 18% 0%, rgba(56, 189, 248, 0.06), transparent 60%),
+    linear-gradient(180deg, #0b0d14 0%, #07080d 100%);
+  color: #f4f4f5;
+}
+
+.cockpit-rail {
+  background: rgba(0, 0, 0, 0.26);
+  border-right: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.cockpit-header {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.popover-shell {
+  background:
+    radial-gradient(280px 180px at 85% 0%, rgba(16, 185, 129, 0.12), transparent 65%),
+    linear-gradient(180deg, rgba(16, 19, 28, 0.97) 0%, rgba(9, 11, 17, 0.99) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow:
+    0 8px 18px -6px rgba(0, 0, 0, 0.48),
+    0 2px 6px -2px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  color: #f4f4f5;
+}
+
+.glass-card {
+  background: linear-gradient(180deg, rgba(22, 26, 38, 0.74) 0%, rgba(14, 16, 24, 0.86) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.045);
+}
+
+.glass-card-hover {
+  transition: border-color 180ms ease, box-shadow 180ms ease, background 180ms ease;
+}
+
+.glass-card-hover:hover {
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.titlebar-drag {
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.titlebar-nodrag {
+  cursor: auto;
+}
+
+.carrier-slot-empty {
+  background-color: var(--slot-empty);
+}
+
+.node-dragging {
+  background: rgba(18, 24, 36, 0.96);
+  box-shadow:
+    0 12px 26px -8px rgba(0, 0, 0, 0.55),
+    0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(120, 126, 140, 0.26);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(120, 126, 140, 0.42);
+}
+
+.scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}

@@ -11,7 +11,11 @@ use windows_sys::{
     core::GUID,
     Win32::{
         Foundation::{ERROR_ACCESS_DENIED, HANDLE},
-        NetworkManagement::WiFi::*,
+        NetworkManagement::{
+            IpHelper::{ConvertInterfaceGuidToLuid, ConvertInterfaceLuidToIndex},
+            Ndis::NET_LUID_LH,
+            WiFi::*,
+        },
     },
 };
 
@@ -30,16 +34,31 @@ pub(super) struct Scan {
 const SCAN_WAIT: Duration = Duration::from_secs(4);
 /// Scan-complete/-fail notification generation counter. Static (not a callback context) so a
 /// late ACM callback can never touch freed memory.
-static SCAN_DONE: (Mutex<u64>, Condvar) = (Mutex::new(0), Condvar::new());
+static SCAN_DONE: (Mutex<std::collections::BTreeMap<u128, u64>>, Condvar) = (
+    Mutex::new(std::collections::BTreeMap::new()),
+    Condvar::new(),
+);
+
+fn guid_key(guid: &GUID) -> u128 {
+    (u128::from(guid.data1) << 96)
+        | (u128::from(guid.data2) << 80)
+        | (u128::from(guid.data3) << 64)
+        | u128::from(u64::from_be_bytes(guid.data4))
+}
 
 unsafe extern "system" fn on_acm_notification(data: *mut L2_NOTIFICATION_DATA, _ctx: *mut c_void) {
     if data.is_null() || (*data).NotificationSource != WLAN_NOTIFICATION_SOURCE_ACM {
         return;
     }
     let code = (*data).NotificationCode;
-    if code == wlan_notification_acm_scan_complete as u32 || code == wlan_notification_acm_scan_fail as u32 {
+    if code == wlan_notification_acm_scan_complete as u32
+        || code == wlan_notification_acm_scan_fail as u32
+    {
         if let Ok(mut generation) = SCAN_DONE.0.lock() {
-            *generation += 1;
+            let count = generation
+                .entry(guid_key(&(*data).InterfaceGuid))
+                .or_default();
+            *count = count.wrapping_add(1);
             SCAN_DONE.1.notify_all();
         }
     }
@@ -80,7 +99,13 @@ impl Wlan {
     /// Triggers a fresh active scan and waits (bounded) for it, so neighbor/channel data is not
     /// the OS's possibly minute-old cached BSS list. Best effort: on any failure the cache is used.
     unsafe fn active_scan(&self, guid: &GUID) {
-        let start_gen = SCAN_DONE.0.lock().map(|g| *g).unwrap_or(0);
+        let key = guid_key(guid);
+        let start_gen = SCAN_DONE
+            .0
+            .lock()
+            .ok()
+            .and_then(|g| g.get(&key).copied())
+            .unwrap_or(0);
         let registered = WlanRegisterNotification(
             self.0,
             WLAN_NOTIFICATION_SOURCE_ACM,
@@ -93,7 +118,7 @@ impl Wlan {
         if WlanScan(self.0, guid, null(), null(), null()) == 0 {
             let deadline = Instant::now() + SCAN_WAIT;
             if let Ok(mut generation) = SCAN_DONE.0.lock() {
-                while registered && *generation == start_gen {
+                while registered && generation.get(&key).copied().unwrap_or(0) == start_gen {
                     let left = deadline.saturating_duration_since(Instant::now());
                     if left.is_zero() {
                         break;
@@ -109,7 +134,15 @@ impl Wlan {
             }
         }
         if registered {
-            WlanRegisterNotification(self.0, WLAN_NOTIFICATION_SOURCE_NONE, 1, None, null(), null(), null_mut());
+            WlanRegisterNotification(
+                self.0,
+                WLAN_NOTIFICATION_SOURCE_NONE,
+                1,
+                None,
+                null(),
+                null(),
+                null_mut(),
+            );
         }
     }
     unsafe fn query<T: Copy>(&self, guid: &GUID, opcode: WLAN_INTF_OPCODE) -> io::Result<T> {
@@ -130,7 +163,7 @@ impl Wlan {
         }
         Ok(*memory.0)
     }
-    fn scan(&self, refresh: bool) -> io::Result<Scan> {
+    fn scan(&self, refresh: bool, route_index: Option<u32>) -> io::Result<Scan> {
         let mut scan = Scan {
             radio: WifiRadioInfo {
                 band: "unknown".into(),
@@ -149,10 +182,16 @@ impl Wlan {
                 addr_of!((*list.0).InterfaceInfo).cast::<WLAN_INTERFACE_INFO>(),
                 (*list.0).dwNumberOfItems as usize,
             );
-            let Some(interface) = interfaces
-                .iter()
-                .find(|i| i.isState == wlan_interface_state_connected)
-            else {
+            let Some(interface) = interfaces.iter().find(|i| {
+                i.isState == wlan_interface_state_connected
+                    && route_index.is_none_or(|expected| {
+                        let mut luid = NET_LUID_LH { Value: 0 };
+                        let mut index = 0;
+                        ConvertInterfaceGuidToLuid(&i.InterfaceGuid, &mut luid) == 0
+                            && ConvertInterfaceLuidToIndex(&luid, &mut index) == 0
+                            && index == expected
+                    })
+            }) else {
                 return Ok(scan);
             };
             let guid = &interface.InterfaceGuid;
@@ -219,8 +258,7 @@ impl Wlan {
             let total_size = (*bss.0).dwTotalSize as usize;
             let header_size = std::mem::size_of::<WLAN_BSS_LIST>()
                 .saturating_sub(std::mem::size_of::<WLAN_BSS_ENTRY>());
-            let max_items = total_size
-                .saturating_sub(header_size)
+            let max_items = total_size.saturating_sub(header_size)
                 / std::mem::size_of::<WLAN_BSS_ENTRY>().max(1);
             let count = ((*bss.0).dwNumberOfItems as usize).min(max_items);
             let entries = std::slice::from_raw_parts(
@@ -253,8 +291,8 @@ impl Wlan {
     }
 }
 /// `refresh = true` runs an active scan first (diagnostics); `false` reads the cached list.
-pub(super) async fn scan(refresh: bool) -> Result<Scan, String> {
-    tokio::task::spawn_blocking(move || Wlan::open()?.scan(refresh))
+pub(super) async fn scan(refresh: bool, route_index: Option<u32>) -> Result<Scan, String> {
+    tokio::task::spawn_blocking(move || Wlan::open()?.scan(refresh, route_index))
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())

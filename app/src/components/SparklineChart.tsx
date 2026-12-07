@@ -38,7 +38,7 @@ function buildSmoothPath(points: Array<{ x: number; y: number }>): string {
 }
 
 export const SparklineChart: React.FC<SparklineChartProps> = React.memo(({
-  data,
+  data: rawData,
   height = 148,
   primaryColor = "#10b981",
   secondaryColor = "#38bdf8",
@@ -49,6 +49,11 @@ export const SparklineChart: React.FC<SparklineChartProps> = React.memo(({
   showGrid = true,
   compact = false,
 }) => {
+  const data = useMemo(() => rawData.filter((point) => Number.isFinite(point.ts)).map((point) => ({
+    ...point,
+    primary: Number.isFinite(point.primary) ? point.primary : 0,
+    secondary: Number.isFinite(point.secondary) ? point.secondary : undefined,
+  })), [rawData]);
   const uid = useId().replace(/:/g, "");
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   // Draw in real CSS pixels: a fixed viewBox would letterbox on wide cards and shrink text on narrow ones.
@@ -66,7 +71,7 @@ export const SparklineChart: React.FC<SparklineChartProps> = React.memo(({
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const width = measuredWidth ?? (compact ? 320 : 620);
+  const width = Math.max(9, measuredWidth ?? (compact ? 320 : 620));
   const padX = 4;
   const padTop = 12;
   const padBottom = 6;
@@ -139,7 +144,11 @@ export const SparklineChart: React.FC<SparklineChartProps> = React.memo(({
         onMouseMove={(e) => {
           if (data.length < 2) return;
           const rect = e.currentTarget.getBoundingClientRect();
-          const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+          if (rect.width <= 0) return;
+          const scale = Math.min(rect.width / width, rect.height / height);
+          if (scale <= 0) return;
+          const plotLeft = rect.left + (rect.width - width * scale) / 2 + padX * scale;
+          const ratio = Math.max(0, Math.min(1, (e.clientX - plotLeft) / (innerW * scale)));
           setHoverIdx(Math.round(ratio * (data.length - 1)));
         }}
       >

@@ -317,12 +317,22 @@ pub fn reset_cache() {
 }
 
 #[cfg(any(target_os = "macos", windows))]
+pub fn forget_host(host: &str) {
+    if let Ok(mut cache) = GOOD_PORT.lock() {
+        if let Some(ports) = cache.as_mut() {
+            ports.remove(host);
+        }
+    }
+}
+
+#[cfg(any(target_os = "macos", windows))]
 pub async fn probe_candidates(host: &str, ip: IpAddr, ports: &[u16]) -> Option<f64> {
     let index = uplink_index().await?;
     let remembered = GOOD_PORT
         .lock()
         .ok()
-        .and_then(|g| g.as_ref().and_then(|m| m.get(host).copied()));
+        .and_then(|g| g.as_ref().and_then(|m| m.get(host).copied()))
+        .filter(|p| ports.contains(p));
     let ordered = remembered
         .into_iter()
         .chain(ports.iter().copied().filter(|p| Some(*p) != remembered));
@@ -354,7 +364,13 @@ mod tests {
             assert!(is_virtual_tunnel_adapter("Ethernet", name));
         }
         assert!(!is_virtual_tunnel_adapter("WLAN", "Intel Wi-Fi 6E"));
-        assert!(!is_virtual_tunnel_adapter("Ethernet", "Parallels Virtual Network"));
-        assert!(!is_virtual_tunnel_adapter("Ethernet", "Red Hat VirtIO Ethernet Adapter"));
+        assert!(!is_virtual_tunnel_adapter(
+            "Ethernet",
+            "Parallels Virtual Network"
+        ));
+        assert!(!is_virtual_tunnel_adapter(
+            "Ethernet",
+            "Red Hat VirtIO Ethernet Adapter"
+        ));
     }
 }

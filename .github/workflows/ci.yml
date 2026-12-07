@@ -51,7 +51,8 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Run single-source-of-truth quality gate
-        run: node scripts/check.mjs
+        shell: bash
+        run: bash scripts/check.sh
 
   build-windows-preview:
     needs: quality-gate

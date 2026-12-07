@@ -16,6 +16,7 @@ import { StatusBadge } from "../components/StatusBadge";
 import { TrayContextMenu } from "./TrayContextMenu";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import { isWindowsPlatform } from "../lib/platform";
+import { useTransientFlag } from "../hooks/useTransientFlag";
 import { copyText } from "../lib/clipboard";
 import { summarizeQuota } from "../lib/quota";
 import { formatTagVersion } from "../lib/updater";
@@ -59,7 +60,7 @@ export const PopoverHud: React.FC = () => {
     refreshNow,
   } = useTelemetry({ lightweight: true });
   const [channel, setChannel] = useState<"local" | "vps">("local");
-  const [copied, setCopied] = useState(false);
+  const [copied, flashCopied] = useTransientFlag(1800, activeNode.id);
   const [motionPhase, setMotionPhase] = useState<PopoverMotionPhase>("idle");
   const [anchorX, setAnchorX] = useState(50);
   const [mode, setMode] = useState<PopoverMode>(resolveInitialMode);
@@ -77,7 +78,7 @@ export const PopoverHud: React.FC = () => {
     }).then((fn) => {
       if (active) unlisten = fn;
       else fn();
-    });
+    }).catch(() => {});
     return () => {
       active = false;
       unlisten?.();
@@ -130,8 +131,10 @@ export const PopoverHud: React.FC = () => {
 
     let unlisten: (() => void) | null = null;
 
+    let receivedVisibility = false;
     subscribeEvent<PopoverVisibilityPayload | boolean>("cockpit://popover-visibility", (payload) => {
       if (!active) return;
+      receivedVisibility = true;
       const open = typeof payload === "boolean" ? payload : payload.open;
       const nextAnchor = typeof payload === "boolean" ? undefined : payload.anchorX;
       const nextMode =
@@ -164,17 +167,16 @@ export const PopoverHud: React.FC = () => {
     }).then((fn) => {
       if (active) unlisten = fn;
       else fn();
-    });
-
-    getCurrentWindow()
-      .isVisible()
+    }).catch(() => {})
+      .then(() => active && !receivedVisibility ? getCurrentWindow().isVisible() : false)
       .then((shown) => {
-        if (active && shown) scheduleEnter();
+        if (active && !receivedVisibility && shown) scheduleEnter();
       })
       .catch(() => {});
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        receivedVisibility = true;
         triggerExit();
         api.hidePopover().catch(() => {});
       }
@@ -202,11 +204,17 @@ export const PopoverHud: React.FC = () => {
 
   const chartData = useMemo(
     () =>
-      (snapshot?.history ?? []).map((pt) => ({
-        ts: pt.ts,
-        primary: useLocal ? pt.localDownBps : pt.vpsDownBps,
-        secondary: useLocal ? pt.localUpBps : pt.vpsUpBps,
-      })),
+      (snapshot?.history ?? []).flatMap((pt) =>
+        !useLocal && pt.xuiConnected === false
+          ? []
+          : [
+              {
+                ts: pt.ts,
+                primary: useLocal ? pt.localDownBps : pt.vpsDownBps,
+                secondary: useLocal ? pt.localUpBps : pt.vpsUpBps,
+              },
+            ]
+      ),
     [snapshot?.history, useLocal]
   );
 
@@ -222,15 +230,14 @@ export const PopoverHud: React.FC = () => {
       ? Math.round((snapshot.xui.memUsed / snapshot.xui.memTotal) * 100)
       : 0;
 
-  const shieldOk =
-    snapshot?.localShield.ipv6Leak !== true &&
-    snapshot?.localShield.tunEnabled !== false;
+  const shield = snapshot?.localShield;
+  const shieldOk = shield?.ipv6Leak === false && shield.tunEnabled === true;
+  const shieldAlert = shield?.ipv6Leak === true || (shield?.ipv6Leak === false && shield.tunEnabled === false);
 
   const handleCopySub = async () => {
     const url = primaryClient?.subUrl || activeNode.subUrl;
     if (!url || !(await copyText(url))) return;
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    flashCopied();
   };
 
   const originY = placement === "bottom" ? "100%" : "0%";
@@ -309,7 +316,7 @@ export const PopoverHud: React.FC = () => {
           </div>
 
           <button
-            onClick={() => api.openMainWindow()}
+            onClick={() => api.openMainWindow().catch(() => {})}
             title="展开完整驾驶舱"
             aria-label="展开完整驾驶舱"
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/6 text-zinc-200 outline-none transition hover:border-emerald-500/40 hover:bg-emerald-500/15 hover:text-emerald-200 focus:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400/50"
@@ -373,7 +380,7 @@ export const PopoverHud: React.FC = () => {
             <div className="mt-0.5 font-mono-num text-[13px] font-semibold text-zinc-100">
               {snapshot?.rttMs != null ? `${Math.round(snapshot.rttMs)}ms` : "离线"}
             </div>
-            <div className="truncate whitespace-nowrap font-mono-num text-[9.5px] tracking-tight text-zinc-400">
+            <div className="truncate whitespace-nowrap font-mono-num text-[11px] tracking-tight text-zinc-400">
               ±{snapshot?.jitterMs ?? 0}ms · {snapshot?.packetLossPct ?? 0}%丢包
             </div>
           </div>
@@ -383,7 +390,7 @@ export const PopoverHud: React.FC = () => {
             <div className="mt-0.5 font-mono-num text-[13px] font-semibold text-zinc-100">
               CPU {Math.round(snapshot?.xui.cpuPercent ?? 0)}%
             </div>
-            <div className="truncate whitespace-nowrap font-mono-num text-[9.5px] tracking-tight text-zinc-400">
+            <div className="truncate whitespace-nowrap font-mono-num text-[11px] tracking-tight text-zinc-400">
               RAM {memPct}% · {snapshot?.xui.tcpCount ?? 0}连接
             </div>
           </div>
@@ -396,14 +403,14 @@ export const PopoverHud: React.FC = () => {
                   <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
                   <span className="text-emerald-300">安全</span>
                 </>
-              ) : (
+              ) : shieldAlert ? (
                 <>
                   <ShieldAlert className="h-3.5 w-3.5 text-rose-400" />
                   <span className="text-rose-300">告警</span>
                 </>
-              )}
+              ) : <span className="text-zinc-400">{snapshot ? "未检测" : "待机"}</span>}
             </div>
-            <div className="truncate whitespace-nowrap font-mono-num text-[9.5px] tracking-tight text-zinc-400">
+            <div className="truncate whitespace-nowrap font-mono-num text-[11px] tracking-tight text-zinc-400">
               {snapshot?.localShield.mihomoConnected
                 ? `TUN ${snapshot.localShield.tunStack ?? "mixed"}`
                 : "未连接"}
@@ -444,7 +451,9 @@ export const PopoverHud: React.FC = () => {
           </div>
           <div className="mt-1.5 flex items-center justify-between text-[10px] text-zinc-500">
             <span className="font-mono-num">
-              已用 {primaryPct.toFixed(1)}% · {daysUntilReset(activeNode.resetDay)} 天后重置
+              {quota.canForecast
+                ? `已用 ${primaryPct.toFixed(1)}% · ${daysUntilReset(quota.resetDay)} 天后重置`
+                : `开机累计 · ${primaryPct.toFixed(1)}%`}
             </span>
             {snapshot && snapshot.clients.length > 1 && (
               <span>{snapshot.clients.length} 位成员</span>
@@ -480,7 +489,7 @@ export const PopoverHud: React.FC = () => {
           </button>
 
           <button
-            onClick={() => api.openMainWindow()}
+            onClick={() => api.openMainWindow().catch(() => {})}
             className="flex items-center justify-center gap-1 rounded-xl bg-emerald-500/18 py-2 text-[11px] font-medium text-emerald-200 transition hover:bg-emerald-500/28"
           >
             <Sparkles className="h-3.5 w-3.5" />

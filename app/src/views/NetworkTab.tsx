@@ -57,37 +57,42 @@ export const NetworkTab: React.FC<NetworkTabProps> = React.memo(({
   const rttSeries = useMemo(() => {
     if (windowRange === "24h") {
       return history24h.flatMap((b) =>
-        b.avgRttMs != null
+        b.samples > 0 && b.avgRttMs != null && Number.isFinite(b.avgRttMs)
           ? [{ ts: b.ts, primary: b.avgRttMs, secondary: b.p95RttMs ?? undefined }]
           : []
       );
     }
     return (snapshot?.history ?? []).flatMap((pt) =>
-      pt.rttMs != null ? [{ ts: pt.ts, primary: pt.rttMs }] : []
+      pt.rttMs != null && Number.isFinite(pt.rttMs) ? [{ ts: pt.ts, primary: pt.rttMs }] : []
     );
   }, [windowRange, history24h, snapshot?.history]);
 
   const stats = useMemo(() => {
     if (windowRange === "24h") {
-      const avgs = history24h
-        .map((b) => b.avgRttMs)
-        .filter((v): v is number => v != null && v > 0);
-      const p95s = history24h
-        .map((b) => b.p95RttMs)
-        .filter((v): v is number => v != null && v > 0);
-      const totalSamples = history24h.reduce((acc, b) => acc + Math.max(1, b.samples), 0);
-      const lossAvg = totalSamples
-        ? Math.round(
-            (history24h.reduce((acc, b) => acc + b.lossPct * Math.max(1, b.samples), 0) /
-              totalSamples) *
-              10
-          ) / 10
-        : 0;
+      let min = Infinity;
+      let peak = 0;
+      let rttSum = 0;
+      let rttSamples = 0;
+      let lossSum = 0;
+      let lossSamples = 0;
+      for (const { samples, avgRttMs, p95RttMs, lossPct } of history24h) {
+        if (!Number.isFinite(samples) || samples <= 0) continue;
+        if (avgRttMs != null && Number.isFinite(avgRttMs) && avgRttMs > 0) {
+          min = Math.min(min, avgRttMs);
+          rttSum += avgRttMs * samples;
+          rttSamples += samples;
+        }
+        if (p95RttMs != null && Number.isFinite(p95RttMs)) peak = Math.max(peak, p95RttMs);
+        if (Number.isFinite(lossPct)) {
+          lossSum += lossPct * samples;
+          lossSamples += samples;
+        }
+      }
       return {
-        min: avgs.length ? Math.min(...avgs) : null,
-        avg: avgs.length ? Math.round(avgs.reduce((a, b) => a + b, 0) / avgs.length) : null,
-        peak: p95s.length ? Math.max(...p95s) : null,
-        loss: lossAvg,
+        min: rttSamples ? min : null,
+        avg: rttSamples ? Math.round(rttSum / rttSamples) : null,
+        peak: peak || null,
+        loss: lossSamples ? Math.round(10 * lossSum / lossSamples) / 10 : 0,
       };
     }
     const valid = (snapshot?.history ?? [])

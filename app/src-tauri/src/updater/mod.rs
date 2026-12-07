@@ -4,7 +4,7 @@ use chrono::Utc;
 use reqwest::Client;
 use semver::Version;
 use serde_json::Value;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_notification::NotificationExt;
@@ -53,14 +53,11 @@ fn parse_release_info(current: &str, json: &Value) -> GitHubReleaseInfo {
     }
 
     if let Some(url) = json.get("html_url").and_then(Value::as_str) {
-        if !url.is_empty() {
+        if url.starts_with("https://") {
             info.release_url = url.to_string();
         }
     }
-    info.release_notes = json
-        .get("body")
-        .and_then(Value::as_str)
-        .map(str::to_string);
+    info.release_notes = json.get("body").and_then(Value::as_str).map(str::to_string);
     info.published_at = json
         .get("published_at")
         .and_then(Value::as_str)
@@ -83,12 +80,14 @@ fn should_run_periodic_check(enabled: bool, last_checked_secs: i64, now_secs: i6
 
 pub async fn check_github_release() -> GitHubReleaseInfo {
     let current = env!("CARGO_PKG_VERSION");
-    let Ok(client) = Client::builder()
-        .connect_timeout(Duration::from_secs(4))
-        .timeout(Duration::from_secs(8))
-        .user_agent(format!("clearpath/{}", current))
-        .build()
-    else {
+    static CLIENT: OnceLock<Result<Client, reqwest::Error>> = OnceLock::new();
+    let Ok(client) = CLIENT.get_or_init(|| {
+        Client::builder()
+            .connect_timeout(Duration::from_secs(4))
+            .timeout(Duration::from_secs(8))
+            .user_agent(format!("clearpath/{}", current))
+            .build()
+    }) else {
         return default_release_info(current);
     };
 
@@ -105,7 +104,10 @@ pub async fn check_github_release() -> GitHubReleaseInfo {
         if !resp.status().is_success() {
             continue;
         }
-        if let Ok(parsed) = resp.json::<Value>().await {
+        let Ok(body) = crate::local_probe::bounded_body(resp, 512 * 1024).await else {
+            continue;
+        };
+        if let Ok(parsed) = serde_json::from_slice(&body) {
             return parse_release_info(current, &parsed);
         }
     }
@@ -127,9 +129,10 @@ pub fn spawn_periodic_check(app: AppHandle, state: Arc<CockpitState>) {
             if !should_run_periodic_check(enabled, last_checked_secs, now_secs) {
                 continue;
             }
-            last_checked_secs = now_secs;
-
             let info = check_github_release().await;
+            if info.latest_version.is_some() {
+                last_checked_secs = now_secs;
+            }
             if !info.has_update {
                 continue;
             }
@@ -173,9 +176,17 @@ mod tests {
         assert!(info.has_update);
         assert_eq!(info.latest_version.as_deref(), Some("0.6.0"));
         assert!(info.updater_ready);
-        assert!(info.release_notes.as_deref().unwrap_or("").contains("沉浸式更新页"));
+        assert!(info
+            .release_notes
+            .as_deref()
+            .unwrap_or("")
+            .contains("沉浸式更新页"));
 
         let same = parse_release_info("0.6.0", &payload);
+        assert_eq!(
+            parse_release_info("0.6.0", &json!({"html_url":"file:///tmp/update"})).release_url,
+            REPO_RELEASES_PAGE
+        );
         assert!(!same.has_update);
         assert_eq!(same.latest_version.as_deref(), Some("0.6.0"));
     }
@@ -196,8 +207,20 @@ mod tests {
     #[test]
     fn periodic_check_respects_toggle_and_six_hour_interval() {
         let base = 1_700_000_000_i64;
-        assert!(!should_run_periodic_check(false, base, base + PERIODIC_CHECK_INTERVAL_SECS));
-        assert!(!should_run_periodic_check(true, base, base + PERIODIC_CHECK_INTERVAL_SECS - 1));
-        assert!(should_run_periodic_check(true, base, base + PERIODIC_CHECK_INTERVAL_SECS));
+        assert!(!should_run_periodic_check(
+            false,
+            base,
+            base + PERIODIC_CHECK_INTERVAL_SECS
+        ));
+        assert!(!should_run_periodic_check(
+            true,
+            base,
+            base + PERIODIC_CHECK_INTERVAL_SECS - 1
+        ));
+        assert!(should_run_periodic_check(
+            true,
+            base,
+            base + PERIODIC_CHECK_INTERVAL_SECS
+        ));
     }
 }

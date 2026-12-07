@@ -1,4 +1,4 @@
-pub use crate::ip_care_models::*;
+pub use crate::ip_care::models::*;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -154,26 +154,35 @@ pub struct ClientQuota {
     pub sub_url: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TelemetryPoint {
     pub ts: i64,
     pub rtt_ms: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rtt_method: Option<String>,
     pub vps_down_bps: u64,
     pub vps_up_bps: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub xui_connected: Option<bool>,
     pub local_down_bps: u64,
     pub local_up_bps: u64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HistoryBucket {
     pub ts: i64,
     pub avg_rtt_ms: Option<f64>,
     pub p95_rtt_ms: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rtt_method: Option<String>,
     pub loss_pct: f64,
     pub avg_local_down_bps: u64,
-    pub avg_vps_down_bps: u64,
+    #[serde(default)]
+    pub avg_vps_down_bps: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub xui_connected: Option<bool>,
     pub samples: u32,
 }
 
@@ -315,6 +324,19 @@ impl Default for AppSettings {
     }
 }
 
+impl AppSettings {
+    pub fn normalize(&mut self) {
+        if !TRAY_DISPLAY_MODES.contains(&self.tray_display.as_str()) {
+            self.tray_display = "speed-rtt".to_string();
+        }
+        if !THEMES.contains(&self.theme.as_str()) {
+            self.theme = default_theme();
+        }
+        self.poll_active_secs = self.poll_active_secs.clamp(1, 30);
+        self.poll_idle_secs = self.poll_idle_secs.clamp(5, 120);
+    }
+}
+
 /// Allowed `AppSettings.tray_display` values (mirrors `SettingsTab.tsx`).
 pub const TRAY_DISPLAY_MODES: [&str; 3] = ["speed-rtt", "rtt-only", "dot-only"];
 /// Allowed `AppSettings.theme` values (mirrors `index.css` `[data-theme]` skins).
@@ -384,9 +406,11 @@ pub struct GitHubReleaseInfo {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LeakCheckResult {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_id: Option<String>,
     pub exit_ipv4: Option<String>,
-    pub ipv6_leak: bool,
-    pub matches_vps_ip: bool,
+    pub ipv6_leak: Option<bool>,
+    pub matches_vps_ip: Option<bool>,
     pub checked_at: String,
 }
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AlertTriangle, X } from "lucide-react";
 
 type PresencePhase = "closed" | "entering" | "entered" | "exiting";
@@ -48,6 +48,8 @@ interface AnimatedModalProps {
   open: boolean;
   onClose: () => void;
   panelClassName?: string;
+  "aria-label"?: string;
+  "aria-labelledby"?: string;
   children: React.ReactNode;
 }
 
@@ -55,18 +57,43 @@ export const AnimatedModal: React.FC<AnimatedModalProps> = ({
   open,
   onClose,
   panelClassName = "max-w-md",
+  "aria-label": ariaLabel,
+  "aria-labelledby": ariaLabelledBy,
   children,
 }) => {
   const { mounted, phase } = useAnimatedPresence(open, 190);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  useLayoutEffect(() => { closeRef.current = onClose; }, [onClose]);
 
-  useEffect(() => {
-    if (!open) return;
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    if (!open || !panel) return;
+    const previous = document.activeElement;
+    const focusable = () => Array.from(panel.querySelectorAll<HTMLElement>(
+      'button, a[href], input, select, textarea, [tabindex]',
+    )).filter((el) => !el.matches(":disabled") && el.tabIndex >= 0 && el.getClientRects().length > 0);
+    (focusable()[0] ?? panel).focus();
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        closeRef.current();
+      }
+      if (e.key !== "Tab") return;
+      const items = focusable();
+      const index = items.indexOf(document.activeElement instanceof HTMLElement ? document.activeElement : panel);
+      if (index === -1 || (e.shiftKey ? index === 0 : index === items.length - 1)) {
+        e.preventDefault();
+        (items[e.shiftKey ? items.length - 1 : 0] ?? panel).focus();
+      }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+    };
+  }, [open, mounted]);
 
   if (!mounted) return null;
 
@@ -76,6 +103,9 @@ export const AnimatedModal: React.FC<AnimatedModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
+      aria-label={ariaLabel}
+      aria-labelledby={ariaLabelledBy}
+      inert={!open}
       data-state={isVisible ? "open" : "closed"}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -83,9 +113,11 @@ export const AnimatedModal: React.FC<AnimatedModalProps> = ({
       className="modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
     >
       <div
+        ref={panelRef}
+        tabIndex={-1}
         data-state={isVisible ? "open" : "closed"}
         onClick={(e) => e.stopPropagation()}
-        className={`modal-panel glass-card relative w-full rounded-2xl border border-white/12 p-5 shadow-2xl ${panelClassName}`}
+        className={`modal-panel glass-card relative max-h-[90vh] w-full overflow-y-auto overscroll-contain rounded-2xl border border-white/12 p-5 shadow-2xl ${panelClassName}`}
       >
         {children}
       </div>
@@ -123,7 +155,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   }, [open, title, message]);
 
   return (
-    <AnimatedModal open={open} onClose={onClose} panelClassName="max-w-sm">
+    <AnimatedModal open={open} onClose={onClose} aria-label={cached.title} panelClassName="max-w-sm">
       <div className="mb-3 flex items-center justify-between">
         <div className="flex items-center gap-2 text-[14px] font-semibold text-zinc-100">
           {danger && <AlertTriangle className="h-4 w-4 text-rose-400" />}
@@ -131,6 +163,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
         </div>
         <button
           type="button"
+          aria-label="关闭"
           onClick={onClose}
           className="rounded-lg p-1 text-zinc-400 transition hover:bg-white/8 hover:text-zinc-100"
         >

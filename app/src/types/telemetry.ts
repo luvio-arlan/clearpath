@@ -88,8 +88,10 @@ export interface ClientQuota {
 export interface TelemetryPoint {
   ts: number;
   rttMs?: number | null;
+  rttMethod?: RttMethod | null;
   vpsDownBps: number;
   vpsUpBps: number;
+  xuiConnected?: boolean | null;
   localDownBps: number;
   localUpBps: number;
 }
@@ -98,9 +100,11 @@ export interface HistoryBucket {
   ts: number;
   avgRttMs?: number | null;
   p95RttMs?: number | null;
+  rttMethod?: RttMethod | null;
   lossPct: number;
   avgLocalDownBps: number;
-  avgVpsDownBps: number;
+  avgVpsDownBps?: number | null;
+  xuiConnected?: boolean | null;
   samples: number;
 }
 
@@ -212,9 +216,10 @@ export interface GitHubReleaseInfo {
 }
 
 export interface LeakCheckResult {
+  nodeId?: string | null;
   exitIpv4?: string | null;
-  ipv6Leak: boolean;
-  matchesVpsIp: boolean;
+  ipv6Leak?: boolean | null;
+  matchesVpsIp?: boolean | null;
   checkedAt: string;
 }
 

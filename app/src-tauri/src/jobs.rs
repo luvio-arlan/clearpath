@@ -50,13 +50,27 @@ pub async fn poll_carriers_once(
                 let (snap, persist_map) = {
                     let mut store = state.carrier_history.write().await;
                     let snap = store.record_batch(&node.id, now_ms, &readings);
-                    let persist = store.take_persist_snapshot();
+                    let persist = store
+                        .take_persist_snapshot()
+                        .map(|map| (storage::CARRIER_SAVE.bump(), map));
                     (snap, persist)
                 };
-                if let Some(map) = persist_map {
-                    tokio::task::spawn_blocking(move || {
-                        storage::log::warn_on_err("save_carrier_history", storage::save_carrier_history(&map));
-                    });
+                if let Some((gen, map)) = persist_map {
+                    let res = tokio::task::spawn_blocking(move || {
+                        storage::CARRIER_SAVE.save_if_latest(gen, || storage::save_carrier_history(&map))
+                    })
+                    .await;
+                    match res {
+                        Ok(Ok(())) => {}
+                        Ok(Err(e)) => {
+                            state.carrier_history.write().await.mark_dirty();
+                            storage::log::record("warn", &format!("save_carrier_history: {e}"));
+                        }
+                        Err(e) => {
+                            state.carrier_history.write().await.mark_dirty();
+                            storage::log::record("warn", &format!("save_carrier_history join: {e}"));
+                        }
+                    }
                 }
                 snap
             }
@@ -68,15 +82,13 @@ pub async fn poll_carriers_once(
         }
     };
 
-    // The user may have switched nodes during the (up to 10s) SSH probe: the history above is
-    // still recorded for the probed node, but never publish it under the new node's header.
     let still_target = {
         let demo_now = state.settings.read().await.demo_mode;
         let active = state.active_node_id.read().await;
         if snapshot.node_id == demo::DEMO_NODE_ID {
             demo_now || active.is_none()
         } else {
-            !demo_now && active.as_deref().is_none_or(|id| id == snapshot.node_id)
+            !demo_now && active.as_deref() == Some(snapshot.node_id.as_str())
         }
     };
     if !still_target {
@@ -98,14 +110,16 @@ pub async fn run_audit_once(
 ) -> Result<Option<AuditReport>, String> {
     let _guard = state.audit_lock.lock().await;
     let settings = state.settings.read().await.clone();
-    let target = {
+    let explicit_node_id = node_id.is_some();
+    let (nodes_empty, target) = {
         let nodes = state.nodes.read().await;
         let active_id = state.active_node_id.read().await;
         let id = node_id.or_else(|| active_id.clone());
-        id.and_then(|i| nodes.iter().find(|n| n.id == i).cloned())
+        let found = id.and_then(|i| nodes.iter().find(|n| n.id == i).cloned());
+        (nodes.is_empty(), found)
     };
 
-    if settings.demo_mode || target.is_none() {
+    if settings.demo_mode || (!explicit_node_id && nodes_empty) {
         if is_auto && state.latest_audit.read().await.is_some() {
             return Ok(state.latest_audit.read().await.clone());
         }
@@ -118,7 +132,9 @@ pub async fn run_audit_once(
         return Ok(Some(report));
     }
 
-    let node = target.ok_or_else(|| "未找到目标节点".to_string())?;
+    let Some(node) = target else {
+        return Ok(None);
+    };
 
     if is_auto {
         let cached = state.audit_reports.read().await.get(&node.id).cloned();
@@ -174,22 +190,31 @@ pub async fn run_audit_once(
     );
 
     if report.error.is_none() && !report.items.is_empty() {
-        let persist_map = {
-            let mut map = state.audit_reports.write().await;
-            map.insert(node.id.clone(), report.clone());
-            map.clone()
+        let persist_job = {
+            let nodes = state.nodes.read().await;
+            if nodes.iter().any(|n| n.id == node.id) {
+                let mut map = state.audit_reports.write().await;
+                map.insert(node.id.clone(), report.clone());
+                Some((storage::AUDIT_SAVE.bump(), map.clone()))
+            } else {
+                None
+            }
         };
-        tokio::task::spawn_blocking(move || {
-            storage::log::warn_on_err("save_audit_reports", storage::save_audit_reports(&persist_map));
-        });
+        if let Some((gen, persist_map)) = persist_job {
+            tokio::task::spawn_blocking(move || {
+                storage::log::warn_on_err(
+                    "save_audit_reports",
+                    storage::AUDIT_SAVE.save_if_latest(gen, || storage::save_audit_reports(&persist_map)),
+                );
+            });
+        }
     }
 
-    let still_active = state
-        .active_node_id
-        .read()
-        .await
-        .as_deref()
-        .is_none_or(|id| id == node.id);
+    let still_active = {
+        let demo_now = state.settings.read().await.demo_mode;
+        let active = state.active_node_id.read().await;
+        !demo_now && active.as_deref() == Some(node.id.as_str())
+    };
     if still_active {
         let should_surface = !is_auto
             || report.error.is_none()
@@ -280,14 +305,13 @@ pub async fn run_ip_care_once(
         },
     );
 
-    let updated_node_state = {
+    let (gen, snapshot, updated_node_state) = {
         let nodes = state.nodes.read().await;
         if !nodes.iter().any(|n| n.id == node.id) {
             return Ok(None);
         }
         let mut store = state.ip_care_store.write().await;
-        let mut snapshot = store.clone();
-        let entry = snapshot.entry(node.id.clone()).or_default();
+        let entry = store.entry(node.id.clone()).or_default();
         if report.error.is_none() {
             entry.history.push(ip_care::to_history_point(&report));
             if entry.history.len() > IP_CARE_HISTORY_MAX {
@@ -297,11 +321,15 @@ pub async fn run_ip_care_once(
         }
         entry.latest = Some(report.clone());
         let cloned_entry = entry.clone();
-        tokio::task::spawn_blocking(move || storage::save_ip_care_store(&snapshot))
-            .await.map_err(|e| e.to_string())??;
-        store.insert(node.id.clone(), cloned_entry.clone());
-        cloned_entry
+        let snapshot = store.clone();
+        let gen = storage::IP_CARE_SAVE.bump();
+        (gen, snapshot, cloned_entry)
     };
+    tokio::task::spawn_blocking(move || {
+        storage::IP_CARE_SAVE.save_if_latest(gen, || storage::save_ip_care_store(&snapshot))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     let settings = state.settings.read().await;
     if settings.demo_mode {
         return Ok(Some(updated_node_state));

@@ -1,28 +1,29 @@
+#![cfg_attr(
+    test,
+    allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
+
 mod carrier_probe;
 mod commands;
 mod demo;
 mod exit_detect;
 mod inbox;
-mod ip_care;
-mod ip_care_eval;
-mod ip_care_exit;
-mod ip_care_intel;
-mod ip_care_models;
+pub mod ip_care;
 mod jobs;
 mod local_probe;
-mod metrics;
+pub mod metrics;
 mod mihomo;
-mod models;
+pub mod models;
 mod panel_tunnel;
 mod platform;
 mod poller;
-mod ssh;
+pub mod ssh;
 mod ssh_audit;
 mod state;
-mod storage;
+pub mod storage;
 mod tray;
 mod updater;
-mod validate;
+pub mod validate;
 mod wifi;
 use tauri::Manager;
 mod xui;
@@ -32,8 +33,6 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{RwLock, RwLockWriteGuard};
 
-/// Exit-path lock acquisition without `blocking_write` (which panics inside a runtime context):
-/// retries `try_write` for up to ~400ms so an in-flight poll tick can release the lock first.
 fn write_on_exit<T>(lock: &RwLock<T>) -> Option<RwLockWriteGuard<'_, T>> {
     for _ in 0..40 {
         if let Ok(guard) = lock.try_write() {
@@ -48,12 +47,20 @@ fn persist_on_exit(state: &CockpitState) {
     if let Some(mut hist) = write_on_exit(&state.history) {
         hist.flush_partial_minutes();
         if let Some(buckets) = hist.take_persist_snapshot(true) {
-            storage::log::warn_on_err("save_history_buckets", storage::save_history_buckets(&buckets));
+            let gen = storage::HISTORY_SAVE.bump();
+            storage::log::warn_on_err(
+                "save_history_buckets",
+                storage::HISTORY_SAVE.save_if_latest(gen, || storage::save_history_buckets(&buckets)),
+            );
         }
     }
     if let Some(mut carrier_hist) = write_on_exit(&state.carrier_history) {
         if let Some(map) = carrier_hist.take_persist_snapshot() {
-            storage::log::warn_on_err("save_carrier_history", storage::save_carrier_history(&map));
+            let gen = storage::CARRIER_SAVE.bump();
+            storage::log::warn_on_err(
+                "save_carrier_history",
+                storage::CARRIER_SAVE.save_if_latest(gen, || storage::save_carrier_history(&map)),
+            );
         }
     }
     panel_tunnel::shutdown_all();
@@ -63,7 +70,7 @@ fn persist_on_exit(state: &CockpitState) {
 pub fn run() {
     storage::log::install_panic_hook();
     storage::log::record("info", concat!("clearpath v", env!("CARGO_PKG_VERSION"), " starting"));
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(state) = app.try_state::<Arc<CockpitState>>() {
                 tray::show_main_window_internal(app, &state);
@@ -117,9 +124,16 @@ pub fn run() {
             commands::hide_popover,
             commands::quit_app
         ])
-        .build(tauri::generate_context!())
-        .expect("error while building Clearpath")
-        .run(move |_app_handle, event| match event {
+        .build(tauri::generate_context!());
+    let app = match app {
+        Ok(app) => app,
+        Err(err) => {
+            storage::log::record("panic", &format!("tauri build failed: {err}"));
+            eprintln!("error while building Clearpath: {err}");
+            std::process::exit(1);
+        }
+    };
+    app.run(move |_app_handle, event| match event {
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Reopen { .. } => {
                 if let Some(state) = _app_handle.try_state::<Arc<CockpitState>>() {

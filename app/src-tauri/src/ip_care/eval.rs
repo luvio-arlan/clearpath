@@ -3,7 +3,7 @@ use crate::models::{
     IpCareHistoryPoint, IpCareReport,
 };
 
-pub(crate) use crate::ip_care_intel::*;
+pub(crate) use super::intel::*;
 
 pub fn parse_google_jump_gl(location: &str) -> Option<String> {
     let url = reqwest::Url::parse(location.trim()).ok()?;
@@ -302,7 +302,12 @@ pub fn compute_score_and_findings(report: &IpCareReport) -> (u32, String, Vec<Ip
         );
     }
     if f.is_empty() {
-        push_finding(&mut f, "OK", "ip_clean", "IP 纯净度与风控状态良好", format!("双 ISP={:?} · DNSBL 零命中 · Google={}", report.is_dual_isp, report.google_radar.status), "继续保持独享、关闭定位与防 BT 规则的日常养护习惯");
+        let dnsbl_note = if report.dnsbl_checked > 0 {
+            format!("DNSBL 零命中 ({}/{})", 0, report.dnsbl_checked)
+        } else {
+            "DNSBL 未核验".into()
+        };
+        push_finding(&mut f, "OK", "ip_clean", "IP 纯净度与风控状态良好", format!("双 ISP={:?} · {dnsbl_note} · Google={}", report.is_dual_isp, report.google_radar.status), "继续保持独享、关闭定位与防 BT 规则的日常养护习惯");
     }
 
     let final_score = score.clamp(0, 100) as u32;
@@ -358,8 +363,10 @@ mod tests {
         assert_eq!(extract_youtube_gl(r#"{"INNERTUBE_CONTEXT_GL":"US","foo":1}"#).as_deref(), Some("US"));
         assert_eq!(extract_youtube_gl(r#"<a href="https://www.google.cn/sorry">"#), None);
         assert_eq!(extract_youtube_gl("ytcfg.set({\"GL\" :\n \"jp\"})").as_deref(), Some("JP"));
-        assert_eq!(flag_to_country_code("🇺🇸"), Some("US"));
-        assert_eq!(flag_to_country_code("🇯🇵"), Some("JP"));
+        assert_eq!(flag_to_country_code("🇺🇸").as_deref(), Some("US"));
+        assert_eq!(flag_to_country_code("🇯🇵").as_deref(), Some("JP"));
+        assert_eq!(flag_to_country_code("🇫🇷").as_deref(), Some("FR"));
+        assert_eq!(flag_to_country_code("🇨🇭").as_deref(), Some("CH"));
         assert_eq!(flag_to_country_code("🌐"), None);
     }
 

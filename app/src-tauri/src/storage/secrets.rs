@@ -4,9 +4,9 @@ pub(super) fn secrets_cache() -> &'static Mutex<HashMap<String, NodeSecrets>> {
     SECRETS_CACHE.get_or_init(Mutex::default)
 }
 
-/// Caller holds the writer lock; readers see a snapshot only after its atomic rename succeeds.
 pub(super) fn update_secrets(mutate: impl FnOnce(&mut HashMap<String, NodeSecrets>) -> bool) -> Result<(), String> {
     let _writer = lock_ignoring_poison(&SECRETS_WRITE_LOCK);
+    ensure_dirs()?;
     let path = secrets_file();
     let mut snapshot = load_json_for_write(&path)?.unwrap_or_default();
     if mutate(&mut snapshot) {

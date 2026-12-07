@@ -116,7 +116,10 @@ async fn refresh_slow_shield_cache() -> Option<CachedSlowShield> {
     let quic_blocked = rules_res.ok().map(|(rules, _)| {
         rules.rules.iter().any(|r| {
             r.proxy.eq_ignore_ascii_case("REJECT")
-                && r.payload.to_ascii_uppercase().contains("UDP")
+                && r.payload
+                    .as_bytes()
+                    .windows(3)
+                    .any(|w| w.eq_ignore_ascii_case(b"UDP"))
                 && r.payload.contains("443")
         })
     });
@@ -228,7 +231,8 @@ pub async fn probe_local_shield(force_slow: bool, with_connections: bool) -> Loc
             }
 
             shield.active_connections = conns.connections.len();
-            let (direct, proxy) = split_direct_proxy(conns.connections.iter().map(|c| c.chains.first()));
+            let (direct, proxy) =
+                split_direct_proxy(conns.connections.iter().map(|c| c.chains.first()));
             shield.direct_connections = direct;
             shield.proxy_connections = proxy;
         }
@@ -240,9 +244,9 @@ pub async fn probe_local_shield(force_slow: bool, with_connections: bool) -> Loc
 /// `(direct, proxied)` by each connection's outbound (first chain hop). REJECT/REJECT-DROP
 /// outbounds are blocked traffic, not proxied traffic, so they count toward neither.
 fn split_direct_proxy<'a>(outbounds: impl Iterator<Item = Option<&'a String>>) -> (usize, usize) {
-    outbounds.fold((0, 0), |(direct, proxy), out| match out.map(|s| s.to_ascii_uppercase()) {
-        Some(o) if o == "DIRECT" => (direct + 1, proxy),
-        Some(o) if o.starts_with("REJECT") => (direct, proxy),
+    outbounds.fold((0, 0), |(direct, proxy), out| match out {
+        Some(o) if o.eq_ignore_ascii_case("DIRECT") => (direct + 1, proxy),
+        Some(o) if o.get(..6).is_some_and(|s| s.eq_ignore_ascii_case("REJECT")) => (direct, proxy),
         _ => (direct, proxy + 1),
     })
 }
@@ -255,17 +259,15 @@ pub struct ActiveProxyInfo {
 }
 
 fn is_non_proxy_outbound(name: &str) -> bool {
-    matches!(
-        name.trim().to_ascii_uppercase().as_str(),
-        "" | "DIRECT" | "REJECT" | "REJECT-DROP" | "PASS" | "COMPATIBLE"
-    )
+    ["", "DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE"]
+        .iter()
+        .any(|s| name.trim().eq_ignore_ascii_case(s))
 }
 
 fn is_group_type(kind: &str) -> bool {
-    matches!(
-        kind.trim().to_ascii_lowercase().as_str(),
-        "selector" | "urltest" | "fallback" | "loadbalance" | "relay"
-    )
+    ["selector", "urltest", "fallback", "loadbalance", "relay"]
+        .iter()
+        .any(|s| kind.trim().eq_ignore_ascii_case(s))
 }
 
 /// Resolves the currently active leaf proxy name from live connections first, then `/proxies` selector chains.
@@ -292,14 +294,14 @@ fn resolve_active_proxy_name(
 
     let map = proxies_val?.get("proxies")?.as_object()?;
     let follow_chain = |start: &str| -> Option<String> {
-        let mut curr = start.to_string();
+        let mut curr = start;
         let mut seen = std::collections::HashSet::new();
         for _ in 0..8 {
-            if !seen.insert(curr.clone()) || is_non_proxy_outbound(&curr) {
+            if !seen.insert(curr) || is_non_proxy_outbound(curr) {
                 return None;
             }
-            let Some(entry) = map.get(&curr) else {
-                return Some(curr);
+            let Some(entry) = map.get(curr) else {
+                return Some(curr.to_owned());
             };
             let kind = entry.get("type").and_then(|v| v.as_str()).unwrap_or("");
             if is_non_proxy_outbound(kind) {
@@ -310,11 +312,11 @@ fn resolve_active_proxy_name(
                 .and_then(|v| v.as_str())
                 .filter(|s| !s.trim().is_empty())
             {
-                curr = now.to_string();
+                curr = now;
                 continue;
             }
             if !is_group_type(kind) {
-                return Some(curr);
+                return Some(curr.to_owned());
             }
             return None;
         }
@@ -377,17 +379,30 @@ mod tests {
     #[test]
     fn reject_outbounds_are_neither_direct_nor_proxied() {
         let chains = ["DIRECT", "🇺🇸 US-1", "REJECT", "reject-drop", "direct"].map(String::from);
-        assert_eq!(split_direct_proxy(chains.iter().map(Some).chain([None])), (2, 2));
+        assert_eq!(
+            split_direct_proxy(chains.iter().map(Some).chain([None])),
+            (2, 2)
+        );
     }
 
     #[test]
     fn resolve_active_proxy_prefers_live_connections_and_follows_selectors() {
         let conns = vec![
-            MihomoConnEntry { chains: vec!["DIRECT".into()] },
-            MihomoConnEntry { chains: vec!["REJECT-DROP".into()] },
-            MihomoConnEntry { chains: vec!["🇺🇸 LA-01".into(), "PROXY".into()] },
-            MihomoConnEntry { chains: vec!["🇺🇸 LA-01".into(), "PROXY".into()] },
-            MihomoConnEntry { chains: vec!["🇯🇵 JP-02".into(), "PROXY".into()] },
+            MihomoConnEntry {
+                chains: vec!["DIRECT".into()],
+            },
+            MihomoConnEntry {
+                chains: vec!["REJECT-DROP".into()],
+            },
+            MihomoConnEntry {
+                chains: vec!["🇺🇸 LA-01".into(), "PROXY".into()],
+            },
+            MihomoConnEntry {
+                chains: vec!["🇺🇸 LA-01".into(), "PROXY".into()],
+            },
+            MihomoConnEntry {
+                chains: vec!["🇯🇵 JP-02".into(), "PROXY".into()],
+            },
         ];
         assert_eq!(
             resolve_active_proxy_name(None, &conns).as_deref(),

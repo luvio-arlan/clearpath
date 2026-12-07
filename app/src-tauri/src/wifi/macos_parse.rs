@@ -50,7 +50,7 @@ pub(crate) fn parse_macos_airport_output(text: &str) -> (WifiRadioInfo, Vec<Neig
     }
 
     let mut radio = WifiRadioInfo {
-        interface: "en0".to_string(),
+        interface: String::new(),
         band: "unknown".to_string(),
         ..Default::default()
     };
@@ -115,7 +115,9 @@ pub(crate) fn parse_macos_airport_output(text: &str) -> (WifiRadioInfo, Vec<Neig
                 );
             } else if section == Section::None && trimmed.starts_with("en") {
                 let candidate = trimmed.trim_end_matches(':');
-                if candidate.len() <= 6 && candidate[2..].chars().all(|c| c.is_ascii_digit()) {
+                if (3..=6).contains(&candidate.len())
+                    && candidate[2..].chars().all(|c| c.is_ascii_digit())
+                {
                     radio.interface = candidate.to_string();
                 }
             }
@@ -192,7 +194,9 @@ pub(crate) fn parse_macos_airport_output(text: &str) -> (WifiRadioInfo, Vec<Neig
 
 pub(crate) fn parse_macos_service_order(text: &str) -> (Vec<String>, Option<u32>) {
     let mut active_services: Vec<String> = Vec::new();
-    for raw in text.lines() {
+    let mut rank = None;
+    let mut lines = text.lines().peekable();
+    while let Some(raw) = lines.next() {
         let line = raw.trim();
         if !line.starts_with('(') {
             continue;
@@ -207,13 +211,31 @@ pub(crate) fn parse_macos_service_order(text: &str) -> (Vec<String>, Option<u32>
         let name = line[end + 1..].trim();
         if !name.is_empty() {
             active_services.push(name.to_string());
+            if rank.is_none()
+                && lines.peek().is_some_and(|s| {
+                    s.trim()
+                        .strip_prefix("(Hardware Port: ")
+                        .and_then(|v| v.split_once(", Device: "))
+                        .is_some_and(|(port, _)| {
+                            port.eq_ignore_ascii_case("Wi-Fi")
+                                || port.eq_ignore_ascii_case("AirPort")
+                        })
+                })
+            {
+                rank = u32::try_from(active_services.len()).ok();
+            }
         }
     }
-    let rank = active_services
-        .iter()
-        .position(|s| s.eq_ignore_ascii_case("Wi-Fi") || s.eq_ignore_ascii_case("WiFi"))
-        .map(|i| (i + 1) as u32);
     (active_services, rank)
+}
+
+#[cfg(test)]
+#[test]
+fn renamed_wifi_service_uses_its_hardware_port() {
+    let (services, rank) = parse_macos_service_order("(1) Wi-Fi\n(Hardware Port: Ethernet, Device: en0)\n(2) Office\n(Hardware Port: Wi-Fi, Device: en7)");
+    assert_eq!(rank, Some(2));
+    assert_eq!(services[1], "Office");
+    assert!(parse_macos_airport_output("").0.interface.is_empty());
 }
 
 pub(crate) fn parse_macos_ping_output(

@@ -1,9 +1,7 @@
 #!/bin/sh
-# Rewrite /etc/resolv.conf with only the public resolvers that answer 3/3 probes (max 3, never `rotate`).
-# A single unreachable upstream plus `rotate` stalls ~1/3 of lookups by the resolver timeout.
-# Idempotent; run as root:   ssh <host> 'sudo sh -s' < scripts/vps-dns-harden.sh
-# Leaves resolv.conf untouched when no candidate passes. Backs up the previous file once.
 set -eu
+
+[ ! -L /etc/resolv.conf ] || { echo 'Managed resolv.conf symlink: configure its resolver manager instead.' >&2; exit 1; }
 
 CANDIDATES="${CANDIDATES:-1.1.1.1 8.8.8.8 1.0.0.1 8.8.4.4 9.9.9.9}"
 
@@ -17,7 +15,10 @@ for ns in $CANDIDATES; do
   [ "$COUNT" -ge 3 ] && break
   ok=0
   for _ in 1 2 3; do
-    dig +time=1 +tries=1 +short @"$ns" example.com A >/dev/null 2>&1 && ok=$((ok + 1))
+    if answer=$(dig +time=1 +tries=1 +short @"$ns" example.com A 2>/dev/null) &&
+       printf '%s\n' "$answer" | awk -F. 'NF==4 {for(i=1;i<=4;i++) if ($i !~ /^[0-9]+$/ || length($i)>3 || $i+0>255) next; found=1} END {exit !found}'; then
+      ok=$((ok + 1))
+    fi
   done
   if [ "$ok" -eq 3 ]; then
     GOOD="$GOOD $ns"
@@ -32,13 +33,20 @@ if [ "$COUNT" -eq 0 ]; then
   exit 1
 fi
 
-[ -e /etc/resolv.conf.clearpath.bak ] || cp -P /etc/resolv.conf /etc/resolv.conf.clearpath.bak 2>/dev/null || true
+if [ -L /etc/resolv.conf.clearpath.bak ] || { [ -e /etc/resolv.conf.clearpath.bak ] && [ ! -f /etc/resolv.conf.clearpath.bak ]; }; then
+  echo 'Resolver backup path is not a regular file' >&2
+  exit 1
+fi
+if [ ! -f /etc/resolv.conf.clearpath.bak ]; then
+  backup=$(mktemp /etc/resolv.conf.backup.XXXXXX)
+  trap 'rm -f "$backup"' EXIT
+  cp -p /etc/resolv.conf "$backup" && mv "$backup" /etc/resolv.conf.clearpath.bak || { echo 'Resolver backup failed' >&2; exit 1; }
+fi
 TMP=$(mktemp /etc/resolv.conf.XXXXXX)
 {
   for ns in $GOOD; do echo "nameserver $ns"; done
   echo "options timeout:1 attempts:2"
 } >"$TMP"
 chmod 0644 "$TMP"
-# rename(2) over a symlink replaces the link itself (e.g. the systemd-resolved stub) atomically.
 mv -f "$TMP" /etc/resolv.conf
 cat /etc/resolv.conf

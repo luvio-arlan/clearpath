@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   Activity,
@@ -29,6 +29,8 @@ import { WifiRouterGuideCard } from "../components/WifiRouterGuideCard";
 import { WifiEmptyState } from "../components/wifi/WifiEmptyState";
 import { WifiTuneDiffCard } from "../components/wifi/WifiTuneDiffCard";
 import { buildWifiOptimizePrompt } from "../lib/diagnostic";
+import { useTransientFlag } from "../hooks/useTransientFlag";
+import { describeRttMethod } from "../lib/format";
 import { copyText } from "../lib/clipboard";
 import { isTauriRuntime } from "../lib/tauri";
 
@@ -76,7 +78,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
   onRunSafeFix,
   onToast,
 }) => {
-  const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [copiedPrompt, flashCopiedPrompt] = useTransientFlag(2000, snapshot?.nodeId);
   const busy = isRunningDiag || isRunningFix;
 
   const handleCopyPrompt = async () => {
@@ -85,9 +87,8 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
       onToast("复制失败，请先点击窗口后重试");
       return;
     }
-    setCopiedPrompt(true);
+    flashCopiedPrompt();
     onToast("已复制脱敏 Wi-Fi 调优包（内置安全红线）");
-    setTimeout(() => setCopiedPrompt(false), 2000);
   };
 
   const handleOpenRouter = async () => {
@@ -106,6 +107,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
   };
 
   const maxNeighbors = Math.max(1, ...(report?.congestion5ghz.map((b) => b.neighborCount) ?? [1]));
+  const rttMethod = describeRttMethod(snapshot?.rttMethod);
   const tunOnline = report?.tunActive ?? Boolean(snapshot?.localShield.tunEnabled);
   const gwHop = report?.hops.find((h) => h.key === "gateway");
 
@@ -391,8 +393,8 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
                 {snapshot?.rttMs != null && (
                   <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/[0.06] px-3.5 py-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[12.5px] font-medium text-emerald-200">
-                        跨洋 VPS（直测）
+                      <span className="text-[12.5px] font-medium text-emerald-200" title={rttMethod.detail}>
+                        跨洋 VPS（{rttMethod.label}）
                       </span>
                       <div className="flex shrink-0 items-center gap-3 whitespace-nowrap font-mono-num text-[12px]">
                         <strong className="text-emerald-300">{Math.round(snapshot.rttMs)}ms</strong>

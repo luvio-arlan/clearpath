@@ -97,8 +97,8 @@
 ### 坑 10：KVM 云主机后台显示 `Online`，但全端口超时且日志戛然而止（系统/虚拟网卡假死）
 - **快速定界**：若服务商后台显示 `Online` 且流量配额正常，优先从境外同区域另一台主机同时测试**同网段网关（如 `.1`）与目标主机**——网关正常低延迟而单机全端口 100% 丢包，即可排除「本地网络/跨境阻断」与「机房整段断网」，锁定为单机假死或单 IP 黑洞。在服务商后台点「重启」恢复后，检查 `journalctl -b -1` 若无 OOM 或系统报错且日志突然中断，多为宿主机迁移抖动、内核软锁死或虚拟网卡假死。
 - **标准加固（零性能损耗）**：执行幂等脚本 [`scripts/vps-watchdog-harden.sh`](../scripts/vps-watchdog-harden.sh)（`ssh <host> 'sudo sh -s' < scripts/vps-watchdog-harden.sh`）：
-  - 写入 `kernel.panic=10`、`kernel.panic_on_oops=1`、`kernel.softlockup_panic=1`（内核支持时）与 `kernel.printk=4 4 1 7`（顺带消除 VNC 控制台 `[UFW BLOCK]` 刷屏，减少无谓 I/O）；
-  - 安装 `vps-net-watchdog.timer`（每 5 分钟执行一次短暂 oneshot，零常驻内存）：内置安装期网关 ICMP 预检、开机 10 分钟保护期、默认网关与 `1.1.1.1` 双目标校验、连续 3 次（15 分钟）全失联触发重启，以及 6 小时持久化防死循环冷却。
+  - 写入 `kernel.panic=5`、`kernel.panic_on_oops=1`、`kernel.hung_task_timeout_secs=60`、`kernel.hung_task_panic=1`、`kernel.softlockup_panic=1`（内核支持时）与 `kernel.printk=4 4 1 7`（顺带消除 VNC 控制台 `[UFW BLOCK]` 刷屏，减少无谓 I/O）；遇到宿主机底层存储卡死把进程拖入 `D` 状态满 60 秒时，纯内核态直接在内存中 5 秒强制硬重启自救，**不依赖磁盘读写或 `sync`**（切勿将 `hung_task_timeout_secs` 设成 10 秒等过激阈值，否则正常 10–20 秒磁盘抖动会引发误杀与重启死循环）；
+  - 安装 `vps-net-watchdog.timer`（每 5 分钟执行一次短暂 oneshot，零常驻内存）：内置安装期网关 ICMP 预检、开机 10 分钟保护期、默认网关与 `1.1.1.1` 双目标校验、连续 3 次（15 分钟）全失联触发带 5 秒 `sync` 超时保护的重启，以及 6 小时持久化防死循环冷却。
 - **能力边界**：可自动自愈内核 Panic 与虚拟网卡假死；若属底层宿主机硬宕机或单 IP 黑洞，仍需通过后台重启/工单或不同服务商的冗余备机保障业务连续性。
 
 ---
@@ -138,3 +138,10 @@
 
 - **给用户的清晰引导**：配置完成后，应明确向用户说明主入口（常规业务直出 + 核心业务走后端）与纯直出备用入口（全流量由入口主机直出）的区别；默认引导保持手动切换并锁定主入口，仅在维护后端主机或确认后端不可达时切至备用入口。
 - **若确需启用自动 `fallback`**：探活 URL 必须选择**确实会被主入口转发至后端的目标地址**；若探活地址在入口侧走了直出，后端故障时探活仍会返回成功，导致故障转移静默失效。
+
+### 3. 配置清单源头补齐 `dns` 与 `sniffer`（防新终端默认回落本地 DNS）
+- **根因**：部分服务端面板生成的 YAML 清单仅包含 `proxies`、`proxy-groups` 与 `rules`，不含 `dns:` 与 `sniffer:` 块。终端若未手工开启客户端 DNS 覆写（或在 macOS 唤醒/断网恢复后 TUN DNS 短暂脱落），容易出现「出口 IP 一致但系统通道 DNS 回落本地」的泄露。
+- **源头标准做法**：将面板清单监听收口至 `127.0.0.1:<INTERNAL_PORT>`，在原对外端口前置极轻量透明反代（`systemd` 守护 + `MemoryMax=64M`，仅对 `200 OK` 且缺 `dns:` 的 YAML 响应注入，非 YAML 文本原样透传、保留 `Subscription-Userinfo` 与 `Profile-Title` 等响应头）：
+  - `dns:` 强制 `enhanced-mode: fake-ip`、`ipv6: false`、`respect-rules: true`、`fallback: []`，`nameserver` 仅配海外 DoH、`nameserver-policy` 将 `geosite:cn,private` 分流至国内 DoH；
+  - **兼容避坑**：**严禁写入 `listen: :53`**（防非 root 客户端启动报错），**严禁写入新版 Mihomo 已移除的 `global-client-fingerprint`**（改在单条配置保留 `client-fingerprint`）；
+  - 变更后务必用真实 `mihomo -t -f <file>` 校验零 `ERRO` 通过。

@@ -23,11 +23,10 @@ function getBrandPath(brand: string | null | undefined): string {
   return "无线设置 → 5GHz 信道与频宽 / 开启 OFDMA";
 }
 
-function parseRecTarget(rec: string | null | undefined): { channel: string; width: string } {
-  const text = rec ?? "52 (DFS · 160MHz)";
-  const ch = text.match(/\d+/)?.[0] ?? "52";
-  const width = text.includes("160") ? "160 MHz" : "80 MHz";
-  return { channel: `CH ${ch}`, width };
+function parseRecTarget(rec?: string | null) {
+  const channel = rec?.match(/\d+/)?.[0];
+  const width = rec?.match(/(\d+)\s*MHz/i)?.[1];
+  return channel ? { channel: `CH ${channel}`, width: width ? `${width} MHz` : "未测" } : null;
 }
 
 export const WifiRouterGuideCard: React.FC<WifiRouterGuideCardProps> = ({
@@ -36,7 +35,7 @@ export const WifiRouterGuideCard: React.FC<WifiRouterGuideCardProps> = ({
   onToast,
 }) => {
   const adminUrl = report.routerAdminUrl ?? (report.gatewayIp ? `http://${report.gatewayIp}` : null);
-  const { channel, width } = parseRecTarget(report.recommendedChannel);
+  const advice = parseRecTarget(report.recommendedChannel);
   const menuPath = getBrandPath(report.routerBrand);
 
   const handleOpenAdmin = async () => {
@@ -66,18 +65,18 @@ export const WifiRouterGuideCard: React.FC<WifiRouterGuideCardProps> = ({
           </span>
         </div>
 
-        {/* 3 Clean Target Chips */}
+        {advice ? <>
         <div className="mt-3 grid grid-cols-3 gap-2.5">
           <div className="rounded-xl border border-white/7 bg-black/25 p-3">
             <div className="text-[11px] text-zinc-500">5G 信道</div>
             <div className="mt-1 font-mono-num text-[15px] font-semibold text-emerald-300">
-              {channel}
+              {advice.channel}
             </div>
           </div>
           <div className="rounded-xl border border-white/7 bg-black/25 p-3">
             <div className="text-[11px] text-zinc-500">目标频宽</div>
             <div className="mt-1 font-mono-num text-[15px] font-semibold text-sky-300">
-              {width}
+              {advice.width}
             </div>
           </div>
           <div className="rounded-xl border border-white/7 bg-black/25 p-3">
@@ -94,6 +93,7 @@ export const WifiRouterGuideCard: React.FC<WifiRouterGuideCardProps> = ({
         >
           {menuPath}
         </div>
+        </> : <p className="mt-3 text-[12px] text-zinc-400">暂无信道建议</p>}
       </div>
 
       <div className="mt-3.5 flex items-center gap-2">

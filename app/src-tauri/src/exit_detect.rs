@@ -1,6 +1,21 @@
-//! One-click exit node auto-detection via active local proxy/TUN + GeoIP lookup.
 use crate::local_probe::{fetch_exit_ipv4, leak_v4_client};
 use crate::models::DetectedExitNode;
+
+const MAX_GEO_BODY_BYTES: usize = 256 * 1024;
+
+async fn read_bounded_json(mut resp: reqwest::Response) -> Option<serde_json::Value> {
+    if resp.content_length().is_some_and(|len| len > MAX_GEO_BODY_BYTES as u64) {
+        return None;
+    }
+    let mut buf = Vec::new();
+    while let Ok(Some(chunk)) = resp.chunk().await {
+        if buf.len().saturating_add(chunk.len()) > MAX_GEO_BODY_BYTES {
+            return None;
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&buf).ok()
+}
 
 pub fn country_code_to_flag(code: &str) -> String {
     let trimmed = code.trim().to_ascii_uppercase();
@@ -30,7 +45,7 @@ fn parse_exit_ipquery(val: &serde_json::Value) -> Option<ExitGeoHint> {
     if ip.is_empty() {
         return None;
     }
-    let parsed = crate::ip_care_intel::parse_ipquery_json(val);
+    let parsed = crate::ip_care::intel::parse_ipquery_json(val);
     Some(ExitGeoHint {
         host: ip,
         country_code: parsed.country_code,
@@ -131,7 +146,7 @@ async fn fetch_exit_geo_hint() -> Option<ExitGeoHint> {
     let client = leak_v4_client()?;
     if let Ok(resp) = client.get("https://api.ipquery.io/?format=json").send().await {
         if resp.status().is_success() {
-            if let Ok(val) = resp.json::<serde_json::Value>().await {
+            if let Some(val) = read_bounded_json(resp).await {
                 if let Some(hint) = parse_exit_ipquery(&val) {
                     return Some(hint);
                 }
@@ -140,7 +155,7 @@ async fn fetch_exit_geo_hint() -> Option<ExitGeoHint> {
     }
     if let Ok(resp) = client.get("https://ipinfo.io/json").send().await {
         if resp.status().is_success() {
-            if let Ok(val) = resp.json::<serde_json::Value>().await {
+            if let Some(val) = read_bounded_json(resp).await {
                 if let Some(hint) = parse_exit_ipinfo(&val) {
                     return Some(hint);
                 }
@@ -154,13 +169,11 @@ async fn fetch_exit_geo_hint() -> Option<ExitGeoHint> {
     })
 }
 
-/// Detects the machine's current outbound exit IP/GeoIP (through any active local proxy/TUN)
-/// together with the active local Mihomo outbound node name for zero-friction onboarding.
-pub async fn detect_current_exit_node(existing_hosts: &[String]) -> Result<DetectedExitNode, String> {
+pub async fn detect_current_exit_node() -> Result<DetectedExitNode, String> {
     let (proxy_info, hint_opt) =
         tokio::join!(crate::mihomo::detect_active_proxy(), fetch_exit_geo_hint());
     let hint = hint_opt.ok_or_else(|| "无法获取当前公网出口信息，请检查网络连接".to_string())?;
-    build_detected_exit_node(hint, &proxy_info, existing_hosts)
+    build_detected_exit_node(hint, &proxy_info, &[])
 }
 
 #[cfg(test)]

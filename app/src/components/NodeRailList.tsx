@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
 import { GripVertical, Plus, Trash2 } from "lucide-react";
 import type { NodeConfig } from "../types/telemetry";
 import { moveItem, resolveDropIndex, type VerticalSpan } from "../lib/nodeOrder";
@@ -35,11 +35,15 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
 }) => {
   const listRef = useRef<HTMLDivElement | null>(null);
   const itemRefs = useRef(new Map<string, HTMLDivElement>());
-  const suppressClickRef = useRef(false);
+  const latestNodes = useRef(nodes);
   const cleanupRef = useRef<(() => void) | null>(null);
   const [drag, setDrag] = useState<ActiveDrag | null>(null);
 
-  useEffect(() => () => cleanupRef.current?.(), []);
+  useLayoutEffect(() => {
+    latestNodes.current = nodes;
+    setDrag(null);
+    return () => cleanupRef.current?.();
+  }, [nodes]);
 
   const canReorder = nodes.length > 1;
 
@@ -51,15 +55,13 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>, originIndex: number, id: string) => {
-    suppressClickRef.current = false;
-    if (!canReorder || e.button !== 0) return;
+    if (!canReorder || e.button !== 0 || cleanupRef.current) return;
+    const pointerId = e.pointerId;
     const target = e.target as HTMLElement | null;
     if (target?.closest("button")) return;
 
     const listEl = listRef.current;
     if (!listEl) return;
-
-    cleanupRef.current?.();
 
     const listRect = listEl.getBoundingClientRect();
     const startScrollTop = listEl.scrollTop;
@@ -127,7 +129,7 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
       }
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
-      window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("pointercancel", onPointerCancel);
       window.removeEventListener("blur", onCancel);
       window.removeEventListener("keydown", onKeyDown);
       if (started) {
@@ -141,23 +143,18 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
       const finalTarget = currentTarget;
       cleanup();
       setDrag(null);
-      if (wasStarted) {
-        window.setTimeout(() => {
-          suppressClickRef.current = false;
-        }, 0);
-        if (commit && finalTarget !== originIndex) {
-          const next = moveItem(nodes, originIndex, finalTarget);
-          onReorderNodes(next.map((item) => item.id));
-        }
+      if (wasStarted && commit && latestNodes.current === nodes && finalTarget !== originIndex) {
+        const next = moveItem(latestNodes.current, originIndex, finalTarget);
+        onReorderNodes(next.map((item) => item.id));
       }
     };
 
     const onPointerMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
       lastClientY = ev.clientY;
       if (!started) {
         if (Math.abs(ev.clientY - startClientY) < DRAG_THRESHOLD_PX) return;
         started = true;
-        suppressClickRef.current = true;
         document.body.style.cursor = "grabbing";
       }
       syncDragFrame();
@@ -166,7 +163,8 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
       }
     };
 
-    const onPointerUp = () => finish(true);
+    const onPointerUp = (ev: PointerEvent) => { if (ev.pointerId === pointerId) finish(true); };
+    const onPointerCancel = (ev: PointerEvent) => { if (ev.pointerId === pointerId) finish(false); };
     const onCancel = () => finish(false);
     const onKeyDown = (ev: KeyboardEvent) => {
       if (ev.key === "Escape") {
@@ -177,7 +175,7 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
 
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
-    window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("pointercancel", onPointerCancel);
     window.addEventListener("blur", onCancel);
     window.addEventListener("keydown", onKeyDown);
     cleanupRef.current = cleanup;
@@ -244,32 +242,8 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
                   if (el) itemRefs.current.set(n.id, el);
                   else itemRefs.current.delete(n.id);
                 }}
-                role="button"
-                tabIndex={0}
-                aria-pressed={selected}
-                aria-roledescription={canReorder ? "可拖拽排序节点" : undefined}
                 style={itemStyle}
                 onPointerDown={(e) => handlePointerDown(e, idx, n.id)}
-                onClick={() => {
-                  if (suppressClickRef.current) return;
-                  onSelectNode(n.id);
-                }}
-                onKeyDown={(e) => {
-                  if (canReorder && e.altKey && e.key === "ArrowUp") {
-                    e.preventDefault();
-                    commitKeyboardMove(idx, -1);
-                    return;
-                  }
-                  if (canReorder && e.altKey && e.key === "ArrowDown") {
-                    e.preventDefault();
-                    commitKeyboardMove(idx, 1);
-                    return;
-                  }
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    onSelectNode(n.id);
-                  }
-                }}
                 className={`group relative flex select-none items-center justify-between rounded-xl px-2 py-2 ${
                   drag ? "" : "transition"
                 } ${
@@ -280,11 +254,11 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
                       : "cursor-pointer border border-transparent text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-200"
                 }`}
               >
-                <div className="flex min-w-0 items-center gap-1.5">
+                <div className="flex min-w-0 flex-1 items-center gap-1.5">
                   {canReorder && (
                     <span
                       title="上下拖拽排序（或 Alt+↑/↓）"
-                      className={`shrink-0 text-zinc-500 transition-opacity ${
+                      className={`shrink-0 touch-none text-zinc-500 transition-opacity ${
                         isDragged
                           ? "cursor-grabbing opacity-85 text-emerald-400"
                           : "cursor-grab opacity-25 group-hover:opacity-75"
@@ -293,25 +267,34 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
                       <GripVertical className="h-3.5 w-3.5" />
                     </span>
                   )}
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 text-[12px] font-medium">
+                  <button
+                    type="button"
+                    aria-pressed={selected}
+                    aria-keyshortcuts={canReorder ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
+                    onClick={() => onSelectNode(n.id)}
+                    onKeyDown={(e) => {
+                      if (!canReorder || !e.altKey || !["ArrowUp", "ArrowDown"].includes(e.key)) return;
+                      e.preventDefault();
+                      commitKeyboardMove(idx, e.key === "ArrowUp" ? -1 : 1);
+                    }}
+                    className="min-w-0 flex-1 cursor-pointer rounded-md text-left focus-visible:outline-2 focus-visible:outline-emerald-500"
+                  >
+                    <span className="flex items-center gap-1.5 text-[12px] font-medium">
                       <span>{n.flag}</span>
                       <span className="truncate">{n.city}</span>
-                    </div>
-                    <div className="mt-0.5 truncate font-mono-num text-[10.5px] text-zinc-500">
+                    </span>
+                    <span className="mt-0.5 block truncate font-mono-num text-[10.5px] text-zinc-500">
                       {n.host}
-                    </div>
-                  </div>
+                    </span>
+                  </button>
                 </div>
                 <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onRequestDelete({ id: n.id, name: n.name });
-                  }}
+                  type="button"
+                  onClick={() => onRequestDelete({ id: n.id, name: n.name })}
                   title="移除节点"
                   aria-label={`移除节点 ${n.name}`}
                   className={`shrink-0 rounded-md p-1 text-zinc-600 transition hover:bg-rose-500/15 hover:text-rose-300 ${
-                    drag ? "pointer-events-none opacity-0" : "opacity-0 group-hover:opacity-100"
+                    drag ? "pointer-events-none opacity-0" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-rose-500"
                   }`}
                 >
                   <Trash2 className="h-3 w-3" />

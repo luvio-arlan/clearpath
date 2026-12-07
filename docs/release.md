@@ -4,11 +4,10 @@
 
 ## 首次发布前的 3 步一次性配置
 
-### 1. 生成 Tauri Ed25519 签名密钥对（仅需执行一次）
+### 1. 生成 Tauri Ed25519 签名密钥对（仅需执行一次，仓库根目录执行）
 
 ```bash
-cd app
-pnpm tauri signer generate -w ~/.tauri/native-isp-cockpit.key
+pnpm --dir app tauri signer generate -w ~/.tauri/native-isp-cockpit.key
 ```
 
 命令会输出两样东西：
@@ -27,18 +26,18 @@ pnpm tauri signer generate -w ~/.tauri/native-isp-cockpit.key
 同步更新 `app/package.json`、`app/src-tauri/Cargo.toml`、`app/src-tauri/tauri.conf.json` 中的版本号并在根目录 `CHANGELOG.md` 顶部补充对应 `## vX.Y.Z` 章节后：
 
 ```bash
-node scripts/check.mjs
-git add -A
-git commit -m "chore(release): v1.0.0"
-git tag v1.0.0
-git push origin main --tags
+bash scripts/check.sh
+git add app/package.json app/src-tauri/Cargo.toml app/src-tauri/tauri.conf.json CHANGELOG.md
+git commit -m "chore(release): vX.Y.Z"
+git tag vX.Y.Z
+git push origin main vX.Y.Z
 ```
 
-GitHub Actions 会自动编译 macOS（Apple Silicon + Intel）和 Windows（NSIS）安装包，并生成 `latest.json` 上传至[发布页](https://github.com/luvio-arlan/clearpath/releases)；客户端启动或点击「检查更新」时读取清单并校验更新包签名。
+GitHub Actions 会自动编译 macOS（Apple Silicon + Intel）和 Windows（NSIS）签名安装包，并生成 `latest.json` 上传至[发布页](https://github.com/luvio-arlan/clearpath/releases)。
 
-## 仓库更名与老版本平滑热更新说明
+## 更新检查与仓库更名兼容机制
 
-客户端版本查询与签名更新清单均配置为优先请求 `luvio-arlan/clearpath`、404 自动回退 `luvio-arlan/native-isp-vps`，因此仓库更名前后均可无缝检测与更新。
-
-- **GitHub 自动 301 重定向**：仓库由 `luvio-arlan/native-isp-vps` 改名为 `luvio-arlan/clearpath` 后，GitHub 会自动保留旧地址的 HTTP 301 重定向（含 `releases/latest/download/latest.json` 与安装包下载链接），因此尚未升级的老版本客户端依然可以正常触发应用内热更新并平滑升级至 Clearpath。
+- **版本元数据检查**（后端 `updater/mod.rs`）：查询 GitHub Releases API（优先 `luvio-arlan/clearpath`，404 时回退 `luvio-arlan/native-isp-vps`），跳过 draft / prerelease，仅用于发现新版本号与发行说明。
+- **签名热更新下载**（`tauri-plugin-updater`）：按 `tauri.conf.json` 中的 `endpoints` 读取 `latest.json` 清单，使用 `pubkey` 校验更新包 Ed25519 签名后再执行安装与重启。
+- **GitHub 自动 301 重定向**：仓库由 `luvio-arlan/native-isp-vps` 改名为 `luvio-arlan/clearpath` 后，GitHub 会自动保留旧地址的 HTTP 301 重定向（含 `releases/latest/download/latest.json` 与安装包下载链接），老版本客户端可平滑升级至 Clearpath。
 - **保留应用身份与旧安装目录**：`identifier` 保持为 `"dev.luvio.native-isp-cockpit"`。Windows NSIS 按产品名管理卸载记录；`src-tauri/windows/upgrade.nsh` 检测当前用户已注册的旧版并复用其目录，安装成功后迁移快捷方式并移除旧卸载记录。首次启动 Clearpath 时会将旧配置与凭据复制到新目录，保留原件。

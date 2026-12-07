@@ -8,12 +8,13 @@
 - [README.md](README.md): product overview, install, compliance statement
 
 ## Quality gate
-- `node scripts/check.mjs --fast`: lint-arch + tsc + unit tests (seconds)
-- `node scripts/check.mjs`: full gate (build, bundle budget, clippy -D warnings, cargo test)
+- `bash scripts/check.sh --fast` (or `node scripts/check.mjs --fast`): lint-arch + tsc + frontend unit tests (seconds)
+- `bash scripts/check.sh` (or `node scripts/check.mjs`): full blocking gate (build, `app/budget.json` bundle budget, `cargo clippy -D warnings`, Rust unit + integration tests, optional `cargo-xwin` Windows cross-clippy)
 
 ## Executable references
-- [scripts/vps-fq-persist.sh](scripts/vps-fq-persist.sh): pin fq qdisc on the default-route NIC across reboots
-- [scripts/vps-dns-harden.sh](scripts/vps-dns-harden.sh): keep only resolvers that pass 3/3 probes, never `rotate`
+- [scripts/vps-fq-persist.sh](scripts/vps-fq-persist.sh): pin `fq` qdisc on the default-route NIC across reboots
+- [scripts/vps-dns-harden.sh](scripts/vps-dns-harden.sh): keep only resolvers returning valid answers on 3/3 probes, never `rotate`
+- [scripts/vps-watchdog-harden.sh](scripts/vps-watchdog-harden.sh): `kernel.panic=10` + 5-min zero-resident watchdog timer with 6h cooldown
 - [references/sysctl-bbr-tuning.conf](references/sysctl-bbr-tuning.conf): BBR + fq sysctl baseline for 1 GB hosts
 - [scripts/mac-wifi-diag.sh](scripts/mac-wifi-diag.sh): serial read-only macOS Wi-Fi diagnosis
 

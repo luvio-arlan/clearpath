@@ -276,11 +276,7 @@ pub(super) async fn run_prioritize_wifi_macos(mihomo_tun_hint: bool) -> WifiFixS
             detail: "Wi-Fi 已位于第 1 位，无需改动".to_string(),
         };
     }
-    let Some(wifi_name) = services
-        .iter()
-        .find(|s| s.eq_ignore_ascii_case("Wi-Fi") || s.eq_ignore_ascii_case("WiFi"))
-        .cloned()
-    else {
+    let Some(index) = rank.map(|rank| rank as usize - 1) else {
         return WifiFixStep {
             title: "Wi-Fi 网络服务优先级置顶".to_string(),
             status: "failed".to_string(),
@@ -288,12 +284,8 @@ pub(super) async fn run_prioritize_wifi_macos(mihomo_tun_hint: bool) -> WifiFixS
         };
     };
 
-    let mut reordered: Vec<String> = vec![wifi_name.clone()];
-    for svc in services {
-        if svc != wifi_name {
-            reordered.push(svc);
-        }
-    }
+    let mut reordered = services;
+    reordered[..=index].rotate_right(1);
 
     let mut args: Vec<&str> = Vec::with_capacity(reordered.len() + 1);
     args.push("-ordernetworkservices");
@@ -375,30 +367,47 @@ pub(super) async fn run_reconnect_5ghz_macos(
         );
     }
 
-    let iface = if radio_before.interface.starts_with("en") {
-        radio_before.interface
-    } else {
-        "en0".to_string()
-    };
-    let _ = run_status(
-        "/usr/sbin/networksetup",
-        &["-setairportpower", &iface, "off"],
-        10,
-    )
-    .await;
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    let on_ok = run_status(
-        "/usr/sbin/networksetup",
-        &["-setairportpower", &iface, "on"],
-        10,
-    )
-    .await;
+    let iface = radio_before.interface;
+    if iface.is_empty() {
+        return (
+            WifiFixStep {
+                title: "Wi-Fi 重连".into(),
+                status: "failed".into(),
+                detail: "未识别 Wi-Fi 硬件接口".into(),
+            },
+            None,
+            None,
+        );
+    }
+    let recovery = tokio::spawn(async move {
+        let off_ok = run_status(
+            "/usr/sbin/networksetup",
+            &["-setairportpower", &iface, "off"],
+            10,
+        )
+        .await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        for _ in 0..3 {
+            if run_status(
+                "/usr/sbin/networksetup",
+                &["-setairportpower", &iface, "on"],
+                10,
+            )
+            .await
+            {
+                return off_ok;
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        false
+    });
+    let on_ok = recovery.await.unwrap_or(false);
     if !on_ok {
         return (
             WifiFixStep {
                 title: "5GHz 安全重连拉回".to_string(),
                 status: "failed".to_string(),
-                detail: "无法重新开启 Wi-Fi 射频，请在状态栏手动重连".to_string(),
+                detail: "无法确认 Wi-Fi 电源切换，请检查状态栏".to_string(),
             },
             None,
             None,

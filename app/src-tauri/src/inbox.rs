@@ -8,8 +8,8 @@ use tokio::io::AsyncReadExt;
 static LEGACY_DIR_READY: AtomicBool = AtomicBool::new(false);
 
 const MAX_HANDOFF_BYTES: u64 = 64 * 1024;
-/// Grace period for writers that do not stage atomically before an unparsable file is quarantined.
 const PARSE_GRACE: Duration = Duration::from_secs(20);
+const MAX_DRAIN_PER_TICK: usize = 16;
 
 #[derive(Default)]
 pub struct InboxDrain {
@@ -17,24 +17,24 @@ pub struct InboxDrain {
     pub rejected: Vec<String>,
 }
 
-/// Overwrites file bytes with zeros before deleting so credentials do not linger in the inbox.
-/// (Best effort: copy-on-write filesystems such as APFS may retain old blocks until reuse.)
 async fn shred_file_async(path: &Path) {
-    if let Ok(meta) = tokio::fs::metadata(path).await {
-        let len = meta.len() as usize;
-        if len > 0 && len as u64 <= MAX_HANDOFF_BYTES {
-            let _ = tokio::fs::write(path, vec![0u8; len]).await;
+    if let Ok(meta) = tokio::fs::symlink_metadata(path).await {
+        if meta.file_type().is_file() {
+            let len = meta.len() as usize;
+            if len > 0 && len as u64 <= MAX_HANDOFF_BYTES {
+                let _ = tokio::fs::write(path, vec![0u8; len]).await;
+            }
         }
     }
     let _ = tokio::fs::remove_file(path).await;
 }
 
-async fn quarantine(path: &Path, reason: &str, out: &mut InboxDrain) {
-    let mut target = path.with_extension("json.invalid");
+async fn quarantine(claimed: &Path, original: &Path, reason: &str, out: &mut InboxDrain) {
+    let mut target = original.with_extension("json.invalid");
     if tokio::fs::try_exists(&target).await.unwrap_or(false) {
-        target = path.with_extension(format!("{}.json.invalid", uuid::Uuid::new_v4()));
+        target = original.with_extension(format!("{}.json.invalid", uuid::Uuid::new_v4()));
     }
-    if tokio::fs::rename(path, &target).await.is_ok() {
+    if tokio::fs::rename(claimed, &target).await.is_ok() {
         let name = target
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
@@ -48,7 +48,11 @@ async fn drain_dir(dir: &Path, out: &mut InboxDrain) {
         return;
     };
 
-    while let Ok(Some(entry)) = entries.next_entry().await {
+    let mut processed = 0usize;
+    while processed < MAX_DRAIN_PER_TICK {
+        let Ok(Some(entry)) = entries.next_entry().await else {
+            break;
+        };
         let path = entry.path();
         if path.extension().and_then(|e| e.to_str()) != Some("json") {
             continue;
@@ -56,52 +60,73 @@ async fn drain_dir(dir: &Path, out: &mut InboxDrain) {
         let Ok(meta) = tokio::fs::symlink_metadata(&path).await else {
             continue;
         };
-        if !meta.is_file() {
+        if !meta.file_type().is_file() {
             continue;
         }
-        if meta.len() > MAX_HANDOFF_BYTES {
-            quarantine(&path, "文件过大", out).await;
-            continue;
-        }
+        processed += 1;
         let settled = meta
             .modified()
             .ok()
             .and_then(|m| m.elapsed().ok())
             .is_some_and(|age| age >= PARSE_GRACE);
+
+        let claimed = path.with_extension(format!("json.claiming-{}", uuid::Uuid::new_v4()));
+        if tokio::fs::rename(&path, &claimed).await.is_err() {
+            continue;
+        }
+        let Ok(claimed_meta) = tokio::fs::symlink_metadata(&claimed).await else {
+            continue;
+        };
+        if !claimed_meta.file_type().is_file() {
+            let _ = tokio::fs::remove_file(&claimed).await;
+            continue;
+        }
+        if claimed_meta.len() > MAX_HANDOFF_BYTES {
+            quarantine(&claimed, &path, "文件过大", out).await;
+            continue;
+        }
         let mut raw = Vec::new();
         let read = async {
-            let file = tokio::fs::File::open(&path).await?;
+            let file = tokio::fs::File::open(&claimed).await?;
             file.take(MAX_HANDOFF_BYTES + 1).read_to_end(&mut raw).await
         }
         .await;
         match read {
             Ok(n) if n as u64 > MAX_HANDOFF_BYTES => {
-                quarantine(&path, "文件过大", out).await;
+                quarantine(&claimed, &path, "文件过大", out).await;
                 continue;
             }
             Ok(_) => (),
             Err(_) if settled => {
-                quarantine(&path, "文件无法读取", out).await;
+                quarantine(&claimed, &path, "文件无法读取", out).await;
                 continue;
             }
-            Err(_) => continue,
+            Err(_) => {
+                let _ = tokio::fs::rename(&claimed, &path).await;
+                continue;
+            }
         };
         let payload = match serde_json::from_slice::<HandoffPayload>(&raw) {
             Ok(p) => p,
             Err(_) if settled => {
-                quarantine(&path, "JSON 格式错误", out).await;
+                quarantine(&claimed, &path, "JSON 格式错误", out).await;
                 continue;
             }
-            Err(_) => continue, // possibly still being written by a non-atomic writer
+            Err(_) => {
+                let _ = tokio::fs::rename(&claimed, &path).await;
+                continue;
+            }
         };
         match tokio::task::spawn_blocking(move || storage::upsert_from_handoff(payload)).await {
             Ok(Ok((node, _))) => {
-                shred_file_async(&path).await;
+                shred_file_async(&claimed).await;
                 out.imported.push(node);
             }
-            Ok(Err(_)) => quarantine(&path, "导入失败，请检查字段及存储状态", out).await,
-            Err(_) if settled => quarantine(&path, "导入任务异常中止", out).await,
-            Err(_) => {}
+            Ok(Err(_)) => quarantine(&claimed, &path, "导入失败，请检查字段及存储状态", out).await,
+            Err(_) if settled => quarantine(&claimed, &path, "导入任务异常中止", out).await,
+            Err(_) => {
+                let _ = tokio::fs::rename(&claimed, &path).await;
+            }
         }
     }
 }

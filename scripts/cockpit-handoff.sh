@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Zero-Touch AI Handoff helper for Clearpath
-# Reads a handoff JSON payload from stdin and stages it atomically (0600) in the local Cockpit inbox.
-# The running Cockpit App imports it into local 0600 credential storage and shreds the file within 1s.
-# Malformed payloads are quarantined as *.json.invalid and reported via a system notification.
 
 set -euo pipefail
 umask 077
@@ -16,17 +12,20 @@ mkdir -p "${INBOX_DIR}"
 chmod 700 "${INBOX_DIR}"
 
 STAMP="node-$(date +%s)-$$"
-TMP_FILE="${INBOX_DIR}/.${STAMP}.partial"
+TMP_FILE=$(mktemp "${INBOX_DIR%/*}/.handoff.XXXXXXXX")
 OUT_FILE="${INBOX_DIR}/${STAMP}.json"
 trap 'rm -f "${TMP_FILE}"' EXIT
 
-cat > "${TMP_FILE}"
+head -c 65537 > "${TMP_FILE}"
+if (( $(wc -c < "${TMP_FILE}") > 65536 )); then
+  echo 'Handoff payload exceeds 64 KiB; nothing was staged.' >&2
+  exit 1
+fi
 if command -v python3 >/dev/null 2>&1 && ! python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "${TMP_FILE}" 2>/dev/null; then
   echo "Handoff payload is not valid JSON; nothing was staged." >&2
   exit 1
 fi
 chmod 600 "${TMP_FILE}"
-# Atomic rename: the app never observes a half-written manifest.
 mv -f "${TMP_FILE}" "${OUT_FILE}"
 
 echo "Handoff payload staged at ${OUT_FILE} (mode 600). Clearpath will import secrets into local 0600 storage and shred the file automatically."

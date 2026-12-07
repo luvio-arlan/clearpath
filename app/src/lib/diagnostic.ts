@@ -7,16 +7,28 @@ import type {
   PanelTransport,
   TelemetrySnapshot,
 } from "../types/telemetry";
-import { formatBytes } from "./format.ts";
+import { describeRttMethod, formatBytes } from "./format.ts";
+
+const privateKeyBlock = /-----BEGIN [^\r\n]*?PRIVATE KEY-----[\s\S]*?(?:-----END [^\r\n]*?PRIVATE KEY-----|$)/gi;
 
 // Discard the whole diagnostic line: cached values may contain spaces, quoting, or several secrets.
 function hideCredentials(text: string): string {
-  const credential = /\bBearer\s+\S|(?:password|passwd|token|secret|api[\s_-]?key|密码|密钥)["']?\s*[:=：]/i;
-  return text.split("\n").map((line) => credential.test(line) ? "[含凭据信息，已隐藏]" : line).join("\n");
+  const credential = /\bBearer\s+\S|(?:authorization|password|passwd|token|secret|api[\s_-]?key|private[\s_-]?key|密码|密钥)["']?\s*[:=：]|[?&]key=/i;
+  return text
+    .replace(privateKeyBlock, "[含凭据信息，已隐藏]")
+    .split("\n").map((line) => credential.test(line) ? "[含凭据信息，已隐藏]" : line).join("\n");
 }
 
 function diagnosticText(lines: string[], identifiers: (string | null | undefined)[]): string {
   let text = hideCredentials(lines.join("\n")).replace(/\b(?:https?|vless):\/\/[^\s）)]+/gi, "[地址已隐藏]");
+  text = text.replace(/(?<![\da-f:])(?:[\da-f]{0,4}:){2,8}(?:\d{1,3}(?:\.\d{1,3}){3}|[\da-f]{0,4})(?![\da-f:])(?:%[\w.-]+)?/gi, (candidate) => {
+    try {
+      new URL(`http://[${candidate.split("%", 1)[0]}]/`);
+      return "[IP 已隐藏]";
+    } catch {
+      return candidate;
+    }
+  });
   for (const value of identifiers.filter((id): id is string => Boolean(id)).sort((a, b) => b.length - a.length)) {
     text = text.replaceAll(value, "[已隐藏]");
   }
@@ -223,7 +235,8 @@ export function buildAiRepairPrompt(
     }
   }
 
-  const problems = recentLogs.filter((l) => l.includes("[warn]") || l.includes("[panic]")).slice(-15);
+  const problems = recentLogs.join("\n").replace(privateKeyBlock, "[含凭据信息，已隐藏]").split("\n")
+    .filter((line) => line.includes("[warn]") || line.includes("[panic]")).slice(-15);
   if (problems.length > 0) {
     lines.push("", "### 本机最近异常日志（IP 已脱敏）：", "```", ...problems, "```");
   }
@@ -358,7 +371,7 @@ export function buildWifiOptimizePrompt(
     }
 
     if (snap?.rttMs != null) {
-      lines.push(`- 跨洋 VPS 实测 RTT（物理网卡直测）：${Math.round(snap.rttMs)}ms（抖动 ±${snap.jitterMs}ms）`);
+      lines.push(`- 跨洋 VPS 实测 RTT（${describeRttMethod(snap.rttMethod).label}）：${Math.round(snap.rttMs)}ms（抖动 ±${snap.jitterMs}ms）`);
     }
 
     if (report.bufferbloat) {

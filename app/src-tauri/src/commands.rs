@@ -22,14 +22,11 @@ use chrono::Utc;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, EventTarget, State};
 
-/// Allowed main window navigation tabs (mirrors `CockpitApp.tsx`).
 const NAV_TABS: [&str; 8] = [
     "overview", "network", "ipcare", "wifi", "users", "audit", "shield", "settings",
 ];
-/// `trigger_refresh` reuses a snapshot this young instead of issuing another forced slow poll.
 const REFRESH_COALESCE_MS: i64 = 1500;
 
-/// Last redacted log lines for the AI diagnostic package (file read stays off the async runtime).
 #[tauri::command]
 pub async fn get_recent_logs(limit: Option<usize>) -> Result<Vec<String>, String> {
     let n = limit.unwrap_or(40).min(200);
@@ -69,14 +66,14 @@ pub async fn set_active_node(
 pub async fn detect_current_exit_node(
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<DetectedExitNode, String> {
-    let existing_hosts: Vec<String> = state
+    let mut detected = exit_detect::detect_current_exit_node().await?;
+    detected.already_exists = state
         .nodes
         .read()
         .await
         .iter()
-        .map(|n| n.host.clone())
-        .collect();
-    exit_detect::detect_current_exit_node(&existing_hosts).await
+        .any(|n| n.host == detected.host);
+    Ok(detected)
 }
 
 #[tauri::command]
@@ -89,8 +86,8 @@ pub async fn upsert_node(
     let (node, nodes) = tokio::task::spawn_blocking(move || storage::upsert_from_handoff(payload))
         .await
         .map_err(|e| format!("保存节点失败: {e}"))??;
-    // Credentials / SSH host/user/key may have changed: reset 3x-ui sessions and the tunnel.
     xui::evict_client(&node.id);
+    local_probe::evict_node(&node.id, &node.host);
     panel_tunnel::forget(&node.id).await;
     let state = Arc::clone(&state);
     {
@@ -111,18 +108,39 @@ pub async fn delete_node(
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<Vec<NodeConfig>, String> {
     let _change = state.node_change_lock.lock().await;
+    let removed_host = state
+        .nodes
+        .read()
+        .await
+        .iter()
+        .find(|n| n.id == node_id)
+        .map(|n| n.host.to_owned());
     let id = node_id.clone();
     let nodes = tokio::task::spawn_blocking(move || storage::remove_node(&id))
         .await
         .map_err(|e| format!("移除节点失败: {e}"))??;
     xui::evict_client(&node_id);
+    if let Some(host) = removed_host.as_deref() {
+        local_probe::evict_node(&node_id, host);
+    }
     panel_tunnel::forget(&node_id).await;
+    state.last_rtt_method.write().await.remove(&node_id);
+    {
+        let mut leak_guard = state.latest_leak.write().await;
+        if leak_guard.as_ref().and_then(|l| l.node_id.as_deref()) == Some(node_id.as_str()) {
+            *leak_guard = None;
+        }
+    }
     {
         let mut hist = state.history.write().await;
         hist.remove_node(&node_id);
         if let Some(buckets) = hist.take_persist_snapshot(true) {
+            let gen = storage::HISTORY_SAVE.bump();
             tokio::task::spawn_blocking(move || {
-                storage::log::warn_on_err("save_history_buckets", storage::save_history_buckets(&buckets));
+                storage::log::warn_on_err(
+                    "save_history_buckets",
+                    storage::HISTORY_SAVE.save_if_latest(gen, || storage::save_history_buckets(&buckets)),
+                );
             });
         }
     }
@@ -130,8 +148,12 @@ pub async fn delete_node(
         let mut carrier_hist = state.carrier_history.write().await;
         carrier_hist.remove_node(&node_id);
         if let Some(map) = carrier_hist.take_persist_snapshot() {
+            let gen = storage::CARRIER_SAVE.bump();
             tokio::task::spawn_blocking(move || {
-                storage::log::warn_on_err("save_carrier_history", storage::save_carrier_history(&map));
+                storage::log::warn_on_err(
+                    "save_carrier_history",
+                    storage::CARRIER_SAVE.save_if_latest(gen, || storage::save_carrier_history(&map)),
+                );
             });
         }
     }
@@ -139,8 +161,12 @@ pub async fn delete_node(
         let mut audit_map = state.audit_reports.write().await;
         if audit_map.remove(&node_id).is_some() {
             let persist = audit_map.clone();
+            let gen = storage::AUDIT_SAVE.bump();
             tokio::task::spawn_blocking(move || {
-                storage::log::warn_on_err("save_audit_reports", storage::save_audit_reports(&persist));
+                storage::log::warn_on_err(
+                    "save_audit_reports",
+                    storage::AUDIT_SAVE.save_if_latest(gen, || storage::save_audit_reports(&persist)),
+                );
             });
         }
     }
@@ -149,14 +175,25 @@ pub async fn delete_node(
         let mut guard = state.nodes.write().await;
         *guard = nodes.clone();
     }
-    // A finishing probe holds nodes.read() through its store commit. After the
-    // removal above no late probe can recreate the deleted entry on disk.
-    let cleanup = {
+    let ip_care_cleanup = {
         let mut store = state.ip_care_store.write().await;
-        store.remove(&node_id);
-        let snapshot = store.clone();
-        tokio::task::spawn_blocking(move || storage::save_ip_care_store(&snapshot)).await
+        if store.remove(&node_id).is_some() {
+            Some((storage::IP_CARE_SAVE.bump(), store.clone()))
+        } else {
+            None
+        }
     };
+    if let Some((gen, snapshot)) = ip_care_cleanup {
+        let res = tokio::task::spawn_blocking(move || {
+            storage::IP_CARE_SAVE.save_if_latest(gen, || storage::save_ip_care_store(&snapshot))
+        })
+        .await;
+        match res {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => storage::log::record("warn", &format!("cleanup ip_care_store: {e}")),
+            Err(e) => storage::log::record("warn", &format!("cleanup ip_care_store join: {e}")),
+        }
+    }
     let _ = app.emit("cockpit://nodes-updated", &nodes);
     let state = Arc::clone(&state);
     let current = state.active_node_id.read().await.clone();
@@ -168,7 +205,6 @@ pub async fn delete_node(
         poller::activate_node_state(&app, &state, next_active).await;
     }
     poller::spawn_forced_poll(&app, &state);
-    cleanup.map_err(|e| e.to_string())??;
     Ok(nodes)
 }
 
@@ -261,21 +297,33 @@ pub async fn run_leak_check_cmd(
     app: AppHandle,
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<LeakCheckResult, String> {
-    let host = {
+    let (started_demo, target_node_id, host) = {
+        let demo = state.settings.read().await.demo_mode;
         let nodes = state.nodes.read().await;
         let active_id = state.active_node_id.read().await;
-        active_id
-            .as_deref()
-            .and_then(|id| nodes.iter().find(|n| n.id == id))
-            .map(|n| &n.host)
-            .cloned()
+        let found = if demo {
+            None
+        } else {
+            active_id
+                .as_deref()
+                .and_then(|id| nodes.iter().find(|n| n.id == id))
+        };
+        match found {
+            Some(node) => (demo, Some(node.id.clone()), Some(node.host.clone())),
+            None => (demo, None, None),
+        }
     };
-    let result = local_probe::run_leak_check(host.as_deref()).await;
-    {
+    let result = local_probe::run_leak_check(target_node_id.as_deref(), host.as_deref()).await;
+    let still_applicable = {
+        let demo_now = state.settings.read().await.demo_mode;
+        let active_now = state.active_node_id.read().await;
+        demo_now == started_demo && (demo_now || *active_now == target_node_id)
+    };
+    if still_applicable {
         let mut cache = state.latest_leak.write().await;
         *cache = Some(result.clone());
+        let _ = app.emit("cockpit://leak-updated", Some(&result));
     }
-    let _ = app.emit("cockpit://leak-updated", &result);
     Ok(result)
 }
 
@@ -399,9 +447,26 @@ pub async fn update_settings(
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<AppSettings, String> {
     let _change = state.node_change_lock.lock().await;
+    let (previous, candidate) = {
+        let guard = state.settings.read().await;
+        let previous = guard.clone();
+        let mut next = previous.clone();
+        patch.apply_to(&mut next);
+        next.inbox_dir = storage::inbox_dir().to_string_lossy().to_string();
+        next.normalize();
+        (previous, next)
+    };
+    let to_save = candidate.clone();
+    let gen = storage::SETTINGS_SAVE.bump();
+    tokio::task::spawn_blocking(move || {
+        storage::SETTINGS_SAVE.save_if_latest(gen, || storage::save_settings(&to_save))
+    })
+    .await
+    .map_err(|e| format!("保存设置失败: {e}"))??;
+
     if let Some(enabled) = patch.launch_at_login {
         let handle = app.clone();
-        tokio::task::spawn_blocking(move || {
+        let os_res = tokio::task::spawn_blocking(move || {
             if enabled {
                 handle.autolaunch().enable()
             } else {
@@ -409,35 +474,38 @@ pub async fn update_settings(
             }
         })
         .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| format!("系统拒绝更改登录启动设置: {e}"))?;
+        .map_err(|e| e.to_string())
+        .and_then(|r| r.map_err(|e| format!("系统拒绝更改登录启动设置: {e}")));
+        if let Err(err) = os_res {
+            let revert = previous.clone();
+            let revert_gen = storage::SETTINGS_SAVE.bump();
+            let _ = tokio::task::spawn_blocking(move || {
+                storage::SETTINGS_SAVE.save_if_latest(revert_gen, || storage::save_settings(&revert))
+            })
+            .await;
+            return Err(err);
+        }
     }
-    let (prev_demo, updated) = {
+
+    let prev_demo = previous.demo_mode;
+    {
         let mut guard = state.settings.write().await;
-        let prev_demo = guard.demo_mode;
-        patch.apply_to(&mut guard);
-        guard.inbox_dir = storage::inbox_dir().to_string_lossy().to_string();
+        *guard = candidate.clone();
         if patch.theme.is_some() {
             crate::platform::window::sync_window_theme(&app, &guard.theme);
         }
-        (prev_demo, guard.clone())
-    };
-    let to_save = updated.clone();
-    tokio::task::spawn_blocking(move || storage::save_settings(&to_save))
-        .await
-        .map_err(|e| format!("保存设置失败: {e}"))??;
-    let _ = app.emit("cockpit://settings-updated", &updated);
-    if prev_demo != updated.demo_mode {
+    }
+    let _ = app.emit("cockpit://settings-updated", &candidate);
+    if prev_demo != candidate.demo_mode {
         let state = Arc::clone(&state);
         let active_id = state.active_node_id.read().await.clone();
         poller::activate_node_state(&app, &state, active_id).await;
-        if updated.demo_mode {
+        if candidate.demo_mode {
             jobs::spawn_auto_audit_if_needed(app.clone(), Arc::clone(&state), None, 1);
         }
     }
-    // One wake of the adaptive loop refreshes telemetry and the tray title (no second poll).
     state.poll_wake.notify_one();
-    Ok(updated)
+    Ok(candidate)
 }
 
 #[tauri::command]

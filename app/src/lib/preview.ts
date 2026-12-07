@@ -5,6 +5,7 @@ import {
   type CarrierQualitySnapshot,
   type HistoryBucket,
   type IpCareNodeState,
+  type LeakCheckResult,
   type LocalWifiReport,
   type NodeConfig,
   type TelemetrySnapshot,
@@ -40,8 +41,10 @@ export function buildBrowserPreviewData() {
     return {
       ts: now - (41 - idx) * 2000,
       rttMs: Math.round(132 + Math.sin(p) * 6 + Math.cos(p * 1.8) * 2.5),
+      rttMethod: "uplink-tcp" as const,
       vpsDownBps: Math.max(400_000, vpsDown),
       vpsUpBps: Math.max(90_000, vpsUp),
+      xuiConnected: true,
       localDownBps: Math.max(360_000, Math.round(vpsDown * 0.92)),
       localUpBps: Math.max(80_000, Math.round(vpsUp * 0.88)),
     };
@@ -132,9 +135,11 @@ export function buildBrowserPreviewData() {
       ts: now - rev * 15 * 60_000,
       avgRttMs: avg,
       p95RttMs: Math.round(avg + 8 + Math.abs(Math.cos(p * 1.4)) * 6),
+      rttMethod: "uplink-tcp",
       lossPct: 0,
       avgLocalDownBps: Math.round(2_600_000 + Math.abs(Math.cos(p)) * 3_200_000),
       avgVpsDownBps: Math.round(2_900_000 + Math.abs(Math.cos(p)) * 3_500_000),
+      xuiConnected: true,
       samples: 30,
     };
   });
@@ -361,5 +366,12 @@ export function buildBrowserPreviewData() {
     }),
   };
 
-  return { snapshot, probes, audit, history24h, carrierQuality, wifiReport, ipCareState };
+  const leakResult: LeakCheckResult = {
+    nodeId: DEMO_NODE.id,
+    exitIpv4: snapshot.localShield.exitIpv4 ?? null,
+    ipv6Leak: snapshot.localShield.ipv6Leak ?? null,
+    matchesVpsIp: snapshot.localShield.matchesVpsIp ?? null,
+    checkedAt: new Date().toISOString(),
+  };
+  return { snapshot, probes, audit, history24h, carrierQuality, wifiReport, ipCareState, leakResult };
 }

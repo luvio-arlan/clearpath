@@ -1,10 +1,4 @@
 #!/bin/sh
-# Harden a Linux VPS against silent kernel hangs and wedged virtual NICs:
-#   1. Auto-reboot 10s after kernel panic / fatal oops (and quiet low-priority VNC console spam).
-#   2. Install a zero-daemon-RAM systemd timer (every 5m) that checks the default gateway and 1.1.1.1;
-#      after 3 consecutive failures (15m total network loss), triggers a single guarded reboot
-#      (10m post-boot grace + 6h persistent cooldown to prevent reboot loops during DC outages).
-# Idempotent; run as root:   ssh <host> 'sudo sh -s' < scripts/vps-watchdog-harden.sh
 set -eu
 
 SYSCTL_FILE=/etc/sysctl.d/99-vps-watchdog.conf
@@ -13,9 +7,15 @@ SERVICE=/etc/systemd/system/vps-net-watchdog.service
 TIMER=/etc/systemd/system/vps-net-watchdog.timer
 
 {
-  echo "kernel.panic = 10"
+  echo "kernel.panic = 5"
   echo "kernel.panic_on_oops = 1"
   echo "kernel.printk = 4 4 1 7"
+  if [ -e /proc/sys/kernel/hung_task_timeout_secs ]; then
+    echo "kernel.hung_task_timeout_secs = 60"
+  fi
+  if [ -e /proc/sys/kernel/hung_task_panic ]; then
+    echo "kernel.hung_task_panic = 1"
+  fi
   if [ -e /proc/sys/kernel/softlockup_panic ]; then
     echo "kernel.softlockup_panic = 1"
   fi
@@ -25,6 +25,9 @@ sysctl -p "$SYSCTL_FILE" >/dev/null
 
 GW=$(ip -o route show default | awk '{for (i = 1; i < NF; i++) if ($i == "via") { print $(i + 1); exit }}')
 if [ -z "$GW" ] || ! ping -c 2 -W 2 "$GW" >/dev/null 2>&1; then
+  for unit in vps-net-watchdog.timer vps-watchdog.timer; do
+    if systemctl cat "$unit" >/dev/null 2>&1; then systemctl disable --now "$unit"; fi
+  done
   echo "vps-watchdog-harden: sysctl applied; default gateway '${GW:-none}' did not answer ICMP, skipping net watchdog timer" >&2
   exit 0
 fi
@@ -45,7 +48,7 @@ if [ -n "$GW" ] && ping -c 3 -W 2 "$GW" >/dev/null 2>&1; then
   rm -f "$FAIL_FILE"
   exit 0
 fi
-if ping -c 2 -W 2 1.1.1.1 >/dev/null 2>&1; then
+if ping -c 2 -W 2 1.1.1.1 >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1 || curl --noproxy '*' --max-time 5 -s -o /dev/null http://1.1.1.1/; then
   rm -f "$FAIL_FILE"
   exit 0
 fi
@@ -69,8 +72,8 @@ fi
 printf '%s\n' "$NOW" >"$STAMP_FILE"
 rm -f "$FAIL_FILE"
 logger -t vps-net-watchdog "triggering self-healing reboot after 3 consecutive network failures"
-sync
-exec /sbin/reboot
+timeout 5 sync 2>/dev/null || true
+exec /sbin/reboot -f
 EOF
 chmod 0755 "$HELPER"
 

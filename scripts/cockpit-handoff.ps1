@@ -7,10 +7,15 @@ param(
 $ErrorActionPreference = "Stop"
 
 if ($File) {
+    if ((Get-Item -LiteralPath $File).Length -gt 65536) { throw 'Handoff payload exceeds 64 KiB.' }
     $raw = Get-Content -LiteralPath $File -Raw -Encoding UTF8
 } else {
-    $raw = [Console]::In.ReadToEnd()
+    $buffer = New-Object 'char[]' 65537
+    $length = [Console]::In.ReadBlock($buffer, 0, $buffer.Length)
+    $raw = [string]::new($buffer, 0, $length)
 }
+
+if ([Text.Encoding]::UTF8.GetByteCount($raw) -gt 65536) { throw 'Handoff payload exceeds 64 KiB.' }
 
 if ([string]::IsNullOrWhiteSpace($raw)) {
     [Console]::Error.WriteLine("Handoff payload is empty; nothing was staged.")

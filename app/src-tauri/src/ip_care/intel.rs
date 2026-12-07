@@ -1,5 +1,3 @@
-//! Third-party IP intel parsing (ipquery / ip-api / geo cross-checks) and DNSBL answer
-//! classification. Pure functions, split out of `ip_care_eval.rs`.
 use crate::models::{IpCareDnsblItem, IpCareGeoCrossCheck};
 use serde_json::Value;
 use std::net::Ipv4Addr;
@@ -53,21 +51,19 @@ pub(crate) fn compute_geo_consistency(checks: &[IpCareGeoCrossCheck]) -> bool {
     codes.iter().all(|c| c.eq_ignore_ascii_case(codes[0]))
 }
 
-pub fn flag_to_country_code(flag: &str) -> Option<&'static str> {
-    match flag.trim() {
-        "🇺🇸" => Some("US"),
-        "🇯🇵" => Some("JP"),
-        "🇸🇬" => Some("SG"),
-        "🇬🇧" => Some("GB"),
-        "🇩🇪" => Some("DE"),
-        "🇭🇰" => Some("HK"),
-        "🇹🇼" => Some("TW"),
-        "🇳🇱" => Some("NL"),
-        "🇰🇷" => Some("KR"),
-        "🇨🇦" => Some("CA"),
-        "🇦🇺" => Some("AU"),
-        _ => None,
+pub fn flag_to_country_code(flag: &str) -> Option<String> {
+    let mut chars = flag.trim().chars();
+    let (a, b) = (chars.next()?, chars.next()?);
+    if chars.next().is_some() {
+        return None;
     }
+    let to_ascii = |c: char| -> Option<char> {
+        let code = u32::from(c);
+        (0x1F1E6..=0x1F1FF)
+            .contains(&code)
+            .then(|| char::from((code - 0x1F1E6) as u8 + b'A'))
+    };
+    Some(format!("{}{}", to_ascii(a)?, to_ascii(b)?))
 }
 
 pub fn parse_abuser_score(val: Option<&Value>) -> Option<f64> {

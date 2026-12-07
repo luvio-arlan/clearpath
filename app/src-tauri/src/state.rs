@@ -13,7 +13,6 @@ use tokio::sync::{Mutex as AsyncMutex, Notify, RwLock};
 
 pub const WINDOW_LABELS: [&str; 2] = ["main", "popover"];
 
-/// Keep the selection pinned through both the cache write and event emission.
 pub async fn active_ip_care_target<'a>(
     active: &'a RwLock<Option<String>>,
     node_id: &str,
@@ -47,7 +46,6 @@ pub struct CockpitState {
     pub wifi_diag_lock: AsyncMutex<()>,
     pub poll_wake: Arc<Notify>,
     pub carrier_wake: Arc<Notify>,
-    /// Last RTT measurement method per node (method switches restart jitter/smoothing).
     pub last_rtt_method: RwLock<HashMap<String, crate::local_probe::RttMethod>>,
 }
 
@@ -60,9 +58,13 @@ impl CockpitState {
             settings.demo_mode = true;
         }
         let carrier_history = CarrierHistoryStore::load();
-        let initial_carrier = active
-            .as_deref()
-            .and_then(|id| carrier_history.get_cached_snapshot(id));
+        let initial_carrier = if settings.demo_mode {
+            None
+        } else {
+            active
+                .as_deref()
+                .and_then(|id| carrier_history.get_cached_snapshot(id))
+        };
         let audit_reports = storage::load_audit_reports();
         let initial_audit = if settings.demo_mode {
             None
@@ -124,8 +126,6 @@ impl CockpitState {
         }
     }
 
-    /// A window just became visible: refresh telemetry now and let the slow carrier probe
-    /// catch up if its data is older than the visible cadence (instead of up to 5 min stale).
     pub fn wake_on_window_shown(&self) {
         self.poll_wake.notify_one();
         self.carrier_wake.notify_one();
@@ -139,8 +139,6 @@ impl CockpitState {
                 &snap,
             );
         }
-        // Carrier updates are only pushed to visible windows; resync a re-shown window so it
-        // never keeps the previous probe's timestamps (or the previous node's carriers).
         let carrier = self.latest_carrier_quality.read().await.clone();
         let _ = app.emit_to(
             EventTarget::webview_window(label),
@@ -150,8 +148,6 @@ impl CockpitState {
     }
 }
 
-/// Emits high-frequency telemetry strictly to currently visible WebView windows,
-/// eliminating hidden WebView JS wakeups and wasted React diffing while collapsed to tray.
 pub fn emit_to_visible_windows<T: Serialize + Clone>(app: &AppHandle, event: &str, payload: &T) {
     for label in WINDOW_LABELS {
         if let Some(win) = app.get_webview_window(label) {

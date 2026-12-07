@@ -36,11 +36,13 @@ function makeClient(overrides: Partial<ClientQuota>): ClientQuota {
 }
 
 test("summarizeQuota uses single client totalBytes when explicit", () => {
-  const c = makeClient({ email: "owner", upBytes: 10 * GIB, downBytes: 40 * GIB, totalBytes: 500 * GIB });
+  const c = makeClient({ email: "owner", upBytes: 10 * GIB, downBytes: 40 * GIB, totalBytes: 500 * GIB, resetDay: 12 });
   const summary = summarizeQuota(BASE_NODE, [c]);
   assert.equal(summary.usedBytes, 50 * GIB);
   assert.equal(summary.totalBytes, 500 * GIB);
   assert.equal(summary.ownerLabel, "owner");
+  assert.equal(summary.resetDay, 12);
+  assert.equal(summary.canForecast, true);
 });
 
 test("summarizeQuota falls back to node allowance when single client has unlimited totalBytes", () => {
@@ -66,7 +68,7 @@ test("clientTotalBytes prefers explicit client allowance over node fallback", ()
 });
 
 test("summarizeQuota falls back to NIC traffic on Route B landing nodes when 3x-ui clients are 0", () => {
-  const idleClient = makeClient({ email: "Shared", upBytes: 0, downBytes: 0, totalBytes: 600 * GIB });
+  const idleClient = makeClient({ email: "Shared", upBytes: 0, downBytes: 0, totalBytes: 200 * GIB, resetDay: 12 });
   const now = new Date(2026, 11, 4, 12, 0, 0);
   const node = { ...BASE_NODE, monthlyTotalGb: 600, resetDay: 4 };
   const summary = summarizeQuota(
@@ -76,13 +78,15 @@ test("summarizeQuota falls back to NIC traffic on Route B landing nodes when 3x-
     now
   );
   assert.equal(summary.source, "nic");
+  assert.equal(summary.resetDay, 4);
+  assert.equal(summary.canForecast, false);
   assert.equal(summary.usedBytes, 4.2 * GIB);
   assert.equal(summary.totalBytes, 600 * GIB);
   assert.equal(summary.ownerLabel, null);
 });
 
 test("summarizeQuota prefers vnstat monthly total and prevents cross-cycle NIC overcount", () => {
-  const idleClient = makeClient({ email: "Shared", upBytes: 0, downBytes: 0, totalBytes: 600 * GIB });
+  const idleClient = makeClient({ email: "Shared", upBytes: 0, downBytes: 0, totalBytes: 200 * GIB, resetDay: 12 });
   const node = { ...BASE_NODE, monthlyTotalGb: 600, resetDay: 4 };
   // Dec 6 (2 days into cycle) while VPS uptime is 45 days: must trust vnstat, not 45-day boot NIC total
   const crossCycle = summarizeQuota(
@@ -98,6 +102,9 @@ test("summarizeQuota prefers vnstat monthly total and prevents cross-cycle NIC o
   );
   assert.equal(crossCycle.source, "vnstat");
   assert.equal(crossCycle.usedBytes, 8 * GIB);
+  assert.equal(crossCycle.totalBytes, 600 * GIB);
+  assert.equal(crossCycle.resetDay, 4);
+  assert.equal(crossCycle.canForecast, true);
 
   // Same-cycle fresh vnstat install (uptime 10h < 12h elapsed): keeps higher boot NIC total so traffic isn't undercounted
   const freshInstall = summarizeQuota(

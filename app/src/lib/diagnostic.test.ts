@@ -221,6 +221,10 @@ test("node reports survive pre-activation delivery, late replies and slower star
   results = withNodeResult(results, "new", "old cache", true);
   assert.equal(results.get("new"), "new report");
   assert.equal(results.get("unseen"), undefined);
+  const latest = new Map([["new", { timestamp: 12 }]]);
+  const timestamp = (result: { timestamp: number }) => result.timestamp;
+  assert.equal(withNodeResult(latest, "new", { timestamp: 11 }, false, timestamp), latest);
+  assert.equal(withNodeResult(latest, "new", { timestamp: 13 }, false, timestamp).get("new")?.timestamp, 13);
 });
 
 test("partitionAudit puts failures before unverifiable items and folds passes", () => {
@@ -244,4 +248,21 @@ test("buildAiRepairPrompt appends only warn/panic log lines and still strips the
   assert.match(prompt, /本机最近异常日志/);
   assert.doesNotMatch(prompt, /\[info\]/);
   assert.doesNotMatch(prompt, /203\.0\.113\.9/);
+});
+
+test("AI diagnostic exports redact IPv6 literals, headers, query keys and PEM bodies", () => {
+  const prompt = buildAiRepairPrompt(SAMPLE_NODE, null, null, null, null, [
+    "[warn] at 10:15:31: 2001:db8::42 [fe80::7%en0] 2001:db8:0:1:2:3:4:5 ::ffff:192.0.2.7",
+    "[warn] Authorization: Basic PRIVATE_BASIC",
+    "[warn] X-Api-Key: PRIVATE_HEADER",
+    "[warn] /path?key=PRIVATE_QUERY",
+    "[warn] /path?token=PRIVATE_TOKEN",
+    "[warn] -----BEGIN OPENSSH PRIVATE KEY-----\n[warn] PRIVATE_PEM\n[warn] -----END OPENSSH PRIVATE KEY-----",
+    "[info] -----BEGIN PRIVATE KEY-----",
+    "[warn] PRIVATE_SPLIT_PEM",
+    "[info] -----END PRIVATE KEY-----",
+  ]);
+  assert.match(prompt, /10:15:31/);
+  assert.equal(prompt.match(/\[IP 已隐藏\]/g)?.length, 4);
+  assert.doesNotMatch(prompt, /PRIVATE_|2001:|fe80:|192\.0\.2/);
 });

@@ -11,11 +11,11 @@ interface ShieldTabProps {
 
 export const ShieldTab: React.FC<ShieldTabProps> = ({ shield, leakResult, nodeHost }) => {
   const exitIpv4 = leakResult?.exitIpv4 ?? shield?.exitIpv4;
-  const ipv6Leak = leakResult?.ipv6Leak ?? shield?.ipv6Leak ?? false;
-  const matchesVps = exitIpv4 ? exitIpv4 === nodeHost : undefined;
-  const totalConns = Math.max(1, (shield?.proxyConnections ?? 0) + (shield?.directConnections ?? 0));
-  const proxyPct = Math.round(((shield?.proxyConnections ?? 0) / totalConns) * 100);
-  const directPct = 100 - proxyPct;
+  const ipv6Leak = leakResult ? leakResult.ipv6Leak : shield?.ipv6Leak;
+  const matchesVps = leakResult?.matchesVpsIp ?? shield?.matchesVpsIp ?? (exitIpv4 ? exitIpv4 === nodeHost : null);
+  const totalConns = (shield?.proxyConnections ?? 0) + (shield?.directConnections ?? 0);
+  const proxyPct = totalConns > 0 ? Math.round(((shield?.proxyConnections ?? 0) / totalConns) * 100) : 0;
+  const directPct = totalConns > 0 ? 100 - proxyPct : 0;
 
   const checks: Array<{
     title: string;
@@ -100,15 +100,15 @@ export const ShieldTab: React.FC<ShieldTabProps> = ({ shield, leakResult, nodeHo
           <div className="flex items-center gap-2 text-[12px] text-zinc-400">
             {ipv6Leak ? (
               <ShieldAlert className="h-4 w-4 text-rose-400" />
-            ) : (
+            ) : ipv6Leak === false ? (
               <ShieldCheck className="h-4 w-4 text-emerald-400" />
-            )}
+            ) : <HelpCircle className="h-4 w-4 text-zinc-400" />}
             IPv6 状态
           </div>
           <div
-            className={`mt-2 text-[18px] font-semibold ${ipv6Leak ? "text-rose-300" : "text-emerald-300"}`}
+            className={`mt-2 text-[18px] font-semibold ${ipv6Leak ? "text-rose-300" : ipv6Leak === false ? "text-emerald-300" : "text-zinc-400"}`}
           >
-            {ipv6Leak ? "检测到泄露" : "已阻断"}
+            {ipv6Leak ? "检测到泄露" : ipv6Leak === false ? "已阻断" : "未检测"}
           </div>
         </div>
       </div>

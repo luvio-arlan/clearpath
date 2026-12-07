@@ -21,10 +21,8 @@ use tauri_plugin_notification::NotificationExt;
 
 const RESUME_GAP_SLACK_MS: i64 = 30_000;
 const RESUME_SETTLE: Duration = Duration::from_secs(3);
-/// A cached carrier snapshot younger than this is shown as-is on node activation.
 const CARRIER_FRESH_MS: i64 = 60_000;
 
-/// Sets `demo_mode`, persisting and broadcasting only when it actually changed.
 pub async fn set_demo_mode(app: &AppHandle, state: &CockpitState, demo: bool) {
     let changed = {
         let mut cfg = state.settings.write().await;
@@ -32,18 +30,22 @@ pub async fn set_demo_mode(app: &AppHandle, state: &CockpitState, demo: bool) {
             None
         } else {
             cfg.demo_mode = demo;
-            Some(cfg.clone())
+            let gen = storage::SETTINGS_SAVE.bump();
+            Some((gen, cfg.clone()))
         }
     };
-    if let Some(snapshot) = changed {
+    if let Some((gen, snapshot)) = changed {
         let _ = app.emit("cockpit://settings-updated", &snapshot);
-        let _ = tokio::task::spawn_blocking(move || storage::save_settings(&snapshot)).await;
+        let _ = tokio::task::spawn_blocking(move || {
+            storage::log::warn_on_err(
+                "save_settings",
+                storage::SETTINGS_SAVE.save_if_latest(gen, || storage::save_settings(&snapshot)),
+            );
+        })
+        .await;
     }
 }
 
-/// Single place that makes `node_id` active (or clears it): re-publishes that node's cached
-/// carrier quality and audit report so nothing from the previous node lingers, and starts a fresh
-/// carrier probe / auto audit when the cache is missing or stale.
 pub async fn activate_node_state(app: &AppHandle, state: &Arc<CockpitState>, node_id: Option<String>) {
     let settings = state.settings.read().await;
     let demo = settings.demo_mode;
@@ -93,6 +95,16 @@ pub async fn activate_node_state(app: &AppHandle, state: &Arc<CockpitState>, nod
         *latest = cached_ip_care.clone();
     }
     let _ = app.emit("cockpit://ip-care-updated", &cached_ip_care);
+    {
+        let mut leak_guard = state.latest_leak.write().await;
+        let matches = !demo
+            && node_id.is_some()
+            && leak_guard.as_ref().and_then(|l| l.node_id.as_deref()) == node_id.as_deref();
+        if !matches && leak_guard.is_some() {
+            *leak_guard = None;
+            let _ = app.emit("cockpit://leak-updated", Option::<crate::models::LeakCheckResult>::None);
+        }
+    }
     let _ = app.emit("cockpit://active-node-updated", &node_id);
     drop(active);
     drop(nodes);
@@ -157,9 +169,9 @@ pub async fn process_inbox(app: &AppHandle, state: &Arc<CockpitState>) -> bool {
         return false;
     }
 
-    // Credentials / SSH settings may have rotated: drop pooled 3x-ui sessions and tunnels.
     for node in &imported {
         xui::evict_client(&node.id);
+        local_probe::evict_node(&node.id, &node.host);
         panel_tunnel::forget(&node.id).await;
     }
     let fresh_nodes = tokio::task::spawn_blocking(storage::load_nodes)
@@ -222,13 +234,11 @@ pub async fn poll_once(
         );
 
         if let Some(leak) = state.latest_leak.read().await.clone() {
-            let matches_current = leak
-                .exit_ipv4
-                .as_deref()
-                .is_some_and(|exit| exit == node.host);
-            shield.exit_ipv4 = leak.exit_ipv4;
-            shield.ipv6_leak = Some(leak.ipv6_leak);
-            shield.matches_vps_ip = Some(matches_current);
+            if leak.node_id.as_deref() == Some(node.id.as_str()) {
+                shield.exit_ipv4 = leak.exit_ipv4;
+                shield.ipv6_leak = leak.ipv6_leak;
+                shield.matches_vps_ip = leak.matches_vps_ip;
+            }
         }
 
         let rtt_ms = rtt_sample.map(|s| s.ms);
@@ -250,8 +260,18 @@ pub async fn poll_once(
                 TelemetryPoint {
                     ts: now_ms,
                     rtt_ms,
-                    vps_down_bps: xui_status.net_down_bps,
-                    vps_up_bps: xui_status.net_up_bps,
+                    rtt_method: rtt_method.map(|m| m.as_str().to_string()),
+                    vps_down_bps: if xui_status.connected {
+                        xui_status.net_down_bps
+                    } else {
+                        0
+                    },
+                    vps_up_bps: if xui_status.connected {
+                        xui_status.net_up_bps
+                    } else {
+                        0
+                    },
+                    xui_connected: Some(xui_status.connected),
                     local_down_bps: shield.local_down_bps,
                     local_up_bps: shield.local_up_bps,
                 },
@@ -271,13 +291,18 @@ pub async fn poll_once(
                 || (xui_status.connected && xui_status.xray_state != "running")
                 || shield.ipv6_leak == Some(true);
             let (score, status) = store.smooth_health_score(&node.id, raw_score, fast_react);
-            let persist = store.take_persist_snapshot(false);
+            let persist = store
+                .take_persist_snapshot(false)
+                .map(|buckets| (storage::HISTORY_SAVE.bump(), buckets));
             (hist, j, loss, score, status, persist)
         };
 
-        if let Some(buckets) = persist_snap {
+        if let Some((gen, buckets)) = persist_snap {
             tokio::task::spawn_blocking(move || {
-                storage::log::warn_on_err("save_history_buckets", storage::save_history_buckets(&buckets));
+                storage::log::warn_on_err(
+                    "save_history_buckets",
+                    storage::HISTORY_SAVE.save_if_latest(gen, || storage::save_history_buckets(&buckets)),
+                );
             });
         }
 
@@ -299,21 +324,18 @@ pub async fn poll_once(
         return;
     };
 
-    // The user may have switched nodes while this tick was in flight: never publish a late
-    // snapshot of the previous node under the new node's header (the forced re-poll follows).
-    if !settings.demo_mode && snapshot.node_id != demo::DEMO_NODE_ID {
-        let still_active = state
-            .active_node_id
-            .read()
-            .await
-            .as_deref()
-            .is_none_or(|id| id == snapshot.node_id);
-        if !still_active {
-            return;
-        }
+    let current_settings = state.settings.read().await.clone();
+    let current_active = state.active_node_id.read().await.clone();
+    let still_target = if snapshot.node_id == demo::DEMO_NODE_ID {
+        current_settings.demo_mode || current_active.is_none()
+    } else {
+        !current_settings.demo_mode && current_active.as_deref() == Some(snapshot.node_id.as_str())
+    };
+    if !still_target {
+        return;
     }
 
-    tray::update_tray_title(app, &snapshot, &settings);
+    tray::update_tray_title(app, &snapshot, &current_settings);
 
     {
         let mut latest = state.latest_snapshot.write().await;
@@ -322,12 +344,31 @@ pub async fn poll_once(
     state::emit_to_visible_windows(app, "cockpit://telemetry", &snapshot);
 }
 
+async fn run_due_ip_care(app: &AppHandle, state: &CockpitState) {
+    let target_id = {
+        let cfg = state.settings.read().await;
+        if !cfg.ip_care_daily_check || cfg.demo_mode {
+            return;
+        }
+        let active = state.active_node_id.read().await;
+        let Some(id) = active.as_deref() else {
+            return;
+        };
+        let store = state.ip_care_store.read().await;
+        let now_ms = Utc::now().timestamp_millis();
+        ip_care_due(store.get(id), now_ms).then(|| id.to_string())
+    };
+    if let Some(id) = target_id {
+        let _ = run_ip_care_once(app, state, Some(id), true).await;
+    }
+}
+
 pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
-    // 1. Dedicated sub-second async inbox watcher (zero blocking I/O, <1s handoff capture even when collapsed)
     let inbox_app = app_handle.clone();
     let inbox_state = Arc::clone(&state);
     tauri::async_runtime::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(1));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             interval.tick().await;
             if process_inbox(&inbox_app, &inbox_state).await {
@@ -343,19 +384,16 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
         while rx.changed().await.is_ok() {
             let sample = *rx.borrow();
             let Some(s) = sample else {
-                // Traffic stream dropped: refresh the title from a fresh poll instead of a frozen speed.
                 tray_state.poll_wake.notify_one();
                 continue;
             };
             let rtt_opt = {
                 let latest = tray_state.latest_snapshot.read().await;
                 let Some(snap) = latest.as_ref() else {
-                    // Avoid flashing "OFF" before the initial poll completes
                     continue;
                 };
                 snap.rtt_ms
             };
-            // Borrow the mode under the read guard instead of cloning all settings every second.
             let settings = tray_state.settings.read().await;
             let mode = settings.tray_display.as_str();
             if !cfg!(windows) && (mode == "dot-only" || mode == "rtt-only") {
@@ -365,8 +403,6 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
         }
     });
 
-    // 3. Low-frequency zero-agent 3-carrier quality probe (60s visible / 300s hidden); a window
-    //    becoming visible wakes it so stale hidden-cadence data refreshes immediately.
     let carrier_app = app_handle.clone();
     let carrier_state = Arc::clone(&state);
     tauri::async_runtime::spawn(async move {
@@ -388,37 +424,18 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
         }
     });
 
-    // 3b. Run kernel compliance audit automatically once per unrecorded node and persist its timestamp
     spawn_auto_audit_if_needed(app_handle.clone(), Arc::clone(&state), None, 3);
 
-    // 3c. Silent daily IP care patrol (checks every 60 minutes whether active node is due >= 24h)
     let care_app = app_handle.clone();
     let care_state = Arc::clone(&state);
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(6)).await;
         loop {
-            let (enabled, demo, active_id) = {
-                let cfg = care_state.settings.read().await;
-                let id = care_state.active_node_id.read().await.clone();
-                (cfg.ip_care_daily_check, cfg.demo_mode, id)
-            };
-            if enabled && !demo {
-                if let Some(id) = active_id {
-                    let due = {
-                        let store = care_state.ip_care_store.read().await;
-                        let now_ms = Utc::now().timestamp_millis();
-                        ip_care_due(store.get(&id), now_ms)
-                    };
-                    if due {
-                        let _ = run_ip_care_once(&care_app, &care_state, Some(id), true).await;
-                    }
-                }
-            }
+            run_due_ip_care(&care_app, &care_state).await;
             tokio::time::sleep(Duration::from_secs(3600)).await;
         }
     });
 
-    // 3d. Silent periodic release patrol (every 6h wall-clock, notifies once per version when collapsed)
     crate::updater::spawn_periodic_check(app_handle.clone(), Arc::clone(&state));
 
     tauri::async_runtime::spawn(async move {
@@ -448,15 +465,11 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
     });
 }
 
-/// Monotonic timers (tokio `Instant`) pause while macOS sleeps, Windows timers fire late: either
-/// way a wall-clock gap far beyond the scheduled interval means the machine slept or hibernated.
 fn resumed_from_sleep(last_wall_ms: i64, now_wall_ms: i64, interval_secs: u64) -> bool {
     let expected_ms = i64::try_from(interval_secs).unwrap_or(i64::MAX / 1000) * 1000;
     now_wall_ms - last_wall_ms > expected_ms + RESUME_GAP_SLACK_MS
 }
 
-/// After wake the Wi-Fi/uplink is usually re-associating: drop probe caches learned on the old
-/// link, start a fresh RTT segment and give the network a moment so the first samples are real.
 async fn on_system_resume(state: &CockpitState) {
     local_probe::reset_network_state();
     if let Some(id) = state.active_node_id.read().await.clone() {

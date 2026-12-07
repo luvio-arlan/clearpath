@@ -1,8 +1,4 @@
-# 本地加密 DNS（DoH）与 Fake-IP 解析配置示例（dns_config.yaml）
-# 说明：
-# - 仅作为开源本地网络栈 Fake-IP + 加密 DoH 分流解析与 IPv6 关闭的技术配置参考。
-# - 通过 nameserver-policy 与 direct-nameserver 区分本地直连域名的 DoH 解析，降低解析延迟。
-
+# Fake-IP + DoH reference (ipv6 disabled; direct CN domains via domestic DoH)
 dns:
   enable: true
   ipv6: false
