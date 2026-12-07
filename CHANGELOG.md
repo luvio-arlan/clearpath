@@ -3,6 +3,13 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v1.3.1 — 2026-12-07
+
+### 🐛 客户端配额与稳定性观测修复
+- **多入站共用客户端去重**（`xui.rs`）：当同一云主机配置多个入站（如主入站与直出备用入站）并复用相同 `email` 时，3x-ui 接口会在多个入站的 `clientStats` 中重复返回同一条流量记录；现按非空 `email` 去重合并（流量取 `max` 不重复累加，保留在线态与订阅元信息），消除重复卡片、单用户误显「用户订阅」页签与总览流量翻倍统计问题。
+- **彻底隔离本机断网对历史与稳定性统计的污染**（`poller.rs` / `metrics.rs` / `platform/uplink.rs`）：探测失败时改为先经物理网卡校验本机网络可达性，确认本机断网或无默认路由（如 Wi-Fi 关闭）时同时跳过 `StabilityStore` 与 24h `history.json` 写入，避免本机离线被误记为云主机断线并引发红块与 0 次断线的口径矛盾。
+- **消除单次抖动误标红与报表指标自洽**（`stability/mod.rs` / `stability/report.rs` / `StabilityMonitorCard.tsx`）：未达连续失败确认阈值（`ENTRY_STREAK`）的单次探测超时不再计入 `offline_secs` 或向历史桶写入离线态；历史局部丢包（仍有有效 RTT）不再误判为断线红块，连续离线区间按单次断线聚合，事件日志为空但含历史聚合断线时展示准确提示文案。
+
 ## v1.3.0 — 2026-12-07
 
 ### 📈 节点稳定性监控（全历史曲线 + 断线记录 + 事件日志）
