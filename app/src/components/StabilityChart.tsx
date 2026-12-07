@@ -41,6 +41,7 @@ export const StabilityChart: React.FC<StabilityChartProps> = React.memo(({
   const [measuredWidth, setMeasuredWidth] = useState<number | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
+  const hasData = data.length > 0;
   useEffect(() => {
     const el = wrapRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -52,7 +53,7 @@ export const StabilityChart: React.FC<StabilityChartProps> = React.memo(({
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [hasData]);
 
   const width = Math.max(120, measuredWidth ?? 620);
   const padX = 6;
@@ -66,9 +67,12 @@ export const StabilityChart: React.FC<StabilityChartProps> = React.memo(({
     if (data.length === 0) {
       return {
         maxVal: 0,
-        stepX: innerW,
+        firstTs: 0,
+        spanTs: 0,
+        xs: [] as number[],
         primaryPaths: [] as Array<{ line: string; area: string; single?: { x: number; y: number } }>,
         secondaryPaths: [] as string[],
+        bridgeLines: [] as Array<{ x1: number; y1: number; x2: number; y2: number }>,
         outageRects: [] as Array<{ x: number; w: number }>,
         degradedRects: [] as Array<{ x: number; w: number }>,
       };
@@ -80,8 +84,17 @@ export const StabilityChart: React.FC<StabilityChartProps> = React.memo(({
     }
     maxVal = Math.max(maxVal * 1.18, 20);
 
-    const stepX = data.length > 1 ? innerW / (data.length - 1) : innerW;
-    const xAt = (idx: number) => padX + idx * stepX;
+    const firstTs = data[0].ts;
+    const lastTs = data[data.length - 1].ts;
+    const spanTs = Math.max(0, lastTs - firstTs);
+    const xs = data.map((pt, idx) =>
+      spanTs > 0
+        ? padX + ((pt.ts - firstTs) / spanTs) * innerW
+        : data.length > 1
+          ? padX + (idx / (data.length - 1)) * innerW
+          : padX + innerW / 2,
+    );
+    const xAt = (idx: number) => xs[idx] ?? padX;
     const yAt = (val: number) => padTop + innerH - (val / maxVal) * innerH;
     const segs = buildCurveSegments(data);
 
@@ -105,7 +118,15 @@ export const StabilityChart: React.FC<StabilityChartProps> = React.memo(({
         ),
       );
 
-    const minBand = Math.min(28, Math.max(6, stepX * 0.5));
+    const bridgeLines = segs.unobservedBridges.map(([a, b]) => ({
+      x1: xAt(a),
+      y1: yAt(data[a].avgRttMs ?? 0),
+      x2: xAt(b),
+      y2: yAt(data[b].avgRttMs ?? 0),
+    }));
+
+    const approxStep = data.length > 1 ? innerW / Math.max(12, data.length - 1) : 14;
+    const minBand = Math.min(20, Math.max(6, approxStep * 0.6));
     const outageRects = segs.outageRanges.map(([s, e]) => {
       const left = Math.max(padX, xAt(s) - minBand / 2);
       const right = Math.min(width - padX, xAt(e) + minBand / 2);
@@ -118,7 +139,7 @@ export const StabilityChart: React.FC<StabilityChartProps> = React.memo(({
       return { x: left, w: Math.max(3, right - left) };
     });
 
-    return { maxVal, stepX, primaryPaths, secondaryPaths, outageRects, degradedRects };
+    return { maxVal, firstTs, spanTs, xs, primaryPaths, secondaryPaths, bridgeLines, outageRects, degradedRects };
   }, [data, innerW, innerH, bottomY, width]);
 
   if (data.length === 0) {
@@ -133,15 +154,15 @@ export const StabilityChart: React.FC<StabilityChartProps> = React.memo(({
   }
 
   const active = hoverIdx != null && data[hoverIdx] ? data[hoverIdx] : null;
-  const activeX = hoverIdx != null ? padX + hoverIdx * geometry.stepX : null;
+  const activeX = hoverIdx != null ? (geometry.xs[hoverIdx] ?? null) : null;
   const activeY =
     active && active.observed && active.state !== "offline" && active.avgRttMs != null && geometry.maxVal > 0
       ? padTop + innerH - (active.avgRttMs / geometry.maxVal) * innerH
       : null;
 
   const firstTs = data[0].ts;
-  const midTs = data[Math.floor(data.length / 2)].ts;
   const lastTs = data[data.length - 1].ts;
+  const midTs = Math.round((firstTs + lastTs) / 2);
 
   return (
     <div ref={wrapRef} className="relative w-full select-none">
@@ -155,7 +176,21 @@ export const StabilityChart: React.FC<StabilityChartProps> = React.memo(({
           const rect = e.currentTarget.getBoundingClientRect();
           if (rect.width <= 0) return;
           const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left - padX) / Math.max(1, rect.width - padX * 2)));
-          setHoverIdx(Math.round(ratio * (data.length - 1)));
+          if (geometry.spanTs > 0) {
+            const targetTs = geometry.firstTs + ratio * geometry.spanTs;
+            let best = 0;
+            let bestDist = Math.abs(data[0].ts - targetTs);
+            for (let i = 1; i < data.length; i++) {
+              const dist = Math.abs(data[i].ts - targetTs);
+              if (dist < bestDist) {
+                bestDist = dist;
+                best = i;
+              }
+            }
+            setHoverIdx(best);
+          } else {
+            setHoverIdx(Math.round(ratio * (data.length - 1)));
+          }
         }}
       >
         <defs>
@@ -213,6 +248,20 @@ export const StabilityChart: React.FC<StabilityChartProps> = React.memo(({
               strokeWidth="2.5"
             />
           </g>
+        ))}
+
+        {geometry.bridgeLines.map((b, i) => (
+          <line
+            key={`br-${i}`}
+            x1={b.x1}
+            y1={b.y1}
+            x2={b.x2}
+            y2={b.y2}
+            stroke="#38bdf8"
+            strokeWidth="1.5"
+            strokeDasharray="3 4"
+            opacity={0.42}
+          />
         ))}
 
         {geometry.primaryPaths.map((seg, i) => (

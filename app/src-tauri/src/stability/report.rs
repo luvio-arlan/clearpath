@@ -12,10 +12,10 @@ fn bucket_from_minute(b: &HistoryBucket) -> StabilityRollupBucket {
         (b.online_samples, b.degraded_samples, b.offline_samples)
     } else if b.avg_rtt_ms.is_none() && b.loss_pct >= 99.9 {
         (0, 0, total)
-    } else if b.xui_connected == Some(false) {
+    } else if b.xui_connected == Some(false) && total >= 2 {
         (0, total, 0)
     } else {
-        // Legacy partial loss with valid RTT is transient packet loss, not a confirmed outage.
+        // Legacy partial loss or single-probe cold switch with valid RTT is not an outage/degraded incident.
         (total, 0, 0)
     };
     let sum_n = (online_n + degraded_n + offline_n).max(1);
@@ -118,7 +118,13 @@ fn aggregate_slots(
         return Vec::new();
     }
     let count = ((window_end - window_start + step_ms - 1) / step_ms).clamp(1, 96) as usize;
-    let aligned_start = window_end - (count as i64) * step_ms;
+    // Snap slot boundaries to clean clock steps so bars never jitter or split minutes on refresh.
+    let aligned_end = if window_end.rem_euclid(step_ms) == 0 {
+        window_end
+    } else {
+        (window_end.div_euclid(step_ms) + 1) * step_ms
+    };
+    let aligned_start = aligned_end - (count as i64) * step_ms;
     let mut acc: Vec<StabilityRollupBucket> = (0..count)
         .map(|i| StabilityRollupBucket {
             ts: aligned_start + (i as i64) * step_ms,
@@ -126,7 +132,7 @@ fn aggregate_slots(
         })
         .collect();
     for b in buckets {
-        if b.ts < aligned_start || b.ts >= window_end {
+        if b.ts < aligned_start || b.ts >= aligned_end {
             continue;
         }
         let idx = ((b.ts - aligned_start) / step_ms) as usize;
@@ -186,7 +192,7 @@ fn aggregate_curve(
         if let Some(p) = prev_ts {
             if b.ts - p > gap_break_ms {
                 out.push(StabilityCurvePoint {
-                    ts: p + step_ms,
+                    ts: p + (b.ts - p) / 2,
                     observed: false,
                     state: None,
                     avg_rtt_ms: None,

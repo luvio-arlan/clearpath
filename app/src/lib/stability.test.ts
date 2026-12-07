@@ -42,6 +42,7 @@ test("buildCurveSegments breaks curve on offline and sleep gaps without bridging
   const segs = buildCurveSegments(points);
   assert.deepEqual(segs.primarySegments, [[0, 1], [4], [6]]);
   assert.deepEqual(segs.secondarySegments, [[0, 1], [4]]);
+  assert.deepEqual(segs.unobservedBridges, [[4, 6]]);
   assert.deepEqual(segs.outageRanges, [[2, 3]]);
   assert.deepEqual(segs.degradedIndices, [1]);
 });

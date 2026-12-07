@@ -80,20 +80,25 @@ export function describeIncidentBadge(
 export interface CurveSegments {
   primarySegments: number[][];
   secondarySegments: number[][];
+  unobservedBridges: Array<[number, number]>;
   outageRanges: Array<[number, number]>;
   degradedIndices: number[];
 }
 
-/** Splits curve points into continuous segments broken at offline/unobserved gaps. */
+/** Splits curve points into continuous segments; bridges unobserved sleep gaps cleanly without bridging outages. */
 export function buildCurveSegments(points: readonly StabilityCurvePoint[]): CurveSegments {
   const primarySegments: number[][] = [];
   const secondarySegments: number[][] = [];
+  const unobservedBridges: Array<[number, number]> = [];
   const outageRanges: Array<[number, number]> = [];
   const degradedIndices: number[] = [];
 
   let curPrimary: number[] = [];
   let curSecondary: number[] = [];
   let outageStart: number | null = null;
+  let lastValidIdx: number | null = null;
+  let sawUnobserved = false;
+  let sawOutageSinceValid = false;
 
   const flushLines = () => {
     if (curPrimary.length > 0) {
@@ -110,6 +115,8 @@ export function buildCurveSegments(points: readonly StabilityCurvePoint[]): Curv
     const isOffline = pt.observed && (pt.state === "offline" || pt.outageCount > 0 || pt.avgRttMs == null);
     if (isOffline) {
       if (outageStart === null) outageStart = idx;
+      sawOutageSinceValid = true;
+      sawUnobserved = false;
     } else if (outageStart !== null) {
       outageRanges.push([outageStart, idx - 1]);
       outageStart = null;
@@ -118,10 +125,22 @@ export function buildCurveSegments(points: readonly StabilityCurvePoint[]): Curv
       degradedIndices.push(idx);
     }
 
-    if (!pt.observed || pt.state === "offline" || pt.avgRttMs == null || !Number.isFinite(pt.avgRttMs)) {
+    if (!pt.observed) {
+      sawUnobserved = true;
       flushLines();
       return;
     }
+    if (pt.state === "offline" || pt.avgRttMs == null || !Number.isFinite(pt.avgRttMs)) {
+      flushLines();
+      return;
+    }
+    if (sawUnobserved && !sawOutageSinceValid && lastValidIdx !== null) {
+      unobservedBridges.push([lastValidIdx, idx]);
+    }
+    sawUnobserved = false;
+    sawOutageSinceValid = false;
+    lastValidIdx = idx;
+
     curPrimary.push(idx);
     if (pt.p95RttMs != null && Number.isFinite(pt.p95RttMs)) {
       curSecondary.push(idx);
@@ -135,5 +154,5 @@ export function buildCurveSegments(points: readonly StabilityCurvePoint[]): Curv
   if (outageStart !== null) {
     outageRanges.push([outageStart, points.length - 1]);
   }
-  return { primarySegments, secondarySegments, outageRanges, degradedIndices };
+  return { primarySegments, secondarySegments, unobservedBridges, outageRanges, degradedIndices };
 }
