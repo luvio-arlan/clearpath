@@ -355,7 +355,9 @@ if (!ciText.includes("windows-latest") || !ciText.includes("scripts/check.sh")) 
 }
 
 const releasePath = path.join(ROOT, ".github/workflows/release-app.yml");
-const releaseText = fs.existsSync(releasePath) ? fs.readFileSync(releasePath, "utf8").replace(/^\s*#.*$/gm, "") : "";
+const releaseText = fs.existsSync(releasePath)
+  ? fs.readFileSync(releasePath, "utf8").replace(/\r\n/g, "\n").replace(/^\s*#.*$/gm, "")
+  : "";
 const releaseJobs = Object.fromEntries(Array.from(releaseText.matchAll(/^  ([\w-]+):\n((?: {4}[^\n]*\n|\n)*)/gm), m => [m[1], m[2]]));
 const quality = releaseJobs["quality-gate"] ?? "";
 const build = releaseJobs["build-bundles"] ?? "";

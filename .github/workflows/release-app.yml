@@ -19,6 +19,7 @@ concurrency:
 jobs:
   quality-gate:
     strategy:
+      fail-fast: false
       matrix:
         os: [macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
