@@ -1,4 +1,7 @@
-use super::parse::{classify_phy_mode, freq_khz_to_channel_and_band, is_dfs_channel, NeighborAp};
+use super::parse::{
+    classify_phy_mode, freq_khz_to_channel_and_band, is_dfs_channel, parse_bss_ie_channel_width,
+    NeighborAp,
+};
 use crate::models::WifiRadioInfo;
 use std::{
     ffi::c_void,
@@ -268,6 +271,24 @@ impl Wlan {
             for b in entries {
                 let (ch, band) = freq_khz_to_channel_and_band(b.ulChCenterFrequency);
                 if b.dot11Bssid == a.dot11Bssid {
+                    let list_start = bss.0.cast::<u8>();
+                    let entry_ptr = (b as *const WLAN_BSS_ENTRY).cast::<u8>();
+                    let entry_offset = entry_ptr.addr() - list_start.addr();
+                    let size = b.ulIeSize as usize;
+                    if let Some(start) =
+                        entry_offset
+                            .checked_add(b.ulIeOffset as usize)
+                            .filter(|&s| {
+                                s >= header_size + std::mem::size_of_val(entries)
+                                    && s <= total_size
+                                    && size <= total_size - s
+                            })
+                    {
+                        let ies = std::slice::from_raw_parts(list_start.add(start), size);
+                        if let Some(width) = parse_bss_ie_channel_width(ies) {
+                            scan.radio.channel_width_mhz = Some(width);
+                        }
+                    }
                     if ch.is_some() {
                         scan.radio.channel = ch;
                     }

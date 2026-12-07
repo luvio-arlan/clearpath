@@ -588,6 +588,7 @@ export const CockpitApp: React.FC = () => {
 
       {updater.overlayOpen && (
         <AppUpdateView
+          onDragMouseDown={handleDragMouseDown}
           stage={updater.stage}
           releaseInfo={updater.releaseInfo}
           progressPct={updater.progressPct}

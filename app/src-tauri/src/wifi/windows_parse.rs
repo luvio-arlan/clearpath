@@ -27,6 +27,43 @@ pub fn freq_khz_to_channel_and_band(khz: u32) -> (Option<u32>, &'static str) {
     }
 }
 
+pub fn parse_bss_ie_channel_width(mut ies: &[u8]) -> Option<u32> {
+    let mut widest = None;
+    while let [id, len, rest @ ..] = ies {
+        let Some((body, next)) = rest.split_at_checked(usize::from(*len)) else {
+            break;
+        };
+        ies = next;
+        let width = match (id, body) {
+            (61, [_, flags, ..]) => {
+                if flags & 4 != 0 {
+                    40
+                } else {
+                    20
+                }
+            }
+            (192, [1, center, other, ..]) if *other != 0 && other.abs_diff(*center) == 8 => 160,
+            (192, [1, _, _, ..]) => 80,
+            (192, [2 | 3, _, _, ..]) => 160,
+            (255, [36, _, flags, present, _, _, _, optional @ ..]) if present & 2 != 0 => {
+                let offset = 3 * usize::from(flags & 0x40 != 0) + usize::from(flags & 0x80 != 0);
+                let Some([_, control, _, _, _, ..]) = optional.get(offset..) else {
+                    continue;
+                };
+                20 << (control & 3)
+            }
+            (255, [106, flags, _, _, _, _, control, _, _, _, ..])
+                if flags & 1 != 0 && control & 7 <= 4 =>
+            {
+                20 << (control & 7)
+            }
+            _ => continue,
+        };
+        widest = widest.max(Some(width));
+    }
+    widest
+}
+
 pub fn rank_windows_adapters(adapters: &[(String, u32, bool, bool)]) -> (Vec<String>, Option<u32>) {
     let mut physical: Vec<_> = adapters
         .iter()
@@ -86,6 +123,41 @@ pub fn parse_windows_ping_output(
 mod tests {
     use super::*;
     #[test]
+    fn bss_operating_widths() {
+        for (ies, width) in [
+            (&[61, 2, 1, 0][..], 20),
+            (&[61, 2, 1, 4], 40),
+            (&[192, 3, 1, 42, 0, 61, 2, 36, 4], 80),
+            (&[192, 3, 2, 50, 0], 160),
+            (&[61, 2, 36, 4, 192, 3, 1, 42, 50], 160),
+            (
+                &[255, 16, 36, 0, 0xc0, 2, 0, 0, 0, 0, 0, 0, 0, 5, 3, 0, 0, 0],
+                160,
+            ),
+            (&[255, 10, 106, 1, 0, 0, 0, 0, 4, 0, 0, 0], 320),
+        ] {
+            assert_eq!(parse_bss_ie_channel_width(ies), Some(width));
+        }
+    }
+
+    #[test]
+    fn incomplete_or_unknown_operations_do_not_supply_a_width() {
+        for ies in [
+            &[61][..],
+            &[61, 2, 1],
+            &[192, 2, 2, 50],
+            &[0, 0],
+            &[255, 7, 36, 0, 0xc0, 2, 0, 0, 0],
+            &[255, 10, 106, 1, 0, 0, 0, 0, 7, 0, 0, 0],
+        ] {
+            assert_eq!(parse_bss_ie_channel_width(ies), None);
+        }
+        assert_eq!(
+            parse_bss_ie_channel_width(&[61, 2, 1, 4, 192, 255]),
+            Some(40)
+        );
+    }
+    #[test]
     fn radio_mapping() {
         for (f, c, b) in [
             (2484000, 14, "2.4GHz"),
@@ -102,7 +174,10 @@ mod tests {
     fn locale_independent_replies() {
         let output = "来自 ams.host 的回复: 字节=32 时间<1ms TTL=64\nReply from ams.host: bytes=32 time=4ms TTL=64\nLost = 1";
         let h = parse_windows_ping_output("gw", "router", "ams.host", output, 3);
-        assert_eq!((h.received, h.min_ms, h.max_ms, h.loss_pct), (2, Some(0.5), Some(4.), 33.3));
+        assert_eq!(
+            (h.received, h.min_ms, h.max_ms, h.loss_pct),
+            (2, Some(0.5), Some(4.), 33.3)
+        );
     }
     #[test]
     fn french_japanese_russian_replies() {

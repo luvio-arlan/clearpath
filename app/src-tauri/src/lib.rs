@@ -43,7 +43,7 @@ fn write_on_exit<T>(lock: &RwLock<T>) -> Option<RwLockWriteGuard<'_, T>> {
     None
 }
 
-fn persist_on_exit(state: &CockpitState) {
+pub(crate) fn persist_on_exit(state: &CockpitState) {
     if let Some(mut hist) = write_on_exit(&state.history) {
         hist.flush_partial_minutes();
         if let Some(buckets) = hist.take_persist_snapshot(true) {
@@ -118,6 +118,7 @@ pub fn run() {
             commands::get_settings,
             commands::update_settings,
             commands::check_github_release_cmd,
+            commands::prepare_for_update,
             commands::open_main_window,
             commands::open_main_tab,
             commands::collapse_to_tray,

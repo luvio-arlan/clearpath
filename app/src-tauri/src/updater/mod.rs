@@ -4,7 +4,9 @@ use chrono::Utc;
 use reqwest::Client;
 use semver::Version;
 use serde_json::Value;
-use std::sync::{Arc, OnceLock};
+use std::env::consts::{ARCH, OS};
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_notification::NotificationExt;
@@ -14,6 +16,11 @@ const REPO_RELEASES_APIS: [&str; 2] = [
     "https://api.github.com/repos/luvio-arlan/native-isp-vps/releases/latest",
 ];
 const REPO_RELEASES_PAGE: &str = "https://github.com/luvio-arlan/clearpath/releases";
+const REPO_MANIFEST_URLS: [&str; 2] = [
+    "https://github.com/luvio-arlan/clearpath/releases/latest/download/latest.json",
+    "https://github.com/luvio-arlan/native-isp-vps/releases/latest/download/latest.json",
+];
+static LAST_SUCCESS_SECS: AtomicI64 = AtomicI64::new(0);
 const PERIODIC_CHECK_INTERVAL_SECS: i64 = 6 * 60 * 60;
 const PERIODIC_WAKE_TICK_SECS: u64 = 30 * 60;
 
@@ -29,28 +36,48 @@ fn default_release_info(current: &str) -> GitHubReleaseInfo {
     }
 }
 
-fn parse_release_info(current: &str, json: &Value) -> GitHubReleaseInfo {
+fn target_platform_keys(os: &str, arch: &str) -> &'static [&'static str] {
+    match (os, arch) {
+        ("windows", "x86_64") => &["windows-x86_64", "windows-x86_64-nsis"],
+        ("macos", "aarch64") => &["darwin-aarch64", "darwin-aarch64-app"],
+        ("macos", "x86_64") => &["darwin-x86_64", "darwin-x86_64-app"],
+        _ => &[],
+    }
+}
+
+fn target_sig_suffix(os: &str, arch: &str) -> Option<&'static str> {
+    match (os, arch) {
+        ("windows", "x86_64") => Some("_x64-setup.exe.sig"),
+        ("macos", "aarch64") => Some("_aarch64.app.tar.gz.sig"),
+        ("macos", "x86_64") => Some("_x64.app.tar.gz.sig"),
+        _ => None,
+    }
+}
+
+fn version_info(current: &str, version: &Value) -> GitHubReleaseInfo {
     let mut info = default_release_info(current);
+    let tag = version
+        .as_str()
+        .unwrap_or("")
+        .trim()
+        .trim_start_matches(['v', 'V']);
+    if let Ok(latest) = Version::parse(tag) {
+        if latest.pre.is_empty() {
+            info.has_update = Version::parse(current).is_ok_and(|installed| latest > installed);
+            info.latest_version = Some(tag.to_string());
+        }
+    }
+    info
+}
+
+fn parse_release_info_for(current: &str, json: &Value, os: &str, arch: &str) -> GitHubReleaseInfo {
     if json.get("draft").and_then(Value::as_bool) == Some(true)
         || json.get("prerelease").and_then(Value::as_bool) == Some(true)
     {
-        return info;
+        return default_release_info(current);
     }
 
-    let tag = json
-        .get("tag_name")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim()
-        .trim_start_matches(['v', 'V'])
-        .to_string();
-
-    if !tag.is_empty() {
-        info.latest_version = Some(tag.clone());
-        if let (Ok(cur_v), Ok(lat_v)) = (Version::parse(current), Version::parse(&tag)) {
-            info.has_update = lat_v > cur_v;
-        }
-    }
+    let mut info = version_info(current, &json["tag_name"]);
 
     if let Some(url) = json.get("html_url").and_then(Value::as_str) {
         if url.starts_with("https://") {
@@ -64,41 +91,61 @@ fn parse_release_info(current: &str, json: &Value) -> GitHubReleaseInfo {
         .map(str::to_string);
 
     if let Some(assets) = json.get("assets").and_then(Value::as_array) {
-        info.updater_ready = assets.iter().any(|a| {
-            a.get("name")
-                .and_then(Value::as_str)
-                .is_some_and(|n| n == "latest.json")
-        });
+        let mut names = assets.iter().filter_map(|asset| asset["name"].as_str());
+        info.updater_ready = names.clone().any(|name| name == "latest.json")
+            && target_sig_suffix(os, arch)
+                .is_none_or(|suffix| names.any(|name| name.to_ascii_lowercase().ends_with(suffix)));
     }
 
     info
 }
 
+fn parse_manifest_info_for(current: &str, json: &Value, os: &str, arch: &str) -> GitHubReleaseInfo {
+    let mut info = version_info(current, &json["version"]);
+    if let Some(version) = &info.latest_version {
+        info.release_url = format!("{REPO_RELEASES_PAGE}/tag/v{version}");
+    }
+    info.release_notes = json["notes"].as_str().map(str::to_string);
+    info.published_at = json["pub_date"].as_str().map(str::to_string);
+    info.updater_ready = target_platform_keys(os, arch).iter().any(|&key| {
+        let platform = &json["platforms"][key];
+        platform["signature"]
+            .as_str()
+            .is_some_and(|s| !s.trim().is_empty())
+            && platform["url"].as_str().is_some_and(|url| {
+                url.starts_with("https://") && reqwest::Url::parse(url).is_ok_and(|u| u.has_host())
+            })
+    });
+    info
+}
+
 fn should_run_periodic_check(enabled: bool, last_checked_secs: i64, now_secs: i64) -> bool {
-    enabled && now_secs.saturating_sub(last_checked_secs) >= PERIODIC_CHECK_INTERVAL_SECS
+    enabled
+        && (last_checked_secs == 0
+            || now_secs.saturating_sub(last_checked_secs) >= PERIODIC_CHECK_INTERVAL_SECS)
 }
 
 pub async fn check_github_release() -> GitHubReleaseInfo {
     let current = env!("CARGO_PKG_VERSION");
-    static CLIENT: OnceLock<Result<Client, reqwest::Error>> = OnceLock::new();
-    let Ok(client) = CLIENT.get_or_init(|| {
-        Client::builder()
-            .connect_timeout(Duration::from_secs(4))
-            .timeout(Duration::from_secs(8))
-            .user_agent(format!("clearpath/{}", current))
-            .build()
-    }) else {
+    let Ok(client) = Client::builder()
+        .connect_timeout(Duration::from_secs(4))
+        .timeout(Duration::from_secs(10))
+        .user_agent(format!("clearpath/{current}"))
+        .build()
+    else {
         return default_release_info(current);
     };
 
-    for api_url in REPO_RELEASES_APIS {
-        let Ok(resp) = client
-            .get(api_url)
-            .header("Accept", "application/vnd.github+json")
-            .header("Cache-Control", "no-cache")
-            .send()
-            .await
-        else {
+    for (url, manifest) in REPO_RELEASES_APIS
+        .map(|url| (url, false))
+        .into_iter()
+        .chain(REPO_MANIFEST_URLS.map(|url| (url, true)))
+    {
+        let mut req = client.get(url).header("Cache-Control", "no-cache");
+        if !manifest {
+            req = req.header("Accept", "application/vnd.github+json");
+        }
+        let Ok(resp) = req.send().await else {
             continue;
         };
         if !resp.status().is_success() {
@@ -108,7 +155,15 @@ pub async fn check_github_release() -> GitHubReleaseInfo {
             continue;
         };
         if let Ok(parsed) = serde_json::from_slice(&body) {
-            return parse_release_info(current, &parsed);
+            let info = if manifest {
+                parse_manifest_info_for(current, &parsed, OS, ARCH)
+            } else {
+                parse_release_info_for(current, &parsed, OS, ARCH)
+            };
+            if info.latest_version.is_some() {
+                LAST_SUCCESS_SECS.store(Utc::now().timestamp(), Ordering::Relaxed);
+                return info;
+            }
         }
     }
 
@@ -119,20 +174,22 @@ pub async fn check_github_release() -> GitHubReleaseInfo {
 /// Emits `cockpit://update-available` to WebViews and notifies once per version when collapsed.
 pub fn spawn_periodic_check(app: AppHandle, state: Arc<CockpitState>) {
     tauri::async_runtime::spawn(async move {
-        let mut last_checked_secs = Utc::now().timestamp();
+        let mut delay_secs = 45;
         let mut last_notified_version: Option<String> = None;
 
         loop {
-            tokio::time::sleep(Duration::from_secs(PERIODIC_WAKE_TICK_SECS)).await;
+            tokio::time::sleep(Duration::from_secs(delay_secs)).await;
+            delay_secs = PERIODIC_WAKE_TICK_SECS;
             let enabled = state.settings.read().await.auto_check_updates;
             let now_secs = Utc::now().timestamp();
-            if !should_run_periodic_check(enabled, last_checked_secs, now_secs) {
+            if !should_run_periodic_check(
+                enabled,
+                LAST_SUCCESS_SECS.load(Ordering::Relaxed),
+                now_secs,
+            ) {
                 continue;
             }
             let info = check_github_release().await;
-            if info.latest_version.is_some() {
-                last_checked_secs = now_secs;
-            }
             if !info.has_update {
                 continue;
             }
@@ -160,7 +217,7 @@ mod tests {
 
     #[test]
     fn parses_release_and_detects_newer_version_and_updater_manifest() {
-        let payload = json!({
+        let mut payload = json!({
             "tag_name": "v0.6.0",
             "html_url": "https://github.com/luvio-arlan/clearpath/releases/tag/v0.6.0",
             "body": "- 新增沉浸式更新页\n- 优化后台检查",
@@ -168,11 +225,11 @@ mod tests {
             "draft": false,
             "prerelease": false,
             "assets": [
-                { "name": "Clearpath_0.6.0_aarch64.dmg" },
+                { "name": "Clearpath_0.6.0_aarch64.app.tar.gz.SIG" },
                 { "name": "latest.json" }
             ]
         });
-        let info = parse_release_info("0.5.4", &payload);
+        let info = parse_release_info_for("0.5.4", &payload, "macos", "aarch64");
         assert!(info.has_update);
         assert_eq!(info.latest_version.as_deref(), Some("0.6.0"));
         assert!(info.updater_ready);
@@ -182,13 +239,62 @@ mod tests {
             .unwrap_or("")
             .contains("沉浸式更新页"));
 
-        let same = parse_release_info("0.6.0", &payload);
+        let same = parse_release_info_for("0.6.0", &payload, "windows", "x86_64");
+        assert!(!same.updater_ready);
         assert_eq!(
-            parse_release_info("0.6.0", &json!({"html_url":"file:///tmp/update"})).release_url,
+            parse_release_info_for("0.6.0", &json!({"html_url":"file:///tmp/update"}), OS, ARCH)
+                .release_url,
             REPO_RELEASES_PAGE
         );
         assert!(!same.has_update);
         assert_eq!(same.latest_version.as_deref(), Some("0.6.0"));
+        for (os, suffix) in [
+            ("windows", "_x64-setup.exe.sig"),
+            ("macos", "_x64.app.tar.gz.sig"),
+        ] {
+            payload["assets"][0]["name"] = json!(format!("Clearpath{suffix}"));
+            assert!(parse_release_info_for("0.5.4", &payload, os, "x86_64").updater_ready);
+        }
+        payload["assets"][1] = Value::Null;
+        assert!(!parse_release_info_for("0.5.4", &payload, "macos", "x86_64").updater_ready);
+    }
+
+    #[test]
+    fn manifest_matches_only_signed_https_packages_for_this_target() {
+        for (os, arch, key) in [
+            ("windows", "x86_64", "windows-x86_64"),
+            ("windows", "x86_64", "windows-x86_64-nsis"),
+            ("macos", "aarch64", "darwin-aarch64"),
+            ("macos", "aarch64", "darwin-aarch64-app"),
+            ("macos", "x86_64", "darwin-x86_64"),
+            ("macos", "x86_64", "darwin-x86_64-app"),
+        ] {
+            let mut manifest = json!({"version":"1.10.0", "notes":"Changes", "pub_date":"2026-12-07T00:00:00Z",
+                "platforms":{(key):{"url":"https://example.org/package", "signature":"signed"}}});
+            let parse = |current, json: &Value| parse_manifest_info_for(current, json, os, arch);
+            let info = parse("1.9.0", &manifest);
+            assert!(info.has_update && info.updater_ready);
+            assert_eq!(
+                info.release_url,
+                format!("{REPO_RELEASES_PAGE}/tag/v1.10.0")
+            );
+            assert_eq!(info.release_notes.as_deref(), Some("Changes"));
+            assert_eq!(info.published_at.as_deref(), Some("2026-12-07T00:00:00Z"));
+            assert!(!parse("1.10.0", &manifest).has_update);
+            assert!(!parse("2.0.0", &manifest).has_update);
+            manifest["version"] = json!("1.10.0-rc.1");
+            assert!(!parse("1.9.0", &manifest).has_update);
+            manifest["version"] = json!("1.10.0");
+            manifest["platforms"][key]["signature"] = json!(" ");
+            assert!(!parse("1.0.0", &manifest).updater_ready);
+            manifest["platforms"][key]["signature"] = json!("signed");
+            for url in ["", "https://", "http://example.org/package"] {
+                manifest["platforms"][key]["url"] = json!(url);
+                assert!(!parse("1.0.0", &manifest).updater_ready);
+            }
+            manifest["platforms"] = json!({});
+            assert!(!parse("1.0.0", &manifest).updater_ready);
+        }
     }
 
     #[test]
@@ -198,7 +304,7 @@ mod tests {
             "prerelease": true,
             "assets": [{ "name": "latest.json" }]
         });
-        let info = parse_release_info("0.5.4", &pre);
+        let info = parse_release_info_for("0.5.4", &pre, OS, ARCH);
         assert!(!info.has_update);
         assert!(info.latest_version.is_none());
         assert!(!info.updater_ready);
@@ -207,6 +313,8 @@ mod tests {
     #[test]
     fn periodic_check_respects_toggle_and_six_hour_interval() {
         let base = 1_700_000_000_i64;
+        assert!(should_run_periodic_check(true, 0, 45));
+        assert!(!should_run_periodic_check(false, 0, 45));
         assert!(!should_run_periodic_check(
             false,
             base,

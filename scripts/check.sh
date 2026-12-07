@@ -22,27 +22,30 @@ if [ "$(uname -s)" = "Darwin" ]; then
   export PATH
 fi
 
-echo "==> [fast 1/3] Architecture & static guardrails (lint-arch)"
+echo "==> [fast 1/4] Architecture & static guardrails (lint-arch)"
 node scripts/lint-arch.mjs
 
-echo "==> [fast 2/3] Frontend TypeScript typecheck"
+echo "==> [fast 2/4] Frontend TypeScript typecheck"
 pnpm --dir app run typecheck
 
-echo "==> [fast 3/3] Frontend unit tests"
+echo "==> [fast 3/4] Frontend unit tests"
 pnpm --dir app run test
 
+echo "==> [fast 4/4] Release manifest tests"
+node --test scripts/release-manifest.test.mjs
+
 if [ "$FAST" -eq 0 ]; then
-  echo "==> [full 4/7] Frontend production build"
+  echo "==> [full 5/8] Frontend production build"
   pnpm --dir app run build
 
-  echo "==> [full 5/7] Frontend bundle budget"
+  echo "==> [full 6/8] Frontend bundle budget"
   node scripts/check-budget.mjs
 
   cd app/src-tauri
-  echo "==> [full 6/7] Rust clippy (zero warnings)"
+  echo "==> [full 7/8] Rust clippy (zero warnings)"
   cargo clippy --all-targets -- -D warnings
 
-  echo "==> [full 7/7] Rust unit & integration tests"
+  echo "==> [full 8/8] Rust unit & integration tests"
   cargo test
 
   if [ "$SKIP_XWIN" -eq 0 ] && [ "${CLEARPATH_XWIN:-}" != "0" ] && {

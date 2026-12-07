@@ -11,8 +11,8 @@ import {
 import type { GitHubReleaseInfo } from "../types/telemetry";
 import pkg from "../../package.json";
 
-const UPDATER_CHECK_TIMEOUT_MS = 15_000;
-const UPDATER_DOWNLOAD_TIMEOUT_MS = 60_000;
+const UPDATER_CHECK_TIMEOUT_MS = 20_000;
+const UPDATER_DOWNLOAD_TIMEOUT_MS = 180_000;
 const PERIODIC_WAKE_POLL_MS = 30 * 60 * 1000;
 
 export type UpdateStage =
@@ -376,7 +376,7 @@ export function useUpdater(autoCheck = true) {
       let total = 0;
       setStageDetail("更新期间您的 VPS 节点与本地代理连接不会中断");
 
-      await upd.downloadAndInstall(
+      await upd.download(
         (event) => {
           if (seq !== requestSeqRef.current) return;
           if (event.event === "Started") {
@@ -402,6 +402,9 @@ export function useUpdater(autoCheck = true) {
       if (seq !== requestSeqRef.current) return;
       setProgressPct(100);
       setStage("installing");
+      setStageDetail("正在保存历史记录并安装更新…");
+      await api.prepareForUpdate().catch(() => {});
+      await upd.install({ restartAfterInstall: true });
       setStageDetail("安装完成，正在自动重启 Clearpath…");
       await relaunch();
     } catch (err) {

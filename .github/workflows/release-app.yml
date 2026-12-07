@@ -2,131 +2,173 @@ name: Release Clearpath
 
 on:
   push:
-    tags:
-      - "v*"
+    tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Verify all bundles without publishing
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   quality-gate:
-    name: AI-Native Quality Gate (${{ matrix.os }})
     strategy:
-      fail-fast: false
       matrix:
         os: [macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v4
+      - name: Check release version
+        id: version
+        shell: bash
+        run: |
+          version=$(node -p "require('./app/package.json').version")
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || ( "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ) ]]; then
+            echo "Release version mismatch: ref=$GITHUB_REF_NAME package=$version" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: pnpm/action-setup@v4
         with:
           version: 10
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
           cache-dependency-path: app/pnpm-lock.yaml
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
-
-      - name: Rust cache
-        uses: swatinem/rust-cache@v2
+      - uses: swatinem/rust-cache@v2
         with:
           workspaces: app/src-tauri -> target
+      - run: pnpm --dir app install --frozen-lockfile
+      - run: node scripts/check.mjs
 
-      - name: Install frontend dependencies
-        working-directory: app
-        run: pnpm install --frozen-lockfile
-
-      - name: Run single-source-of-truth quality gate
-        run: node scripts/check.mjs
-
-  publish-tauri:
+  build-bundles:
     needs: quality-gate
-    permissions:
-      contents: write
     strategy:
       fail-fast: false
       matrix:
         include:
-          - platform: macos-latest
-            args: "--target aarch64-apple-darwin"
-          - platform: macos-latest
-            args: "--target x86_64-apple-darwin"
-          - platform: windows-latest
-            args: "--bundles nsis"
-
-    runs-on: ${{ matrix.platform }}
-
+          - name: darwin-aarch64
+            os: macos-latest
+            rust_target: aarch64-apple-darwin
+            build_args: "--target aarch64-apple-darwin"
+          - name: darwin-x86_64
+            os: macos-latest
+            rust_target: x86_64-apple-darwin
+            build_args: "--target x86_64-apple-darwin"
+          - name: windows-x86_64
+            os: windows-latest
+            rust_target: ""
+            build_args: "--bundles nsis"
+    runs-on: ${{ matrix.os }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
         with:
           version: 10
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
           cache-dependency-path: app/pnpm-lock.yaml
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
-
-      - name: Rust cache
-        uses: swatinem/rust-cache@v2
+          targets: ${{ matrix.rust_target }}
+      - uses: swatinem/rust-cache@v2
         with:
           workspaces: app/src-tauri -> target
-
-      - name: Install frontend dependencies
-        working-directory: app
-        run: pnpm install --frozen-lockfile
-
-      - name: Extract release notes from CHANGELOG.md
-        id: notes
-        shell: bash
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          [ "$GITHUB_REF_TYPE" = "tag" ] || VERSION="$(node -p "require('./app/package.json').version")"
-          NOTES="$(awk -v ver="$VERSION" '
-            $0 ~ ("^## v" ver "([^0-9.]|$)") { capture = 1; next }
-            capture && /^## v/ { exit }
-            capture { print }
-          ' CHANGELOG.md)"
-          {
-            echo "body<<__NISP_RELEASE_NOTES__"
-            echo "$NOTES"
-            echo ""
-            echo "> 已安装用户可在 App 内「设置与更新」或顶部更新胶囊一键静默更新并重启；macOS (Apple Silicon / Intel) 与 Windows (NSIS) 安装包见下方 Assets。"
-            echo "__NISP_RELEASE_NOTES__"
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Build and publish signed Tauri release + updater latest.json
-        uses: tauri-apps/tauri-action@v0
+          key: ${{ matrix.name }}
+      - run: pnpm --dir app install --frozen-lockfile
+      - run: pnpm --dir app tauri build --config src-tauri/tauri.release.conf.json ${{ matrix.build_args }}
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - name: Stage normalized bundles
+        shell: bash
+        env:
+          VER: ${{ needs.quality-gate.outputs.version }}
+          NAME: ${{ matrix.name }}
+          TARGET: ${{ matrix.rust_target }}
+        run: |
+          set -euo pipefail
+          out="dist-release/$NAME"
+          mkdir -p "$out"
+          if [[ "$NAME" == windows-x86_64 ]]; then
+            exe="app/src-tauri/target/release/bundle/nsis/Clearpath_${VER}_x64-setup.exe"
+            cp "$exe" "$exe.sig" "$out/"
+          else
+            arch=aarch64
+            [[ "$NAME" != darwin-x86_64 ]] || arch=x64
+            bundle="app/src-tauri/target/$TARGET/release/bundle"
+            cp "$bundle/dmg/Clearpath_${VER}_${arch}.dmg" "$out/"
+            for suffix in '' .sig; do
+              cp "$bundle/macos/Clearpath.app.tar.gz$suffix" "$out/Clearpath_${arch}.app.tar.gz$suffix"
+            done
+          fi
+          for file in "$out"/*; do test -s "$file"; done
+      - uses: actions/upload-artifact@v4
         with:
-          projectPath: app
-          tagName: v__VERSION__
-          releaseName: "Clearpath v__VERSION__"
-          releaseBody: ${{ steps.notes.outputs.body }}
-          releaseDraft: false
-          prerelease: false
-          args: --config src-tauri/tauri.release.conf.json ${{ matrix.args }}
+          name: bundles-${{ matrix.name }}
+          path: dist-release/${{ matrix.name }}/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-release:
+    needs: [quality-gate, build-bundles]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: clearpath-latest-publication
+      cancel-in-progress: false
+    env:
+      VERSION: ${{ needs.quality-gate.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bundles-*
+          path: all-bundles/
+      - run: node scripts/release-manifest.mjs assemble --version "$VERSION" --repo "${{ github.repository }}" --bundles all-bundles --out release-out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-manifest
+          path: |
+            release-out/latest.json
+            release-out/SHA256SUMS.txt
+          if-no-files-found: error
+      - name: Publish verified assets from draft
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          remote_tag=$(git ls-remote origin "refs/tags/$tag")
+          if [[ -n "$remote_tag" ]]; then
+            git fetch origin "refs/tags/$tag"
+            test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$(git rev-parse HEAD)"
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release edit "$tag" --draft --notes-file release-out/release-notes.md --title "Clearpath $tag"
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --draft --title "Clearpath $tag" --notes-file release-out/release-notes.md
+          fi
+          gh release upload "$tag" release-out/*.dmg release-out/*.exe release-out/*.tar.gz release-out/*.sig release-out/latest.json release-out/SHA256SUMS.txt --clobber
+          gh release edit "$tag" --draft=false --prerelease=false --latest
+      - if: ${{ !inputs.dry_run }}
+        run: node scripts/release-manifest.mjs verify-live --version "$VERSION" --repo "${{ github.repository }}"

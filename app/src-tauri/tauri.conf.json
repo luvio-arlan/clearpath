@@ -88,6 +88,7 @@
   },
   "plugins": {
     "updater": {
+      "windows": { "installMode": "passive" },
       "endpoints": [
         "https://github.com/luvio-arlan/clearpath/releases/latest/download/latest.json",
         "https://github.com/luvio-arlan/native-isp-vps/releases/latest/download/latest.json"

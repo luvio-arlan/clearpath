@@ -60,6 +60,7 @@ export const api = {
     invoke("update_settings", { patch }),
   getPlatformInfo: (): Promise<PlatformInfo> => invoke("get_platform_info"),
   checkGitHubRelease: (): Promise<GitHubReleaseInfo> => invoke("check_github_release_cmd"),
+  prepareForUpdate: (): Promise<void> => invoke("prepare_for_update"),
   openMainWindow: (): Promise<void> => invoke("open_main_window"),
   openMainTab: (tab: string): Promise<void> => invoke("open_main_tab", { tab }),
   collapseToTray: (): Promise<void> => invoke("collapse_to_tray"),

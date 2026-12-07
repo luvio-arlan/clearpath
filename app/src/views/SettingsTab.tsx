@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { isTauriRuntime } from "../lib/tauri";
+import { isWindowsPlatform } from "../lib/platform";
 import {
   FALLBACK_RELEASES_URL,
   formatTagVersion,
@@ -529,7 +530,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         </div>
 
         <div className="mt-3 text-[11px] text-zinc-400">
-          仅存于本地 <code className="font-mono-num text-zinc-300">~/.config/clearpath/intel_keys.json</code>（仅当前用户可访问），不填也可使用。
+          仅存于本地 <code className="font-mono-num text-zinc-300">{isWindowsPlatform(platformInfo) ? "%USERPROFILE%\\.config\\clearpath\\intel_keys.json" : "~/.config/clearpath/intel_keys.json"}</code>（仅当前用户可访问），不填也可使用。
         </div>
       </div>
 

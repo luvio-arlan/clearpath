@@ -509,6 +509,14 @@ pub async fn update_settings(
 }
 
 #[tauri::command]
+pub async fn prepare_for_update(state: State<'_, Arc<CockpitState>>) -> Result<(), String> {
+    let state = Arc::clone(state.inner());
+    tokio::task::spawn_blocking(move || crate::persist_on_exit(&state))
+        .await
+        .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
 pub async fn check_github_release_cmd(app: AppHandle) -> Result<GitHubReleaseInfo, String> {
     let info = updater::check_github_release().await;
     if info.has_update {

@@ -33,11 +33,17 @@ git tag vX.Y.Z
 git push origin main vX.Y.Z
 ```
 
-GitHub Actions 会自动编译 macOS（Apple Silicon + Intel）和 Windows（NSIS）签名安装包，并生成 `latest.json` 上传至[发布页](https://github.com/luvio-arlan/clearpath/releases)。
+发布分为三个阶段：
+
+1. **质量门禁**：先核对标签与应用版本，再在 macOS 和 Windows 上运行 `node scripts/check.mjs`。
+2. **并行构建**：Apple Silicon、Intel 与 Windows NSIS 各自构建，仅上传本平台的安装包及更新产物至 Actions。
+3. **验签与原子发布**：单一发布任务收齐八个文件，用仓库公钥验证三个更新包的 Ed25519 签名及可信注释，再生成六个平台键共用的 `latest.json` 和覆盖五个二进制文件的 `SHA256SUMS.txt`。两份清单均留作工作流存档。十项资产全部上传至草稿后，一次操作将其发布为 Latest；随后从公开入口检查版本、平台键，并用 HEAD 确认更新包和校验和文件均可下载且非空。遇到 CDN 延迟会重试。
+
+手动运行时选中 `dry_run` 可完成构建、验签及存档而不修改发布页。发布后可用 `node scripts/release-manifest.mjs verify-live --version X.Y.Z --repo luvio-arlan/clearpath` 重跑线上检查。
 
 ## 更新检查与仓库更名兼容机制
 
-- **版本元数据检查**（后端 `updater/mod.rs`）：查询 GitHub Releases API（优先 `luvio-arlan/clearpath`，404 时回退 `luvio-arlan/native-isp-vps`），跳过 draft / prerelease，仅用于发现新版本号与发行说明。
-- **签名热更新下载**（`tauri-plugin-updater`）：按 `tauri.conf.json` 中的 `endpoints` 读取 `latest.json` 清单，使用 `pubkey` 校验更新包 Ed25519 签名后再执行安装与重启。
+- **版本元数据检查**（后端 `updater/mod.rs`）：自动读取当前 Windows / macOS 系统代理，优先查询 GitHub Releases API（`luvio-arlan/clearpath`，失败回退 `luvio-arlan/native-isp-vps`），在 API 限流或不可达时自动回退至 CDN `latest.json`，跳过 draft / prerelease，并按当前系统与架构校验对应签名包是否就绪。
+- **签名热更新下载**（`tauri-plugin-updater`）：按 `tauri.conf.json` 中的 `endpoints` 读取 `latest.json` 清单，使用 `pubkey` 校验更新包 Ed25519 签名；安装前调用 `prepare_for_update` 落盘历史数据并关闭隧道子进程，Windows 使用 `passive` 模式自动覆盖安装并重启，macOS 替换应用包后自动重启。
 - **GitHub 自动 301 重定向**：仓库由 `luvio-arlan/native-isp-vps` 改名为 `luvio-arlan/clearpath` 后，GitHub 会自动保留旧地址的 HTTP 301 重定向（含 `releases/latest/download/latest.json` 与安装包下载链接），老版本客户端可平滑升级至 Clearpath。
 - **保留应用身份与旧安装目录**：`identifier` 保持为 `"dev.luvio.native-isp-cockpit"`。Windows NSIS 按产品名管理卸载记录；`src-tauri/windows/upgrade.nsh` 检测当前用户已注册的旧版并复用其目录，安装成功后迁移快捷方式并移除旧卸载记录。首次启动 Clearpath 时会将旧配置与凭据复制到新目录，保留原件。

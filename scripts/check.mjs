@@ -63,6 +63,7 @@ const fastSteps = [
   ["Architecture & static guardrails (lint-arch)", process.execPath, ["scripts/lint-arch.mjs"]],
   ["Frontend TypeScript typecheck", "pnpm", ["--dir", "app", "exec", "tsc", "--noEmit"]],
   ["Frontend unit tests", "pnpm", ["--dir", "app", "test"]],
+  ["Release manifest tests", process.execPath, ["--test", "scripts/release-manifest.test.mjs"]],
 ];
 
 const steps = FAST ? fastSteps : [

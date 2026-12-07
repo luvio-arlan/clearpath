@@ -354,6 +354,29 @@ if (!ciText.includes("windows-latest") || !ciText.includes("scripts/check.sh")) 
   );
 }
 
+const releasePath = path.join(ROOT, ".github/workflows/release-app.yml");
+const releaseText = fs.existsSync(releasePath) ? fs.readFileSync(releasePath, "utf8").replace(/^\s*#.*$/gm, "") : "";
+const releaseJobs = Object.fromEntries(Array.from(releaseText.matchAll(/^  ([\w-]+):\n((?: {4}[^\n]*\n|\n)*)/gm), m => [m[1], m[2]]));
+const quality = releaseJobs["quality-gate"] ?? "";
+const build = releaseJobs["build-bundles"] ?? "";
+const publish = releaseJobs["publish-release"] ?? "";
+const buildRows = build.split(/^\s*- name: /m).slice(1);
+const releaseTargets = [
+  ["darwin-aarch64", "macos-latest", "--target aarch64-apple-darwin"],
+  ["darwin-x86_64", "macos-latest", "--target x86_64-apple-darwin"],
+  ["windows-x86_64", "windows-latest", "--bundles nsis"],
+];
+if (!quality.includes("os: [macos-latest, windows-latest]") || !quality.includes("run: node scripts/check.mjs") ||
+    ![quality, build].every(job => job.includes("runs-on: ${{ matrix.os }}")) ||
+    !build.includes("needs: quality-gate") || !/run: pnpm [^\n]*tauri build [^\n]*\$\{\{ matrix\.build_args \}\}/.test(build) ||
+    !releaseTargets.every(([name, os, args]) => buildRows.some(row => row.startsWith(`${name}\n`) && row.includes(`os: ${os}`) && row.includes(`build_args: "${args}"`))) ||
+    !publish.includes("needs: [quality-gate, build-bundles]") ||
+    !["assemble", "verify-live"].every(cmd => publish.includes(`run: node scripts/release-manifest.mjs ${cmd}`)) ||
+    /releaseDraft:\s*["']?false/i.test(releaseText)) {
+  failures.push(`[RELEASE_WORKFLOW_PARITY] .github/workflows/release-app.yml must gate both OSes and verify all three builds before publication.\n` +
+    `  Fix: Restore the quality/build matrix and centralized manifest assembly/live check; remove parallel releaseDraft: false.`);
+}
+
 const pkgTestScript = JSON.parse(pkgJson).scripts?.test ?? "";
 if (!pkgTestScript.includes("node --test") || !pkgTestScript.includes("src/**/*.test.ts")) {
   failures.push(

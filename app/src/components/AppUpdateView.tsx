@@ -27,6 +27,7 @@ export interface AppUpdateViewProps {
   stageDetail: string | null;
   errorMsg: string | null;
   previewMode?: boolean;
+  onDragMouseDown: React.MouseEventHandler<HTMLElement>;
   onMinimize: () => void;
   onInstall: () => void;
   onRetry: () => void;
@@ -99,6 +100,7 @@ export const AppUpdateView: React.FC<AppUpdateViewProps> = ({
   stageDetail,
   errorMsg,
   previewMode = false,
+  onDragMouseDown,
   onMinimize,
   onInstall,
   onRetry,
@@ -176,6 +178,7 @@ export const AppUpdateView: React.FC<AppUpdateViewProps> = ({
       {/* Top safe drag bar & restrained dismiss / background action */}
       <div
         data-tauri-drag-region
+        onMouseDown={onDragMouseDown}
         className="titlebar-drag absolute inset-x-0 top-0 flex items-center justify-between px-6 pt-5"
       >
         <div data-no-drag className="titlebar-nodrag flex items-center gap-2">

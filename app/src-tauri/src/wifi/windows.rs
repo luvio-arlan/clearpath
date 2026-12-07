@@ -35,8 +35,9 @@ pub(super) async fn run_windows_diag<F: Fn(WifiDiagProgress)>(
     } else {
         ("quick", 4)
     };
-    let progress =
-        |step, pct, label, detail| emit_step(&on_progress, mode, step, total, pct, label, detail);
+    let progress = |step, pct, label, detail: &str| {
+        emit_step(&on_progress, mode, step, total, pct, label, detail)
+    };
     progress(
         1,
         12,
@@ -60,7 +61,19 @@ pub(super) async fn run_windows_diag<F: Fn(WifiDiagProgress)>(
         2,
         32,
         "阶段 2 · 物理网关与 TUN",
-        "正在读取 IPv4 路由与网卡顺位",
+        &format!(
+            "已识别 {} CH {}{} · 周边 {} 个 5GHz 邻居，正在探测路由器网关与 TUN...",
+            radio.band,
+            radio
+                .channel
+                .map(|c| c.to_string())
+                .unwrap_or_else(|| "--".into()),
+            radio
+                .channel_width_mhz
+                .map(|w| format!(" ({w}MHz)"))
+                .unwrap_or_default(),
+            scan.neighbors.iter().filter(|n| n.band == "5GHz").count()
+        ),
     );
     if let Err(e) = &net {
         error = match error {
@@ -89,12 +102,45 @@ pub(super) async fn run_windows_diag<F: Fn(WifiDiagProgress)>(
         .collect::<Vec<_>>();
     let (service_order, wifi_service_rank) = rank_windows_adapters(&adapters);
     let (router_brand, router_admin_url) = detect_router_info(gateway_ip.as_deref()).await;
-    progress(3, 52, "阶段 3 · 网关延迟", "正在串行采样第一跳");
+    progress(
+        3,
+        52,
+        "阶段 3 · 网关延迟",
+        &format!(
+            "网关 {}{} · Wi-Fi 顺位 #{} · TUN {}",
+            gateway_ip.as_deref().unwrap_or("--"),
+            router_brand
+                .as_ref()
+                .map(|b| format!(" ({b})"))
+                .unwrap_or_default(),
+            wifi_service_rank
+                .map(|r| r.to_string())
+                .unwrap_or_else(|| "--".into()),
+            if tun_active {
+                "在线受保护"
+            } else {
+                "未启用"
+            }
+        ),
+    );
     let mut hops = Vec::new();
     if let Some(gw) = gateway_ip.as_deref() {
         hops.extend(ping("gateway", "路由器网关", gw, &[80, 443, 53], false).await);
     }
-    progress(4, 72, "阶段 4 · 国内与海外基准", "逐跳采样，不并行施压");
+    let gw_summary = hops
+        .first()
+        .and_then(|h| h.avg_ms.zip(h.jitter_ms))
+        .map(|(avg, jitter)| {
+            format!("网关均值 {avg:.1}ms · 抖动 ±{jitter:.1}ms，正在串行测国内/海外基准...")
+        });
+    progress(
+        4,
+        72,
+        "阶段 4 · 国内与海外基准",
+        gw_summary
+            .as_deref()
+            .unwrap_or("正在串行探测国内与海外基准..."),
+    );
     hops.extend(ping("cn_dns", "国内基准", "223.5.5.5", &[443, 53], false).await);
     hops.extend(ping("intl_dns", "海外基准", "1.1.1.1", &[443], tun_active).await);
     let bufferbloat = if include_speed_test {
@@ -141,7 +187,12 @@ pub(super) async fn run_windows_diag<F: Fn(WifiDiagProgress)>(
             ai_risk_safe: true,
         });
     }
-    progress(total, 100, "严格串行体检完成", "已汇总采样结果");
+    progress(
+        total,
+        100,
+        "严格串行体检完成",
+        &format!("综合评分 {score}/100 · TUN 零改动"),
+    );
     LocalWifiReport {
         checked_at: Utc::now().to_rfc3339(),
         platform: "windows".into(),
@@ -149,7 +200,7 @@ pub(super) async fn run_windows_diag<F: Fn(WifiDiagProgress)>(
         router_brand,
         router_admin_url,
         wifi_service_rank,
-        service_order,
+        service_order: service_order.into_iter().take(6).collect(),
         tun_active,
         radio,
         congestion_5ghz,
@@ -344,7 +395,13 @@ pub(super) async fn reconnect(force: bool) -> (WifiFixStep, Option<String>, Opti
             step(
                 TITLE,
                 if recovered { "applied" } else { "failed" },
-                format!("重连后频段：{}", after.band),
+                if recovered {
+                    format!("已拉回 {}（信道 {}{}）", after.band,
+                        after.channel.map(|c| c.to_string()).unwrap_or_else(|| "--".into()),
+                        after.channel_width_mhz.map(|w| format!(", {w}MHz")).unwrap_or_default())
+                } else {
+                    format!("重连后仍为 {}（若刚切换 DFS 请等待满 60–90s 雷达检测，或在路由器关闭双频合一）", after.band)
+                },
             ),
             Some(after.band),
             after.channel,

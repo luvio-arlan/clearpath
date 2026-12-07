@@ -360,11 +360,15 @@ pub fn toggle_popover_at(
             (logical_h * scale).round() as u32,
         );
         let phys_pos = PhysicalPosition::new(geom.x, geom.y);
-        // Resize before positioning and re-apply position after show so AppKit/Win32 never drifts
-        // when switching between HUD (420x520) and Menu (360x380) heights.
+        // Move to the target DPI before sizing; Win32 may resize again during WM_DPICHANGED.
+        #[cfg(windows)]
+        let _ = pop.set_position(phys_pos);
         let _ = pop.set_size(phys_size);
+        #[cfg(not(windows))]
         let _ = pop.set_position(phys_pos);
         let _ = pop.show();
+        #[cfg(windows)]
+        let _ = pop.set_size(phys_size);
         let _ = pop.set_position(phys_pos);
         let _ = pop.set_focus();
         let _ = app.emit_to(
