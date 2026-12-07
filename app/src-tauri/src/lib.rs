@@ -19,6 +19,7 @@ mod platform;
 mod poller;
 pub mod ssh;
 mod ssh_audit;
+pub mod stability;
 mod state;
 pub mod storage;
 mod tray;
@@ -63,6 +64,16 @@ pub(crate) fn persist_on_exit(state: &CockpitState) {
             );
         }
     }
+    if let Some(mut stab) = write_on_exit(&state.stability) {
+        stab.prepare_for_exit(chrono::Utc::now().timestamp_millis());
+        if let Some(map) = stab.take_persist_snapshot(true) {
+            let gen = storage::STABILITY_SAVE.bump();
+            storage::log::warn_on_err(
+                "save_stability_store",
+                storage::STABILITY_SAVE.save_if_latest(gen, || storage::save_stability_store(&map)),
+            );
+        }
+    }
     panel_tunnel::shutdown_all();
 }
 
@@ -104,6 +115,7 @@ pub fn run() {
             commands::get_latest_telemetry,
             commands::get_cached_diagnostics,
             commands::get_history_24h,
+            commands::get_stability_report,
             commands::trigger_refresh,
             commands::probe_ai_endpoints_cmd,
             commands::probe_carrier_quality_cmd,

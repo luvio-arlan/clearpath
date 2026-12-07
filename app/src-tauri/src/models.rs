@@ -1,4 +1,5 @@
 pub use crate::ip_care::models::*;
+pub use crate::stability::models::*;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -161,6 +162,8 @@ pub struct TelemetryPoint {
     pub rtt_ms: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rtt_method: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_state: Option<NodeState>,
     pub vps_down_bps: u64,
     pub vps_up_bps: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -177,6 +180,14 @@ pub struct HistoryBucket {
     pub p95_rtt_ms: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rtt_method: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<NodeState>,
+    #[serde(default)]
+    pub online_samples: u32,
+    #[serde(default)]
+    pub degraded_samples: u32,
+    #[serde(default)]
+    pub offline_samples: u32,
     pub loss_pct: f64,
     pub avg_local_down_bps: u64,
     #[serde(default)]
@@ -261,6 +272,8 @@ pub struct TelemetrySnapshot {
     pub timestamp: i64,
     pub health_score: u32,
     pub health_status: String,
+    #[serde(default)]
+    pub node_state: NodeState,
     pub rtt_ms: Option<f64>,
     /// `uplink-tcp` | `tcp` | `http-head` | `ssh-banner` (see `local_probe::RttMethod`).
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -266,3 +266,51 @@ test("AI diagnostic exports redact IPv6 literals, headers, query keys and PEM bo
   assert.equal(prompt.match(/\[IP 已隐藏\]/g)?.length, 4);
   assert.doesNotMatch(prompt, /PRIVATE_|2001:|fe80:|192\.0\.2/);
 });
+
+test("buildAiRepairPrompt includes sanitized stability outage summary and strips secrets/IPs", () => {
+  const stability = {
+    nodeId: SAMPLE_NODE.id,
+    range: "7d" as const,
+    generatedAt: 1_700_000_000_000,
+    observedSince: 1_699_400_000_000,
+    currentState: "online" as const,
+    summary: {
+      uptimePct: 99.45,
+      outageCount: 1,
+      degradedCount: 0,
+      totalOfflineMs: 420_000,
+      totalDegradedMs: 0,
+      longestOnlineMs: 360_000_000,
+      observedMs: 500_000_000,
+    },
+    statusBars: [],
+    curve: [],
+    incidents: [
+      {
+        id: "inc-1",
+        kind: "offline" as const,
+        startedAt: 1_699_900_000_000,
+        endedAt: 1_699_900_420_000,
+        durationMs: 420_000,
+        sleepExcludedMs: 0,
+        status: "resolved" as const,
+        reasonCode: "tun_fake_syn_blocked",
+        reasonSummary: "全端口探测超时（已拦截本地 TUN 伪造握手）",
+        failedProbes: 18,
+        logSnippets: [
+          "[Offline] 203.0.113.88 timeout token=PRIVATE_TOK",
+          "[Offline] panel HEAD failed on 198.51.100.7",
+        ],
+      },
+    ],
+  };
+
+  const prompt = buildAiRepairPrompt(SAMPLE_NODE, null, null, null, null, [], stability);
+  assert.match(prompt, /节点稳定性与近期断线记录/);
+  assert.match(prompt, /99\.45%/);
+  assert.match(prompt, /全端口探测超时/);
+  assert.doesNotMatch(prompt, /203\.0\.113\.88|198\.51\.100\.7|PRIVATE_TOK/);
+
+  const wrongNode = buildAiRepairPrompt({ ...SAMPLE_NODE, id: "other" }, null, null, null, null, [], stability);
+  assert.doesNotMatch(wrongNode, /节点稳定性与近期断线记录/);
+});

@@ -1,9 +1,12 @@
 use crate::metrics::MAX_FINE_HISTORY;
 use crate::models::{
-    AuditItem, AuditReport, ClientQuota, HistoryBucket, IpCareAiRiskItem, IpCareDnsblItem,
-    IpCareFinding, IpCareGeoCrossCheck, IpCareGoogleRadar, IpCareHistoryPoint, IpCareNodeState,
-    IpCareReport, LocalShieldStatus, TelemetryPoint, TelemetrySnapshot, XuiStatus,
+    AuditItem, AuditReport, ClientQuota, HistoryBucket, IncidentKind, IncidentStatus,
+    IpCareAiRiskItem, IpCareDnsblItem, IpCareFinding, IpCareGeoCrossCheck, IpCareGoogleRadar,
+    IpCareHistoryPoint, IpCareNodeState, IpCareReport, LocalShieldStatus, NodeState,
+    PersistedNodeStability, StabilityIncident, StabilityReport, StabilityRollupBucket,
+    TelemetryPoint, TelemetrySnapshot, XuiStatus,
 };
+use crate::stability::{report::build_report, HOUR_MS};
 use crate::state::CockpitState;
 use chrono::Utc;
 use std::collections::VecDeque;
@@ -51,6 +54,7 @@ pub async fn build_demo_snapshot(
                 ts: now_ms - (i as i64) * 2000,
                 rtt_ms: Some((134.0 + p.sin() * 6.5).round()),
                 rtt_method: Some("uplink-tcp".to_string()),
+                node_state: Some(NodeState::Online),
                 vps_down_bps: d,
                 vps_up_bps: u,
                 xui_connected: Some(true),
@@ -69,6 +73,7 @@ pub async fn build_demo_snapshot(
                 ts: now_ms,
                 rtt_ms: Some(rtt),
                 rtt_method: Some("uplink-tcp".to_string()),
+                node_state: Some(NodeState::Online),
                 vps_down_bps: vps_down,
                 vps_up_bps: vps_up,
                 xui_connected: Some(true),
@@ -141,6 +146,7 @@ pub async fn build_demo_snapshot(
         timestamp: now_ms,
         health_score: 98,
         health_status: "demo".to_string(),
+        node_state: NodeState::Online,
         rtt_ms: Some(rtt),
         rtt_method: Some("uplink-tcp".to_string()),
         jitter_ms: 3.4,
@@ -168,6 +174,10 @@ pub fn build_demo_history_24h() -> Vec<HistoryBucket> {
                 avg_rtt_ms: Some(avg),
                 p95_rtt_ms: Some(p95),
                 rtt_method: Some("uplink-tcp".to_string()),
+                state: Some(NodeState::Online),
+                online_samples: 30,
+                degraded_samples: 0,
+                offline_samples: 0,
                 loss_pct: 0.0,
                 avg_local_down_bps: (2_600_000.0 + p.cos().abs() * 3_200_000.0) as u64,
                 avg_vps_down_bps: Some((2_900_000.0 + p.cos().abs() * 3_500_000.0) as u64),
@@ -176,6 +186,99 @@ pub fn build_demo_history_24h() -> Vec<HistoryBucket> {
             }
         })
         .collect()
+}
+
+pub fn build_demo_stability_report(range: &str) -> StabilityReport {
+    let now_ms = Utc::now().timestamp_millis();
+    let now_hr = now_ms.div_euclid(HOUR_MS) * HOUR_MS;
+    let total_hours = match range {
+        "24h" => 24,
+        "7d" => 7 * 24,
+        "30d" => 30 * 24,
+        _ => 45 * 24,
+    };
+    let mut hourly = Vec::with_capacity(total_hours as usize);
+    for rev in (0..total_hours).rev() {
+        let ts = now_hr - rev * HOUR_MS;
+        let phase = rev as f64 * 0.35;
+        let avg = (133.0 + phase.sin() * 5.0).round();
+        let (online_secs, degraded_secs, offline_secs, outage_count, loss_samples) = if rev == 9 {
+            (3180, 0, 420, 1, 14)
+        } else if rev == 52 {
+            (3360, 240, 0, 0, 4)
+        } else if rev == 196 {
+            (3120, 0, 480, 1, 16)
+        } else {
+            (3600, 0, 0, 0, 0)
+        };
+        let ok = 120_u32.saturating_sub(loss_samples);
+        hourly.push(StabilityRollupBucket {
+            ts,
+            online_secs,
+            degraded_secs,
+            offline_secs,
+            samples: 120,
+            rtt_sum_ms: avg * f64::from(ok),
+            rtt_count: ok,
+            p95_rtt_ms: Some(avg + 11.0),
+            loss_samples,
+            rtt_method: Some("uplink-tcp".into()),
+            outage_count,
+        });
+    }
+    let incidents = vec![
+        StabilityIncident {
+            id: format!("inc-{}", now_hr - 196 * HOUR_MS),
+            kind: IncidentKind::Offline,
+            started_at: now_hr - 196 * HOUR_MS + 12 * 60_000,
+            ended_at: Some(now_hr - 196 * HOUR_MS + 20 * 60_000),
+            duration_ms: 8 * 60_000,
+            sleep_excluded_ms: 0,
+            status: IncidentStatus::Resolved,
+            reason_code: "all_ports_timeout".into(),
+            reason_summary: "全端口探测超时".into(),
+            failed_probes: 32,
+            log_snippets: vec!["[Offline] 全端口探测超时（机房短暂路由维护）".into()],
+        },
+        StabilityIncident {
+            id: format!("inc-{}", now_hr - 52 * HOUR_MS),
+            kind: IncidentKind::Degraded,
+            started_at: now_hr - 52 * HOUR_MS + 18 * 60_000,
+            ended_at: Some(now_hr - 52 * HOUR_MS + 22 * 60_000),
+            duration_ms: 4 * 60_000,
+            sleep_excluded_ms: 0,
+            status: IncidentStatus::Resolved,
+            reason_code: "ssh_tunnel_paused".into(),
+            reason_summary: "SSH 面板加密隧道断开".into(),
+            failed_probes: 8,
+            log_snippets: vec!["[Degraded] SSH 面板加密隧道重连中（4m 后自动恢复）".into()],
+        },
+        StabilityIncident {
+            id: format!("inc-{}", now_hr - 9 * HOUR_MS),
+            kind: IncidentKind::Offline,
+            started_at: now_hr - 9 * HOUR_MS + 24 * 60_000,
+            ended_at: Some(now_hr - 9 * HOUR_MS + 31 * 60_000),
+            duration_ms: 7 * 60_000,
+            sleep_excluded_ms: 0,
+            status: IncidentStatus::Resolved,
+            reason_code: "tun_fake_syn_blocked".into(),
+            reason_summary: "全端口探测超时（已拦截本地 TUN 伪造握手）".into(),
+            failed_probes: 28,
+            log_snippets: vec![
+                "[Offline] 物理直连全端口超时，已拦截本地 TUN 2ms 假握手".into(),
+                "[Offline] 面板 HEAD 与 SSH 横幅探测均超时".into(),
+            ],
+        },
+    ];
+    let persisted = PersistedNodeStability {
+        hourly,
+        daily: Vec::new(),
+        incidents,
+        open_incident: None,
+        last_heartbeat_ms: Some(now_ms),
+        last_state: Some(NodeState::Online),
+    };
+    build_report(DEMO_NODE_ID, range, now_ms, Some(&persisted), &[])
 }
 
 pub fn build_demo_audit_report() -> AuditReport {

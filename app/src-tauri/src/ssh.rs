@@ -126,6 +126,7 @@ pub fn format_failure(exit_code: Option<i32>, stderr: &str, context: &str) -> St
         if lower.contains("permission denied")
             || lower.contains("publickey")
             || lower.contains("authentication failed")
+            || lower.contains("too many authentication failures")
         {
             return format!("SSH 免密认证失败，无法{context}");
         }
@@ -135,24 +136,38 @@ pub fn format_failure(exit_code: Option<i32>, stderr: &str, context: &str) -> St
         if lower.contains("could not resolve")
             || lower.contains("name or service not known")
             || lower.contains("nodename nor servname")
+            || lower.contains("temporary failure in name resolution")
         {
             return format!("DNS 解析失败或网络离线，无法{context}");
         }
+        if lower.contains("timed out") || lower.contains("timeout") {
+            return format!("SSH 连接超时，无法{context}");
+        }
+        if lower.contains("kex_exchange_identification")
+            || lower.contains("banner exchange")
+            || lower.contains("handshake")
+            || lower.contains("protocol version")
+            || lower.contains("connection closed by")
+        {
+            return format!("SSH 握手失败，无法{context}");
+        }
         if lower.contains("network is unreachable")
             || lower.contains("no route to host")
-            || lower.contains("timed out")
+            || lower.contains("host is down")
             || lower.contains("connection refused")
             || lower.contains("connection reset")
             || lower.contains("broken pipe")
             || lower.contains("closed by remote host")
         {
-            return format!("SSH 连接中断或目标不可达，无法{context}");
+            return format!("SSH 目标不可达或连接中断，无法{context}");
         }
         let first_line = trimmed.lines().next().unwrap_or(trimmed);
         return first_line.chars().take(180).collect();
     }
     match exit_code {
-        Some(255) => format!("SSH 连接中断或目标不可达，无法{context}"),
+        Some(124) => format!("SSH 连接超时（退出码 124），无法{context}"),
+        Some(255) => format!("SSH 目标不可达或握手中断（退出码 255），无法{context}"),
+        Some(code @ (137 | 143)) => format!("SSH 进程异常中止（退出码 {code}），无法{context}"),
         Some(code) => format!("SSH 远端执行失败（退出码 {code}），无法{context}"),
         None => format!("SSH 进程异常中止，无法{context}"),
     }
@@ -307,10 +322,19 @@ mod tests {
     }
 
     #[test]
-    fn format_failure_distinguishes_disconnect_from_auth_error() {
+    fn format_failure_distinguishes_timeout_handshake_unreachable_and_auth() {
         let disconnect = format_failure(Some(255), "", "采样三网质量");
         assert!(!disconnect.contains("认证"));
-        assert!(disconnect.contains("连接中断"));
+        assert!(disconnect.contains("不可达") && disconnect.contains("255"));
+
+        let exit_timeout = format_failure(Some(124), "", "采样三网质量");
+        assert!(exit_timeout.contains("超时"));
+
+        let timeout = format_failure(Some(255), "ssh: connect to host 1.2.3.4 port 22: Operation timed out", "采样三网质量");
+        assert!(timeout.contains("连接超时"));
+
+        let handshake = format_failure(Some(255), "kex_exchange_identification: read: Connection reset by peer", "采样三网质量");
+        assert!(handshake.contains("握手失败"));
 
         let remote_err = format_failure(Some(1), "", "采样三网质量");
         assert!(remote_err.contains("退出码 1"));
@@ -319,6 +343,6 @@ mod tests {
         assert!(auth.contains("免密认证失败"));
 
         let offline = format_failure(Some(255), "ssh: connect to host 1.2.3.4 port 22: Network is unreachable", "采样三网质量");
-        assert!(offline.contains("连接中断"));
+        assert!(offline.contains("不可达"));
     }
 }

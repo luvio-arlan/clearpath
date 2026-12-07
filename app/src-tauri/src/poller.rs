@@ -7,8 +7,9 @@ use crate::jobs::{
 use crate::local_probe;
 use crate::metrics::{compute_health_score_with_streak, compute_smoothed_rtt, since_epoch};
 use crate::mihomo;
-use crate::models::{TelemetryPoint, TelemetrySnapshot};
+use crate::models::{NodeState, TelemetryPoint, TelemetrySnapshot};
 use crate::panel_tunnel;
+use crate::stability::{self, StabilitySample};
 use crate::state::{self, CockpitState};
 use crate::storage;
 use crate::tray;
@@ -227,7 +228,7 @@ pub async fn poll_once(
         demo::build_demo_snapshot(state, real_shield).await
     } else if let Some(node) = active_node {
         let secrets = storage::load_secrets(&node.id);
-        let (rtt_sample, (xui_status, clients), mut shield) = tokio::join!(
+        let (probe_outcome, (xui_status, clients), mut shield) = tokio::join!(
             local_probe::probe_real_rtt_confirmed(&node),
             xui::fetch_xui_telemetry(&node, &secrets, force_slow),
             mihomo::probe_local_shield(force_slow, with_connections)
@@ -241,10 +242,22 @@ pub async fn poll_once(
             }
         }
 
+        let rtt_sample = probe_outcome.sample;
         let rtt_ms = rtt_sample.map(|s| s.ms);
         let rtt_method = rtt_sample.map(|s| s.method);
+        let xui_monitored = xui::panel_is_monitored(&xui_status);
         let now_ms = Utc::now().timestamp_millis();
-        let (history_vec, jitter_ms, packet_loss_pct, health_score, health_status, persist_snap) = {
+        let (
+            history_vec,
+            jitter_ms,
+            packet_loss_pct,
+            health_score,
+            health_status,
+            node_state,
+            reason_code,
+            reason_summary,
+            persist_snap,
+        ) = {
             let mut store = state.history.write().await;
             {
                 let mut last = state.last_rtt_method.write().await;
@@ -255,28 +268,31 @@ pub async fn poll_once(
                     last.insert(node.id.clone(), method);
                 }
             }
+            let xui_fail_streak = if xui_monitored {
+                store.record_xui_connectivity(&node.id, xui_status.connected)
+            } else {
+                store.record_xui_connectivity(&node.id, true)
+            };
+            let (node_state, reason_code, reason_summary) = stability::classify_sample(
+                rtt_ms,
+                probe_outcome.failure,
+                &xui_status,
+                xui_fail_streak,
+            );
             let (hist, j, loss) = store.record_real(
                 &node.id,
                 TelemetryPoint {
                     ts: now_ms,
                     rtt_ms,
                     rtt_method: rtt_method.map(|m| m.as_str().to_string()),
-                    vps_down_bps: if xui_status.connected {
-                        xui_status.net_down_bps
-                    } else {
-                        0
-                    },
-                    vps_up_bps: if xui_status.connected {
-                        xui_status.net_up_bps
-                    } else {
-                        0
-                    },
-                    xui_connected: Some(xui_status.connected),
+                    node_state: Some(node_state),
+                    vps_down_bps: if xui_status.connected { xui_status.net_down_bps } else { 0 },
+                    vps_up_bps: if xui_status.connected { xui_status.net_up_bps } else { 0 },
+                    xui_connected: xui_monitored.then_some(xui_status.connected),
                     local_down_bps: shield.local_down_bps,
                     local_up_bps: shield.local_up_bps,
                 },
             );
-            let xui_fail_streak = store.record_xui_connectivity(&node.id, xui_status.connected);
             let smoothed_rtt =
                 compute_smoothed_rtt(since_epoch(&hist, store.rtt_epoch(&node.id)), rtt_ms);
             let (raw_score, _) = compute_health_score_with_streak(
@@ -287,14 +303,60 @@ pub async fn poll_once(
                 xui_fail_streak,
             );
             let fast_react = smoothed_rtt.is_none()
-                || (xui_fail_streak >= 2 && xui_status.panel_transport != "none")
+                || (xui_fail_streak >= 2 && xui_monitored)
                 || (xui_status.connected && xui_status.xray_state != "running")
                 || shield.ipv6_leak == Some(true);
             let (score, status) = store.smooth_health_score(&node.id, raw_score, fast_react);
             let persist = store
                 .take_persist_snapshot(false)
                 .map(|buckets| (storage::HISTORY_SAVE.bump(), buckets));
-            (hist, j, loss, score, status, persist)
+            (hist, j, loss, score, status, node_state, reason_code, reason_summary, persist)
+        };
+
+        let local_offline = if node_state == NodeState::Offline
+            && state.stability.read().await.should_check_local_uplink(&node.id)
+        {
+            crate::platform::uplink::local_uplink_reachable().await == Some(false)
+        } else {
+            false
+        };
+
+        let (stability_event, stability_persist) = {
+            let poll_secs = if with_connections {
+                settings.poll_active_secs
+            } else {
+                settings.poll_idle_secs
+            };
+            let log_snippet = stability::build_log_snippet(
+                now_ms,
+                node_state,
+                reason_summary.as_deref(),
+                xui_status.error.as_deref(),
+            );
+            let mut stab = state.stability.write().await;
+            let outcome = stab.record_sample(
+                &node.id,
+                StabilitySample {
+                    ts: now_ms,
+                    poll_interval_secs: poll_secs,
+                    state: node_state,
+                    rtt_ms,
+                    rtt_method: rtt_method.map(|m| m.as_str().to_string()),
+                    reason_code,
+                    reason_summary: reason_summary.clone(),
+                    log_snippet,
+                    local_offline,
+                },
+            );
+            if outcome.state_changed {
+                let level = if node_state == NodeState::Online { "info" } else { "warn" };
+                let detail = reason_summary.as_deref().unwrap_or("已恢复在线");
+                storage::log::record(level, &format!("node stability -> {}: {detail}", node_state.as_str()));
+            }
+            let persist = stab
+                .take_persist_snapshot(outcome.state_changed)
+                .map(|map| (storage::STABILITY_SAVE.bump(), map));
+            (outcome.update_event, persist)
         };
 
         if let Some((gen, buckets)) = persist_snap {
@@ -305,12 +367,24 @@ pub async fn poll_once(
                 );
             });
         }
+        if let Some((gen, map)) = stability_persist {
+            tokio::task::spawn_blocking(move || {
+                storage::log::warn_on_err(
+                    "save_stability_store",
+                    storage::STABILITY_SAVE.save_if_latest(gen, || storage::save_stability_store(&map)),
+                );
+            });
+        }
+        if let Some(ev) = stability_event {
+            state::emit_to_visible_windows(app, "cockpit://stability-updated", &ev);
+        }
 
         TelemetrySnapshot {
             node_id: node.id.clone(),
             timestamp: now_ms,
             health_score,
             health_status,
+            node_state,
             rtt_ms,
             rtt_method: rtt_method.map(|m| m.as_str().to_string()),
             jitter_ms,
@@ -457,7 +531,7 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
             }
             let now_wall = Utc::now().timestamp_millis();
             if resumed_from_sleep(last_tick_wall, now_wall, sleep_secs) {
-                on_system_resume(&state).await;
+                on_system_resume(&state, last_tick_wall, now_wall).await;
             }
             last_tick_wall = now_wall;
             poll_once(&app_handle, &state, true, false).await;
@@ -470,10 +544,11 @@ fn resumed_from_sleep(last_wall_ms: i64, now_wall_ms: i64, interval_secs: u64) -
     now_wall_ms - last_wall_ms > expected_ms + RESUME_GAP_SLACK_MS
 }
 
-async fn on_system_resume(state: &CockpitState) {
+async fn on_system_resume(state: &CockpitState, sleep_start_ms: i64, wake_ms: i64) {
     local_probe::reset_network_state();
+    state.stability.write().await.on_system_resume(sleep_start_ms, wake_ms);
     if let Some(id) = state.active_node_id.read().await.clone() {
-        state.history.write().await.mark_rtt_epoch(&id, Utc::now().timestamp_millis());
+        state.history.write().await.mark_rtt_epoch(&id, wake_ms);
         panel_tunnel::reset(&id).await;
     }
     tokio::time::sleep(RESUME_SETTLE).await;

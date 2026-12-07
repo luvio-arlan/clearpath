@@ -10,6 +10,7 @@ import type {
 import { describeRttMethod } from "../lib/format";
 import { SparklineChart } from "../components/SparklineChart";
 import { CarrierQualityCard } from "../components/CarrierQualityCard";
+import { StabilityMonitorCard } from "../components/StabilityMonitorCard";
 
 interface NetworkTabProps {
   node: NodeConfig;
@@ -108,6 +109,9 @@ export const NetworkTab: React.FC<NetworkTabProps> = React.memo(({
 
   return (
     <div className="space-y-4">
+      {/* Node Stability Overview, Status Bar, History Curve & Incident Log */}
+      <StabilityMonitorCard node={node} snapshot={snapshot} />
+
       {/* RTT Timeline */}
       <div className="glass-card rounded-2xl p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">

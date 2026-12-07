@@ -363,8 +363,10 @@ pub mod log;
 mod nodes;
 mod schema;
 mod secrets;
+mod stability;
 pub use nodes::*;
 pub use secrets::*;
+pub use stability::*;
 use secrets::{intel_keys_cache, secrets_cache, update_secrets};
 
 #[cfg(test)]

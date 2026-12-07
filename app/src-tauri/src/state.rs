@@ -4,6 +4,7 @@ use crate::models::{
     AiProbeResult, AppSettings, AuditReport, CachedDiagnostics, CarrierQualitySnapshot,
     IpCareNodeState, LeakCheckResult, LocalWifiReport, NodeConfig, TelemetrySnapshot,
 };
+use crate::stability::StabilityStore;
 use crate::storage;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -27,6 +28,7 @@ pub struct CockpitState {
     pub active_node_id: RwLock<Option<String>>,
     pub settings: RwLock<AppSettings>,
     pub history: RwLock<HistoryStore>,
+    pub stability: RwLock<StabilityStore>,
     pub carrier_history: RwLock<CarrierHistoryStore>,
     pub audit_reports: RwLock<HashMap<String, AuditReport>>,
     pub ip_care_store: RwLock<HashMap<String, IpCareNodeState>>,
@@ -83,6 +85,7 @@ impl CockpitState {
             active_node_id: RwLock::new(active),
             settings: RwLock::new(settings),
             history: RwLock::new(HistoryStore::load()),
+            stability: RwLock::new(StabilityStore::load(chrono::Utc::now().timestamp_millis())),
             carrier_history: RwLock::new(carrier_history),
             audit_reports: RwLock::new(audit_reports),
             ip_care_store: RwLock::new(ip_care_store),

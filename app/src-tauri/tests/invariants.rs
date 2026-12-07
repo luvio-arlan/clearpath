@@ -3,9 +3,11 @@
 use native_isp_cockpit_lib::ip_care::intel::flag_to_country_code;
 use native_isp_cockpit_lib::metrics::{downsample_buckets, HistoryStore};
 use native_isp_cockpit_lib::models::{
-    AppSettings, AppSettingsPatch, HistoryBucket, NodeConfig, TelemetryPoint,
+    AppSettings, AppSettingsPatch, HistoryBucket, IncidentStatus, NodeConfig, NodeState,
+    TelemetryPoint,
 };
 use native_isp_cockpit_lib::ssh::{build_ssh_args, SshMode};
+use native_isp_cockpit_lib::stability::{StabilitySample, StabilityStore, HOUR_MS};
 use native_isp_cockpit_lib::storage::{log::redact, SaveGate};
 use native_isp_cockpit_lib::validate;
 use std::sync::{Arc, Mutex};
@@ -125,6 +127,7 @@ fn history_downsampling_handles_invalid_group_and_clamps_bounds() {
         avg_vps_down_bps: Some(2_000),
         xui_connected: Some(true),
         samples: 2,
+        ..Default::default()
     }];
     assert!(downsample_buckets(&buckets, 0).is_empty());
     let grouped = downsample_buckets(&buckets, 600_000);
@@ -212,4 +215,39 @@ fn chart_window_excludes_stale_and_future_buckets() {
     assert!(chart.iter().all(|b| b.avg_rtt_ms == Some(200.0)));
     assert!(chart.len() <= 3);
     assert!(chart.windows(2).all(|w| w[1].ts - w[0].ts == 300_000));
+}
+
+#[test]
+fn stability_store_end_to_end_coalesces_excludes_sleep_and_aggregates_all_ranges() {
+    let mut store = StabilityStore::empty();
+    let t0 = 1_700_000_000_000_i64.div_euclid(HOUR_MS) * HOUR_MS;
+    let mk = |ts: i64, state: NodeState, rtt: Option<f64>| StabilitySample {
+        ts,
+        poll_interval_secs: 10,
+        state,
+        rtt_ms: rtt,
+        rtt_method: rtt.map(|_| "uplink-tcp".into()),
+        reason_code: (state != NodeState::Online).then(|| "tun_fake_syn_blocked".into()),
+        reason_summary: (state != NodeState::Online).then(|| "全端口探测超时".into()),
+        log_snippet: (state != NodeState::Online).then(|| "203.0.113.88 timeout".into()),
+        local_offline: false,
+    };
+
+    for i in 0..6 {
+        store.record_sample("n1", mk(t0 + i * 10_000, NodeState::Online, Some(120.0)));
+    }
+    // Two consecutive offline polls open incident, then sleep 2h, then recover
+    store.record_sample("n1", mk(t0 + 60_000, NodeState::Offline, None));
+    store.record_sample("n1", mk(t0 + 70_000, NodeState::Offline, None));
+    store.on_system_resume(t0 + 70_000, t0 + 2 * HOUR_MS);
+    store.record_sample("n1", mk(t0 + 2 * HOUR_MS + 10_000, NodeState::Online, Some(122.0)));
+    store.record_sample("n1", mk(t0 + 2 * HOUR_MS + 20_000, NodeState::Online, Some(121.0)));
+
+    let report = store.build_report("n1", "7d", t0 + 2 * HOUR_MS + 30_000, &[]);
+    assert_eq!(report.summary.outage_count, 1);
+    assert_eq!(report.incidents.len(), 1);
+    assert_eq!(report.incidents[0].status, IncidentStatus::Resolved);
+    assert!(report.incidents[0].duration_ms < 30_000);
+    assert!(report.incidents[0].sleep_excluded_ms >= 2 * HOUR_MS as u64 - 120_000);
+    assert!(report.incidents[0].log_snippets.iter().all(|l| !l.contains("203.0.113.88")));
 }

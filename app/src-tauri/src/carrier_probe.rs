@@ -333,4 +333,14 @@ CARRIER=cm|LOSS=100|RTT=NA
         store.mark_dirty();
         assert!(store.take_persist_snapshot().is_some());
     }
+
+    #[test]
+    fn carrier_ssh_error_distinguishes_empty_stderr_timeout_handshake_and_auth() {
+        let empty = ssh::format_failure(Some(255), "", "采样三网质量");
+        assert!(!empty.contains("认证"));
+        assert!(ssh::format_failure(Some(255), "Connection timed out", "采样三网质量").contains("超时"));
+        assert!(ssh::format_failure(Some(255), "banner exchange: Connection refused", "采样三网质量").contains("握手失败"));
+        assert!(ssh::format_failure(Some(255), "No route to host", "采样三网质量").contains("不可达"));
+        assert!(ssh::format_failure(Some(255), "Permission denied (publickey).", "采样三网质量").contains("免密认证失败"));
+    }
 }

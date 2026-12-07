@@ -40,6 +40,41 @@ pub struct RttSample {
     pub method: RttMethod,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProbeFailure {
+    TunFakeSynBlocked,
+    PanelAndSshFailed,
+    AllPortsTimeout,
+}
+
+impl ProbeFailure {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::TunFakeSynBlocked => "tun_fake_syn_blocked",
+            Self::PanelAndSshFailed => "panel_and_ssh_failed",
+            Self::AllPortsTimeout => "all_ports_timeout",
+        }
+    }
+    pub fn summary(self) -> &'static str {
+        match self {
+            Self::TunFakeSynBlocked => "全端口探测超时（已拦截本地 TUN 伪造握手）",
+            Self::PanelAndSshFailed => "面板与 SSH 探测均失败",
+            Self::AllPortsTimeout => "全端口探测超时",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ProbeOutcome {
+    pub sample: Option<RttSample>,
+    pub failure: Option<ProbeFailure>,
+}
+
+impl ProbeOutcome {
+    fn ok(sample: RttSample) -> Self { Self { sample: Some(sample), failure: None } }
+    fn failed(reason: ProbeFailure) -> Self { Self { sample: None, failure: Some(reason) } }
+}
+
 static RTT_PREFER_HEAD: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();
 static LAST_HEAD_PROBE: OnceLock<Mutex<HashMap<String, (Instant, f64)>>> = OnceLock::new();
 static RTT_HTTP_CLIENT: OnceLock<Client> = OnceLock::new();
@@ -64,9 +99,7 @@ fn rtt_http_client() -> Option<&'static Client> {
             .connect_timeout(Duration::from_secs(3))
             .pool_idle_timeout(Duration::from_secs(90))
             .build()
-        {
-            let _ = RTT_HTTP_CLIENT.set(c);
-        }
+        { let _ = RTT_HTTP_CLIENT.set(c); }
     }
     RTT_HTTP_CLIENT.get()
 }
@@ -80,9 +113,7 @@ fn ai_probe_client() -> Option<&'static Client> {
             .pool_idle_timeout(Duration::from_secs(60))
             .user_agent(concat!("clearpath/", env!("CARGO_PKG_VERSION")))
             .build()
-        {
-            let _ = AI_PROBE_CLIENT.set(c);
-        }
+        { let _ = AI_PROBE_CLIENT.set(c); }
     }
     AI_PROBE_CLIENT.get()
 }
@@ -94,9 +125,7 @@ pub(crate) fn leak_v4_client() -> Option<&'static Client> {
             .local_address(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED))
             .pool_idle_timeout(Duration::from_secs(30))
             .build()
-        {
-            let _ = LEAK_V4_CLIENT.set(c);
-        }
+        { let _ = LEAK_V4_CLIENT.set(c); }
     }
     LEAK_V4_CLIENT.get()
 }
@@ -107,9 +136,7 @@ fn leak_v6_client() -> Option<&'static Client> {
             .timeout(Duration::from_millis(2500))
             .pool_idle_timeout(Duration::from_secs(30))
             .build()
-        {
-            let _ = LEAK_V6_CLIENT.set(c);
-        }
+        { let _ = LEAK_V6_CLIENT.set(c); }
     }
     LEAK_V6_CLIENT.get()
 }
@@ -179,26 +206,31 @@ async fn probe_panel_head_rtt(node_id: &str, trimmed_panel: &str) -> Option<f64>
 }
 
 /// Prefer a physical-uplink handshake before the TUN-aware fallback.
-pub async fn probe_real_rtt(node: &NodeConfig) -> Option<RttSample> {
+pub async fn probe_real_rtt(node: &NodeConfig) -> ProbeOutcome {
+    let mut physical_failed = false;
     #[cfg(any(target_os = "macos", windows))]
     if let Ok(ip) = node.host.parse::<std::net::IpAddr>() {
-        if let Some(ms) =
-            crate::platform::uplink::probe_candidates(&node.host, ip, &uplink_probe_ports(node))
-                .await
+        match crate::platform::uplink::probe_candidates(&node.host, ip, &uplink_probe_ports(node))
+            .await
         {
-            return Some(RttSample {
-                ms,
-                method: RttMethod::UplinkTcp,
-            });
+            crate::platform::uplink::UplinkProbe::Reachable(ms) => {
+                return ProbeOutcome::ok(RttSample {
+                    ms,
+                    method: RttMethod::UplinkTcp,
+                });
+            }
+            crate::platform::uplink::UplinkProbe::AllPortsFailed => physical_failed = true,
+            crate::platform::uplink::UplinkProbe::NoPhysicalUplink => {}
         }
     }
-    probe_rtt_adaptive(node).await
+    probe_rtt_adaptive(node, physical_failed).await
 }
 
 /// `probe_real_rtt` with one confirming retry: only two consecutive failures count as loss.
-pub async fn probe_real_rtt_confirmed(node: &NodeConfig) -> Option<RttSample> {
-    if let Some(sample) = probe_real_rtt(node).await {
-        return Some(sample);
+pub async fn probe_real_rtt_confirmed(node: &NodeConfig) -> ProbeOutcome {
+    let first = probe_real_rtt(node).await;
+    if first.sample.is_some() {
+        return first;
     }
     tokio::time::sleep(CONFIRM_RETRY_DELAY).await;
     probe_real_rtt(node).await
@@ -239,9 +271,7 @@ fn uplink_probe_ports(node: &NodeConfig) -> Vec<u16> {
     ports
 }
 
-/// TUN-aware fallback: adaptively bypasses Clash TUN's local SYN-ACK hijack via panel `HEAD`
-/// keep-alive probes (or SSH banner timing) when a plain TCP handshake is suspiciously fast.
-async fn probe_rtt_adaptive(node: &NodeConfig) -> Option<RttSample> {
+async fn probe_rtt_adaptive(node: &NodeConfig, physical_uplink_failed: bool) -> ProbeOutcome {
     let host = node.host.as_str();
     let ssh_port = node.ssh_port;
     let trimmed_panel = node.panel_url.trim().trim_end_matches('/');
@@ -253,42 +283,32 @@ async fn probe_rtt_adaptive(node: &NodeConfig) -> Option<RttSample> {
         .and_then(|m| m.get(key).copied())
         .is_some_and(|t| t.elapsed() < RTT_STRATEGY_TTL);
 
-    let head = |ms| RttSample {
-        ms,
-        method: RttMethod::HttpHead,
-    };
+    let head = |ms| ProbeOutcome::ok(RttSample { ms, method: RttMethod::HttpHead });
     if prefer_head {
         if let Some(ms) = probe_panel_head_rtt(key, trimmed_panel).await {
-            return Some(head(ms));
+            return head(ms);
         }
     }
 
     let tcp_rtt = tcping(host, node.vless_port).await;
     if let Some(ms) = tcp_rtt {
-        if ms >= 15.0 {
-            if let Ok(mut m) = RTT_PREFER_HEAD
-                .get_or_init(|| Mutex::new(HashMap::new()))
-                .lock()
-            {
+        if ms >= 15.0 && !physical_uplink_failed {
+            if let Ok(mut m) = RTT_PREFER_HEAD.get_or_init(|| Mutex::new(HashMap::new())).lock() {
                 m.remove(key);
             }
-            return Some(RttSample {
-                ms,
-                method: RttMethod::Tcp,
-            });
+            return ProbeOutcome::ok(RttSample { ms, method: RttMethod::Tcp });
         }
         if !trimmed_panel.is_empty() {
-            if let Ok(mut m) = RTT_PREFER_HEAD
-                .get_or_init(|| Mutex::new(HashMap::new()))
-                .lock()
-            {
+            if let Ok(mut m) = RTT_PREFER_HEAD.get_or_init(|| Mutex::new(HashMap::new())).lock() {
                 m.insert(key.to_owned(), Instant::now());
             }
         }
     }
 
-    if let Some(ms) = probe_panel_head_rtt(key, trimmed_panel).await {
-        return Some(head(ms));
+    if !prefer_head {
+        if let Some(ms) = probe_panel_head_rtt(key, trimmed_panel).await {
+            return head(ms);
+        }
     }
 
     if ssh_port > 0 {
@@ -301,10 +321,10 @@ async fn probe_rtt_adaptive(node: &NodeConfig) -> Option<RttSample> {
             if let Ok(Ok(n)) =
                 tokio::time::timeout(Duration::from_secs(3), stream.read(&mut buf)).await
             {
-                if n > 0 {
+                if is_ssh_banner(&buf[..n]) {
                     let one_rtt =
                         ((start.elapsed().as_secs_f64() * 1000.0 / 2.0) * 10.0).round() / 10.0;
-                    return Some(RttSample {
+                    return ProbeOutcome::ok(RttSample {
                         ms: one_rtt,
                         method: RttMethod::SshBanner,
                     });
@@ -314,7 +334,11 @@ async fn probe_rtt_adaptive(node: &NodeConfig) -> Option<RttSample> {
     }
 
     let verified_probe_attempted = !trimmed_panel.is_empty() || ssh_port > 0;
-    accept_fallback_tcp_rtt(host, tcp_rtt, verified_probe_attempted)
+    finalize_fallback_probe(host, tcp_rtt, verified_probe_attempted, physical_uplink_failed)
+}
+
+pub(crate) fn is_ssh_banner(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"SSH-")
 }
 
 fn is_private_or_loopback_host(host: &str) -> bool {
@@ -330,20 +354,25 @@ fn is_private_or_loopback_host(host: &str) -> bool {
     }
 }
 
-fn accept_fallback_tcp_rtt(
+pub(crate) fn finalize_fallback_probe(
     host: &str,
     tcp_rtt: Option<f64>,
     verified_probe_attempted: bool,
-) -> Option<RttSample> {
-    let ms = tcp_rtt?;
-    if ms >= 15.0 || (is_private_or_loopback_host(host) && !verified_probe_attempted) {
-        Some(RttSample {
-            ms,
-            method: RttMethod::Tcp,
-        })
-    } else {
-        None
+    physical_uplink_failed: bool,
+) -> ProbeOutcome {
+    if let Some(ms) = tcp_rtt {
+        if !physical_uplink_failed
+            && (ms >= 15.0 || (is_private_or_loopback_host(host) && !verified_probe_attempted))
+        {
+            return ProbeOutcome::ok(RttSample { ms, method: RttMethod::Tcp });
+        }
+        return ProbeOutcome::failed(ProbeFailure::TunFakeSynBlocked);
     }
+    ProbeOutcome::failed(if verified_probe_attempted && !physical_uplink_failed {
+        ProbeFailure::PanelAndSshFailed
+    } else {
+        ProbeFailure::AllPortsTimeout
+    })
 }
 
 pub fn evict_node(node_id: &str, host: &str) {
@@ -575,27 +604,12 @@ mod tests {
 
     #[test]
     fn uplink_ports_prefer_http_listeners_and_dedupe_reality_port() {
-        let node = NodeConfig {
-            id: "n1".into(),
-            name: "n".into(),
-            flag: "🌐".into(),
-            city: "LA".into(),
-            isp_tag: "Dual ISP".into(),
-            host: "1.2.3.4".into(),
-            vless_port: 443,
-            panel_url: "http://1.2.3.4:2053/base".into(),
-            panel_username: None,
-            sub_url: Some("http://1.2.3.4:2096/sub/abc".into()),
-            mihomo_sub_url: None,
-            ssh_port: 22,
-            ssh_user: "root".into(),
-            ssh_key_path: None,
-            reality_target: None,
-            monthly_total_gb: 1000.0,
-            reset_day: 1,
-            created_at: String::new(),
-            source: "test".into(),
-        };
+        let node: NodeConfig = serde_json::from_value(serde_json::json!({
+            "id": "n1", "host": "1.2.3.4", "vlessPort": 443,
+            "panelUrl": "http://1.2.3.4:2053/base", "subUrl": "http://1.2.3.4:2096/sub/abc",
+            "sshPort": 22
+        }))
+        .unwrap();
         assert_eq!(uplink_probe_ports(&node), vec![2053, 2096, 443, 22]);
 
         let cdn_panel = NodeConfig {
@@ -617,22 +631,29 @@ mod tests {
 
     #[test]
     fn offline_tun_fake_syn_ack_is_rejected_not_returned_as_2ms() {
-        assert!(accept_fallback_tcp_rtt("203.0.113.10", Some(2.0), true).is_none());
-        assert!(accept_fallback_tcp_rtt("203.0.113.10", Some(2.0), false).is_none());
-        assert!(accept_fallback_tcp_rtt("192.168.1.5", Some(2.0), true).is_none());
+        let blocked = finalize_fallback_probe("203.0.113.10", Some(2.0), true, false);
+        assert_eq!(blocked.sample, None);
+        assert_eq!(blocked.failure, Some(ProbeFailure::TunFakeSynBlocked));
+
+        assert_eq!(finalize_fallback_probe("203.0.113.10", Some(2.0), false, false).sample, None);
+        assert_eq!(finalize_fallback_probe("192.168.1.5", Some(2.0), true, false).sample, None);
         assert_eq!(
-            accept_fallback_tcp_rtt("192.168.1.5", Some(2.0), false),
-            Some(RttSample {
-                ms: 2.0,
-                method: RttMethod::Tcp,
-            })
+            finalize_fallback_probe("203.0.113.10", Some(18.0), true, true),
+            ProbeOutcome::failed(ProbeFailure::TunFakeSynBlocked)
         );
         assert_eq!(
-            accept_fallback_tcp_rtt("203.0.113.10", Some(120.0), true),
-            Some(RttSample {
-                ms: 120.0,
-                method: RttMethod::Tcp,
-            })
+            finalize_fallback_probe("192.168.1.5", Some(2.0), false, false).sample,
+            Some(RttSample { ms: 2.0, method: RttMethod::Tcp })
         );
+        assert_eq!(
+            finalize_fallback_probe("203.0.113.10", Some(120.0), true, false).sample,
+            Some(RttSample { ms: 120.0, method: RttMethod::Tcp })
+        );
+        assert_eq!(
+            finalize_fallback_probe("203.0.113.10", None, true, true).failure,
+            Some(ProbeFailure::AllPortsTimeout)
+        );
+        assert!(is_ssh_banner(b"SSH-2.0-OpenSSH_9.6\r\n"));
+        assert!(!is_ssh_banner(b"HTTP/1.1 502 Bad Gateway"));
     }
 }

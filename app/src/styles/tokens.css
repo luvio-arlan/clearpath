@@ -8,6 +8,9 @@
     --chart-dot-fill: #0b0d14;
     --gauge-track: rgba(255, 255, 255, 0.075);
     --slot-empty: rgba(255, 255, 255, 0.085);
+    --stability-outage-band: rgba(244, 63, 94, 0.22);
+    --stability-degraded-band: rgba(245, 158, 11, 0.14);
+    --stability-outage-stroke: #fb7185;
     --tooltip-bg: rgba(13, 16, 24, 0.94);
     --tooltip-border: rgba(255, 255, 255, 0.11);
     --update-canvas-bg: #090b12;

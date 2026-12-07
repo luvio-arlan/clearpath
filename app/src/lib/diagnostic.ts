@@ -5,9 +5,11 @@ import type {
   LocalWifiReport,
   NodeConfig,
   PanelTransport,
+  StabilityReport,
   TelemetrySnapshot,
 } from "../types/telemetry";
 import { describeRttMethod, formatBytes } from "./format.ts";
+import { describeIncidentBadge, formatDurationMs, formatIncidentWindow, formatUptimePct } from "./stability.ts";
 
 const privateKeyBlock = /-----BEGIN [^\r\n]*?PRIVATE KEY-----[\s\S]*?(?:-----END [^\r\n]*?PRIVATE KEY-----|$)/gi;
 
@@ -173,7 +175,8 @@ export function buildAiRepairPrompt(
   audit: AuditReport | null,
   wifiReport?: LocalWifiReport | null,
   ipCareReport?: IpCareReport | null,
-  recentLogs: string[] = []
+  recentLogs: string[] = [],
+  stability?: StabilityReport | null
 ): string {
   const lines: string[] = [
     "请使用 `clearpath` skill 帮我排查并修复以下本地看板检测到的异常（以下诊断信息已自动脱敏）：",
@@ -232,6 +235,30 @@ export function buildAiRepairPrompt(
     lines.push(...formatIpCareSummaryLines(ipCareReport));
     if (ipCareReport.error) {
       lines.push("- [体检提示] 部分探测未完成，详细错误仅在本机展示。");
+    }
+  }
+
+  if (
+    stability &&
+    (!node || stability.nodeId === node.id) &&
+    (stability.incidents.length > 0 ||
+      stability.currentState !== "online" ||
+      (stability.summary.uptimePct != null && stability.summary.uptimePct < 100))
+  ) {
+    const s = stability.summary;
+    lines.push(
+      "",
+      `### 节点稳定性与近期断线记录（范围 ${stability.range}，已自动脱敏）：`,
+      `- 可用率 ${formatUptimePct(s.uptimePct)} · 断线 ${s.outageCount} 次 · 降级 ${s.degradedCount} 次 · 累计离线 ${formatDurationMs(s.totalOfflineMs)} · 最长在线 ${formatDurationMs(s.longestOnlineMs)}（有效观测 ${formatDurationMs(s.observedMs)}）`
+    );
+    for (const inc of stability.incidents.slice(0, 5)) {
+      const badge = describeIncidentBadge(inc.status, inc.kind);
+      lines.push(
+        `- [${badge.label}] ${formatIncidentWindow(inc.startedAt, inc.endedAt)} · 持续 ${formatDurationMs(inc.durationMs)} · ${inc.reasonSummary}（异常探测 ${inc.failedProbes} 次）`
+      );
+      for (const snippet of inc.logSnippets.slice(0, 2)) {
+        lines.push(`  · ${snippet}`);
+      }
     }
   }
 

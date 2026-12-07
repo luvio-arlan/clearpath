@@ -85,10 +85,16 @@ export interface ClientQuota {
   subUrl?: string | null;
 }
 
+export type NodeState = "online" | "degraded" | "offline";
+export type IncidentKind = "offline" | "degraded";
+export type IncidentStatus = "ongoing" | "resolved" | "interrupted_by_exit" | "interrupted_by_sleep";
+export type StabilityRange = "24h" | "7d" | "30d" | "all";
+
 export interface TelemetryPoint {
   ts: number;
   rttMs?: number | null;
   rttMethod?: RttMethod | null;
+  nodeState?: NodeState | null;
   vpsDownBps: number;
   vpsUpBps: number;
   xuiConnected?: boolean | null;
@@ -101,6 +107,10 @@ export interface HistoryBucket {
   avgRttMs?: number | null;
   p95RttMs?: number | null;
   rttMethod?: RttMethod | null;
+  state?: NodeState | null;
+  onlineSamples?: number;
+  degradedSamples?: number;
+  offlineSamples?: number;
   lossPct: number;
   avgLocalDownBps: number;
   avgVpsDownBps?: number | null;
@@ -172,6 +182,7 @@ export interface TelemetrySnapshot {
   timestamp: number;
   healthScore: number;
   healthStatus: "optimal" | "degraded" | "critical" | "demo" | string;
+  nodeState?: NodeState;
   rttMs?: number | null;
   /** How rttMs was measured; methods are not comparable (see local_probe::RttMethod). */
   rttMethod?: RttMethod;
@@ -495,4 +506,69 @@ export interface CachedDiagnostics {
   carrierQuality?: CarrierQualitySnapshot | null;
   wifiReport?: LocalWifiReport | null;
   ipCareState?: IpCareNodeState | null;
+}
+
+export interface StabilityIncident {
+  id: string;
+  kind: IncidentKind;
+  startedAt: number;
+  endedAt?: number | null;
+  durationMs: number;
+  sleepExcludedMs?: number;
+  status: IncidentStatus;
+  reasonCode: string;
+  reasonSummary: string;
+  failedProbes: number;
+  logSnippets: string[];
+}
+
+export interface StabilitySummary {
+  uptimePct?: number | null;
+  outageCount: number;
+  degradedCount: number;
+  totalOfflineMs: number;
+  totalDegradedMs: number;
+  longestOnlineMs: number;
+  observedMs: number;
+}
+
+export interface StabilitySlot {
+  startTs: number;
+  endTs: number;
+  observed: boolean;
+  state?: NodeState | null;
+  uptimePct?: number | null;
+  avgRttMs?: number | null;
+  outageCount: number;
+  offlineMs: number;
+  degradedMs: number;
+}
+
+export interface StabilityCurvePoint {
+  ts: number;
+  observed: boolean;
+  state?: NodeState | null;
+  avgRttMs?: number | null;
+  p95RttMs?: number | null;
+  lossPct: number;
+  outageCount: number;
+}
+
+export interface StabilityReport {
+  nodeId: string;
+  range: StabilityRange | string;
+  generatedAt: number;
+  observedSince?: number | null;
+  currentState: NodeState;
+  summary: StabilitySummary;
+  statusBars: StabilitySlot[];
+  curve: StabilityCurvePoint[];
+  incidents: StabilityIncident[];
+}
+
+export interface StabilityUpdateEvent {
+  nodeId: string;
+  currentState: NodeState;
+  ongoingIncident?: StabilityIncident | null;
+  updatedAt: number;
 }

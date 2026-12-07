@@ -279,7 +279,15 @@ async fn uplink_index() -> Option<NonZeroU32> {
 }
 
 #[cfg(any(target_os = "macos", windows))]
-async fn tcping_bound(ip: IpAddr, port: u16, index: NonZeroU32) -> Option<f64> {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum UplinkProbe {
+    Reachable(f64),
+    AllPortsFailed,
+    NoPhysicalUplink,
+}
+
+#[cfg(any(target_os = "macos", windows))]
+async fn tcping_bound(ip: IpAddr, port: u16, index: NonZeroU32, timeout: Duration) -> Option<f64> {
     let IpAddr::V4(v4) = ip else {
         return None;
     };
@@ -296,11 +304,8 @@ async fn tcping_bound(ip: IpAddr, port: u16, index: NonZeroU32) -> Option<f64> {
     socket.set_nonblocking(true).ok()?;
     let tcp = tokio::net::TcpSocket::from_std_stream(socket.into());
     let start = Instant::now();
-    let connected = tokio::time::timeout(
-        Duration::from_secs(3),
-        tcp.connect(SocketAddr::new(IpAddr::V4(v4), port)),
-    )
-    .await;
+    let connected =
+        tokio::time::timeout(timeout, tcp.connect(SocketAddr::new(IpAddr::V4(v4), port))).await;
     matches!(connected, Ok(Ok(_)))
         .then(|| (start.elapsed().as_secs_f64() * 1000.0 * 10.0).round() / 10.0)
 }
@@ -326,8 +331,13 @@ pub fn forget_host(host: &str) {
 }
 
 #[cfg(any(target_os = "macos", windows))]
-pub async fn probe_candidates(host: &str, ip: IpAddr, ports: &[u16]) -> Option<f64> {
-    let index = uplink_index().await?;
+pub async fn probe_candidates(host: &str, ip: IpAddr, ports: &[u16]) -> UplinkProbe {
+    if !ip.is_ipv4() || ports.is_empty() {
+        return UplinkProbe::NoPhysicalUplink;
+    }
+    let Some(index) = uplink_index().await else {
+        return UplinkProbe::NoPhysicalUplink;
+    };
     let remembered = GOOD_PORT
         .lock()
         .ok()
@@ -337,15 +347,33 @@ pub async fn probe_candidates(host: &str, ip: IpAddr, ports: &[u16]) -> Option<f
         .into_iter()
         .chain(ports.iter().copied().filter(|p| Some(*p) != remembered));
     for port in ordered {
-        if let Some(ms) = tcping_bound(ip, port, index).await {
+        if let Some(ms) = tcping_bound(ip, port, index, Duration::from_secs(3)).await {
             if let Ok(mut guard) = GOOD_PORT.lock() {
                 guard
                     .get_or_insert_with(HashMap::new)
                     .insert(host.to_string(), port);
             }
-            return Some(ms);
+            return UplinkProbe::Reachable(ms);
         }
     }
+    UplinkProbe::AllPortsFailed
+}
+
+/// Checks local internet reachability over the physical NIC to separate local Wi-Fi/WAN outages
+/// from remote host failures; returns `None` if no physical NIC index is available.
+#[cfg(any(target_os = "macos", windows))]
+pub async fn local_uplink_reachable() -> Option<bool> {
+    let index = uplink_index().await?;
+    let timeout = Duration::from_millis(1500);
+    let (a, b) = tokio::join!(
+        tcping_bound(IpAddr::V4(std::net::Ipv4Addr::new(223, 5, 5, 5)), 53, index, timeout),
+        tcping_bound(IpAddr::V4(std::net::Ipv4Addr::new(119, 29, 29, 29)), 53, index, timeout)
+    );
+    Some(a.is_some() || b.is_some())
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+pub async fn local_uplink_reachable() -> Option<bool> {
     None
 }
 

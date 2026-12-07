@@ -8,8 +8,13 @@ import {
   type LeakCheckResult,
   type LocalWifiReport,
   type NodeConfig,
+  type StabilityCurvePoint,
+  type StabilityIncident,
+  type StabilityRange,
+  type StabilityReport,
+  type StabilitySlot,
   type TelemetrySnapshot,
-} from "../types/telemetry";
+} from "../types/telemetry.ts";
 
 export const DEMO_NODE: NodeConfig = {
   id: DEMO_NODE_ID,
@@ -42,6 +47,7 @@ export function buildBrowserPreviewData() {
       ts: now - (41 - idx) * 2000,
       rttMs: Math.round(132 + Math.sin(p) * 6 + Math.cos(p * 1.8) * 2.5),
       rttMethod: "uplink-tcp" as const,
+      nodeState: "online" as const,
       vpsDownBps: Math.max(400_000, vpsDown),
       vpsUpBps: Math.max(90_000, vpsUp),
       xuiConnected: true,
@@ -56,6 +62,7 @@ export function buildBrowserPreviewData() {
     timestamp: now,
     healthScore: 99,
     healthStatus: "optimal",
+    nodeState: "online",
     rttMs: last.rttMs,
     jitterMs: 2.8,
     packetLossPct: 0,
@@ -136,6 +143,10 @@ export function buildBrowserPreviewData() {
       avgRttMs: avg,
       p95RttMs: Math.round(avg + 8 + Math.abs(Math.cos(p * 1.4)) * 6),
       rttMethod: "uplink-tcp",
+      state: "online",
+      onlineSamples: 30,
+      degradedSamples: 0,
+      offlineSamples: 0,
       lossPct: 0,
       avgLocalDownBps: Math.round(2_600_000 + Math.abs(Math.cos(p)) * 3_200_000),
       avgVpsDownBps: Math.round(2_900_000 + Math.abs(Math.cos(p)) * 3_500_000),
@@ -374,4 +385,102 @@ export function buildBrowserPreviewData() {
     checkedAt: new Date().toISOString(),
   };
   return { snapshot, probes, audit, history24h, carrierQuality, wifiReport, ipCareState, leakResult };
+}
+
+export function buildPreviewStabilityReport(
+  nodeId: string,
+  range: StabilityRange,
+  nowMs: number = Date.now()
+): StabilityReport {
+  const hourMs = 3_600_000;
+  const barCount = range === "24h" ? 48 : range === "7d" ? 56 : 60;
+  const spanMs =
+    range === "24h" ? 24 * hourMs : range === "7d" ? 7 * 24 * hourMs : range === "30d" ? 30 * 24 * hourMs : 45 * 24 * hourMs;
+  const stepMs = Math.floor(spanMs / barCount);
+  const start = nowMs - barCount * stepMs;
+  const outageIdx = Math.floor(barCount * 0.72);
+  const degradedIdx = Math.floor(barCount * 0.44);
+
+  const statusBars: StabilitySlot[] = Array.from({ length: barCount }, (_, i) => {
+    const startTs = start + i * stepMs;
+    const isOutage = i === outageIdx;
+    const isDegraded = i === degradedIdx && range !== "24h";
+    return {
+      startTs,
+      endTs: startTs + stepMs,
+      observed: true,
+      state: isOutage ? "offline" : isDegraded ? "degraded" : "online",
+      uptimePct: isOutage ? 76.67 : 100,
+      avgRttMs: isOutage ? null : Math.round(132 + Math.sin(i * 0.45) * 6),
+      outageCount: isOutage ? 1 : 0,
+      offlineMs: isOutage ? 7 * 60_000 : 0,
+      degradedMs: isDegraded ? 4 * 60_000 : 0,
+    };
+  });
+
+  const curve: StabilityCurvePoint[] = statusBars.map((slot) => ({
+    ts: slot.startTs,
+    observed: slot.observed,
+    state: slot.state,
+    avgRttMs: slot.avgRttMs,
+    p95RttMs: slot.avgRttMs != null ? slot.avgRttMs + 11 : null,
+    lossPct: slot.state === "offline" ? 100 : slot.state === "degraded" ? 5 : 0,
+    outageCount: slot.outageCount,
+  }));
+
+  const outageTs = statusBars[outageIdx].startTs;
+  const incidents: StabilityIncident[] = [
+    {
+      id: `inc-${outageTs}`,
+      kind: "offline",
+      startedAt: outageTs,
+      endedAt: outageTs + 7 * 60_000,
+      durationMs: 7 * 60_000,
+      sleepExcludedMs: 0,
+      status: "resolved",
+      reasonCode: "tun_fake_syn_blocked",
+      reasonSummary: "全端口探测超时（已拦截本地 TUN 伪造握手）",
+      failedProbes: 28,
+      logSnippets: [
+        "[Offline] 物理直连全端口超时，已拦截本地 TUN 2ms 假握手",
+        "[Offline] 面板 HEAD 与 SSH 横幅探测均超时",
+      ],
+    },
+  ];
+  if (range !== "24h") {
+    const degTs = statusBars[degradedIdx].startTs;
+    incidents.push({
+      id: `inc-${degTs}`,
+      kind: "degraded",
+      startedAt: degTs,
+      endedAt: degTs + 4 * 60_000,
+      durationMs: 4 * 60_000,
+      sleepExcludedMs: 0,
+      status: "resolved",
+      reasonCode: "ssh_tunnel_paused",
+      reasonSummary: "SSH 面板加密隧道断开",
+      failedProbes: 8,
+      logSnippets: ["[Degraded] SSH 面板加密隧道重连中（4m 后自动恢复）"],
+    });
+  }
+
+  return {
+    nodeId,
+    range,
+    generatedAt: nowMs,
+    observedSince: start,
+    currentState: "online",
+    summary: {
+      uptimePct: range === "24h" ? 99.51 : 99.93,
+      outageCount: 1,
+      degradedCount: range === "24h" ? 0 : 1,
+      totalOfflineMs: 7 * 60_000,
+      totalDegradedMs: range === "24h" ? 0 : 4 * 60_000,
+      longestOnlineMs: Math.round(spanMs * 0.72),
+      observedMs: spanMs,
+    },
+    statusBars,
+    curve,
+    incidents,
+  };
 }

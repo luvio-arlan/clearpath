@@ -65,9 +65,14 @@ export const AuditTab: React.FC<AuditTabProps> = ({
 
   const handleCopyRepair = async () => {
     const request = ++copyRequest.current;
-    const logs = isTauriRuntime() ? await api.getRecentLogs(60).catch(() => []) : [];
+    const [logs, stability] = isTauriRuntime()
+      ? await Promise.all([
+          api.getRecentLogs(60).catch(() => []),
+          api.getStabilityReport(node.id, "7d").catch(() => null),
+        ])
+      : [[], null];
     if (request !== copyRequest.current) return;
-    const prompt = buildAiRepairPrompt(node, snapshot, report, wifiReport, ipCareReport, logs);
+    const prompt = buildAiRepairPrompt(node, snapshot, report, wifiReport, ipCareReport, logs, stability);
     const copied = await copyText(prompt);
     if (request !== copyRequest.current) return;
     if (!copied) {

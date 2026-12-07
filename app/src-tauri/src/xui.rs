@@ -19,6 +19,12 @@ static COOKIE_ONLY_SESSIONS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 static CLIENTS_CACHE: OnceLock<Mutex<ClientsCacheMap>> = OnceLock::new();
 static VNSTAT_CACHE: OnceLock<Mutex<VnstatCacheMap>> = OnceLock::new();
 
+/// True when a panel endpoint with usable credentials was actively queried (excludes lite nodes
+/// without a panel URL and nodes missing panel credentials).
+pub fn panel_is_monitored(status: &XuiStatus) -> bool {
+    !status.panel_transport.is_empty() && status.panel_transport != "none"
+}
+
 fn build_client() -> Result<Client, String> {
     Client::builder()
         .cookie_store(true)
@@ -627,5 +633,13 @@ mod tests {
             None
         );
         assert_eq!(parse_vnstat_monthly_bytes(""), None);
+    }
+
+    #[test]
+    fn panel_is_monitored_distinguishes_lite_unconfigured_and_offline_panels() {
+        assert!(!panel_is_monitored(&XuiStatus { panel_transport: "none".into(), ..Default::default() }));
+        assert!(!panel_is_monitored(&XuiStatus::default()));
+        assert!(panel_is_monitored(&XuiStatus { panel_transport: "ssh-tunnel".into(), connected: true, ..Default::default() }));
+        assert!(panel_is_monitored(&XuiStatus { panel_transport: "paused".into(), connected: false, ..Default::default() }));
     }
 }

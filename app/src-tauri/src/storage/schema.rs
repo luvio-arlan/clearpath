@@ -4,10 +4,36 @@ use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 type Migration = fn(&Path) -> Result<(), String>;
-const MIGRATIONS: &[Migration] = &[];
+const MIGRATIONS: &[Migration] = &[migrate_v1_to_v2];
 const _: () = assert!(MIGRATIONS.len() + 1 == SCHEMA_VERSION as usize);
+
+fn migrate_v1_to_v2(dir: &Path) -> Result<(), String> {
+    let dst = dir.join("stability.json");
+    if dst.exists() {
+        return Ok(());
+    }
+    let src = dir.join("history.json");
+    if !src.exists() {
+        return Ok(());
+    }
+    let Ok(raw) = fs::read(&src) else {
+        return Ok(());
+    };
+    let Ok(history) = serde_json::from_slice::<
+        std::collections::HashMap<String, std::collections::VecDeque<crate::models::HistoryBucket>>,
+    >(&raw) else {
+        super::log::record("warn", "migrate v1->v2: history.json unreadable, skipped backfill");
+        return Ok(());
+    };
+    let rolled = crate::stability::report::rollup_from_history_buckets(&history);
+    if rolled.is_empty() {
+        return Ok(());
+    }
+    let json = serde_json::to_vec(&rolled).map_err(|e| e.to_string())?;
+    write_atomic_file(&dst, &json, true)
+}
 
 static READ_ONLY: AtomicBool = AtomicBool::new(false);
 const MANIFEST: &str = "schema.json";
@@ -120,9 +146,26 @@ mod tests {
     }
 
     #[test]
-    fn migration_from_v1_reports_migrated_not_current() {
-        assert_eq!(classify_post_upgrade(0, 1), SchemaStatus::Current);
+    fn migration_from_v1_backfills_stability_and_reports_migrated() {
+        assert_eq!(classify_post_upgrade(0, 2), SchemaStatus::Current);
         assert_eq!(classify_post_upgrade(1, 2), SchemaStatus::Migrated { from: 1 });
         assert_eq!(classify_post_upgrade(2, 2), SchemaStatus::Current);
+
+        let dir = scratch("v1-to-v2");
+        fs::write(dir.join(MANIFEST), br#"{"schemaVersion":1,"writtenBy":"1.2.0"}"#).unwrap();
+        fs::write(
+            dir.join("history.json"),
+            br#"{"n1":[{"ts":3600000,"avgRttMs":118.5,"p95RttMs":130.0,"lossPct":0.0,"avgLocalDownBps":100,"avgVpsDownBps":200,"xuiConnected":true,"samples":12}]}"#,
+        )
+        .unwrap();
+        assert_eq!(reconcile(&dir).unwrap(), SchemaStatus::Migrated { from: 1 });
+        let manifest: Manifest = serde_json::from_slice(&fs::read(dir.join(MANIFEST)).unwrap()).unwrap();
+        assert_eq!(manifest.schema_version, 2);
+        let stability: crate::models::PersistedStabilityMap =
+            serde_json::from_slice(&fs::read(dir.join("stability.json")).unwrap()).unwrap();
+        assert_eq!(stability["n1"].hourly.len(), 1);
+        assert_eq!(stability["n1"].hourly[0].online_secs, 60);
+        assert_eq!(reconcile(&dir).unwrap(), SchemaStatus::Current);
+        let _ = fs::remove_dir_all(dir);
     }
 }

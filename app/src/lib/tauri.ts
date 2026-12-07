@@ -18,6 +18,8 @@ import type {
   LocalWifiReport,
   NodeConfig,
   PlatformInfo,
+  StabilityRange,
+  StabilityReport,
   TelemetrySnapshot,
   WifiFixAction,
   WifiQuickFixResult,
@@ -39,6 +41,8 @@ export const api = {
   getCachedDiagnostics: (): Promise<CachedDiagnostics> => invoke("get_cached_diagnostics"),
   getHistory24h: (nodeId?: string): Promise<HistoryBucket[]> =>
     invoke("get_history_24h", { nodeId: nodeId ?? null }),
+  getStabilityReport: (nodeId?: string, range: StabilityRange = "24h"): Promise<StabilityReport> =>
+    invoke("get_stability_report", { nodeId: nodeId ?? null, range }),
   triggerRefresh: (): Promise<TelemetrySnapshot | null> => invoke("trigger_refresh"),
   probeAiEndpoints: (): Promise<AiProbeResult[]> => invoke("probe_ai_endpoints_cmd"),
   probeCarrierQuality: (): Promise<CarrierQualitySnapshot | null> =>

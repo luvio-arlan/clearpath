@@ -5,7 +5,7 @@ use crate::models::{
     AiProbeResult, AppSettings, AppSettingsPatch, AuditReport, CachedDiagnostics,
     CarrierQualitySnapshot, DetectedExitNode, GitHubReleaseInfo, HandoffPayload, HistoryBucket,
     IpCareNodeState, IpIntelKeysPatch, IpIntelKeysStatus, LeakCheckResult, LocalWifiReport,
-    NodeConfig, TelemetrySnapshot, WifiQuickFixResult,
+    NodeConfig, StabilityReport, TelemetrySnapshot, WifiQuickFixResult,
 };
 use crate::panel_tunnel;
 use crate::jobs;
@@ -145,6 +145,19 @@ pub async fn delete_node(
         }
     }
     {
+        let mut stab = state.stability.write().await;
+        stab.remove_node(&node_id);
+        if let Some(map) = stab.take_persist_snapshot(true) {
+            let gen = storage::STABILITY_SAVE.bump();
+            tokio::task::spawn_blocking(move || {
+                storage::log::warn_on_err(
+                    "save_stability_store",
+                    storage::STABILITY_SAVE.save_if_latest(gen, || storage::save_stability_store(&map)),
+                );
+            });
+        }
+    }
+    {
         let mut carrier_hist = state.carrier_history.write().await;
         carrier_hist.remove_node(&node_id);
         if let Some(map) = carrier_hist.take_persist_snapshot() {
@@ -256,6 +269,32 @@ pub async fn get_history_24h(
     let id = target_id.unwrap_or_default();
     let store = state.history.read().await;
     Ok(store.get_24h_buckets(&id, Utc::now().timestamp_millis()))
+}
+
+#[tauri::command]
+pub async fn get_stability_report(
+    node_id: Option<String>,
+    range: Option<String>,
+    state: State<'_, Arc<CockpitState>>,
+) -> Result<StabilityReport, String> {
+    let range_str = range.as_deref().unwrap_or("24h");
+    let demo_mode = state.settings.read().await.demo_mode;
+    let target_id = match node_id {
+        Some(id) if !id.is_empty() => Some(id),
+        _ => state.active_node_id.read().await.clone(),
+    };
+    if demo_mode || target_id.is_none() || target_id.as_deref() == Some(demo::DEMO_NODE_ID) {
+        return Ok(demo::build_demo_stability_report(range_str));
+    }
+    let id = target_id.unwrap_or_default();
+    let now_ms = Utc::now().timestamp_millis();
+    let minute_buckets = if range_str == "24h" {
+        state.history.read().await.get_24h_minute_buckets(&id, now_ms)
+    } else {
+        Vec::new()
+    };
+    let stab = state.stability.read().await;
+    Ok(stab.build_report(&id, range_str, now_ms, &minute_buckets))
 }
 
 #[tauri::command]

@@ -1,4 +1,4 @@
-use crate::models::{HistoryBucket, LocalShieldStatus, TelemetryPoint, XuiStatus};
+use crate::models::{HistoryBucket, LocalShieldStatus, NodeState, TelemetryPoint, XuiStatus};
 use crate::storage;
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
@@ -10,6 +10,19 @@ const WINDOW_24H_MS: i64 = 24 * 60 * 60 * 1000;
 const CHART_GROUP_MS: i64 = 5 * BUCKET_MS;
 const FLUSH_INTERVAL: Duration = Duration::from_secs(300);
 
+fn summarize_bucket_state(online: u32, degraded: u32, offline: u32) -> Option<NodeState> {
+    let total = online.saturating_add(degraded).saturating_add(offline);
+    if total == 0 {
+        None
+    } else if offline > 0 && offline.saturating_mul(2) >= total {
+        Some(NodeState::Offline)
+    } else if offline > 0 || degraded > 0 {
+        Some(NodeState::Degraded)
+    } else {
+        Some(NodeState::Online)
+    }
+}
+
 pub fn downsample_buckets(buckets: &[HistoryBucket], group_ms: i64) -> Vec<HistoryBucket> {
     if group_ms <= 0 {
         return Vec::new();
@@ -20,31 +33,39 @@ pub fn downsample_buckets(buckets: &[HistoryBucket], group_ms: i64) -> Vec<Histo
         rtt_weighted_sum: f64,
         rtt_weight: f64,
         rtt_method: Option<&'a str>,
+        online: u64,
+        degraded: u64,
+        offline: u64,
         missing: f64,
         worst_p95: Option<f64>,
         local_down_sum: u128,
         vps_down_sum: u128,
         vps_samples: u64,
-        xui_connected_any: bool,
-        xui_disconnected_any: bool,
+        xui_connected_samples: u64,
+        xui_disconnected_samples: u64,
         samples: u64,
     }
     impl Group<'_> {
         fn finish(self) -> HistoryBucket {
             let n = self.samples.max(1);
-            let xui_connected = if self.xui_connected_any {
-                Some(true)
-            } else if self.xui_disconnected_any {
-                Some(false)
-            } else {
+            let xui_connected = if self.xui_connected_samples == 0 && self.xui_disconnected_samples == 0 {
                 None
+            } else {
+                Some(self.xui_connected_samples >= self.xui_disconnected_samples)
             };
+            let online = u32::try_from(self.online).unwrap_or(u32::MAX);
+            let degraded = u32::try_from(self.degraded).unwrap_or(u32::MAX);
+            let offline = u32::try_from(self.offline).unwrap_or(u32::MAX);
             HistoryBucket {
                 ts: self.ts,
                 avg_rtt_ms: (self.rtt_weight > 0.0)
                     .then(|| ((self.rtt_weighted_sum / self.rtt_weight) * 10.0).round() / 10.0),
                 p95_rtt_ms: self.worst_p95,
                 rtt_method: self.rtt_method.map(str::to_string),
+                state: summarize_bucket_state(online, degraded, offline),
+                online_samples: online,
+                degraded_samples: degraded,
+                offline_samples: offline,
                 loss_pct: ((self.missing / n as f64) * 100.0 * 10.0).round() / 10.0,
                 avg_local_down_bps: (self.local_down_sum / n as u128) as u64,
                 avg_vps_down_bps: (self.vps_samples > 0)
@@ -62,10 +83,7 @@ pub fn downsample_buckets(buckets: &[HistoryBucket], group_ms: i64) -> Vec<Histo
         if current.as_ref().is_some_and(|g| g.ts != group_ts) {
             out.extend(current.take().map(Group::finish));
         }
-        let g = current.get_or_insert_with(|| Group {
-            ts: group_ts,
-            ..Default::default()
-        });
+        let g = current.get_or_insert_with(|| Group { ts: group_ts, ..Default::default() });
         let samples = b.samples.max(1);
         let missing = (b.loss_pct.clamp(0.0, 100.0) / 100.0 * samples as f64).round();
         if let Some(avg) = b.avg_rtt_ms {
@@ -76,24 +94,33 @@ pub fn downsample_buckets(buckets: &[HistoryBucket], group_ms: i64) -> Vec<Histo
         if let Some(method) = b.rtt_method.as_deref() {
             g.rtt_method = Some(method);
         }
+        if b.online_samples > 0 || b.degraded_samples > 0 || b.offline_samples > 0 {
+            g.online = g.online.saturating_add(u64::from(b.online_samples));
+            g.degraded = g.degraded.saturating_add(u64::from(b.degraded_samples));
+            g.offline = g.offline.saturating_add(u64::from(b.offline_samples));
+        } else if let Some(st) = b.state {
+            match st {
+                NodeState::Online => g.online = g.online.saturating_add(u64::from(samples)),
+                NodeState::Degraded => g.degraded = g.degraded.saturating_add(u64::from(samples)),
+                NodeState::Offline => g.offline = g.offline.saturating_add(u64::from(samples)),
+            }
+        }
         g.missing += missing;
         g.worst_p95 = match (g.worst_p95, b.p95_rtt_ms) {
             (Some(x), Some(y)) => Some(x.max(y)),
             (x, y) => x.or(y),
         };
-        g.local_down_sum = g
-            .local_down_sum
-            .saturating_add(b.avg_local_down_bps as u128 * samples as u128);
+        g.local_down_sum = g.local_down_sum.saturating_add(b.avg_local_down_bps as u128 * samples as u128);
         match b.xui_connected {
             Some(true) => {
-                g.xui_connected_any = true;
+                g.xui_connected_samples = g.xui_connected_samples.saturating_add(u64::from(samples));
                 if let Some(vps) = b.avg_vps_down_bps {
                     g.vps_down_sum = g.vps_down_sum.saturating_add(vps as u128 * samples as u128);
                     g.vps_samples = g.vps_samples.saturating_add(u64::from(samples));
                 }
             }
             Some(false) => {
-                g.xui_disconnected_any = true;
+                g.xui_disconnected_samples = g.xui_disconnected_samples.saturating_add(u64::from(samples));
             }
             None => {
                 if let Some(vps) = b.avg_vps_down_bps {
@@ -239,6 +266,9 @@ struct MinuteAccumulator {
     minute_ts: i64,
     rtts: Vec<f64>,
     rtt_method: Option<String>,
+    online_samples: u32,
+    degraded_samples: u32,
+    offline_samples: u32,
     missing: u32,
     samples: u32,
     sum_local_down: u128,
@@ -249,12 +279,7 @@ struct MinuteAccumulator {
 }
 
 impl MinuteAccumulator {
-    fn new(minute_ts: i64) -> Self {
-        Self {
-            minute_ts,
-            ..Default::default()
-        }
-    }
+    fn new(minute_ts: i64) -> Self { Self { minute_ts, ..Default::default() } }
 
     fn push(&mut self, pt: &TelemetryPoint) {
         self.samples += 1;
@@ -265,6 +290,20 @@ impl MinuteAccumulator {
         if pt.rtt_method.is_some() {
             self.rtt_method = pt.rtt_method.clone();
         }
+        let st = pt.node_state.unwrap_or_else(|| {
+            if pt.rtt_ms.is_none() && pt.xui_connected != Some(true) {
+                NodeState::Offline
+            } else if pt.xui_connected == Some(false) {
+                NodeState::Degraded
+            } else {
+                NodeState::Online
+            }
+        });
+        match st {
+            NodeState::Online => self.online_samples += 1,
+            NodeState::Degraded => self.degraded_samples += 1,
+            NodeState::Offline => self.offline_samples += 1,
+        }
         self.sum_local_down += pt.local_down_bps as u128;
         match pt.xui_connected {
             Some(true) => {
@@ -272,13 +311,8 @@ impl MinuteAccumulator {
                 self.vps_samples += 1;
                 self.xui_connected_samples += 1;
             }
-            Some(false) => {
-                self.xui_disconnected_samples += 1;
-            }
-            None => {
-                self.sum_vps_down += pt.vps_down_bps as u128;
-                self.vps_samples += 1;
-            }
+            Some(false) => self.xui_disconnected_samples += 1,
+            None => {}
         }
     }
 
@@ -299,18 +333,20 @@ impl MinuteAccumulator {
             )
         };
         let loss_pct = ((self.missing as f64 / samples as f64) * 100.0 * 10.0).round() / 10.0;
-        let xui_connected = if self.xui_connected_samples > 0 {
-            Some(true)
-        } else if self.xui_disconnected_samples > 0 {
-            Some(false)
-        } else {
+        let xui_connected = if self.xui_connected_samples == 0 && self.xui_disconnected_samples == 0 {
             None
+        } else {
+            Some(self.xui_connected_samples >= self.xui_disconnected_samples)
         };
         HistoryBucket {
             ts: self.minute_ts,
             avg_rtt_ms,
             p95_rtt_ms,
             rtt_method: self.rtt_method.clone(),
+            state: summarize_bucket_state(self.online_samples, self.degraded_samples, self.offline_samples),
+            online_samples: self.online_samples,
+            degraded_samples: self.degraded_samples,
+            offline_samples: self.offline_samples,
             loss_pct,
             avg_local_down_bps: (self.sum_local_down / samples as u128) as u64,
             avg_vps_down_bps: (self.vps_samples > 0)
@@ -411,9 +447,8 @@ impl HistoryStore {
         self.push_fine_only(node_id, pt, || VecDeque::with_capacity(MAX_FINE_HISTORY))
     }
 
-    /// Minute buckets inside `[now - 24h, now]` (incl. the live partial minute), downsampled to
-    /// 5-minute chart points.
-    pub fn get_24h_buckets(&self, node_id: &str, now_ms: i64) -> Vec<HistoryBucket> {
+    /// Minute buckets inside `[now - 24h, now]` (incl. the live partial minute).
+    pub fn get_24h_minute_buckets(&self, node_id: &str, now_ms: i64) -> Vec<HistoryBucket> {
         let window = now_ms.saturating_sub(WINDOW_24H_MS)..=now_ms;
         let mut minutes: Vec<HistoryBucket> = self
             .buckets
@@ -425,7 +460,11 @@ impl HistoryStore {
                 minutes.push(acc.to_bucket());
             }
         }
-        downsample_buckets(&minutes, CHART_GROUP_MS)
+        minutes
+    }
+
+    pub fn get_24h_buckets(&self, node_id: &str, now_ms: i64) -> Vec<HistoryBucket> {
+        downsample_buckets(&self.get_24h_minute_buckets(node_id, now_ms), CHART_GROUP_MS)
     }
 
     /// Closes every partial minute into the persisted ring (called once on app exit).
@@ -533,87 +572,41 @@ mod tests {
 
     #[test]
     fn health_score_penalizes_loss_and_leak() {
-        let mut xui = XuiStatus {
-            connected: true,
-            xray_state: "running".into(),
-            mem_used: 400,
-            mem_total: 1000,
-            ..Default::default()
-        };
-        let mut shield = LocalShieldStatus {
-            mihomo_connected: true,
-            quic_blocked: Some(true),
-            ipv6_leak: Some(false),
-            ..Default::default()
-        };
-        let (score, status) = compute_health_score(Some(140.0), 0.0, &xui, &shield);
-        assert_eq!(score, 100);
-        assert_eq!(status, "optimal");
+        let mut xui = XuiStatus { connected: true, xray_state: "running".into(), mem_used: 400, mem_total: 1000, ..Default::default() };
+        let mut shield = LocalShieldStatus { mihomo_connected: true, quic_blocked: Some(true), ipv6_leak: Some(false), ..Default::default() };
+        assert_eq!(compute_health_score(Some(140.0), 0.0, &xui, &shield), (100, "optimal".into()));
 
         shield.ipv6_leak = Some(true);
         xui.xray_state = "stopped".into();
         let (degraded_score, degraded_status) = compute_health_score(Some(290.0), 6.0, &xui, &shield);
-        assert!(degraded_score < 60);
-        assert_eq!(degraded_status, "critical");
+        assert!(degraded_score < 60 && degraded_status == "critical");
     }
 
     #[test]
     fn health_score_rtt_curve_has_no_abrupt_cliffs() {
-        let xui = XuiStatus {
-            connected: true,
-            xray_state: "running".into(),
-            mem_used: 350,
-            mem_total: 1000,
-            ..Default::default()
-        };
-        let shield = LocalShieldStatus {
-            mihomo_connected: true,
-            quic_blocked: Some(true),
-            ipv6_leak: Some(false),
-            ..Default::default()
-        };
+        let xui = XuiStatus { connected: true, xray_state: "running".into(), mem_used: 350, mem_total: 1000, ..Default::default() };
+        let shield = LocalShieldStatus { mihomo_connected: true, quic_blocked: Some(true), ipv6_leak: Some(false), ..Default::default() };
         let (s275, _) = compute_health_score(Some(275.0), 0.0, &xui, &shield);
         let (s285, _) = compute_health_score(Some(285.0), 0.0, &xui, &shield);
-        assert!(s275 >= s285);
-        assert!(
-            s275 - s285 <= 2,
-            "10ms RTT delta must not cause an abrupt cliff (got {} -> {})",
-            s275,
-            s285
-        );
+        assert!(s275 >= s285 && s275 - s285 <= 2);
     }
 
     #[test]
     fn minute_bucket_aggregates_p95_and_caps_24h() {
         let mut store = HistoryStore::empty();
         for (i, rtt) in [Some(100.0), Some(120.0), Some(140.0), None].into_iter().enumerate() {
-            store.record_real(
-                "n1",
-                TelemetryPoint {
-                    ts: 60_000 + (i as i64) * 2000,
-                    rtt_ms: rtt,
-                    rtt_method: Some("uplink-tcp".into()),
-                    vps_down_bps: 1000,
-                    vps_up_bps: 200,
-                    xui_connected: Some(true),
-                    local_down_bps: 900,
-                    local_up_bps: 100,
-                },
-            );
+            store.record_real("n1", TelemetryPoint {
+                ts: 60_000 + (i as i64) * 2000, rtt_ms: rtt, rtt_method: Some("uplink-tcp".into()),
+                node_state: Some(if rtt.is_some() { NodeState::Online } else { NodeState::Degraded }),
+                vps_down_bps: 1000, vps_up_bps: 200, xui_connected: Some(true),
+                local_down_bps: 900, local_up_bps: 100,
+            });
         }
-        store.record_real(
-            "n1",
-            TelemetryPoint {
-                ts: 120_000,
-                rtt_ms: Some(150.0),
-                rtt_method: Some("uplink-tcp".into()),
-                vps_down_bps: 2000,
-                vps_up_bps: 300,
-                xui_connected: Some(true),
-                local_down_bps: 1800,
-                local_up_bps: 200,
-            },
-        );
+        store.record_real("n1", TelemetryPoint {
+            ts: 120_000, rtt_ms: Some(150.0), rtt_method: Some("uplink-tcp".into()),
+            node_state: Some(NodeState::Online), vps_down_bps: 2000, vps_up_bps: 300,
+            xui_connected: Some(true), local_down_bps: 1800, local_up_bps: 200,
+        });
         let minutes = store.buckets.get("n1").expect("minute ring");
         assert_eq!(minutes.len(), 1);
         assert_eq!(minutes[0].avg_rtt_ms, Some(120.0));

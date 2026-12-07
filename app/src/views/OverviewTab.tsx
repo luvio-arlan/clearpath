@@ -94,6 +94,10 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   const [copied, flashCopied] = useTransientFlag(1800, node.id);
 
   const useLocal = source === "local" && Boolean(snapshot?.localShield.mihomoConnected);
+  const vpsPanelOffline =
+    !useLocal &&
+    Boolean(snapshot?.xui.panelTransport && snapshot.xui.panelTransport !== "none") &&
+    !snapshot?.xui.connected;
   const downBps = useLocal
     ? snapshot?.localShield.localDownBps ?? 0
     : snapshot?.xui.netDownBps ?? 0;
@@ -101,8 +105,8 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
     ? snapshot?.localShield.localUpBps ?? 0
     : snapshot?.xui.netUpBps ?? 0;
 
-  const downFmt = formatSpeed(downBps);
-  const upFmt = formatSpeed(upBps);
+  const downFmt = vpsPanelOffline ? { value: "离线", unit: "" } : formatSpeed(downBps);
+  const upFmt = vpsPanelOffline ? { value: "--", unit: "" } : formatSpeed(upBps);
 
   const speedSeries = useMemo(
     () =>
