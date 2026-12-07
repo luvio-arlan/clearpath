@@ -86,12 +86,13 @@ pub fn rollup_from_history_buckets(
 }
 
 fn slot_state(b: &StabilityRollupBucket) -> Option<NodeState> {
-    if b.observed_secs() == 0 {
+    let obs = b.observed_secs();
+    if obs == 0 {
         return None;
     }
     if b.offline_secs > 0 || b.outage_count > 0 {
         Some(NodeState::Offline)
-    } else if b.degraded_secs > 0 {
+    } else if b.degraded_secs >= 30 || b.degraded_secs.saturating_mul(10) >= obs {
         Some(NodeState::Degraded)
     } else {
         Some(NodeState::Online)
@@ -156,6 +157,7 @@ fn aggregate_curve(
     window_start: i64,
     window_end: i64,
     step_ms: i64,
+    gap_break_ms: i64,
 ) -> Vec<StabilityCurvePoint> {
     if step_ms <= 0 || window_end <= window_start {
         return Vec::new();
@@ -176,12 +178,13 @@ fn aggregate_curve(
             grouped.push(next);
         }
     }
-    // Insert unobserved markers across gaps >= 2 steps so the chart breaks cleanly on sleep/exit.
+    // Insert unobserved markers only across sustained multi-step gaps so normal overnight sleep
+    // does not shred 7d/30d trends into disconnected islands.
     let mut out = Vec::with_capacity(grouped.len());
     let mut prev_ts: Option<i64> = None;
     for b in grouped {
         if let Some(p) = prev_ts {
-            if b.ts - p > step_ms * 2 {
+            if b.ts - p > gap_break_ms {
                 out.push(StabilityCurvePoint {
                     ts: p + step_ms,
                     observed: false,
@@ -329,7 +332,8 @@ pub fn build_report(
         .chain(minute_buckets.first().map(|b| b.ts))
         .min();
 
-    let (window_start, bar_step_ms, curve_step_ms, bucket_span_ms, source_buckets): (
+    let (window_start, bar_step_ms, curve_step_ms, gap_break_ms, bucket_span_ms, source_buckets): (
+        i64,
         i64,
         i64,
         i64,
@@ -348,10 +352,24 @@ pub fn build_report(
             } else {
                 (MIN_MS, mins)
             };
-            (start, 30 * MIN_MS, 5 * MIN_MS, span, src)
+            (start, 30 * MIN_MS, 5 * MIN_MS, 30 * MIN_MS, span, src)
         }
-        "7d" => (now_ms - 7 * DAY_MS, 3 * HOUR_MS, HOUR_MS, HOUR_MS, all_rollups.clone()),
-        "30d" => (now_ms - 30 * DAY_MS, 12 * HOUR_MS, 6 * HOUR_MS, HOUR_MS, all_rollups.clone()),
+        "7d" => (
+            now_ms - 7 * DAY_MS,
+            3 * HOUR_MS,
+            3 * HOUR_MS,
+            18 * HOUR_MS,
+            HOUR_MS,
+            all_rollups.clone(),
+        ),
+        "30d" => (
+            now_ms - 30 * DAY_MS,
+            12 * HOUR_MS,
+            6 * HOUR_MS,
+            DAY_MS,
+            HOUR_MS,
+            all_rollups.clone(),
+        ),
         _ => {
             let start = observed_since
                 .unwrap_or(now_ms - DAY_MS)
@@ -365,13 +383,14 @@ pub fn build_report(
                 ((span / 90).max(DAY_MS) / DAY_MS) * DAY_MS
             };
             let curve_step = if span <= 3 * DAY_MS {
-                HOUR_MS
+                3 * HOUR_MS
             } else if span <= 30 * DAY_MS {
                 6 * HOUR_MS
             } else {
                 DAY_MS
             };
-            (start, bar_step, curve_step, HOUR_MS, all_rollups.clone())
+            let gap_break = (curve_step * 6).max(18 * HOUR_MS);
+            (start, bar_step, curve_step, gap_break, HOUR_MS, all_rollups.clone())
         }
     };
 
@@ -388,7 +407,7 @@ pub fn build_report(
 
     let summary = compute_summary(&source_buckets, &incidents, window_start, now_ms, bucket_span_ms);
     let status_bars = aggregate_slots(&source_buckets, window_start, now_ms, bar_step_ms);
-    let curve = aggregate_curve(&source_buckets, window_start, now_ms, curve_step_ms);
+    let curve = aggregate_curve(&source_buckets, window_start, now_ms, curve_step_ms, gap_break_ms);
     let current_state = persisted
         .and_then(|p| {
             p.open_incident.as_ref().map(|inc| match inc.kind {
@@ -550,5 +569,24 @@ mod tests {
         assert_eq!(report.summary.total_offline_ms, 180_000);
         let red_bars = report.status_bars.iter().filter(|s| s.state == Some(NodeState::Offline)).count();
         assert_eq!(red_bars, 1);
+    }
+
+    #[test]
+    fn seven_day_curve_bridges_overnight_sleep_and_ignores_tiny_degraded_blip() {
+        let now = 1_700_000_000_000_i64.div_euclid(HOUR_MS) * HOUR_MS + 2 * DAY_MS;
+        let p = PersistedNodeStability {
+            hourly: vec![
+                StabilityRollupBucket { ts: now - 20 * HOUR_MS, online_secs: 1800, samples: 60, rtt_sum_ms: 11_400.0, rtt_count: 60, p95_rtt_ms: Some(210.0), ..Default::default() },
+                // 9-hour overnight laptop sleep gap (<= 18h) -> 7d curve stays continuous
+                StabilityRollupBucket { ts: now - 11 * HOUR_MS, online_secs: 1800, samples: 60, rtt_sum_ms: 11_700.0, rtt_count: 60, p95_rtt_ms: Some(220.0), ..Default::default() },
+                // 2s degraded blip out of 602s observed (<30s and <10%) -> stays Online, not Degraded
+                StabilityRollupBucket { ts: now - HOUR_MS, online_secs: 600, degraded_secs: 2, samples: 60, rtt_sum_ms: 11_500.0, rtt_count: 60, p95_rtt_ms: Some(205.0), ..Default::default() },
+            ],
+            last_state: Some(NodeState::Online),
+            ..Default::default()
+        };
+        let r7 = build_report("n1", "7d", now, Some(&p), &[]);
+        assert!(r7.curve.iter().all(|pt| pt.observed), "9h overnight sleep must not split 7d curve");
+        assert!(r7.curve.iter().all(|pt| pt.state == Some(NodeState::Online)));
     }
 }

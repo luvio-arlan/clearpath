@@ -8,9 +8,14 @@ interface StabilityChartProps {
   height?: number;
 }
 
-function buildSmoothSegment(points: Array<{ x: number; y: number }>): string {
+function buildSmoothSegment(
+  points: Array<{ x: number; y: number }>,
+  minY: number,
+  maxY: number,
+): string {
   if (points.length === 0) return "";
   if (points.length === 1) return `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
+  const clampY = (y: number) => Math.max(minY, Math.min(maxY, y));
   let d = `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
   for (let i = 0; i < points.length - 1; i++) {
     const p0 = points[Math.max(0, i - 1)];
@@ -18,9 +23,9 @@ function buildSmoothSegment(points: Array<{ x: number; y: number }>): string {
     const p2 = points[i + 1];
     const p3 = points[Math.min(points.length - 1, i + 2)];
     const cp1x = p1.x + (p2.x - p0.x) / 6;
-    const cp1y = p1.y + (p2.y - p0.y) / 6;
+    const cp1y = clampY(p1.y + (p2.y - p0.y) / 6);
     const cp2x = p2.x - (p3.x - p1.x) / 6;
-    const cp2y = p2.y - (p3.y - p1.y) / 6;
+    const cp2y = clampY(p2.y - (p3.y - p1.y) / 6);
     d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
   }
   return d;
@@ -82,7 +87,7 @@ export const StabilityChart: React.FC<StabilityChartProps> = React.memo(({
 
     const primaryPaths = segs.primarySegments.map((indices) => {
       const pts = indices.map((i) => ({ x: xAt(i), y: yAt(data[i].avgRttMs ?? 0) }));
-      const line = buildSmoothSegment(pts);
+      const line = buildSmoothSegment(pts, padTop, bottomY);
       const area =
         pts.length > 1
           ? `${line} L ${pts[pts.length - 1].x.toFixed(1)} ${bottomY} L ${pts[0].x.toFixed(1)} ${bottomY} Z`
@@ -92,9 +97,15 @@ export const StabilityChart: React.FC<StabilityChartProps> = React.memo(({
 
     const secondaryPaths = segs.secondarySegments
       .filter((indices) => indices.length > 1)
-      .map((indices) => buildSmoothSegment(indices.map((i) => ({ x: xAt(i), y: yAt(data[i].p95RttMs ?? 0) }))));
+      .map((indices) =>
+        buildSmoothSegment(
+          indices.map((i) => ({ x: xAt(i), y: yAt(data[i].p95RttMs ?? 0) })),
+          padTop,
+          bottomY,
+        ),
+      );
 
-    const minBand = Math.max(6, stepX * 0.72);
+    const minBand = Math.min(28, Math.max(6, stepX * 0.5));
     const outageRects = segs.outageRanges.map(([s, e]) => {
       const left = Math.max(padX, xAt(s) - minBand / 2);
       const right = Math.min(width - padX, xAt(e) + minBand / 2);
