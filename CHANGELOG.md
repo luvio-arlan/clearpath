@@ -3,6 +3,11 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v1.3.2 — 2026-12-07
+
+### ⚡ 非活跃节点后台轻量稳定性探活
+- **全节点连续稳定性监测**（`stability/standby.rs` / `metrics.rs` / `poller.rs`）：新增独立于主轮询器的后台轻量探活任务，每 60 秒对未选中的备用/落地节点按 150ms 节流逐个执行单次非阻塞 TCP 握手探测（不拉取 3x-ui 面板、不建 SSH 隧道、不争抢主轮询锁 `poll_lock`、零额外高频落盘），同步写入 24h 分钟桶与全历史稳定性统计，消除切走节点后的大段「未观测」空白；本机断网时整轮共享一次物理网卡校验并自动跳过，休眠唤醒与切换/删除节点时自动防重入。
+
 ## v1.3.1 — 2026-12-07
 
 ### 🐛 客户端配额与稳定性观测修复
