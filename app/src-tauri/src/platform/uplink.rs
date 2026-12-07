@@ -238,18 +238,27 @@ mod native {
 
 #[cfg(any(target_os = "macos", windows))]
 const UPLINK_TTL: Duration = Duration::from_secs(30);
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(target_os = "macos")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum UplinkRoute {
+    Physical(NonZeroU32),
+    Tunnel,
+    Missing,
+}
+
+#[cfg(target_os = "macos")]
+static UPLINK: Mutex<Option<(Instant, UplinkRoute)>> = Mutex::new(None);
+#[cfg(windows)]
 static UPLINK: Mutex<Option<(Instant, Option<NonZeroU32>)>> = Mutex::new(None);
 /// Last port that answered per host, so steady-state polling costs exactly one handshake.
 #[cfg(any(target_os = "macos", windows))]
 static GOOD_PORT: Mutex<Option<HashMap<String, u16>>> = Mutex::new(None);
 
-/// Interface index of the default route (e.g. `en0`); `None` when the default is a tunnel.
 #[cfg(target_os = "macos")]
-async fn uplink_index() -> Option<NonZeroU32> {
-    if let Some((at, idx)) = UPLINK.lock().ok().and_then(|g| *g) {
+async fn uplink_route() -> UplinkRoute {
+    if let Some((at, route)) = UPLINK.lock().ok().and_then(|g| *g) {
         if at.elapsed() < UPLINK_TTL {
-            return idx;
+            return route;
         }
     }
     let mut cmd = super::process::silent_command("/sbin/route");
@@ -258,24 +267,40 @@ async fn uplink_index() -> Option<NonZeroU32> {
         .await
         .ok()
         .and_then(Result::ok);
-    let iface = output
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .and_then(|text| {
-            text.lines().find_map(|l| {
-                l.trim()
-                    .strip_prefix("interface:")
-                    .map(|v| v.trim().to_string())
-            })
-        });
-    let idx = iface
-        .filter(|name| !name.starts_with("utun") && !name.starts_with("lo"))
-        .and_then(|name| std::ffi::CString::new(name).ok())
-        // SAFETY: `name` is a valid NUL-terminated C string that outlives the call.
-        .and_then(|name| NonZeroU32::new(unsafe { libc::if_nametoindex(name.as_ptr()) }));
+    let route = match output {
+        None => UplinkRoute::Tunnel,
+        Some(o) => {
+            let iface = String::from_utf8(o.stdout).ok().and_then(|text| {
+                text.lines().find_map(|l| {
+                    l.trim()
+                        .strip_prefix("interface:")
+                        .map(|v| v.trim().to_string())
+                })
+            });
+            match iface {
+                None => UplinkRoute::Missing,
+                Some(name) if name.starts_with("utun") || name.starts_with("lo") => UplinkRoute::Tunnel,
+                Some(name) => std::ffi::CString::new(name)
+                    .ok()
+                    // SAFETY: `name` is a valid NUL-terminated C string that outlives the call.
+                    .and_then(|n| NonZeroU32::new(unsafe { libc::if_nametoindex(n.as_ptr()) }))
+                    .map_or(UplinkRoute::Missing, UplinkRoute::Physical),
+            }
+        }
+    };
     if let Ok(mut guard) = UPLINK.lock() {
-        *guard = Some((Instant::now(), idx));
+        *guard = Some((Instant::now(), route));
     }
-    idx
+    route
+}
+
+/// Interface index of the default route (e.g. `en0`); `None` when the default is a tunnel or absent.
+#[cfg(target_os = "macos")]
+async fn uplink_index() -> Option<NonZeroU32> {
+    match uplink_route().await {
+        UplinkRoute::Physical(idx) => Some(idx),
+        UplinkRoute::Tunnel | UplinkRoute::Missing => None,
+    }
 }
 
 #[cfg(any(target_os = "macos", windows))]
@@ -360,10 +385,25 @@ pub async fn probe_candidates(host: &str, ip: IpAddr, ports: &[u16]) -> UplinkPr
 }
 
 /// Checks local internet reachability over the physical NIC to separate local Wi-Fi/WAN outages
-/// from remote host failures; returns `None` if no physical NIC index is available.
+/// from remote host failures; returns `Some(false)` when no default route exists (Wi-Fi off).
 #[cfg(any(target_os = "macos", windows))]
 pub async fn local_uplink_reachable() -> Option<bool> {
-    let index = uplink_index().await?;
+    #[cfg(target_os = "macos")]
+    let index = match uplink_route().await {
+        UplinkRoute::Physical(idx) => idx,
+        UplinkRoute::Missing => return Some(false),
+        UplinkRoute::Tunnel => return None,
+    };
+    #[cfg(windows)]
+    let index = match uplink_index().await {
+        Some(idx) => idx,
+        None => {
+            return network()
+                .await
+                .ok()
+                .and_then(|n| (!n.tun_active && n.route.is_none()).then_some(false));
+        }
+    };
     let timeout = Duration::from_millis(1500);
     let (a, b) = tokio::join!(
         tcping_bound(IpAddr::V4(std::net::Ipv4Addr::new(223, 5, 5, 5)), 53, index, timeout),

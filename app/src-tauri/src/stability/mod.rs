@@ -42,6 +42,7 @@ struct NodeRuntime {
     pending_reason_code: String,
     pending_reason_summary: String,
     pending_logs: Vec<String>,
+    pending_bucket_secs: Vec<(i64, u32)>,
     recovery_streak: u32,
     recovery_first_ts: Option<i64>,
     last_active_fault_ts: Option<i64>,
@@ -58,10 +59,12 @@ impl NodeRuntime {
         self.pending_reason_code.clear();
         self.pending_reason_summary.clear();
         self.pending_logs.clear();
+        self.pending_bucket_secs.clear();
     }
 }
 
 pub struct SampleOutcome {
+    pub effective_state: NodeState,
     pub state_changed: bool,
     pub update_event: Option<StabilityUpdateEvent>,
 }
@@ -237,9 +240,12 @@ impl StabilityStore {
         }
     }
 
-    pub fn should_check_local_uplink(&self, node_id: &str) -> bool {
-        self.by_node.get(node_id).is_some_and(|n| n.open_incident.is_some())
-            || self.runtime.get(node_id).is_some_and(|rt| rt.pending_streak + 1 >= ENTRY_STREAK)
+    fn effective_state(node: &PersistedNodeStability) -> NodeState {
+        match &node.open_incident {
+            Some(inc) if inc.kind == IncidentKind::Offline => NodeState::Offline,
+            Some(_) => NodeState::Degraded,
+            None => NodeState::Online,
+        }
     }
 
     /// Excludes system sleep `[sleep_start_ms, wake_ms]` from all nodes' uptime and outage durations.
@@ -290,7 +296,11 @@ impl StabilityStore {
                 rt.local_offline_logged = true;
                 storage::log::record("info", "本机物理网络不可达，跳过本次节点断线计数");
             }
-            return SampleOutcome { state_changed: false, update_event: None };
+            return SampleOutcome {
+                effective_state: Self::effective_state(node),
+                state_changed: false,
+                update_event: None,
+            };
         }
         rt.local_offline_logged = false;
 
@@ -312,11 +322,6 @@ impl StabilityStore {
         let hour_ts = sample.ts.div_euclid(HOUR_MS) * HOUR_MS;
         let bucket = upsert_bucket(&mut node.hourly, hour_ts);
         bucket.samples = bucket.samples.saturating_add(1);
-        match sample.state {
-            NodeState::Online => bucket.online_secs = bucket.online_secs.saturating_add(delta_secs),
-            NodeState::Degraded => bucket.degraded_secs = bucket.degraded_secs.saturating_add(delta_secs),
-            NodeState::Offline => bucket.offline_secs = bucket.offline_secs.saturating_add(delta_secs),
-        }
         if let Some(rtt) = sample.rtt_ms.filter(|v| v.is_finite() && *v > 0.0) {
             bucket.rtt_sum_ms += rtt;
             bucket.rtt_count = bucket.rtt_count.saturating_add(1);
@@ -335,6 +340,13 @@ impl StabilityStore {
 
         match sample.state {
             NodeState::Online => {
+                // Single transient misses that recovered stay online observed time, never offline_secs.
+                for (p_hour, p_secs) in rt.pending_bucket_secs.drain(..) {
+                    let b = upsert_bucket(&mut node.hourly, p_hour);
+                    b.online_secs = b.online_secs.saturating_add(p_secs);
+                }
+                let b = upsert_bucket(&mut node.hourly, hour_ts);
+                b.online_secs = b.online_secs.saturating_add(delta_secs);
                 rt.clear_pending();
                 if node.open_incident.is_some() {
                     rt.recovery_streak += 1;
@@ -379,6 +391,12 @@ impl StabilityStore {
                 });
 
                 if let Some(inc) = node.open_incident.as_mut() {
+                    let b = upsert_bucket(&mut node.hourly, hour_ts);
+                    if kind == IncidentKind::Offline {
+                        b.offline_secs = b.offline_secs.saturating_add(delta_secs);
+                    } else {
+                        b.degraded_secs = b.degraded_secs.saturating_add(delta_secs);
+                    }
                     if rt.frozen_at.take().is_some() {
                         inc.sleep_excluded_ms = inc
                             .sleep_excluded_ms
@@ -411,10 +429,19 @@ impl StabilityStore {
                         rt.pending_reason_summary = summary;
                     }
                     rt.pending_streak += 1;
+                    rt.pending_bucket_secs.push((hour_ts, delta_secs));
                     push_unique_snippet(&mut rt.pending_logs, sample.log_snippet);
 
                     if rt.pending_streak >= ENTRY_STREAK {
                         let confirmed_kind = rt.pending_kind.unwrap_or(kind);
+                        for (p_hour, p_secs) in rt.pending_bucket_secs.drain(..) {
+                            let b = upsert_bucket(&mut node.hourly, p_hour);
+                            if confirmed_kind == IncidentKind::Offline {
+                                b.offline_secs = b.offline_secs.saturating_add(p_secs);
+                            } else {
+                                b.degraded_secs = b.degraded_secs.saturating_add(p_secs);
+                            }
+                        }
                         let can_coalesce = node.incidents.last().is_some_and(|last| {
                             last.status == IncidentStatus::Resolved
                                 && last
@@ -482,11 +509,7 @@ impl StabilityStore {
         }
         compact_node_buckets(node, sample.ts);
 
-        let effective_state = match &node.open_incident {
-            Some(inc) if inc.kind == IncidentKind::Offline => NodeState::Offline,
-            Some(_) => NodeState::Degraded,
-            None => NodeState::Online,
-        };
+        let effective_state = Self::effective_state(node);
         let state_changed = transitioned || node.last_state != Some(effective_state);
         node.last_state = Some(effective_state);
 
@@ -496,7 +519,7 @@ impl StabilityStore {
             ongoing_incident: node.open_incident.clone(),
             updated_at: sample.ts,
         });
-        SampleOutcome { state_changed, update_event }
+        SampleOutcome { effective_state, state_changed, update_event }
     }
 
     pub fn build_report(
@@ -552,15 +575,20 @@ mod tests {
         let mut store = StabilityStore::empty();
         let t0 = 1_700_000_000_000_i64;
         store.record_sample("n1", sample(t0, NodeState::Online, Some(120.0)));
-        // Single transient miss -> ignored
-        store.record_sample("n1", sample(t0 + 2_000, NodeState::Offline, None));
+        // Single transient miss -> ignored, never bills offline_secs or paints status bars red
+        let g1 = store.record_sample("n1", sample(t0 + 2_000, NodeState::Offline, None));
+        assert_eq!(g1.effective_state, NodeState::Online);
+        assert_eq!(store.by_node["n1"].hourly[0].offline_secs, 0);
         store.record_sample("n1", sample(t0 + 4_000, NodeState::Online, Some(121.0)));
         assert!(store.by_node["n1"].open_incident.is_none());
         assert!(store.by_node["n1"].incidents.is_empty());
+        assert_eq!(store.by_node["n1"].hourly[0].offline_secs, 0);
 
         // Real outage: 2 consecutive offline polls -> opens incident backdated to first failure
         store.record_sample("n1", sample(t0 + 10_000, NodeState::Offline, None));
-        store.record_sample("n1", sample(t0 + 12_000, NodeState::Offline, None));
+        let o2 = store.record_sample("n1", sample(t0 + 12_000, NodeState::Offline, None));
+        assert_eq!(o2.effective_state, NodeState::Offline);
+        assert!(store.by_node["n1"].hourly[0].offline_secs > 0);
         assert_eq!(store.by_node["n1"].open_incident.as_ref().unwrap().started_at, t0 + 10_000);
         assert!(store.by_node["n1"].open_incident.as_ref().unwrap().log_snippets[0].contains("203.x.x.x"));
 

@@ -247,81 +247,39 @@ pub async fn poll_once(
         let rtt_method = rtt_sample.map(|s| s.method);
         let xui_monitored = xui::panel_is_monitored(&xui_status);
         let now_ms = Utc::now().timestamp_millis();
-        let (
-            history_vec,
-            jitter_ms,
-            packet_loss_pct,
-            health_score,
-            health_status,
-            node_state,
-            reason_code,
-            reason_summary,
-            persist_snap,
-        ) = {
-            let mut store = state.history.write().await;
-            {
-                let mut last = state.last_rtt_method.write().await;
-                if let Some(method) = rtt_method {
-                    if last.get(&node.id).is_some_and(|prev| *prev != method) {
-                        store.mark_rtt_epoch(&node.id, now_ms);
-                    }
-                    last.insert(node.id.clone(), method);
-                }
-            }
-            let xui_fail_streak = if xui_monitored {
-                store.record_xui_connectivity(&node.id, xui_status.connected)
-            } else {
-                store.record_xui_connectivity(&node.id, true)
-            };
-            let (node_state, reason_code, reason_summary) = stability::classify_sample(
-                rtt_ms,
-                probe_outcome.failure,
-                &xui_status,
-                xui_fail_streak,
-            );
-            let (hist, j, loss) = store.record_real(
-                &node.id,
-                TelemetryPoint {
-                    ts: now_ms,
-                    rtt_ms,
-                    rtt_method: rtt_method.map(|m| m.as_str().to_string()),
-                    node_state: Some(node_state),
-                    vps_down_bps: if xui_status.connected { xui_status.net_down_bps } else { 0 },
-                    vps_up_bps: if xui_status.connected { xui_status.net_up_bps } else { 0 },
-                    xui_connected: xui_monitored.then_some(xui_status.connected),
-                    local_down_bps: shield.local_down_bps,
-                    local_up_bps: shield.local_up_bps,
-                },
-            );
-            let smoothed_rtt =
-                compute_smoothed_rtt(since_epoch(&hist, store.rtt_epoch(&node.id)), rtt_ms);
-            let (raw_score, _) = compute_health_score_with_streak(
-                smoothed_rtt,
-                loss,
-                &xui_status,
-                &shield,
-                xui_fail_streak,
-            );
-            let fast_react = smoothed_rtt.is_none()
-                || (xui_fail_streak >= 2 && xui_monitored)
-                || (xui_status.connected && xui_status.xray_state != "running")
-                || shield.ipv6_leak == Some(true);
-            let (score, status) = store.smooth_health_score(&node.id, raw_score, fast_react);
-            let persist = store
-                .take_persist_snapshot(false)
-                .map(|buckets| (storage::HISTORY_SAVE.bump(), buckets));
-            (hist, j, loss, score, status, node_state, reason_code, reason_summary, persist)
-        };
 
-        let local_offline = if node_state == NodeState::Offline
-            && state.stability.read().await.should_check_local_uplink(&node.id)
-        {
+        // Verify physical uplink BEFORE mutating history/stability so local Wi-Fi/WAN drops
+        // never pollute 24h minute buckets or health scores as VPS outages.
+        let local_offline = if rtt_ms.is_none() && !(xui_monitored && xui_status.connected) {
             crate::platform::uplink::local_uplink_reachable().await == Some(false)
         } else {
             false
         };
 
-        let (stability_event, stability_persist) = {
+        let (xui_fail_streak, raw_node_state, reason_code, reason_summary) = if local_offline {
+            (0, NodeState::Offline, None, None)
+        } else {
+            let streak = {
+                let mut store = state.history.write().await;
+                if let Some(method) = rtt_method {
+                    let mut last = state.last_rtt_method.write().await;
+                    if last.get(&node.id).is_some_and(|prev| *prev != method) {
+                        store.mark_rtt_epoch(&node.id, now_ms);
+                    }
+                    last.insert(node.id.clone(), method);
+                }
+                if xui_monitored {
+                    store.record_xui_connectivity(&node.id, xui_status.connected)
+                } else {
+                    store.record_xui_connectivity(&node.id, true)
+                }
+            };
+            let (st, code, summary) =
+                stability::classify_sample(rtt_ms, probe_outcome.failure, &xui_status, streak);
+            (streak, st, code, summary)
+        };
+
+        let (effective_state, stability_event, stability_persist) = {
             let poll_secs = if with_connections {
                 settings.poll_active_secs
             } else {
@@ -329,7 +287,7 @@ pub async fn poll_once(
             };
             let log_snippet = stability::build_log_snippet(
                 now_ms,
-                node_state,
+                raw_node_state,
                 reason_summary.as_deref(),
                 xui_status.error.as_deref(),
             );
@@ -339,7 +297,7 @@ pub async fn poll_once(
                 StabilitySample {
                     ts: now_ms,
                     poll_interval_secs: poll_secs,
-                    state: node_state,
+                    state: raw_node_state,
                     rtt_ms,
                     rtt_method: rtt_method.map(|m| m.as_str().to_string()),
                     reason_code,
@@ -349,15 +307,56 @@ pub async fn poll_once(
                 },
             );
             if outcome.state_changed {
-                let level = if node_state == NodeState::Online { "info" } else { "warn" };
+                let level = if outcome.effective_state == NodeState::Online { "info" } else { "warn" };
                 let detail = reason_summary.as_deref().unwrap_or("已恢复在线");
-                storage::log::record(level, &format!("node stability -> {}: {detail}", node_state.as_str()));
+                storage::log::record(level, &format!("node stability -> {}: {detail}", outcome.effective_state.as_str()));
             }
             let persist = stab
                 .take_persist_snapshot(outcome.state_changed)
                 .map(|map| (storage::STABILITY_SAVE.bump(), map));
-            (outcome.update_event, persist)
+            (outcome.effective_state, outcome.update_event, persist)
         };
+
+        let (history_vec, jitter_ms, packet_loss_pct, health_score, health_status, persist_snap) =
+            if local_offline {
+                let store = state.history.read().await;
+                let (hist, j, loss, score, status) = store.peek_snapshot_metrics(&node.id);
+                (hist, j, loss, score, status, None)
+            } else {
+                let mut store = state.history.write().await;
+                let (hist, j, loss) = store.record_real(
+                    &node.id,
+                    TelemetryPoint {
+                        ts: now_ms,
+                        rtt_ms,
+                        rtt_method: rtt_method.map(|m| m.as_str().to_string()),
+                        node_state: Some(effective_state),
+                        vps_down_bps: if xui_status.connected { xui_status.net_down_bps } else { 0 },
+                        vps_up_bps: if xui_status.connected { xui_status.net_up_bps } else { 0 },
+                        xui_connected: xui_monitored.then_some(xui_status.connected),
+                        local_down_bps: shield.local_down_bps,
+                        local_up_bps: shield.local_up_bps,
+                    },
+                );
+                let smoothed_rtt =
+                    compute_smoothed_rtt(since_epoch(&hist, store.rtt_epoch(&node.id)), rtt_ms);
+                let (raw_score, _) = compute_health_score_with_streak(
+                    smoothed_rtt,
+                    loss,
+                    &xui_status,
+                    &shield,
+                    xui_fail_streak,
+                );
+                let fast_react = smoothed_rtt.is_none()
+                    || (xui_fail_streak >= 2 && xui_monitored)
+                    || (xui_status.connected && xui_status.xray_state != "running")
+                    || shield.ipv6_leak == Some(true);
+                let (score, status) = store.smooth_health_score(&node.id, raw_score, fast_react);
+                let persist = store
+                    .take_persist_snapshot(false)
+                    .map(|buckets| (storage::HISTORY_SAVE.bump(), buckets));
+                (hist, j, loss, score, status, persist)
+            };
 
         if let Some((gen, buckets)) = persist_snap {
             tokio::task::spawn_blocking(move || {
@@ -384,7 +383,7 @@ pub async fn poll_once(
             timestamp: now_ms,
             health_score,
             health_status,
-            node_state,
+            node_state: effective_state,
             rtt_ms,
             rtt_method: rtt_method.map(|m| m.as_str().to_string()),
             jitter_ms,

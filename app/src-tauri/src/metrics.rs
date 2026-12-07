@@ -513,6 +513,13 @@ impl HistoryStore {
         (displayed, health_status_for_score(displayed))
     }
 
+    pub fn peek_snapshot_metrics(&self, node_id: &str) -> (Vec<TelemetryPoint>, f64, f64, u32, String) {
+        let fine = self.fine.get(node_id);
+        let (j, loss) = fine.map(|q| compute_rtt_metrics(q, self.rtt_epoch(node_id))).unwrap_or((0.0, 0.0));
+        let score = self.score_state.get(node_id).map_or(100, |(_, shown)| *shown);
+        (fine.map(|q| q.iter().cloned().collect()).unwrap_or_default(), j, loss, score, health_status_for_score(score))
+    }
+
     pub fn remove_node(&mut self, node_id: &str) {
         self.fine.remove(node_id);
         self.accumulators.remove(node_id);

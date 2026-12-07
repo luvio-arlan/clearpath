@@ -276,7 +276,9 @@ export const StabilityMonitorCard: React.FC<StabilityMonitorCardProps> = React.m
           <span className="truncate font-mono-num text-[11px] text-zinc-400">
             {latestIncident
               ? `最近：${formatIncidentWindow(latestIncident.startedAt, latestIncident.endedAt)} · ${formatDurationMs(latestIncident.durationMs)}`
-              : "当前时间段运行平稳，无断线记录"}
+              : (summary?.outageCount ?? 0) > 0
+                ? "含历史聚合断线统计，暂无逐条事件详情"
+                : "当前时间段运行平稳，无断线记录"}
           </span>
         </button>
 
@@ -284,7 +286,9 @@ export const StabilityMonitorCard: React.FC<StabilityMonitorCardProps> = React.m
           <div className="mt-2.5 space-y-2">
             {incidents.length === 0 ? (
               <div className="rounded-xl border border-dashed border-white/10 bg-black/25 px-4 py-5 text-center text-[12px] text-zinc-400">
-                当前时间范围内未记录到节点断线或持续降级事件
+                {(summary?.outageCount ?? 0) > 0
+                  ? "当前时间范围仅保留历史聚合断线统计，未记录逐条事件详情"
+                  : "当前时间范围内未记录到节点断线或持续降级事件"}
               </div>
             ) : (
               incidents.slice(0, 30).map((inc: StabilityIncident) => {

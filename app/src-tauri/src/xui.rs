@@ -326,58 +326,43 @@ fn parse_clients(
         .as_deref()
         .and_then(|url| url.rsplit_once('/').map(|(prefix, _)| prefix.to_string()));
 
+    let parse_reset = |v: &Value, fallback: u32| {
+        v.get("reset")
+            .and_then(Value::as_u64)
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|&d| d > 0)
+            .unwrap_or(fallback)
+    };
+
     let mut clients: Vec<ClientQuota> = Vec::new();
+    let mut seen_email: HashMap<String, usize> = HashMap::new();
     if let Ok(inbounds_val) = inbounds_res {
         if let Some(arr) = inbounds_val.get("obj").and_then(|v| v.as_array()) {
             for inbound in arr {
                 let mut meta_map: HashMap<String, (Option<String>, u32)> = HashMap::new();
-                if let Some(settings_str) = inbound.get("settings").and_then(|v| v.as_str()) {
-                    if let Ok(settings_json) = serde_json::from_str::<Value>(settings_str) {
-                        if let Some(c_arr) = settings_json.get("clients").and_then(|v| v.as_array())
-                        {
-                            for c in c_arr {
-                                if let Some(email) = c.get("email").and_then(|v| v.as_str()) {
-                                    let sub_id = c
-                                        .get("subId")
-                                        .and_then(|v| v.as_str())
-                                        .filter(|s| !s.is_empty())
-                                        .map(|s| s.to_string());
-                                    let r_day = c
-                                        .get("reset")
-                                        .and_then(|v| v.as_u64())
-                                        .and_then(|v| u32::try_from(v).ok())
-                                        .filter(|&d| d > 0)
-                                        .unwrap_or(node.reset_day);
-                                    meta_map.insert(email.to_string(), (sub_id, r_day));
-                                }
-                            }
+                if let Some(c_arr) = inbound
+                    .get("settings")
+                    .and_then(Value::as_str)
+                    .and_then(|s| serde_json::from_str::<Value>(s).ok())
+                    .and_then(|v| v.get("clients").and_then(Value::as_array).cloned())
+                {
+                    for c in &c_arr {
+                        if let Some(email) = c.get("email").and_then(Value::as_str) {
+                            let sub_id = c.get("subId").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+                            meta_map.insert(email.to_string(), (sub_id, parse_reset(c, node.reset_day)));
                         }
                     }
                 }
 
                 if let Some(stats) = inbound.get("clientStats").and_then(|v| v.as_array()) {
                     for stat in stats {
-                        let email = stat
-                            .get("email")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("unknown")
-                            .to_string();
-                        let (sub_id, reset_day) = meta_map
-                            .get(&email)
-                            .cloned()
-                            .unwrap_or((None, node.reset_day));
-                        let sub_url = match (&sub_prefix, &sub_id) {
-                            (Some(prefix), Some(sid)) => Some(format!("{}/{}", prefix, sid)),
-                            _ => None,
-                        };
-                        let stat_reset = stat
-                            .get("reset")
-                            .and_then(|v| v.as_u64())
-                            .and_then(|v| u32::try_from(v).ok())
-                            .filter(|&d| d > 0)
-                            .unwrap_or(reset_day);
+                        let raw_email = stat.get("email").and_then(|v| v.as_str());
+                        let email = raw_email.unwrap_or("unknown").to_string();
+                        let (sub_id, reset_day) = meta_map.get(&email).cloned().unwrap_or((None, node.reset_day));
+                        let sub_url = sub_prefix.as_ref().zip(sub_id.as_ref()).map(|(p, s)| format!("{p}/{s}"));
+                        let stat_reset = parse_reset(stat, reset_day);
 
-                        clients.push(ClientQuota {
+                        let entry = ClientQuota {
                             online: online_set.contains(&email),
                             email,
                             enable: stat.get("enable").and_then(|v| v.as_bool()).unwrap_or(true),
@@ -387,7 +372,29 @@ fn parse_clients(
                             reset_day: stat_reset,
                             sub_id,
                             sub_url,
-                        });
+                        };
+                        // 3x-ui enforces UNIQUE(email) in client_traffics; multi-inbound setups sharing
+                        // an email return duplicate views of the same row—deduplicate instead of summing.
+                        if let Some(&idx) = raw_email.filter(|s| !s.is_empty()).and_then(|e| seen_email.get(e)) {
+                            let cur = &mut clients[idx];
+                            cur.online |= entry.online;
+                            cur.enable |= entry.enable;
+                            cur.up_bytes = cur.up_bytes.max(entry.up_bytes);
+                            cur.down_bytes = cur.down_bytes.max(entry.down_bytes);
+                            cur.total_bytes = cur.total_bytes.max(entry.total_bytes);
+                            if cur.sub_id.is_none() && entry.sub_id.is_some() {
+                                cur.sub_id = entry.sub_id;
+                                cur.sub_url = entry.sub_url;
+                            }
+                            if cur.reset_day == node.reset_day && entry.reset_day != node.reset_day {
+                                cur.reset_day = entry.reset_day;
+                            }
+                        } else {
+                            if let Some(k) = raw_email.filter(|s| !s.is_empty()) {
+                                seen_email.insert(k.to_string(), clients.len());
+                            }
+                            clients.push(entry);
+                        }
                     }
                 }
             }
@@ -641,5 +648,22 @@ mod tests {
         assert!(!panel_is_monitored(&XuiStatus::default()));
         assert!(panel_is_monitored(&XuiStatus { panel_transport: "ssh-tunnel".into(), connected: true, ..Default::default() }));
         assert!(panel_is_monitored(&XuiStatus { panel_transport: "paused".into(), connected: false, ..Default::default() }));
+    }
+
+    #[test]
+    fn parse_clients_deduplicates_shared_email_across_inbounds() {
+        let node: NodeConfig = serde_json::from_value(serde_json::json!({
+            "id": "n1", "host": "203.0.113.10", "subUrl": "https://host:2096/sub/abc", "resetDay": 3
+        })).unwrap();
+        let inbounds = serde_json::json!({"success": true, "obj": [
+            {"settings": r#"{"clients":[{"email":"Shared","subId":"abc","reset":3}]}"#,
+             "clientStats": [{"email":"Shared","enable":true,"up":100,"down":200,"total":800,"reset":3}]},
+            {"settings": r#"{"clients":[{"email":"Shared","subId":"abc","reset":3}]}"#,
+             "clientStats": [{"email":"Shared","enable":true,"up":100,"down":200,"total":800,"reset":3}]}
+        ]});
+        let list = parse_clients(&node, Ok(serde_json::json!({"obj":["Shared"]})), Ok(inbounds));
+        assert_eq!(list.len(), 1);
+        assert_eq!((list[0].up_bytes, list[0].down_bytes, list[0].online), (100, 200, true));
+        assert_eq!(list[0].sub_url.as_deref(), Some("https://host:2096/sub/abc"));
     }
 }

@@ -15,8 +15,8 @@ fn bucket_from_minute(b: &HistoryBucket) -> StabilityRollupBucket {
     } else if b.xui_connected == Some(false) {
         (0, total, 0)
     } else {
-        let lost = ((b.loss_pct.clamp(0.0, 100.0) / 100.0) * f64::from(total)).round() as u32;
-        (total.saturating_sub(lost), 0, lost)
+        // Legacy partial loss with valid RTT is transient packet loss, not a confirmed outage.
+        (total, 0, 0)
     };
     let sum_n = (online_n + degraded_n + offline_n).max(1);
     let offline_secs = ((f64::from(offline_n) / f64::from(sum_n)) * 60.0).round() as u32;
@@ -39,7 +39,7 @@ fn bucket_from_minute(b: &HistoryBucket) -> StabilityRollupBucket {
         p95_rtt_ms: b.p95_rtt_ms,
         loss_samples,
         rtt_method: b.rtt_method.clone(),
-        outage_count: u16::from(offline_n > 0 && online_n == 0),
+        outage_count: 0,
     }
 }
 
@@ -52,13 +52,23 @@ pub fn rollup_from_history_buckets(
         if ring.is_empty() {
             continue;
         }
+        let mut sorted: Vec<&HistoryBucket> = ring.iter().collect();
+        sorted.sort_by_key(|b| b.ts);
         let mut by_hour: HashMap<i64, StabilityRollupBucket> = HashMap::new();
-        for b in ring {
+        let mut prev_offline_ts: Option<i64> = None;
+        for b in sorted {
+            let min_bucket = bucket_from_minute(b);
+            let is_offline = min_bucket.offline_secs > 0;
+            let starts_run = is_offline && prev_offline_ts.is_none_or(|p| b.ts - p > MIN_MS * 2);
+            prev_offline_ts = is_offline.then_some(b.ts);
             let hour_ts = b.ts.div_euclid(HOUR_MS) * HOUR_MS;
             let entry = by_hour
                 .entry(hour_ts)
                 .or_insert_with(|| StabilityRollupBucket { ts: hour_ts, ..Default::default() });
-            entry.merge(&bucket_from_minute(b));
+            entry.merge(&min_bucket);
+            if starts_run {
+                entry.outage_count = entry.outage_count.saturating_add(1);
+            }
         }
         let mut hourly: Vec<StabilityRollupBucket> = by_hour.into_values().collect();
         hourly.sort_by_key(|b| b.ts);
@@ -198,11 +208,50 @@ fn aggregate_curve(
     out
 }
 
+fn count_unlogged_offline_runs(
+    buckets: &[StabilityRollupBucket],
+    incidents: &[StabilityIncident],
+    window_start: i64,
+    window_end: i64,
+    bucket_span_ms: i64,
+) -> u32 {
+    let mut runs: Vec<(i64, i64)> = Vec::new();
+    let mut in_run = false;
+    for b in buckets {
+        if b.ts < window_start || b.ts > window_end {
+            continue;
+        }
+        if b.offline_secs == 0 && b.outage_count == 0 {
+            in_run = false;
+            continue;
+        }
+        let end = b.ts.saturating_add(bucket_span_ms);
+        if in_run {
+            if let Some((_, last_end)) = runs.last_mut().filter(|(_, le)| b.ts <= *le + bucket_span_ms) {
+                *last_end = (*last_end).max(end);
+                continue;
+            }
+        }
+        runs.push((b.ts, end));
+        in_run = true;
+    }
+    runs.into_iter()
+        .filter(|&(start, end)| {
+            !incidents.iter().any(|inc| {
+                inc.kind == IncidentKind::Offline
+                    && inc.started_at <= end
+                    && inc.ended_at.unwrap_or(window_end) >= start
+            })
+        })
+        .count() as u32
+}
+
 fn compute_summary(
     buckets: &[StabilityRollupBucket],
     incidents: &[StabilityIncident],
     window_start: i64,
     window_end: i64,
+    bucket_span_ms: i64,
 ) -> StabilitySummary {
     let mut online_secs: u64 = 0;
     let mut degraded_secs: u64 = 0;
@@ -231,7 +280,10 @@ fn compute_summary(
         let up = online_secs.saturating_add(degraded_secs);
         ((up as f64 / observed_secs as f64) * 10_000.0).round() / 100.0
     });
-    let outage_count = incidents.iter().filter(|i| i.kind == IncidentKind::Offline).count() as u32;
+    let incident_outages = incidents.iter().filter(|i| i.kind == IncidentKind::Offline).count() as u32;
+    let unlogged_outages =
+        count_unlogged_offline_runs(buckets, incidents, window_start, window_end, bucket_span_ms);
+    let outage_count = incident_outages.saturating_add(unlogged_outages);
     let degraded_count = incidents.iter().filter(|i| i.kind == IncidentKind::Degraded).count() as u32;
     let incident_offline_ms: u64 = incidents
         .iter()
@@ -277,7 +329,8 @@ pub fn build_report(
         .chain(minute_buckets.first().map(|b| b.ts))
         .min();
 
-    let (window_start, bar_step_ms, curve_step_ms, source_buckets): (
+    let (window_start, bar_step_ms, curve_step_ms, bucket_span_ms, source_buckets): (
+        i64,
         i64,
         i64,
         i64,
@@ -290,15 +343,15 @@ pub fn build_report(
                 .filter(|b| b.ts >= start && b.ts <= now_ms)
                 .map(bucket_from_minute)
                 .collect();
-            let src = if mins.is_empty() {
-                all_rollups.iter().filter(|b| b.ts >= start).cloned().collect()
+            let (span, src) = if mins.is_empty() {
+                (HOUR_MS, all_rollups.iter().filter(|b| b.ts >= start).cloned().collect())
             } else {
-                mins
+                (MIN_MS, mins)
             };
-            (start, 30 * MIN_MS, 5 * MIN_MS, src)
+            (start, 30 * MIN_MS, 5 * MIN_MS, span, src)
         }
-        "7d" => (now_ms - 7 * DAY_MS, 3 * HOUR_MS, HOUR_MS, all_rollups.clone()),
-        "30d" => (now_ms - 30 * DAY_MS, 12 * HOUR_MS, 6 * HOUR_MS, all_rollups.clone()),
+        "7d" => (now_ms - 7 * DAY_MS, 3 * HOUR_MS, HOUR_MS, HOUR_MS, all_rollups.clone()),
+        "30d" => (now_ms - 30 * DAY_MS, 12 * HOUR_MS, 6 * HOUR_MS, HOUR_MS, all_rollups.clone()),
         _ => {
             let start = observed_since
                 .unwrap_or(now_ms - DAY_MS)
@@ -318,7 +371,7 @@ pub fn build_report(
             } else {
                 DAY_MS
             };
-            (start, bar_step, curve_step, all_rollups.clone())
+            (start, bar_step, curve_step, HOUR_MS, all_rollups.clone())
         }
     };
 
@@ -333,7 +386,7 @@ pub fn build_report(
     }
     incidents.sort_by_key(|a| std::cmp::Reverse(a.started_at));
 
-    let summary = compute_summary(&source_buckets, &incidents, window_start, now_ms);
+    let summary = compute_summary(&source_buckets, &incidents, window_start, now_ms, bucket_span_ms);
     let status_bars = aggregate_slots(&source_buckets, window_start, now_ms, bar_step_ms);
     let curve = aggregate_curve(&source_buckets, window_start, now_ms, curve_step_ms);
     let current_state = persisted
@@ -463,5 +516,39 @@ mod tests {
         assert_eq!(rolled["n1"].hourly[0].online_secs, 60);
         assert_eq!(rolled["n1"].hourly[0].offline_secs, 60);
         assert_eq!(rolled["n1"].hourly[0].avg_rtt_ms(), Some(120.0));
+    }
+
+    #[test]
+    fn partial_loss_is_not_red_outage_and_legacy_offline_runs_match_outage_count() {
+        let now = 1_700_000_000_000_i64.div_euclid(HOUR_MS) * HOUR_MS + 2 * HOUR_MS;
+        let base = now - HOUR_MS;
+        let minutes = vec![
+            // Legacy 50% partial loss with valid RTT (e.g. single transient miss): must stay online
+            HistoryBucket {
+                ts: base,
+                avg_rtt_ms: Some(1.3),
+                p95_rtt_ms: Some(1.3),
+                loss_pct: 50.0,
+                samples: 2,
+                ..Default::default()
+            },
+            // Contiguous 3-minute full outage without incident log: counts as 1 outage (not 0 or 3)
+            HistoryBucket { ts: base + 10 * MIN_MS, loss_pct: 100.0, xui_connected: Some(false), samples: 2, ..Default::default() },
+            HistoryBucket { ts: base + 11 * MIN_MS, loss_pct: 100.0, xui_connected: Some(false), samples: 2, ..Default::default() },
+            HistoryBucket { ts: base + 12 * MIN_MS, loss_pct: 100.0, xui_connected: Some(false), samples: 2, ..Default::default() },
+            HistoryBucket { ts: base + 13 * MIN_MS, avg_rtt_ms: Some(150.0), loss_pct: 0.0, xui_connected: Some(true), samples: 2, ..Default::default() },
+        ];
+
+        let mut hist = HashMap::new();
+        hist.insert("n1".to_string(), VecDeque::from(minutes.clone()));
+        let rolled = rollup_from_history_buckets(&hist);
+        assert_eq!(rolled["n1"].hourly[0].outage_count, 1);
+        assert_eq!(rolled["n1"].hourly[0].offline_secs, 180);
+
+        let report = build_report("n1", "24h", now, Some(&rolled["n1"]), &minutes);
+        assert_eq!(report.summary.outage_count, 1);
+        assert_eq!(report.summary.total_offline_ms, 180_000);
+        let red_bars = report.status_bars.iter().filter(|s| s.state == Some(NodeState::Offline)).count();
+        assert_eq!(red_bars, 1);
     }
 }
