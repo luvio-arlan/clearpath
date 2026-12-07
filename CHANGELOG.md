@@ -3,6 +3,18 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v1.3.0 — 2026-12-07
+
+### 📈 节点稳定性监控（全历史曲线 + 断线记录 + 事件日志）
+- **全历史可用率看板与多周期曲线**（`StabilityMonitorCard.tsx` / `StabilityChart.tsx` / `NetworkTab.tsx` / `stability/`）：在「链路测速」顶部新增节点稳定性监控卡片，支持 **24 小时 / 7 天 / 30 天 / 全部历史** 切换；提供可用率（Uptime %）、累计断线次数、累计离线时长与最长连续在线时长 4 项核心指标，搭配绿/黄/红/灰状态页分段条、断线标红且真实断点的历史延迟曲线，以及可折叠的断线事件时间线与二级脱敏日志展开，全面适配暗色（曜石黑）与浅色（简洁白）双皮肤。
+- **防误报状态机、休眠排除与有界持久化**（`stability/` / `storage/stability.rs` / `storage/schema.rs` / `poller.rs`）：采用连续失败确认与 90 秒闪断合并防抖，确认断线前按需经物理网卡校验本机网络连通性，隔离本机断网误报；系统合盖休眠与退出重启时段自动冻结并从宕机时长中扣除，避免把休眠/关机误计为云主机宕机；数据采用 `0600` 原子写入 + `SaveGate` 落盘至 `stability.json`（保留 90 天小时桶 + 5 年日归档桶 + 上限 500 条事件），并将本地存储 Schema 升级至 `v2`，自动从既有 24h 历史桶无损回填初始数据。
+- **脱敏诊断包联动**（`diagnostic.ts` / `AuditTab.tsx`）：「复制诊断包」自动附带近 7 天节点稳定性摘要、最近断线事件与脱敏关键日志，并过滤真实 IP、URL 与凭据。
+
+### 🐛 断线观测准确性修复
+- **彻底拦截断线时本地虚拟网卡假握手**（`local_probe.rs` / `platform/uplink.rs`）：物理网卡直连全端口探测失败后严禁回退信任裸 TCP 握手，仅接受面板 HTTP HEAD 或严格校验 `SSH-` 协议头前缀的 SSH Banner，杜绝主机失联时误报极低假延迟与 0% 丢包。
+- **细化 SSH 断联错误归因**（`ssh.rs` / `carrier_probe.rs`）：精准区分连接超时、握手失败、主机指纹校验失败、DNS/网络离线、目标不可达/中断（含空 `stderr` + 退出码 `255`）与真实免密认证失败。
+- **区分节点离线态与真实 0 流量闲置**（`xui.rs` / `metrics.rs` / `OverviewTab.tsx` / `PopoverHud.tsx`）：采样点与历史桶引入三态节点状态（在线 / 降级 / 离线），无面板节点不再误标为面板断开，面板失联时 VPS 吞吐区明确显示离线态而非 `0.0 KB/s`。
+
 ## v1.2.0 — 2026-12-07
 
 ### 🪟 Windows 全方位对标与自动更新加固
