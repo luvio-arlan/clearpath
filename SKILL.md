@@ -79,10 +79,11 @@ Ubuntu 24.04 新机 `apt-get` 统一加 `-o DPkg::Lock::Timeout=180` 防 `unatte
 
 完整避坑细节见 [server-routing-pitfalls.md](./references/server-routing-pitfalls.md)：
 
-1. **轻量瘦身与流量统计**：
+1. **轻量瘦身、流量统计与假死自愈**：
    - 若无需 Snap，卸载 `snapd` 并清理残留目录；
    - 限制 `systemd-journald` 日志上限为 `SystemMaxUse=200M`；
-   - 安装 `vnstat` 用于低开销整机流量统计。
+   - 安装 `vnstat` 用于低开销整机流量统计；
+   - 部署 [scripts/vps-watchdog-harden.sh](./scripts/vps-watchdog-harden.sh)（`kernel.panic=10` + 控制台降噪 + 带 6 小时防循环冷却的 5 分钟零常驻网卡失联自愈定时器）。
 2. **UFW 防火墙（最小暴露，严禁远程 `ufw reset`）**：
    - 先放行实际 `<SSH_PORT>/tcp` 及合法业务端口，再执行 `ufw default deny incoming && ufw default allow outgoing && ufw --force enable && ufw reload`，并用 `ufw status numbered` 逐条复核。
 3. **Fail2ban 与 SSH 公钥登录加固**：

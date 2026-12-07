@@ -94,6 +94,13 @@
 - **根因**：类似 `cmd | ssh host 'python3 - << "PY"'` 的写法会让 heredoc 覆盖 `python3` 的 `stdin`。
 - **标准解法**：先用环境变量或临时变量捕获管道内容并校验非空，再执行脚本，结束后立即 `unset`。
 
+### 坑 10：KVM 云主机后台显示 `Online`，但全端口超时且日志戛然而止（系统/虚拟网卡假死）
+- **快速定界**：若服务商后台显示 `Online` 且流量配额正常，优先从境外同区域另一台主机同时测试**同网段网关（如 `.1`）与目标主机**——网关正常低延迟而单机全端口 100% 丢包，即可排除「本地网络/跨境阻断」与「机房整段断网」，锁定为单机假死或单 IP 黑洞。在服务商后台点「重启」恢复后，检查 `journalctl -b -1` 若无 OOM 或系统报错且日志突然中断，多为宿主机迁移抖动、内核软锁死或虚拟网卡假死。
+- **标准加固（零性能损耗）**：执行幂等脚本 [`scripts/vps-watchdog-harden.sh`](../scripts/vps-watchdog-harden.sh)（`ssh <host> 'sudo sh -s' < scripts/vps-watchdog-harden.sh`）：
+  - 写入 `kernel.panic=10`、`kernel.panic_on_oops=1`、`kernel.softlockup_panic=1`（内核支持时）与 `kernel.printk=4 4 1 7`（顺带消除 VNC 控制台 `[UFW BLOCK]` 刷屏，减少无谓 I/O）；
+  - 安装 `vps-net-watchdog.timer`（每 5 分钟执行一次短暂 oneshot，零常驻内存）：内置安装期网关 ICMP 预检、开机 10 分钟保护期、默认网关与 `1.1.1.1` 双目标校验、连续 3 次（15 分钟）全失联触发重启，以及 6 小时持久化防死循环冷却。
+- **能力边界**：可自动自愈内核 Panic 与虚拟网卡假死；若属底层宿主机硬宕机或单 IP 黑洞，仍需通过后台重启/工单或不同服务商的冗余备机保障业务连续性。
+
 ---
 
 ## 四、跨地域网络排障决策树
@@ -105,6 +112,7 @@
 | 吞吐上不去但延迟平稳 | 服务端队列算法与窗口 | `tc qdisc show` 确认 `fq` + `bbr` |
 | 多终端同时高延迟且晚高峰明显恶化 | 公网跨地域路由拥堵 | 双向 `mtr -n -r -c 10 <IP>` 核验终点跳丢包与抖动 |
 | 1GB 主机偶发服务重启或 SSH 无响应 | 内存 OOM / 磁盘满 | `dmesg -T \| grep -i oom` + `df -h` + `free -h` |
+| 后台显示 `Online`，但全端口超时且同网段网关可达 | 单机假死 / 虚拟网卡僵死 / 单 IP 黑洞 | 后台重启后查 `journalctl -b -1`；部署 [`scripts/vps-watchdog-harden.sh`](../scripts/vps-watchdog-harden.sh) |
 
 ---
 
