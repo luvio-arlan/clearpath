@@ -3,6 +3,14 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v1.3.3 — 2026-12-07
+
+### 📈 稳定性多周期曲线修复与视觉收敛
+- **修复 7 天 / 全部历史曲线碎断与瞬时降级误涂黄**（`stability/report.rs` / `StabilityChart.tsx`）：将 7 天曲线聚合步长对齐至 3 小时并按合理多日阈值（7 天 18h / 30 天 24h）判定断点，避免笔记本夜间合盖休眠把 7 天趋势切碎成多段孤岛；聚合状态过滤不足 30 秒且占比低于 10% 的极短瞬时降级毛刺；为延迟曲线补齐上下界钳位并收敛稀疏区间的状态色带宽度，消除 P95 曲线下探穿底与巨幅色块遮挡。
+
+### ✨ Wi-Fi 诊断界面精简与去冗
+- **极简空态与仅保留可落地调优项**（`WifiDoctorTab.tsx` / `WifiEmptyState.tsx`，移除 `WifiRouterGuideCard.tsx`）：移除空态顶栏重复按钮、三列宣传卡与底部检测项横条，收敛为居中极简操作卡；移除本机无法直接修改的路由器后台卡片及「去调优」按钮；仅在确实检测到 2.4GHz 回落或网卡优先级非首位时才展示对应一键本机调优按钮，界面更干净克制。
+
 ## v1.3.2 — 2026-12-07
 
 ### ⚡ 非活跃节点后台轻量稳定性探活
