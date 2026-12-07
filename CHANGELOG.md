@@ -3,6 +3,13 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v1.3.4 — 2026-12-07
+
+### 📈 全周期稳定性曲线全面优化（24h / 7天 / 30天 / 全部历史）
+- **修复曲线左右留白与非线性时间轴**（`StabilityChart.tsx`）：修复首次无数据时 `ResizeObserver` 未挂载导致图表被锁死在 620px 居中留白的问题，现按真实容器宽度 100% 铺满；X 轴改为按真实时间戳线性排布，中间时间刻度与悬停定位精准对齐真实时刻。
+- **统一未观测间隙的视觉表达**（`stability.ts` / `StabilityChart.tsx` / `stability/report.rs`）：24h / 7天 / 30天 / 全部历史在休眠或未观测间隙处统一使用柔和虚线桥接（无填充面积），不再呈现吓人的零散断截与孤立蓝点；真实离线断线仍严格断开并标红。
+- **状态分段条整点对齐与旧单样本去噪**（`stability/report.rs`）：状态分段条边界对齐至整点步长，避免刷新时跨格抖动拆分；旧历史单次冷切换采样不再误判为整格降级黄条。
+
 ## v1.3.3 — 2026-12-07
 
 ### 📈 稳定性多周期曲线修复与视觉收敛
