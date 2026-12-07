@@ -3,6 +3,19 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v1.2.0 — 2026-12-07
+
+### 🪟 Windows 全方位对标与自动更新加固
+- **系统代理适配与双源更新检测**（`Cargo.toml` / `updater/mod.rs`）：为 `reqwest` 启用 `system-proxy`，每次检查更新动态读取当前 Windows / macOS 系统代理设置，解决开机自启或使用系统代理模式时无法检测新版本的问题；优先查询 GitHub Releases API，在网络受限或触发匿名限流时自动回退至 Releases CDN `latest.json`，并按当前系统与架构精确校验对应签名更新包是否就绪；后台静默巡检启动约 45 秒后即执行首检，并实时同步托盘右键菜单更新提示。
+- **Windows NSIS 平滑热更新与退出前清理**（`tauri.conf.json` / `commands.rs` / `useUpdater.ts` / `AppUpdateView.tsx`）：显式配置 `windows.installMode: "passive"` 自动覆盖安装与重启，将安装包下载超时放宽至 180 秒；安装前调用 `prepare_for_update` 刷新 24 小时历史桶并回收 SSH 隧道子进程，全屏更新视图同步支持 Windows 无边框窗口拖拽。
+- **Windows Wi-Fi 频宽识别与多屏体验对标**（`wifi/windows*.rs` / `tray/mod.rs` / `SettingsTab.tsx`）：原生解析 `WLAN_BSS_ENTRY` 802.11 信息元素（HT / VHT / HE 6GHz / EHT，覆盖 20–320 MHz），补齐 Windows 信道频宽展示与 `WIDTH_80_CAP` 诊断项，并对齐 macOS 实时阶段进度、6 项网卡顺位及 5GHz 重连反馈；多屏混合 DPI 下先定位目标显示器再调整托盘浮窗尺寸，系统设置页显示 Windows 本地配置路径。
+
+### 🚀 三阶段原子化验签发版流水线
+- **无竞态发布与离线密码学验签**（`.github/workflows/release-app.yml` / `scripts/release-manifest.mjs` / `lint-arch.mjs`）：将发布流水线重构为「macOS + Windows 质量门禁 → 三端并行构建 → 单一原子发布」三阶段；发布前集中收齐 Apple Silicon、Intel 与 Windows NSIS 全部 8 项平台产物，使用仓库 Ed25519 公钥离线校验全部 `.sig` 签名与版本绑定，生成确定性 6 平台键 `latest.json` 与 `SHA256SUMS.txt`，经草稿上传齐全后一次转正，并自动执行线上 `latest.json` 与安装包 HEAD 可达性验收。
+
+### 🧱 工程稳定性与可维护性加固
+- **模块化治理与并发持久化保护**（`ip_care/` / `storage/` / `styles/` / `tests/invariants.rs` / `app/budget.json`）：完成 `ip_care` 与前端样式表拆分，引入 `SaveGate` 世代防乱序写盘与有界 SSH/HTTP 输出上限，完善 24 小时历史分桶与多网卡 Wi-Fi 路由匹配，新增后端不变量集成测试、前端体积预算与跨平台静态架构门禁。
+
 ## v1.1.0 — 2026-12-06
 
 ### ⚡ 零门槛接入与轻量化观测
