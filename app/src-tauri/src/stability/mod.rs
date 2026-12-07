@@ -1,5 +1,6 @@
 pub mod models;
 pub mod report;
+pub mod standby;
 
 use crate::local_probe::ProbeFailure;
 use crate::models::{HistoryBucket, XuiStatus};

@@ -21,7 +21,7 @@ use tauri::{AppHandle, Emitter};
 use tauri_plugin_notification::NotificationExt;
 
 const RESUME_GAP_SLACK_MS: i64 = 30_000;
-const RESUME_SETTLE: Duration = Duration::from_secs(3);
+pub(crate) const RESUME_SETTLE: Duration = Duration::from_secs(3);
 const CARRIER_FRESH_MS: i64 = 60_000;
 
 pub async fn set_demo_mode(app: &AppHandle, state: &CockpitState, demo: bool) {
@@ -358,25 +358,7 @@ pub async fn poll_once(
                 (hist, j, loss, score, status, persist)
             };
 
-        if let Some((gen, buckets)) = persist_snap {
-            tokio::task::spawn_blocking(move || {
-                storage::log::warn_on_err(
-                    "save_history_buckets",
-                    storage::HISTORY_SAVE.save_if_latest(gen, || storage::save_history_buckets(&buckets)),
-                );
-            });
-        }
-        if let Some((gen, map)) = stability_persist {
-            tokio::task::spawn_blocking(move || {
-                storage::log::warn_on_err(
-                    "save_stability_store",
-                    storage::STABILITY_SAVE.save_if_latest(gen, || storage::save_stability_store(&map)),
-                );
-            });
-        }
-        if let Some(ev) = stability_event {
-            state::emit_to_visible_windows(app, "cockpit://stability-updated", &ev);
-        }
+        flush_telemetry_stores(app, persist_snap, stability_persist, stability_event);
 
         TelemetrySnapshot {
             node_id: node.id.clone(),
@@ -510,6 +492,7 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
     });
 
     crate::updater::spawn_periodic_check(app_handle.clone(), Arc::clone(&state));
+    stability::standby::spawn(app_handle.clone(), Arc::clone(&state));
 
     tauri::async_runtime::spawn(async move {
         poll_once(&app_handle, &state, false, true).await;
@@ -538,7 +521,7 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
     });
 }
 
-fn resumed_from_sleep(last_wall_ms: i64, now_wall_ms: i64, interval_secs: u64) -> bool {
+pub(crate) fn resumed_from_sleep(last_wall_ms: i64, now_wall_ms: i64, interval_secs: u64) -> bool {
     let expected_ms = i64::try_from(interval_secs).unwrap_or(i64::MAX / 1000) * 1000;
     now_wall_ms - last_wall_ms > expected_ms + RESUME_GAP_SLACK_MS
 }
@@ -551,6 +534,33 @@ async fn on_system_resume(state: &CockpitState, sleep_start_ms: i64, wake_ms: i6
         panel_tunnel::reset(&id).await;
     }
     tokio::time::sleep(RESUME_SETTLE).await;
+}
+
+pub(crate) fn flush_telemetry_stores(
+    app: &AppHandle,
+    history_persist: Option<(u64, std::collections::HashMap<String, std::collections::VecDeque<crate::models::HistoryBucket>>)>,
+    stability_persist: Option<(u64, crate::models::PersistedStabilityMap)>,
+    stability_event: Option<crate::models::StabilityUpdateEvent>,
+) {
+    if let Some((gen, buckets)) = history_persist {
+        tokio::task::spawn_blocking(move || {
+            storage::log::warn_on_err(
+                "save_history_buckets",
+                storage::HISTORY_SAVE.save_if_latest(gen, || storage::save_history_buckets(&buckets)),
+            );
+        });
+    }
+    if let Some((gen, map)) = stability_persist {
+        tokio::task::spawn_blocking(move || {
+            storage::log::warn_on_err(
+                "save_stability_store",
+                storage::STABILITY_SAVE.save_if_latest(gen, || storage::save_stability_store(&map)),
+            );
+        });
+    }
+    if let Some(ev) = stability_event {
+        state::emit_to_visible_windows(app, "cockpit://stability-updated", &ev);
+    }
 }
 
 fn carrier_interval(visible: bool) -> Duration {

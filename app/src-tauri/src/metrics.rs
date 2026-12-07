@@ -420,8 +420,8 @@ impl HistoryStore {
         self.rtt_epoch.get(node_id).copied().unwrap_or(i64::MIN)
     }
 
-    /// Records a real node telemetry point into both the 2m fine ring and the 24h 1-minute bucket ring.
-    pub fn record_real(&mut self, node_id: &str, pt: TelemetryPoint) -> (Vec<TelemetryPoint>, f64, f64) {
+    /// Records a point into the 24h 1-minute bucket ring only (used by lightweight standby probes).
+    pub fn record_minute_bucket(&mut self, node_id: &str, pt: &TelemetryPoint) {
         let minute_ts = (pt.ts / BUCKET_MS) * BUCKET_MS;
         let acc = self
             .accumulators
@@ -442,8 +442,12 @@ impl HistoryStore {
             self.dirty = true;
             *acc = MinuteAccumulator::new(minute_ts);
         }
-        acc.push(&pt);
+        acc.push(pt);
+    }
 
+    /// Records a real node telemetry point into both the 2m fine ring and the 24h 1-minute bucket ring.
+    pub fn record_real(&mut self, node_id: &str, pt: TelemetryPoint) -> (Vec<TelemetryPoint>, f64, f64) {
+        self.record_minute_bucket(node_id, &pt);
         self.push_fine_only(node_id, pt, || VecDeque::with_capacity(MAX_FINE_HISTORY))
     }
 
