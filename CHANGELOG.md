@@ -3,6 +3,16 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v1.5.0 — 2026-12-08
+
+### ✨ Apple 级材质系统与界面全面重构
+- **原生玻璃固定为 Regular 磨砂材质**（`platform/window.rs` / `commands.rs` / `lib.rs`）：主窗口与状态栏浮窗不再在高透明度下切换为几乎不模糊的 Clear 材质，修复窗口背后的文字透出、内容难以辨认的问题；透明度滑块仅调节着色层厚度，背景始终保持模糊。
+- **统一系统色板与语义材质**（`styles/palette.css` / `styles/liquid-glass.css`）：以 Apple 系统色与标签灰阶重建曜石黑 / 简洁白双皮肤，替换约 330 处零散的透明度填充与描边；玻璃仅用于导航层（悬浮侧栏、工具栏胶囊、弹窗与提示框），内容区改为安静的实体卡片，不再玻璃叠玻璃；数字改用 SF 等宽数字字形。
+- **原生风格控件与设置页重排**（`components/ui/Controls.tsx` / `SettingsTab.tsx` / `GlassTransparencyControl.tsx`）：新增弹簧开关、滑块式分段控件与分组列表，系统设置改为「系统设置」式分组布局与彩色图标，玻璃透明度控制精简为细滑块加三档预设。
+- **总览自适应铺满窗口**（`OverviewTab.tsx` / `hooks/useElementHeight.ts`）：顶部四项核心指标（健康 / 延迟 / IP 纯净度 / 本月流量），吞吐曲线自适应填满剩余高度，底部为紧凑服务器负载条与订阅操作，消除下方大片留白。
+- **侧栏更舒展、界面去冗余**（`CockpitApp.tsx` / `NodeRailList.tsx`）：侧栏改为内嵌悬浮圆角面板并放宽行高与分组间距；移除总览底部静态信息条（仅在面板通道不安全时显示警示）与工具栏重复的主题切换按钮。
+- **对比度门禁**（`lib/palette.test.ts`）：新增单测解析色板并强制双主题正文对比度不低于 4.5:1。
+
 ## v1.4.0 — 2026-12-08
 
 ### ✨ Apple 级液态玻璃整体视觉升级

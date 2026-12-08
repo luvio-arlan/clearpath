@@ -83,7 +83,7 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
               三网回程质量
             </div>
             {matchedQuality?.updatedAt ? (
-              <span className="shrink-0 whitespace-nowrap rounded-full border border-white/8 bg-white/[0.04] px-2 py-0.5 font-mono-num text-[10px] text-zinc-500">
+              <span className="shrink-0 whitespace-nowrap rounded-full border border-hairline bg-fill px-2 py-0.5 font-mono-num text-[10px] text-zinc-500">
                 更新于 {formatClock(matchedQuality.updatedAt)}
               </span>
             ) : null}
@@ -92,7 +92,7 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
           <button
             onClick={onProbe}
             disabled={isProbing}
-            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 bg-white/6 px-2.5 py-1 text-[11px] font-medium text-zinc-200 transition hover:bg-white/12 disabled:opacity-50"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-hairline bg-fill px-2.5 py-1 text-[11px] font-medium text-zinc-200 transition hover:bg-hover disabled:opacity-50"
           >
             <RefreshCw className={`h-3 w-3 text-emerald-400 ${isProbing ? "animate-spin" : ""}`} />
             {isProbing ? "探测中..." : "立即测三网"}
@@ -105,7 +105,7 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
             <span>运营商 · 回程延迟</span>
             <span className="font-mono-num opacity-80">近 {SLOTS} 次采样</span>
           </div>
-          <div className="flex items-center justify-between border-l border-white/6 pl-5">
+          <div className="flex items-center justify-between border-l border-hairline pl-5">
             <span>链路稳定性</span>
             <span>丢包率</span>
           </div>
@@ -126,7 +126,7 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
               <div
                 key={line.key}
                 className={`grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-5 ${
-                  lineIdx > 0 ? "border-t border-white/6 pt-2" : ""
+                  lineIdx > 0 ? "border-t border-hairline pt-2" : ""
                 }`}
               >
                 {/* Left: Latency Capsule Bar */}
@@ -178,7 +178,7 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
                 </div>
 
                 {/* Right: Loss Rate Capsule Bar */}
-                <div className="border-white/6 sm:border-l sm:pl-5">
+                <div className="border-hairline sm:border-l sm:pl-5">
                   <div className="mb-1.5 flex items-baseline justify-between gap-2">
                     <span className="shrink-0 whitespace-nowrap text-[10.5px] text-zinc-500">
                       {stabilityText}

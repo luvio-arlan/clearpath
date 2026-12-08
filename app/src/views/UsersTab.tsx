@@ -25,7 +25,7 @@ export const UsersTab: React.FC<UsersTabProps> = ({ node, clients, onShowQr, onT
           <Users className="h-4 w-4 text-emerald-400" />
           订阅与配额
         </div>
-        <div className="inline-flex items-center gap-2 rounded-xl border border-white/8 bg-black/35 px-3 py-1.5 font-mono-num text-[12px]">
+        <div className="inline-flex items-center gap-2 rounded-xl border border-hairline bg-well px-3 py-1.5 font-mono-num text-[12px]">
           <span className="text-zinc-400">每月 {resetDay} 日重置</span>
           <span className="text-zinc-600">·</span>
           <span className="font-semibold text-emerald-300">
@@ -86,7 +86,7 @@ export const UsersTab: React.FC<UsersTabProps> = ({ node, clients, onShowQr, onT
                   </span>
                 </div>
 
-                <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/8">
+                <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-track">
                   <div
                     className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-sky-400 transition-all duration-500"
                     style={{ width: `${Math.max(2, fc.pct)}%` }}
@@ -99,17 +99,17 @@ export const UsersTab: React.FC<UsersTabProps> = ({ node, clients, onShowQr, onT
                 </div>
 
                 {subUrl && (
-                  <div className="mt-4 flex gap-2 border-t border-white/6 pt-3.5">
+                  <div className="mt-4 flex gap-2 border-t border-hairline pt-3.5">
                     <button
                       onClick={() => copyUrl(subUrl, client.email)}
-                      className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/6 py-2 text-[11.5px] font-medium text-zinc-100 transition hover:bg-white/12"
+                      className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-hairline bg-fill py-2 text-[11.5px] font-medium text-zinc-100 transition hover:bg-hover"
                     >
                       <Copy className="h-3.5 w-3.5 text-sky-400" />
                       复制订阅
                     </button>
                     <button
                       onClick={() => onShowQr(`${client.email} · 扫码导入`, subUrl)}
-                      className="flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/6 px-3.5 py-2 text-[11.5px] font-medium text-zinc-200 transition hover:bg-white/12"
+                      className="flex items-center justify-center gap-1.5 rounded-xl border border-hairline bg-fill px-3.5 py-2 text-[11.5px] font-medium text-zinc-200 transition hover:bg-hover"
                     >
                       <QrCode className="h-3.5 w-3.5 text-emerald-400" />
                       扫码

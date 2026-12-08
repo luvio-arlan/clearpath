@@ -145,7 +145,7 @@ export const StabilityChart: React.FC<StabilityChartProps> = React.memo(({
   if (data.length === 0) {
     return (
       <div
-        className="flex items-center justify-center rounded-xl border border-dashed border-white/10 bg-black/25 text-[12px] text-zinc-400"
+        className="flex items-center justify-center rounded-xl border border-dashed border-hairline bg-well text-[12px] text-zinc-400"
         style={{ height }}
       >
         正在累积稳定性曲线样本…

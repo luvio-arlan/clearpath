@@ -21,16 +21,16 @@ export const WifiTuneDiffCard: React.FC<WifiTuneDiffCardProps> = ({ lastFix, rep
         </div>
         {prevReport && report && (
           <div className="flex flex-wrap items-center gap-2 font-mono-num text-[11.5px]">
-            <span className="rounded-lg border border-white/8 bg-black/25 px-2.5 py-0.5 text-zinc-300">
+            <span className="rounded-lg border border-hairline bg-well px-2.5 py-0.5 text-zinc-300">
               评分 {prevReport.score} <ArrowRight className="inline h-3 w-3 text-emerald-400" />{" "}
               <strong className="text-emerald-300">{report.score}</strong>
             </span>
-            <span className="rounded-lg border border-white/8 bg-black/25 px-2.5 py-0.5 text-zinc-300">
+            <span className="rounded-lg border border-hairline bg-well px-2.5 py-0.5 text-zinc-300">
               {prevReport.radio.band} <ArrowRight className="inline h-3 w-3 text-emerald-400" />{" "}
               <strong className="text-emerald-300">{report.radio.band}</strong>
             </span>
             {prevGwHop?.avgMs != null && gwHop?.avgMs != null && (
-              <span className="rounded-lg border border-white/8 bg-black/25 px-2.5 py-0.5 text-zinc-300">
+              <span className="rounded-lg border border-hairline bg-well px-2.5 py-0.5 text-zinc-300">
                 网关 {prevGwHop.avgMs}ms <ArrowRight className="inline h-3 w-3 text-emerald-400" />{" "}
                 <strong className="text-sky-300">{gwHop.avgMs}ms</strong>
               </span>
@@ -43,7 +43,7 @@ export const WifiTuneDiffCard: React.FC<WifiTuneDiffCardProps> = ({ lastFix, rep
         {lastFix.steps.map((s) => (
           <div
             key={s.title}
-            className="flex items-center gap-2 rounded-xl border border-white/6 bg-black/25 px-3 py-2 text-[12px]"
+            className="flex items-center gap-2 rounded-xl border border-hairline bg-well px-3 py-2 text-[12px]"
             title={s.detail}
           >
             {s.status === "applied" ? (

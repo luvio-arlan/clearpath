@@ -29,7 +29,7 @@ export const WifiEmptyState: React.FC<WifiEmptyStateProps> = ({
       <button
         onClick={() => onRunDiag(false)}
         disabled={busy}
-        className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-emerald-500 px-5 py-2.5 text-[12.5px] font-semibold text-zinc-950 shadow-sm transition hover:bg-emerald-400 disabled:opacity-50"
+        className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl lg-cta px-5 py-2.5 text-[12.5px] font-semibold transition disabled:opacity-50"
       >
         <RefreshCw className={`h-3.5 w-3.5 ${isRunningDiag ? "animate-spin" : ""}`} />
         {isRunningDiag ? "体检中..." : "开始快速体检"}
@@ -37,7 +37,7 @@ export const WifiEmptyState: React.FC<WifiEmptyStateProps> = ({
       <button
         onClick={() => onRunDiag(true)}
         disabled={busy}
-        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 bg-white/6 px-4 py-2.5 text-[12.5px] font-medium text-zinc-200 transition hover:bg-white/12 disabled:opacity-50"
+        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-hairline bg-fill px-4 py-2.5 text-[12.5px] font-medium text-zinc-200 transition hover:bg-hover disabled:opacity-50"
       >
         <Zap className="h-3.5 w-3.5 text-amber-400" />
         深度 RPM 测速

@@ -153,11 +153,11 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
                 </button>
               )}
 
-              <div className="flex items-center gap-0.5 rounded-xl border border-white/10 bg-black/30 p-0.5">
+              <div className="flex items-center gap-0.5 rounded-xl border border-hairline bg-well p-0.5">
                 <button
                   onClick={() => onRunDiag(false)}
                   disabled={busy}
-                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-[12px] font-medium text-zinc-200 transition hover:bg-white/10 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-[12px] font-medium text-zinc-200 transition hover:bg-hover disabled:opacity-50"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 text-emerald-400 ${isRunningDiag ? "animate-spin" : ""}`} />
                   快速体检
@@ -165,7 +165,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
                 <button
                   onClick={() => onRunDiag(true)}
                   disabled={busy}
-                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-[12px] font-medium text-zinc-200 transition hover:bg-white/10 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-[12px] font-medium text-zinc-200 transition hover:bg-hover disabled:opacity-50"
                 >
                   <Zap className="h-3.5 w-3.5 text-amber-400" />
                   深度 RPM
@@ -174,7 +174,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
 
               <button
                 onClick={handleCopyPrompt}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 bg-white/6 px-3 py-2 text-[12px] font-medium text-zinc-200 transition hover:bg-white/12"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-hairline bg-fill px-3 py-2 text-[12px] font-medium text-zinc-200 transition hover:bg-hover"
               >
                 {copiedPrompt ? (
                   <Check className="h-3.5 w-3.5 text-emerald-400" />
@@ -189,7 +189,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
 
         {/* Live Serial Progress Bar */}
         {showProgressBar && (
-          <div className="mt-3.5 rounded-xl border border-emerald-500/25 bg-black/25 p-3">
+          <div className="mt-3.5 rounded-xl border border-emerald-500/25 bg-well p-3">
             <div className="flex items-center justify-between gap-3">
               <div className="flex min-w-0 items-center gap-2 text-[12.5px] font-medium text-zinc-100">
                 <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin text-emerald-400" />
@@ -200,7 +200,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
               </span>
             </div>
 
-            <div className="relative mt-2 h-2 w-full overflow-hidden rounded-full bg-white/8">
+            <div className="relative mt-2 h-2 w-full overflow-hidden rounded-full bg-track">
               <div
                 className="progress-shimmer relative h-full rounded-full bg-gradient-to-r from-emerald-500 via-teal-400 to-sky-400 transition-all duration-500 ease-out"
                 style={{ width: `${progressPct}%` }}
@@ -221,7 +221,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
                         ? "border-emerald-500/30 bg-emerald-500/12 text-emerald-300"
                         : active
                           ? "border-sky-400/40 bg-sky-500/15 text-sky-200"
-                          : "border-white/8 bg-white/[0.03] text-zinc-500"
+                          : "border-hairline bg-fill text-zinc-500"
                     }`}
                   >
                     {done ? <Check className="h-3 w-3" /> : <span className="font-mono-num">{idx}.</span>}
@@ -254,7 +254,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
             <div className="glass-card glass-card-hover rounded-2xl p-3.5">
               <div className="flex items-center justify-between text-[11.5px] text-zinc-400">
                 <span>频段信道</span>
-                <span className="shrink-0 whitespace-nowrap rounded bg-white/6 px-1.5 py-0.5 font-mono-num text-[11px] text-zinc-300">
+                <span className="shrink-0 whitespace-nowrap rounded bg-fill px-1.5 py-0.5 font-mono-num text-[11px] text-zinc-300">
                   {report.radio.channelWidthMhz ? `${report.radio.channelWidthMhz}MHz` : "--"}
                 </span>
               </div>
@@ -354,7 +354,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
                         ? "bg-sky-400"
                         : "bg-indigo-400";
                   return (
-                    <div key={hop.key} className="rounded-xl border border-white/6 bg-black/25 px-3.5 py-2.5">
+                    <div key={hop.key} className="rounded-xl border border-hairline bg-well px-3.5 py-2.5">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex min-w-0 items-center gap-2">
                           <span className="truncate text-[12.5px] font-medium text-zinc-100">{hop.label}</span>
@@ -369,7 +369,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
                           </span>
                         </div>
                       </div>
-                      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/8">
+                      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-track">
                         <div className={`h-full rounded-full ${barColor}`} style={{ width: `${pct}%` }} />
                       </div>
                     </div>
@@ -387,7 +387,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
                         <span className="text-zinc-400">±{snapshot.jitterMs}ms</span>
                       </div>
                     </div>
-                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/8">
+                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-track">
                       <div
                         className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-teal-300"
                         style={{ width: `${Math.max(8, Math.min(100, Math.round((snapshot.rttMs / maxHopMs) * 100)))}%` }}
@@ -423,7 +423,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
                           ? "bg-amber-400/85"
                           : "bg-emerald-400/85";
                     return (
-                      <div key={block.bandLabel} className="rounded-xl border border-white/6 bg-black/25 px-3.5 py-2.5">
+                      <div key={block.bandLabel} className="rounded-xl border border-hairline bg-well px-3.5 py-2.5">
                         <div className="flex items-center justify-between gap-2 text-[12px]">
                           <div className="flex min-w-0 items-center gap-1.5 font-medium text-zinc-200">
                             <span className="truncate">{block.bandLabel}</span>
@@ -443,7 +443,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
                             {block.coChannelStrong > 0 ? ` · ${block.coChannelStrong} 强源` : ""}
                           </span>
                         </div>
-                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/8">
+                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-track">
                           <div
                             className={`h-full rounded-full transition-all duration-500 ${barColor}`}
                             style={{ width: `${Math.max(block.neighborCount > 0 ? 12 : 4, pct)}%` }}
@@ -456,8 +456,8 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
               </div>
 
               {/* Clean Integrated Bufferbloat / RPM Footer */}
-              <div className="mt-3 border-t border-white/8 pt-3">
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-white/7 bg-black/25 px-3.5 py-2.5">
+              <div className="mt-3 border-t border-hairline pt-3">
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-hairline bg-well px-3.5 py-2.5">
                   <div className="flex min-w-0 items-center gap-2">
                     <Gauge className="h-4 w-4 shrink-0 text-amber-400" />
                     {report.bufferbloat ? (
@@ -497,7 +497,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
               <button
                 onClick={() => onRunSafeFix("flush_dns_cache")}
                 disabled={busy}
-                className="shrink-0 whitespace-nowrap rounded-lg border border-white/10 bg-white/6 px-2.5 py-1 text-[11.5px] text-zinc-300 transition hover:bg-white/12 disabled:opacity-50"
+                className="shrink-0 whitespace-nowrap rounded-lg border border-hairline bg-fill px-2.5 py-1 text-[11.5px] text-zinc-300 transition hover:bg-hover disabled:opacity-50"
               >
                 清理本机 DNS 缓存
               </button>
@@ -507,7 +507,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
               {report.findings.map((item) => (
                 <div
                   key={`${item.code}-${item.title}`}
-                  className="rounded-xl border border-white/7 bg-black/25 px-3.5 py-3"
+                  className="rounded-xl border border-hairline bg-well px-3.5 py-3"
                   title={item.evidence}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -527,7 +527,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
                       <button
                         onClick={() => onRunSafeFix("reconnect_5ghz")}
                         disabled={busy}
-                        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-emerald-500 px-2.5 py-1 text-[11.5px] font-semibold text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-50"
+                        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg lg-cta px-2.5 py-1 text-[11.5px] font-semibold transition disabled:opacity-50"
                       >
                         <RefreshCw className="h-3 w-3" />
                         拉回 5G
@@ -537,7 +537,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
                       <button
                         onClick={() => onRunSafeFix("prioritize_wifi")}
                         disabled={busy}
-                        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-emerald-500 px-2.5 py-1 text-[11.5px] font-semibold text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-50"
+                        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg lg-cta px-2.5 py-1 text-[11.5px] font-semibold transition disabled:opacity-50"
                       >
                         <ArrowUpCircle className="h-3 w-3" />
                         置顶 Wi-Fi
