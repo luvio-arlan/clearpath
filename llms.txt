@@ -14,7 +14,7 @@
 ## Executable references
 - [scripts/vps-fq-persist.sh](scripts/vps-fq-persist.sh): pin `fq` qdisc on the default-route NIC across reboots
 - [scripts/vps-dns-harden.sh](scripts/vps-dns-harden.sh): keep only resolvers returning valid answers on 3/3 probes, never `rotate`
-- [scripts/vps-watchdog-harden.sh](scripts/vps-watchdog-harden.sh): `kernel.panic=10` + 5-min zero-resident watchdog timer with 6h cooldown
+- [scripts/vps-watchdog-harden.sh](scripts/vps-watchdog-harden.sh): hung-task panic (60s) + `kernel.panic=5` + 5-min zero-resident watchdog timer with 6h cooldown
 - [references/sysctl-bbr-tuning.conf](references/sysctl-bbr-tuning.conf): BBR + fq sysctl baseline for 1 GB hosts
 - [scripts/mac-wifi-diag.sh](scripts/mac-wifi-diag.sh): serial read-only macOS Wi-Fi diagnosis
 
