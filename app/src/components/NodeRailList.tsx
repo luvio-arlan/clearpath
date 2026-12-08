@@ -182,8 +182,8 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
   };
 
   return (
-    <div className="px-2.5 pt-1">
-      <div className="mb-1 flex h-6 items-center justify-between pl-2.5 pr-1">
+    <div className="px-3 pt-1">
+      <div className="mb-1.5 flex h-6 items-center justify-between pl-3 pr-1">
         <span
           title={canReorder ? "上下拖拽可调整节点顺序，首位将作为启动默认节点" : undefined}
           className="text-[11px] font-semibold text-zinc-500"
@@ -200,9 +200,9 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
         </button>
       </div>
 
-      <div ref={listRef} className="relative max-h-56 space-y-px overflow-y-auto py-0.5">
+      <div ref={listRef} className="relative max-h-60 space-y-1 overflow-y-auto py-0.5">
         {nodes.length === 0 ? (
-          <div className="lg-nav-active rounded-[10px] px-2.5 py-2">
+          <div className="lg-nav-active rounded-[12px] px-3 py-2.5">
             <div className="flex items-center gap-2 text-[13px] font-medium text-zinc-100">
               <span>{activeNode.flag}</span>
               <span className="truncate">{activeNode.city}</span>
@@ -244,7 +244,7 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
                 }}
                 style={itemStyle}
                 onPointerDown={(e) => handlePointerDown(e, idx, n.id)}
-                className={`group relative flex select-none items-center justify-between rounded-[10px] px-2.5 py-[7px] ${
+                className={`group relative flex select-none items-center justify-between rounded-[12px] px-3 py-2.5 ${
                   drag ? "" : "transition"
                 } ${
                   isDragged
@@ -284,7 +284,7 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
                       <span className="truncate">{n.city}</span>
                       {selected && <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />}
                     </span>
-                    <span className="mt-0.5 block truncate pl-[25px] font-mono-num text-[11px] text-zinc-500">
+                    <span className="mt-1 block truncate pl-[25px] font-mono-num text-[11px] text-zinc-500">
                       {n.host}
                     </span>
                   </button>

@@ -215,13 +215,13 @@ export const CockpitApp: React.FC = () => {
   return (
     <div className="cockpit-shell flex h-screen w-screen overflow-hidden">
       {/* Left Fleet & Navigation Rail */}
-      <aside className="cockpit-rail flex w-[228px] shrink-0 flex-col overflow-hidden">
+      <aside className="cockpit-rail flex w-[244px] shrink-0 flex-col overflow-hidden">
         <div
           data-tauri-drag-region
           onMouseDown={handleDragMouseDown}
           onDoubleClick={handleTitlebarDoubleClick}
-          className={`titlebar-drag flex justify-between gap-2 px-3.5 ${
-            platformInfo.framelessWindow ? "h-[58px] items-center" : "h-[84px] items-end pb-3"
+          className={`titlebar-drag flex justify-between gap-2 px-[18px] ${
+            platformInfo.framelessWindow ? "h-[64px] items-center" : "h-[92px] items-end pb-4"
           }`}
         >
           <div className="pointer-events-none flex min-w-0 items-center gap-2.5">
@@ -245,10 +245,10 @@ export const CockpitApp: React.FC = () => {
         />
 
         {/* Grouped Navigation Links */}
-        <nav className="mt-2 flex-1 space-y-4 overflow-y-auto px-2.5 pb-2">
+        <nav className="mt-5 flex-1 space-y-5 overflow-y-auto px-3 pb-3">
           {visibleNavGroups.map((group) => (
-            <div key={group.title} className="space-y-px">
-              <div className="mb-1 px-2.5 text-[11px] font-semibold text-zinc-500">
+            <div key={group.title} className="space-y-0.5">
+              <div className="mb-1.5 px-3 text-[11px] font-semibold text-zinc-500">
                 {group.title}
               </div>
               {group.items.map((item) => {
@@ -269,13 +269,13 @@ export const CockpitApp: React.FC = () => {
                     key={item.id}
                     onClick={() => setNav(item.id)}
                     aria-current={active ? "page" : undefined}
-                    className={`flex h-8 w-full items-center justify-between rounded-[9px] px-2.5 text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-sky-500/50 ${
+                    className={`flex h-[34px] w-full items-center justify-between rounded-[10px] px-3 text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-sky-500/50 ${
                       active
                         ? "lg-nav-active font-medium text-zinc-100"
                         : "text-zinc-200 hover:bg-hover"
                     }`}
                   >
-                    <span className="flex min-w-0 items-center gap-2.5">
+                    <span className="flex min-w-0 items-center gap-3">
                       <Icon
                         className={`h-[17px] w-[17px] shrink-0 ${active ? "text-emerald-400" : "text-zinc-400"}`}
                       />
@@ -318,11 +318,11 @@ export const CockpitApp: React.FC = () => {
         </nav>
 
         {/* Bottom Collapse Button */}
-        <div className="px-2.5 pb-2.5 pt-1">
+        <div className="px-3 pb-3.5 pt-2">
           <button
             onClick={() => api.collapseToTray().catch(() => {})}
             title={platformInfo.supportsTrayTitle ? "隐藏主窗口并常驻顶部状态栏" : "隐藏主窗口并常驻系统托盘"}
-            className="flex h-8 w-full items-center gap-2.5 rounded-[9px] px-2.5 text-[13px] text-zinc-300 transition-colors hover:bg-hover hover:text-zinc-100"
+            className="flex h-[34px] w-full items-center gap-3 rounded-[10px] px-3 text-[13px] text-zinc-300 transition-colors hover:bg-hover hover:text-zinc-100"
           >
             <Minimize2 className="h-[15px] w-[15px] text-zinc-400" />
             {platformInfo.supportsTrayTitle ? "收起至状态栏" : "收起至托盘"}
