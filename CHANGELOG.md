@@ -3,6 +3,11 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v1.5.1 — 2026-12-08
+
+### 🎯 窗口红绿灯精确对齐
+- **红绿灯按钮收进悬浮侧栏**（`tauri.conf.json`）：macOS 默认位置恰好落在侧栏圆角起点，关闭按钮压在圆角弧线上、显得被裁切；现通过 `trafficLightPosition` 将按钮置于侧栏内，距侧栏顶边与左边均为 13pt，与圆角同心并与工具栏标题行对齐。
+
 ## v1.5.0 — 2026-12-08
 
 ### ✨ Apple 级材质系统与界面全面重构
