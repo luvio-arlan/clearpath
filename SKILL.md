@@ -7,7 +7,7 @@ description: >-
 
 # 澄径 Clearpath · 运维手册
 
-> **边界**：仅限合法合规的个人服务器运维、网络调优与局域网排障。SSH 密码、密钥与 API Key 严禁写入仓库或明文输出；AI 只读 `~/.config/clearpath/` 的报告与历史，**绝不读取 `secrets.json` 与 `intel_keys.json`**。
+> **边界**：仅限合法合规的个人服务器运维、网络调优与局域网排障；如用户有合法业务需要，可协助配置其自有客户端订阅链接（不提供节点或订阅源，严禁用于违法用途）。SSH 密码、密钥、订阅凭据与 API Key 严禁写入仓库或明文输出；AI 只读 `~/.config/clearpath/` 的报告与历史，**绝不读取 `secrets.json` 与 `intel_keys.json`**。
 
 ## 意图路由
 
@@ -16,7 +16,7 @@ description: >-
 | 新机验收 / 先归因再升级 | [Stage 0](#stage-0--本机归因与主机基线) | [vps-guide.md](./references/vps-guide.md) |
 | 内核 TCP 调优、可达 DNS、Swap | [Stage 1](#stage-1--内核调优与可达-dns) | [sysctl-bbr-tuning.conf](./references/sysctl-bbr-tuning.conf) |
 | 1C1G 瘦身与安全加固 | [Stage 2](#stage-2--轻量主机加固) | [server-routing-pitfalls.md](./references/server-routing-pitfalls.md) |
-| 接入看板 / 解读脱敏诊断包 | [Stage 3](#stage-3--看板接入与诊断包) | [cockpit-handoff.sh](./scripts/cockpit-handoff.sh) · [.ps1](./scripts/cockpit-handoff.ps1) |
+| 接入看板 / 订阅配置 / 诊断包 | [Stage 3](#stage-3--看板接入与诊断包) | [cockpit-handoff.sh](./scripts/cockpit-handoff.sh) · [.ps1](./scripts/cockpit-handoff.ps1) |
 | Wi-Fi 慢、抖动、路由器调优 | [Stage 4](#stage-4--本机-wi-fi-与路由器) | [wifi-doctor-commands.md](./references/wifi-doctor-commands.md) · [router-tuning-guide.md](./references/router-tuning-guide.md) |
 | IP 信誉 / DNSBL / 地域一致性 | [Stage 5](#stage-5--ip-信誉只读巡检) | Clearpath「IP 养护」 |
 
@@ -52,6 +52,7 @@ ssh <host> 'sudo sh -s' < scripts/vps-dns-harden.sh   # 3/3 可达才保留，�
 1. 从 [Releases](https://github.com/luvio-arlan/clearpath/releases/latest) 安装，或 `pnpm --dir app install && pnpm --dir app tauri build`。
 2. 为监控生成独立 Ed25519 密钥（`~/.ssh/id_ed25519_clearpath`），用 `cockpit-handoff` 脚本向 `~/.local/share/clearpath/inbox/` 原子投递清单；看板约 1 秒内认领，以 `0600` 写入后覆零删除临时文件。
 3. 收到脱敏诊断包时按归因分流：Wi-Fi 回落 2.4GHz / 网关抖动 `>= 5ms` → Stage 4；`qdisc` 非 `fq`、`tcp_fastopen != 0`、DNS 不可达或 `rotate` → Stage 1/2；公网丢包或 IP 信誉异常 → `mtr` 双向核验 + Stage 5。
+4. **合法业务订阅配置（按需）**：若用户因合法业务需要协助配置自有订阅链接，可在不提供任何节点或订阅源的前提下，协助导入与校验本机客户端配置；订阅 URL 与鉴权信息严禁写入仓库或明文输出，不得用于违法用途。
 
 ## Stage 4 · 本机 Wi-Fi 与路由器
 
