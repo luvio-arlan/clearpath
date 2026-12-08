@@ -182,7 +182,7 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
   };
 
   return (
-    <div className="px-3 pt-1">
+    <div className="shrink-0 px-3 pt-1">
       <div className="mb-1.5 flex h-6 items-center justify-between pl-3 pr-1">
         <span
           title={canReorder ? "上下拖拽可调整节点顺序，首位将作为启动默认节点" : undefined}
@@ -202,7 +202,7 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
 
       <div ref={listRef} className="relative max-h-60 space-y-1 overflow-y-auto py-0.5">
         {nodes.length === 0 ? (
-          <div className="lg-nav-active rounded-[12px] px-3 py-2.5">
+          <div className="lg-nav-active rounded-[12px] px-3 py-[var(--rail-node-py)]">
             <div className="flex items-center gap-2 text-[13px] font-medium text-zinc-100">
               <span>{activeNode.flag}</span>
               <span className="truncate">{activeNode.city}</span>
@@ -244,7 +244,7 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
                 }}
                 style={itemStyle}
                 onPointerDown={(e) => handlePointerDown(e, idx, n.id)}
-                className={`group relative flex select-none items-center justify-between rounded-[12px] px-3 py-2.5 ${
+                className={`group relative flex select-none items-center justify-between rounded-[12px] px-3 py-[var(--rail-node-py)] ${
                   drag ? "" : "transition"
                 } ${
                   isDragged
