@@ -4,12 +4,10 @@ import {
   Activity,
   Gauge,
   Minimize2,
-  Moon,
   Plus,
   Radar,
   Settings,
   ShieldCheck,
-  Sun,
   Terminal,
   Users,
   Wifi,
@@ -124,7 +122,6 @@ export const CockpitApp: React.FC = () => {
     nodes,
     activeNode,
     isDemo,
-    theme,
     platformInfo,
     snapshot,
     settings,
@@ -218,60 +215,23 @@ export const CockpitApp: React.FC = () => {
   return (
     <div className="cockpit-shell flex h-screen w-screen overflow-hidden">
       {/* Left Fleet & Navigation Rail */}
-      <aside className="cockpit-rail flex w-[238px] shrink-0 flex-col">
-        {platformInfo.framelessWindow ? (
-          <div
-            data-tauri-drag-region
-            onMouseDown={handleDragMouseDown}
-            onDoubleClick={handleTitlebarDoubleClick}
-            className="titlebar-drag flex h-14 items-center justify-between px-4"
-          >
-            <div className="pointer-events-none flex min-w-0 items-center gap-2.5">
-              <img
-                src="/brand-icon.png"
-                alt="Clearpath"
-                className="h-8 w-8 shrink-0 rounded-[9px] shadow-md"
-              />
-              <div className="truncate text-[14px] font-semibold tracking-tight text-zinc-100">
-                Clearpath
-              </div>
-            </div>
-            <span className="pointer-events-none shrink-0 whitespace-nowrap rounded-md border border-white/8 bg-white/[0.04] px-2 py-0.5 font-mono-num text-[10px] tracking-wider text-zinc-400">
-              v{updater.releaseInfo?.currentVersion ?? pkg.version}
-            </span>
+      <aside className="cockpit-rail flex w-[228px] shrink-0 flex-col overflow-hidden">
+        <div
+          data-tauri-drag-region
+          onMouseDown={handleDragMouseDown}
+          onDoubleClick={handleTitlebarDoubleClick}
+          className={`titlebar-drag flex justify-between gap-2 px-3.5 ${
+            platformInfo.framelessWindow ? "h-[58px] items-center" : "h-[84px] items-end pb-3"
+          }`}
+        >
+          <div className="pointer-events-none flex min-w-0 items-center gap-2.5">
+            <img src="/brand-icon.png" alt="Clearpath" className="h-7 w-7 shrink-0 rounded-[8px] shadow-sm" />
+            <div className="truncate text-[15px] font-semibold tracking-[-0.01em] text-zinc-100">Clearpath</div>
           </div>
-        ) : (
-          <>
-            <div
-              data-tauri-drag-region
-              onMouseDown={handleDragMouseDown}
-              onDoubleClick={handleTitlebarDoubleClick}
-              className="titlebar-drag flex h-12 items-center justify-end px-4 pt-2"
-            >
-              <span className="pointer-events-none rounded-md border border-white/8 bg-white/[0.04] px-2 py-0.5 font-mono-num text-[10px] tracking-wider text-zinc-400">
-                v{updater.releaseInfo?.currentVersion ?? pkg.version}
-              </span>
-            </div>
-
-            <div
-              data-tauri-drag-region
-              onMouseDown={handleDragMouseDown}
-              onDoubleClick={handleTitlebarDoubleClick}
-              className="titlebar-drag px-4 pb-3 pt-1"
-            >
-              <div className="pointer-events-none flex items-center gap-2.5">
-                <img
-                  src="/brand-icon.png"
-                  alt="Clearpath"
-                  className="h-8 w-8 rounded-[9px] shadow-md"
-                />
-                <div className="text-[14px] font-semibold tracking-tight text-zinc-100">
-                  Clearpath
-                </div>
-              </div>
-            </div>
-          </>
-        )}
+          <span className="pointer-events-none shrink-0 whitespace-nowrap font-mono-num text-[11px] text-zinc-500">
+            v{updater.releaseInfo?.currentVersion ?? pkg.version}
+          </span>
+        </div>
 
         {/* Fleet Nodes Section */}
         <NodeRailList
@@ -285,10 +245,10 @@ export const CockpitApp: React.FC = () => {
         />
 
         {/* Grouped Navigation Links */}
-        <nav className="mt-1.5 flex-1 space-y-3 overflow-y-auto px-3 pb-2">
+        <nav className="mt-2 flex-1 space-y-4 overflow-y-auto px-2.5 pb-2">
           {visibleNavGroups.map((group) => (
-            <div key={group.title} className="space-y-0.5">
-              <div className="mb-1 px-1.5 text-[10.5px] font-medium tracking-wider text-zinc-500">
+            <div key={group.title} className="space-y-px">
+              <div className="mb-1 px-2.5 text-[11px] font-semibold text-zinc-500">
                 {group.title}
               </div>
               {group.items.map((item) => {
@@ -309,21 +269,21 @@ export const CockpitApp: React.FC = () => {
                     key={item.id}
                     onClick={() => setNav(item.id)}
                     aria-current={active ? "page" : undefined}
-                    className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-[12.5px] font-medium outline-none transition focus-visible:ring-1 focus-visible:ring-emerald-400/50 ${
+                    className={`flex h-8 w-full items-center justify-between rounded-[9px] px-2.5 text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-sky-500/50 ${
                       active
-                        ? "lg-nav-active text-zinc-50"
-                        : "border-transparent text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
+                        ? "lg-nav-active font-medium text-zinc-100"
+                        : "text-zinc-200 hover:bg-hover"
                     }`}
                   >
                     <span className="flex min-w-0 items-center gap-2.5">
                       <Icon
-                        className={`h-4 w-4 shrink-0 ${active ? "text-emerald-400" : "text-zinc-500"}`}
+                        className={`h-[17px] w-[17px] shrink-0 ${active ? "text-emerald-400" : "text-zinc-400"}`}
                       />
                       <span className="truncate">{item.label}</span>
                     </span>
                     {showAuditScore && (
                       <span
-                        className={`shrink-0 whitespace-nowrap rounded-md px-1.5 py-0.5 font-mono-num text-[10px] font-semibold ${
+                        className={`shrink-0 whitespace-nowrap rounded-full px-1.5 font-mono-num text-[11px] font-semibold leading-[18px] ${
                           auditAllPass
                             ? "bg-emerald-500/15 text-emerald-300"
                             : "bg-amber-500/15 text-amber-300"
@@ -358,13 +318,13 @@ export const CockpitApp: React.FC = () => {
         </nav>
 
         {/* Bottom Collapse Button */}
-        <div className="border-t border-white/[0.07] p-3">
+        <div className="px-2.5 pb-2.5 pt-1">
           <button
             onClick={() => api.collapseToTray().catch(() => {})}
             title={platformInfo.supportsTrayTitle ? "隐藏主窗口并常驻顶部状态栏" : "隐藏主窗口并常驻系统托盘"}
-            className="lg-glass-pill flex w-full items-center justify-center gap-2 rounded-xl py-2 text-[12px] font-medium text-zinc-300 transition hover:text-zinc-100"
+            className="flex h-8 w-full items-center gap-2.5 rounded-[9px] px-2.5 text-[13px] text-zinc-300 transition-colors hover:bg-hover hover:text-zinc-100"
           >
-            <Minimize2 className="h-3.5 w-3.5 text-emerald-400" />
+            <Minimize2 className="h-[15px] w-[15px] text-zinc-400" />
             {platformInfo.supportsTrayTitle ? "收起至状态栏" : "收起至托盘"}
           </button>
         </div>
@@ -377,10 +337,10 @@ export const CockpitApp: React.FC = () => {
           data-tauri-drag-region
           onMouseDown={handleDragMouseDown}
           onDoubleClick={handleTitlebarDoubleClick}
-          className="cockpit-header titlebar-drag flex h-14 shrink-0 items-center justify-between px-6"
+          className="cockpit-header titlebar-drag flex h-[60px] shrink-0 items-center justify-between pl-6 pr-4"
         >
-          <div className="pointer-events-none flex items-center gap-3">
-            <h1 className="text-[15px] font-semibold tracking-tight text-zinc-100">
+          <div className="pointer-events-none flex min-w-0 items-center gap-2.5">
+            <h1 className="truncate text-[17px] font-semibold tracking-[-0.015em] text-zinc-100">
               {activeNode.name}
             </h1>
             <StatusBadge
@@ -407,33 +367,16 @@ export const CockpitApp: React.FC = () => {
               onOpenOverlay={updater.openOverlay}
             />
             <button
-              onClick={() => saveSettings({ theme: theme === "titanium" ? "obsidian" : "titanium" })}
-              title={theme === "titanium" ? "切换到曜石黑 · 暗夜液态玻璃" : "切换到简洁白 · 浅色液态玻璃"}
-              className="lg-glass-pill inline-flex h-8 items-center gap-1.5 rounded-xl px-2.5 text-[11.5px] font-medium text-zinc-300 transition hover:text-zinc-100"
-            >
-              {theme === "titanium" ? (
-                <>
-                  <Sun className="h-3.5 w-3.5 text-amber-500" />
-                  <span>简洁白</span>
-                </>
-              ) : (
-                <>
-                  <Moon className="h-3.5 w-3.5 text-sky-400" />
-                  <span>曜石黑</span>
-                </>
-              )}
-            </button>
-            <button
               onClick={() => setAddModalOpen(true)}
               title="自动识别出口、AI 托管或手动录入观测节点"
-              className="lg-cta inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[12px] font-medium"
+              className="lg-cta inline-flex h-8 items-center gap-1.5 rounded-full pl-3 pr-3.5 text-[13px] font-medium"
             >
-              <Plus className="h-3.5 w-3.5" />
+              <Plus className="h-4 w-4" strokeWidth={2.25} />
               接入节点
             </button>
             {platformInfo.framelessWindow && (
               <>
-                <span aria-hidden className="mx-1 h-4 w-px bg-white/10" />
+                <span aria-hidden className="mx-1 h-4 w-px bg-hairline" />
                 <WindowControls />
               </>
             )}
@@ -441,7 +384,7 @@ export const CockpitApp: React.FC = () => {
         </header>
 
         {/* Active View Stage */}
-        <div className="flex-1 overflow-y-auto px-5 py-3.5">
+        <div className="cockpit-scroll flex-1 overflow-y-auto px-6 pb-6 pt-2">
           <Suspense fallback={null}>
             {nav === "overview" && (
               <OverviewTab

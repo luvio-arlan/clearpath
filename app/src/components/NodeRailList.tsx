@@ -182,11 +182,11 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
   };
 
   return (
-    <div className="px-3 py-2">
-      <div className="mb-1.5 flex items-center justify-between px-1.5">
+    <div className="px-2.5 pt-1">
+      <div className="mb-1 flex h-6 items-center justify-between pl-2.5 pr-1">
         <span
           title={canReorder ? "上下拖拽可调整节点顺序，首位将作为启动默认节点" : undefined}
-          className="text-[10.5px] font-medium uppercase tracking-wider text-zinc-500"
+          className="text-[11px] font-semibold text-zinc-500"
         >
           VPS 节点
         </span>
@@ -194,20 +194,20 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
           onClick={onRequestAdd}
           title="接入新节点"
           aria-label="接入新节点"
-          className="rounded-md p-1 text-zinc-400 transition hover:bg-white/10 hover:text-emerald-300"
+          className="flex h-6 w-6 items-center justify-center rounded-full text-zinc-400 transition-colors hover:bg-hover hover:text-zinc-100"
         >
-          <Plus className="h-3.5 w-3.5" />
+          <Plus className="h-4 w-4" />
         </button>
       </div>
 
-      <div ref={listRef} className="relative max-h-56 space-y-1 overflow-y-auto py-0.5 pr-0.5">
+      <div ref={listRef} className="relative max-h-56 space-y-px overflow-y-auto py-0.5">
         {nodes.length === 0 ? (
-          <div className="rounded-xl border border-sky-500/25 bg-sky-500/[0.08] px-3 py-2.5">
-            <div className="flex items-center gap-1.5 text-[12px] font-medium text-sky-200">
+          <div className="lg-nav-active rounded-[10px] px-2.5 py-2">
+            <div className="flex items-center gap-2 text-[13px] font-medium text-zinc-100">
               <span>{activeNode.flag}</span>
               <span className="truncate">{activeNode.city}</span>
             </div>
-            <div className="mt-0.5 text-[10.5px] text-sky-300/75">演示节点</div>
+            <div className="mt-0.5 pl-6 text-[11px] text-sky-400">演示节点</div>
           </div>
         ) : (
           nodes.map((n, idx) => {
@@ -244,24 +244,24 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
                 }}
                 style={itemStyle}
                 onPointerDown={(e) => handlePointerDown(e, idx, n.id)}
-                className={`group relative flex select-none items-center justify-between rounded-xl px-2 py-2 ${
+                className={`group relative flex select-none items-center justify-between rounded-[10px] px-2.5 py-[7px] ${
                   drag ? "" : "transition"
                 } ${
                   isDragged
-                    ? "node-dragging cursor-grabbing border border-emerald-500/45 text-zinc-100"
+                    ? "node-dragging cursor-grabbing text-zinc-100"
                     : selected
-                      ? "cursor-pointer border border-emerald-500/30 bg-emerald-500/[0.11] text-zinc-100"
-                      : "cursor-pointer border border-transparent text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-200"
+                      ? "lg-nav-active cursor-pointer text-zinc-100"
+                      : "cursor-pointer text-zinc-200 hover:bg-hover"
                 }`}
               >
                 <div className="flex min-w-0 flex-1 items-center gap-1.5">
                   {canReorder && (
                     <span
                       title="上下拖拽排序（或 Alt+↑/↓）"
-                      className={`shrink-0 touch-none text-zinc-500 transition-opacity ${
+                      className={`absolute -left-0.5 shrink-0 touch-none text-zinc-500 transition-opacity ${
                         isDragged
                           ? "cursor-grabbing opacity-85 text-emerald-400"
-                          : "cursor-grab opacity-25 group-hover:opacity-75"
+                          : "cursor-grab opacity-0 group-hover:opacity-60"
                       }`}
                     >
                       <GripVertical className="h-3.5 w-3.5" />
@@ -279,11 +279,12 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
                     }}
                     className="min-w-0 flex-1 cursor-pointer rounded-md text-left focus-visible:outline-2 focus-visible:outline-emerald-500"
                   >
-                    <span className="flex items-center gap-1.5 text-[12px] font-medium">
-                      <span>{n.flag}</span>
+                    <span className="flex items-center gap-2 text-[13px] font-medium">
+                      <span className="text-[15px] leading-none">{n.flag}</span>
                       <span className="truncate">{n.city}</span>
+                      {selected && <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />}
                     </span>
-                    <span className="mt-0.5 block truncate font-mono-num text-[10.5px] text-zinc-500">
+                    <span className="mt-0.5 block truncate pl-[25px] font-mono-num text-[11px] text-zinc-500">
                       {n.host}
                     </span>
                   </button>
@@ -293,7 +294,7 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
                   onClick={() => onRequestDelete({ id: n.id, name: n.name })}
                   title="移除节点"
                   aria-label={`移除节点 ${n.name}`}
-                  className={`shrink-0 rounded-md p-1 text-zinc-600 transition hover:bg-rose-500/15 hover:text-rose-300 ${
+                  className={`shrink-0 rounded-full p-1 text-zinc-500 transition hover:bg-rose-500/15 hover:text-rose-400 ${
                     drag ? "pointer-events-none opacity-0" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-rose-500"
                   }`}
                 >

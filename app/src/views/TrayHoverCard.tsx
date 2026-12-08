@@ -46,7 +46,7 @@ export const TrayHoverCard: React.FC<TrayHoverCardProps> = ({
             {activeNode.city}
           </span>
           {activeNode.ispTag && (
-            <span className="shrink-0 truncate rounded-md border border-white/10 bg-white/6 px-1.5 py-0.5 text-[11px] font-medium text-zinc-300">
+            <span className="shrink-0 truncate rounded-md border border-hairline bg-fill px-1.5 py-0.5 text-[11px] font-medium text-zinc-300">
               {activeNode.ispTag}
             </span>
           )}
@@ -116,7 +116,7 @@ export const TrayHoverCard: React.FC<TrayHoverCardProps> = ({
       </div>
 
       {/* Subtle Affordance Strip */}
-      <div className="flex items-center justify-between border-t border-white/10 pt-1.5 text-[11px] text-zinc-400">
+      <div className="flex items-center justify-between border-t border-hairline pt-1.5 text-[11px] text-zinc-400">
         <span className="truncate font-medium text-zinc-300">Clearpath</span>
         <span className="shrink-0 whitespace-nowrap font-mono-num">左键面板 · 右键菜单</span>
       </div>

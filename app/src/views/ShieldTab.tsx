@@ -67,14 +67,14 @@ export const ShieldTab: React.FC<ShieldTabProps> = ({ shield, leakResult, nodeHo
             className={`rounded-full border px-3 py-1 ${
               shield?.mihomoConnected
                 ? "border-emerald-500/30 bg-emerald-500/12 text-emerald-300"
-                : "border-white/10 bg-white/5 text-zinc-400"
+                : "border-hairline bg-fill text-zinc-400"
             }`}
           >
             {shield?.mihomoConnected
               ? `● 已连接 (${shield.mihomoSource})`
               : "○ 未连接"}
           </span>
-          <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-zinc-200">
+          <span className="rounded-full border border-hairline bg-fill px-3 py-1 text-zinc-200">
             ↓ {formatSpeedInline(shield?.localDownBps ?? 0)} · ↑ {formatSpeedInline(shield?.localUpBps ?? 0)}
           </span>
         </div>
@@ -124,7 +124,7 @@ export const ShieldTab: React.FC<ShieldTabProps> = ({ shield, leakResult, nodeHo
             代理 {shield?.proxyConnections ?? 0} ({proxyPct}%) · 直连 {shield?.directConnections ?? 0} ({directPct}%)
           </span>
         </div>
-        <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-white/8">
+        <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-track">
           <div
             className="h-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-500"
             style={{ width: `${proxyPct}%` }}

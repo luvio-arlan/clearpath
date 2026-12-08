@@ -117,7 +117,7 @@ export const AnimatedModal: React.FC<AnimatedModalProps> = ({
         tabIndex={-1}
         data-state={isVisible ? "open" : "closed"}
         onClick={(e) => e.stopPropagation()}
-        className={`modal-panel glass-card relative max-h-[90vh] w-full overflow-y-auto overscroll-contain rounded-2xl border border-white/12 p-5 shadow-2xl ${panelClassName}`}
+        className={`modal-panel glass-card relative max-h-[90vh] w-full overflow-y-auto overscroll-contain rounded-2xl border border-hairline p-5 shadow-2xl ${panelClassName}`}
       >
         {children}
       </div>
@@ -165,7 +165,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
           type="button"
           aria-label="关闭"
           onClick={onClose}
-          className="rounded-lg p-1 text-zinc-400 transition hover:bg-white/8 hover:text-zinc-100"
+          className="rounded-lg p-1 text-zinc-400 transition hover:bg-hover hover:text-zinc-100"
         >
           <X className="h-4 w-4" />
         </button>
@@ -175,7 +175,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
         <button
           type="button"
           onClick={onClose}
-          className="rounded-lg border border-white/10 px-3.5 py-1.5 text-[12px] text-zinc-300 transition hover:bg-white/6"
+          className="rounded-lg border border-hairline px-3.5 py-1.5 text-[12px] text-zinc-300 transition hover:bg-hover"
         >
           {cancelLabel}
         </button>

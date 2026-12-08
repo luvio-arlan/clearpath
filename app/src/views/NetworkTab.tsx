@@ -145,12 +145,12 @@ export const NetworkTab: React.FC<NetworkTabProps> = React.memo(({
               </span>
             </div>
 
-            <div className="flex items-center gap-0.5 rounded-xl border border-white/8 bg-black/35 p-0.5 text-[11px]">
+            <div className="flex items-center gap-0.5 rounded-xl border border-hairline bg-well p-0.5 text-[11px]">
               <button
                 onClick={() => setWindowRange("2m")}
                 className={`rounded-lg px-2 py-0.5 font-medium transition ${
                   windowRange === "2m"
-                    ? "bg-white/12 text-zinc-100"
+                    ? "bg-thumb text-zinc-100"
                     : "text-zinc-500 hover:text-zinc-300"
                 }`}
               >
@@ -160,7 +160,7 @@ export const NetworkTab: React.FC<NetworkTabProps> = React.memo(({
                 onClick={() => setWindowRange("24h")}
                 className={`rounded-lg px-2 py-0.5 font-medium transition ${
                   windowRange === "24h"
-                    ? "bg-white/12 text-zinc-100"
+                    ? "bg-thumb text-zinc-100"
                     : "text-zinc-500 hover:text-zinc-300"
                 }`}
               >
@@ -207,7 +207,7 @@ export const NetworkTab: React.FC<NetworkTabProps> = React.memo(({
         </div>
 
         {aiProbes.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-white/10 bg-black/25 px-4 py-8 text-center">
+          <div className="rounded-xl border border-dashed border-hairline bg-well px-4 py-8 text-center">
             <p className="text-[12px] text-zinc-400">
               点击右上角「开始测速」检测延迟
             </p>
@@ -217,7 +217,7 @@ export const NetworkTab: React.FC<NetworkTabProps> = React.memo(({
             {aiProbes.map((item) => (
               <div
                 key={item.host}
-                className="flex items-center justify-between rounded-xl border border-white/6 bg-black/30 px-3.5 py-2.5"
+                className="flex items-center justify-between rounded-xl border border-hairline bg-well px-3.5 py-2.5"
               >
                 <div className="flex items-center gap-2.5">
                   {item.ok ? (
@@ -236,7 +236,7 @@ export const NetworkTab: React.FC<NetworkTabProps> = React.memo(({
                     <span
                       title={`HTTP ${item.statusCode}：服务器已应答（API 端点对匿名请求返回 401/404 属正常）`}
                       className={`shrink-0 whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] ${
-                        item.ok ? "bg-emerald-500/12 text-emerald-300" : "bg-white/6 text-zinc-300"
+                        item.ok ? "bg-emerald-500/12 text-emerald-300" : "bg-fill text-zinc-300"
                       }`}
                     >
                       {item.ok ? "可达" : `HTTP ${item.statusCode}`}

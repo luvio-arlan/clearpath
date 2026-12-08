@@ -14,16 +14,15 @@ use windows_sys::Win32::{
 };
 
 const POPOVER_GLASS_RADIUS: f64 = 20.0;
-const CLEAR_GLASS_THRESHOLD: u8 = 60;
 static APPLIED_APPEARANCE_KEY: AtomicU8 = AtomicU8::new(u8::MAX);
 
-fn appearance_key(theme: &str, glass_transparency: u8) -> u8 {
-    let dark = u8::from(theme == "obsidian");
-    let clear = u8::from(glass_transparency >= CLEAR_GLASS_THRESHOLD);
-    (dark << 1) | clear
+fn appearance_key(theme: &str) -> u8 {
+    u8::from(theme == "obsidian")
 }
 
-fn apply_glass_surface(window: &WebviewWindow, theme: &str, glass_transparency: u8, radius: Option<f64>) {
+// Always Regular glass: the Clear variant barely blurs, so text behind the window
+// bleeds through dense UI. Transparency is expressed by the CSS tint only.
+fn apply_glass_surface(window: &WebviewWindow, theme: &str, radius: Option<f64>) {
     let _ = window.set_background_color(Some(Color(0, 0, 0, 0)));
     let _ = window.set_theme(Some(if theme == "obsidian" {
         Theme::Dark
@@ -33,11 +32,7 @@ fn apply_glass_surface(window: &WebviewWindow, theme: &str, glass_transparency: 
 
     #[cfg(target_os = "macos")]
     {
-        let primary = if glass_transparency >= CLEAR_GLASS_THRESHOLD {
-            Effect::LiquidGlassClear
-        } else {
-            Effect::LiquidGlassRegular
-        };
+        let primary = Effect::LiquidGlassRegular;
         let fallback = if radius.is_some() {
             Effect::HudWindow
         } else {
@@ -56,7 +51,6 @@ fn apply_glass_surface(window: &WebviewWindow, theme: &str, glass_transparency: 
     #[cfg(windows)]
     {
         let _ = radius;
-        let _ = glass_transparency;
         if let Ok(hwnd) = window.hwnd() {
             let dark = i32::from(theme == "obsidian");
             let margins = MARGINS {
@@ -86,32 +80,32 @@ fn apply_glass_surface(window: &WebviewWindow, theme: &str, glass_transparency: 
 
     #[cfg(not(any(target_os = "macos", windows)))]
     {
-        let _ = (theme, glass_transparency, radius);
+        let _ = (theme, radius);
     }
 }
 
-pub fn configure_main_window(app: &App, theme: &str, glass_transparency: u8) {
+pub fn configure_main_window(app: &App, theme: &str) {
     if let Some(window) = app.get_webview_window("main") {
         #[cfg(windows)]
         let _ = window.set_decorations(false);
-        apply_glass_surface(&window, theme, glass_transparency, None);
+        apply_glass_surface(&window, theme, None);
     }
     if let Some(pop) = app.get_webview_window("popover") {
-        apply_glass_surface(&pop, theme, glass_transparency, Some(POPOVER_GLASS_RADIUS));
+        apply_glass_surface(&pop, theme, Some(POPOVER_GLASS_RADIUS));
     }
-    APPLIED_APPEARANCE_KEY.store(appearance_key(theme, glass_transparency), Ordering::SeqCst);
+    APPLIED_APPEARANCE_KEY.store(appearance_key(theme), Ordering::SeqCst);
 }
 
-pub fn sync_window_appearance(app: &AppHandle, theme: &str, glass_transparency: u8) {
-    let key = appearance_key(theme, glass_transparency);
+pub fn sync_window_appearance(app: &AppHandle, theme: &str) {
+    let key = appearance_key(theme);
     if APPLIED_APPEARANCE_KEY.swap(key, Ordering::SeqCst) == key {
         return;
     }
     if let Some(window) = app.get_webview_window("main") {
-        apply_glass_surface(&window, theme, glass_transparency, None);
+        apply_glass_surface(&window, theme, None);
     }
     if let Some(pop) = app.get_webview_window("popover") {
-        apply_glass_surface(&pop, theme, glass_transparency, Some(POPOVER_GLASS_RADIUS));
+        apply_glass_surface(&pop, theme, Some(POPOVER_GLASS_RADIUS));
         invalidate_window_shadow(&pop);
     }
 }
@@ -183,10 +177,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn appearance_key_distinguishes_theme_and_clear_threshold() {
-        assert_ne!(appearance_key("titanium", 52), appearance_key("obsidian", 52));
-        assert_eq!(appearance_key("titanium", 30), appearance_key("titanium", 59));
-        assert_ne!(appearance_key("titanium", 59), appearance_key("titanium", 60));
-        assert_eq!(appearance_key("obsidian", 60), appearance_key("obsidian", 85));
+    fn appearance_key_tracks_theme_only() {
+        assert_ne!(appearance_key("titanium"), appearance_key("obsidian"));
+        assert_eq!(appearance_key("titanium"), appearance_key("unknown"));
     }
 }

@@ -121,7 +121,7 @@ export const AuditTab: React.FC<AuditTabProps> = ({
               {checkedTime && (
                 <span
                   title={`检测时间：${checkedTime.full}`}
-                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/10 bg-black/30 px-2.5 py-0.5 font-mono-num text-[11px] text-zinc-300"
+                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-hairline bg-well px-2.5 py-0.5 font-mono-num text-[11px] text-zinc-300"
                 >
                   <Clock className="h-3 w-3 text-zinc-400" />
                   上次检测 {checkedTime.label} · {checkedTime.relative}
@@ -141,7 +141,7 @@ export const AuditTab: React.FC<AuditTabProps> = ({
         <div className="flex shrink-0 items-center gap-2">
           <button
             onClick={handleCopyRepair}
-            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 bg-white/6 px-3.5 py-2 text-[12px] font-medium text-zinc-200 transition hover:bg-white/12"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-hairline bg-fill px-3.5 py-2 text-[12px] font-medium text-zinc-200 transition hover:bg-hover"
           >
             {copiedPrompt ? (
               <Check className="h-3.5 w-3.5 text-emerald-400" />
@@ -154,7 +154,7 @@ export const AuditTab: React.FC<AuditTabProps> = ({
           <button
             onClick={onRunAudit}
             disabled={isAuditing}
-            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-emerald-500 px-4 py-2 text-[12px] font-medium text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-50"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl lg-cta px-4 py-2 text-[12px] font-medium transition disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isAuditing ? "animate-spin" : ""}`} />
             {isAuditing ? "检测中..." : report ? "再次检测" : "开始检测"}
@@ -196,7 +196,7 @@ export const AuditTab: React.FC<AuditTabProps> = ({
                   <div
                     key={item.key}
                     className={`glass-card rounded-xl p-4 ${
-                      failed ? "border-rose-500/35 bg-rose-500/[0.06]" : "border-white/8"
+                      failed ? "border-rose-500/35 bg-rose-500/[0.06]" : "border-hairline"
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">

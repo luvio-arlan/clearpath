@@ -337,7 +337,7 @@ export const PopoverHud: React.FC = () => {
             onClick={() => api.openMainWindow().catch(() => {})}
             title="展开完整驾驶舱"
             aria-label="展开完整驾驶舱"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/6 text-zinc-200 outline-none transition hover:border-emerald-500/40 hover:bg-emerald-500/15 hover:text-emerald-200 focus:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400/50"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-hairline bg-fill text-zinc-200 outline-none transition hover:border-emerald-500/40 hover:bg-emerald-500/15 hover:text-emerald-200 focus:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400/50"
           >
             <Maximize2 className="h-3.5 w-3.5" />
           </button>
@@ -363,11 +363,11 @@ export const PopoverHud: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex rounded-lg bg-black/45 p-0.5 text-[10px]">
+            <div className="flex rounded-lg bg-well p-0.5 text-[10px]">
               <button
                 onClick={() => setChannel("local")}
                 className={`rounded-md px-2 py-0.5 transition ${
-                  channel === "local" ? "bg-white/12 text-zinc-100" : "text-zinc-500 hover:text-zinc-300"
+                  channel === "local" ? "bg-thumb text-zinc-100" : "text-zinc-500 hover:text-zinc-300"
                 }`}
               >
                 本机
@@ -375,7 +375,7 @@ export const PopoverHud: React.FC = () => {
               <button
                 onClick={() => setChannel("vps")}
                 className={`rounded-md px-2 py-0.5 transition ${
-                  channel === "vps" ? "bg-white/12 text-zinc-100" : "text-zinc-500 hover:text-zinc-300"
+                  channel === "vps" ? "bg-thumb text-zinc-100" : "text-zinc-500 hover:text-zinc-300"
                 }`}
               >
                 VPS
@@ -461,7 +461,7 @@ export const PopoverHud: React.FC = () => {
               {formatBytes(totalUsed)} / {formatBytes(totalQuota)}
             </span>
           </div>
-          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/8">
+          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-track">
             <div
               className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-sky-400 transition-all duration-500"
               style={{ width: `${Math.max(2, primaryPct)}%` }}

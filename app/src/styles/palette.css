@@ -1,0 +1,137 @@
+/* Apple system palette. Tailwind hue utilities resolve to theme-aware vars so
+   both skins share one class vocabulary; text tones (200-400) meet 4.5:1 on Titanium. */
+
+@theme {
+  --color-zinc-50: var(--c-label-0);
+  --color-zinc-100: var(--c-label-0);
+  --color-zinc-200: var(--c-label-1);
+  --color-zinc-300: var(--c-label-2);
+  --color-zinc-400: var(--c-label-3);
+  --color-zinc-500: var(--c-label-4);
+  --color-zinc-600: var(--c-label-5);
+
+  --color-emerald-200: var(--c-green-200);
+  --color-emerald-300: var(--c-green-300);
+  --color-emerald-400: var(--c-green-400);
+  --color-emerald-500: var(--c-green-500);
+  --color-lime-400: var(--c-green-400);
+  --color-lime-500: var(--c-green-500);
+  --color-teal-300: var(--c-teal-300);
+  --color-teal-400: var(--c-teal-400);
+  --color-sky-200: var(--c-blue-200);
+  --color-sky-300: var(--c-blue-300);
+  --color-sky-400: var(--c-blue-400);
+  --color-sky-500: var(--c-blue-500);
+  --color-indigo-400: var(--c-indigo-400);
+  --color-indigo-500: var(--c-indigo-500);
+  --color-amber-200: var(--c-orange-200);
+  --color-amber-300: var(--c-orange-300);
+  --color-amber-400: var(--c-orange-400);
+  --color-amber-500: var(--c-orange-500);
+  --color-orange-500: var(--c-orange-500);
+  --color-rose-200: var(--c-red-200);
+  --color-rose-300: var(--c-red-300);
+  --color-rose-400: var(--c-red-400);
+  --color-rose-500: var(--c-red-500);
+  --color-rose-600: var(--c-red-500);
+
+  --color-well: var(--sys-well);
+  --color-fill: var(--sys-fill);
+  --color-control: var(--sys-control);
+  --color-thumb: var(--sys-thumb);
+  --color-hover: var(--sys-hover);
+  --color-track: var(--sys-track);
+  --color-hairline: var(--sys-hairline);
+}
+
+@layer base {
+  :root,
+  [data-theme="obsidian"] {
+    --c-label-0: #f5f5f7;
+    --c-label-1: #e4e4e9;
+    --c-label-2: #c7c7cd;
+    --c-label-3: #a1a1a8;
+    --c-label-4: #949499;
+    --c-label-5: #636369;
+
+    --c-green-200: #8de9a6;
+    --c-green-300: #5ade80;
+    --c-green-400: #30d158;
+    --c-green-500: #30d158;
+    --c-teal-300: #7adbea;
+    --c-teal-400: #40cbe0;
+    --c-blue-200: #a3d0ff;
+    --c-blue-300: #6cb6ff;
+    --c-blue-400: #409cff;
+    --c-blue-500: #0a84ff;
+    --c-indigo-400: #9391ff;
+    --c-indigo-500: #5e5ce6;
+    --c-orange-200: #ffd699;
+    --c-orange-300: #ffc266;
+    --c-orange-400: #ffb340;
+    --c-orange-500: #ff9f0a;
+    --c-red-200: #ffb4ae;
+    --c-red-300: #ff8c85;
+    --c-red-400: #ff6961;
+    --c-red-500: #ff453a;
+
+    --sys-well: rgb(255 255 255 / 0.04);
+    --sys-fill: rgb(255 255 255 / 0.075);
+    --sys-control: rgb(255 255 255 / 0.12);
+    --sys-thumb: rgb(255 255 255 / 0.19);
+    --sys-hover: rgb(255 255 255 / 0.06);
+    --sys-track: rgb(255 255 255 / 0.1);
+    --sys-hairline: rgb(255 255 255 / 0.085);
+    --sys-accent: #30d158;
+    --sys-accent-ink: #032b12;
+    --sys-focus: rgb(10 132 255 / 0.55);
+    --sys-thumb-shadow: 0 1px 2px rgb(0 0 0 / 0.28), 0 3px 8px -2px rgb(0 0 0 / 0.22), inset 0 0.5px 0 rgb(255 255 255 / 0.14);
+  }
+
+  [data-theme="titanium"] {
+    --c-label-0: #1d1d1f;
+    --c-label-1: #2a2a2d;
+    --c-label-2: #424246;
+    --c-label-3: #5a5a5f;
+    --c-label-4: #6b6b71;
+    --c-label-5: #8e8e93;
+
+    --c-green-200: #165f2b;
+    --c-green-300: #186d31;
+    --c-green-400: #1b7a37;
+    --c-green-500: #34c759;
+    --c-teal-300: #0a6875;
+    --c-teal-400: #0b7482;
+    --c-blue-200: #00468f;
+    --c-blue-300: #0052aa;
+    --c-blue-400: #005fc6;
+    --c-blue-500: #007aff;
+    --c-indigo-400: #4b49c8;
+    --c-indigo-500: #5856d6;
+    --c-orange-200: #7f3f00;
+    --c-orange-300: #964a00;
+    --c-orange-400: #a65300;
+    --c-orange-500: #ff9500;
+    --c-red-200: #9c0011;
+    --c-red-300: #b50013;
+    --c-red-400: #c70016;
+    --c-red-500: #ff3b30;
+
+    --sys-well: rgb(0 0 0 / 0.032);
+    --sys-fill: rgb(0 0 0 / 0.05);
+    --sys-control: rgb(255 255 255 / 0.92);
+    --sys-thumb: #ffffff;
+    --sys-hover: rgb(0 0 0 / 0.045);
+    --sys-track: rgb(0 0 0 / 0.075);
+    --sys-hairline: rgb(0 0 0 / 0.08);
+    --sys-accent: #1f9d45;
+    --sys-accent-ink: #ffffff;
+    --sys-focus: rgb(0 122 255 / 0.5);
+    --sys-thumb-shadow: 0 1px 2px rgb(0 0 0 / 0.12), 0 3px 8px -3px rgb(0 0 0 / 0.14), 0 0 0 0.5px rgb(0 0 0 / 0.05);
+  }
+}
+
+.bg-thumb,
+[data-theme="titanium"] .bg-control {
+  box-shadow: var(--sys-thumb-shadow);
+}

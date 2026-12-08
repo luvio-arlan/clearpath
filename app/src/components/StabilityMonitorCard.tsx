@@ -51,7 +51,7 @@ function incidentPillClass(tone: "rose" | "amber" | "emerald" | "zinc"): string 
   if (tone === "rose") return "border-rose-500/30 bg-rose-500/12 text-rose-300";
   if (tone === "amber") return "border-amber-500/30 bg-amber-500/12 text-amber-300";
   if (tone === "emerald") return "border-emerald-500/30 bg-emerald-500/12 text-emerald-300";
-  return "border-white/10 bg-white/6 text-zinc-300";
+  return "border-hairline bg-fill text-zinc-300";
 }
 
 export const StabilityMonitorCard: React.FC<StabilityMonitorCardProps> = React.memo(({
@@ -138,14 +138,14 @@ export const StabilityMonitorCard: React.FC<StabilityMonitorCardProps> = React.m
           )}
         </div>
 
-        <div className="flex items-center gap-0.5 rounded-xl border border-white/8 bg-black/35 p-0.5 text-[11px]">
+        <div className="flex items-center gap-0.5 rounded-xl border border-hairline bg-well p-0.5 text-[11px]">
           {RANGES.map((item) => (
             <button
               key={item.key}
               onClick={() => setRange(item.key)}
               className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 font-medium transition ${
                 range === item.key
-                  ? "bg-white/12 text-zinc-100"
+                  ? "bg-thumb text-zinc-100"
                   : "text-zinc-500 hover:text-zinc-300"
               }`}
             >
@@ -157,7 +157,7 @@ export const StabilityMonitorCard: React.FC<StabilityMonitorCardProps> = React.m
 
       {/* 4-Card KPI Strip */}
       <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-        <div className="rounded-xl border border-white/6 bg-black/25 px-3.5 py-2.5">
+        <div className="rounded-xl border border-hairline bg-well px-3.5 py-2.5">
           <div className="text-[11px] text-zinc-400">可用率 (Uptime)</div>
           <div className={`mt-1 font-mono-num text-[22px] font-semibold leading-none ${uptimeTone(summary?.uptimePct)}`}>
             {formatUptimePct(summary?.uptimePct)}
@@ -167,7 +167,7 @@ export const StabilityMonitorCard: React.FC<StabilityMonitorCardProps> = React.m
           </div>
         </div>
 
-        <div className="rounded-xl border border-white/6 bg-black/25 px-3.5 py-2.5">
+        <div className="rounded-xl border border-hairline bg-well px-3.5 py-2.5">
           <div className="text-[11px] text-zinc-400">累计断线</div>
           <div
             className={`mt-1 font-mono-num text-[22px] font-semibold leading-none ${
@@ -182,7 +182,7 @@ export const StabilityMonitorCard: React.FC<StabilityMonitorCardProps> = React.m
           </div>
         </div>
 
-        <div className="rounded-xl border border-white/6 bg-black/25 px-3.5 py-2.5">
+        <div className="rounded-xl border border-hairline bg-well px-3.5 py-2.5">
           <div className="text-[11px] text-zinc-400">累计离线时长</div>
           <div
             className={`mt-1 font-mono-num text-[22px] font-semibold leading-none ${
@@ -196,7 +196,7 @@ export const StabilityMonitorCard: React.FC<StabilityMonitorCardProps> = React.m
           </div>
         </div>
 
-        <div className="rounded-xl border border-white/6 bg-black/25 px-3.5 py-2.5">
+        <div className="rounded-xl border border-hairline bg-well px-3.5 py-2.5">
           <div className="text-[11px] text-zinc-400">最长连续在线</div>
           <div className="mt-1 font-mono-num text-[22px] font-semibold leading-none text-zinc-100">
             {formatDurationMs(summary?.longestOnlineMs ?? 0)}
@@ -252,10 +252,10 @@ export const StabilityMonitorCard: React.FC<StabilityMonitorCardProps> = React.m
       </div>
 
       {/* Collapsible Incident Timeline Log */}
-      <div className="mt-4 border-t border-white/6 pt-3">
+      <div className="mt-4 border-t border-hairline pt-3">
         <button
           onClick={() => setLogsExpanded((prev) => !prev)}
-          className="flex w-full items-center justify-between gap-2 rounded-xl border border-white/6 bg-black/25 px-3 py-2 text-left transition hover:bg-black/30"
+          className="flex w-full items-center justify-between gap-2 rounded-xl border border-hairline bg-well px-3 py-2 text-left transition hover:bg-well"
         >
           <div className="flex min-w-0 items-center gap-2 text-[12px] font-medium text-zinc-200">
             {logsExpanded ? (
@@ -269,7 +269,7 @@ export const StabilityMonitorCard: React.FC<StabilityMonitorCardProps> = React.m
               }`}
             />
             <span className="shrink-0 whitespace-nowrap">断线与异常事件日志</span>
-            <span className="shrink-0 whitespace-nowrap rounded-full border border-white/8 bg-white/6 px-2 py-0.5 font-mono-num text-[11px] text-zinc-300">
+            <span className="shrink-0 whitespace-nowrap rounded-full border border-hairline bg-fill px-2 py-0.5 font-mono-num text-[11px] text-zinc-300">
               {incidents.length} 条
             </span>
           </div>
@@ -285,7 +285,7 @@ export const StabilityMonitorCard: React.FC<StabilityMonitorCardProps> = React.m
         {logsExpanded && (
           <div className="mt-2.5 space-y-2">
             {incidents.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-white/10 bg-black/25 px-4 py-5 text-center text-[12px] text-zinc-400">
+              <div className="rounded-xl border border-dashed border-hairline bg-well px-4 py-5 text-center text-[12px] text-zinc-400">
                 {(summary?.outageCount ?? 0) > 0
                   ? "当前时间范围仅保留历史聚合断线统计，未记录逐条事件详情"
                   : "当前时间范围内未记录到节点断线或持续降级事件"}
@@ -297,7 +297,7 @@ export const StabilityMonitorCard: React.FC<StabilityMonitorCardProps> = React.m
                 return (
                   <div
                     key={inc.id}
-                    className="rounded-xl border border-white/6 bg-black/25 px-3.5 py-2.5"
+                    className="rounded-xl border border-hairline bg-well px-3.5 py-2.5"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
@@ -337,7 +337,7 @@ export const StabilityMonitorCard: React.FC<StabilityMonitorCardProps> = React.m
                     </div>
 
                     {snippetOpen && inc.logSnippets.length > 0 && (
-                      <div className="mt-2 space-y-1 rounded-lg border border-white/6 bg-black/35 px-2.5 py-2 font-mono-num text-[11px] text-zinc-300">
+                      <div className="mt-2 space-y-1 rounded-lg border border-hairline bg-well px-2.5 py-2 font-mono-num text-[11px] text-zinc-300">
                         {inc.logSnippets.map((line, i) => (
                           <div key={i} className="break-all leading-relaxed">
                             {line}

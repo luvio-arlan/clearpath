@@ -232,14 +232,14 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
         <button
           onClick={handleClose}
           aria-label="关闭"
-          className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-white/8 hover:text-zinc-100"
+          className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-hover hover:text-zinc-100"
         >
           <X className="h-4 w-4" />
         </button>
       </div>
 
       {/* Mode Switcher */}
-      <div className="mb-4 grid grid-cols-3 gap-1.5 rounded-xl bg-black/40 p-1">
+      <div className="mb-4 grid grid-cols-3 gap-1.5 rounded-xl bg-well p-1">
         {[
           { id: "auto", label: "自动识别", icon: Radar },
           { id: "ai", label: "AI 托管", icon: Sparkles },
@@ -257,7 +257,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
               }}
               className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-[12px] font-medium transition ${
                 active
-                  ? "bg-white/10 text-zinc-100 shadow-sm"
+                  ? "bg-thumb text-zinc-100"
                   : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
@@ -275,7 +275,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
           </p>
 
           {detecting ? (
-            <div className="flex items-center justify-center gap-2.5 rounded-xl border border-white/8 bg-black/30 px-4 py-8 text-[12px] text-zinc-300">
+            <div className="flex items-center justify-center gap-2.5 rounded-xl border border-hairline bg-well px-4 py-8 text-[12px] text-zinc-300">
               <RefreshCw className="h-4 w-4 animate-spin text-emerald-400" />
               正在识别当前网络出口与本地链路状态...
             </div>
@@ -285,7 +285,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
               <button
                 type="button"
                 onClick={runDetect}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-black/30 px-3 py-1.5 text-[12px] font-medium text-zinc-200 transition hover:bg-white/10"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-well px-3 py-1.5 text-[12px] font-medium text-zinc-200 transition hover:bg-hover"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
                 重新识别
@@ -318,21 +318,21 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
                   type="button"
                   onClick={runDetect}
                   title="重新识别"
-                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-white/10 bg-black/30 px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:bg-white/10"
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-hairline bg-well px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:bg-hover"
                 >
                   <RefreshCw className="h-3 w-3" />
                   重新识别
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5 border-t border-white/8 pt-3">
+              <div className="grid grid-cols-2 gap-2.5 border-t border-hairline pt-3">
                 <label className="block">
                   <span className="mb-1 block text-[11px] text-zinc-400">城市名称</span>
                   <input
                     value={autoCity}
                     onChange={(e) => setAutoCity(e.target.value)}
                     placeholder={detected.city}
-                    className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-1.5 text-[12px] text-zinc-100 outline-none focus:border-emerald-500/50"
+                    className="w-full rounded-lg border border-hairline bg-well px-3 py-1.5 text-[12px] text-zinc-100 outline-none focus:border-emerald-500/50"
                   />
                 </label>
                 <label className="block">
@@ -341,7 +341,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
                     value={autoIspTag}
                     onChange={(e) => setAutoIspTag(e.target.value)}
                     placeholder={detected.ispTag}
-                    className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-1.5 text-[12px] text-zinc-100 outline-none focus:border-emerald-500/50"
+                    className="w-full rounded-lg border border-hairline bg-well px-3 py-1.5 text-[12px] text-zinc-100 outline-none focus:border-emerald-500/50"
                   />
                 </label>
               </div>
@@ -358,7 +358,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
             <button
               type="button"
               onClick={handleClose}
-              className="rounded-lg border border-white/10 px-4 py-2 text-[12px] text-zinc-300 hover:bg-white/6"
+              className="rounded-lg border border-hairline px-4 py-2 text-[12px] text-zinc-300 hover:bg-hover"
             >
               取消
             </button>
@@ -366,7 +366,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
               type="button"
               onClick={handleAutoSubmit}
               disabled={!detected || detecting || submitting}
-              className="rounded-lg bg-emerald-500 px-4 py-2 text-[12px] font-medium text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-50"
+              className="rounded-lg lg-cta px-4 py-2 text-[12px] font-medium transition disabled:opacity-50"
             >
               {submitting
                 ? "接入中..."
@@ -386,14 +386,14 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
               Zero-Touch 自动收件箱正在后台实时监听
             </div>
             <p className="mt-1.5 text-[12px] leading-relaxed text-zinc-300">
-              将下方指令发给装有 <code className="rounded bg-white/8 px-1 py-0.5 text-emerald-300">clearpath</code> Skill 的 AI Agent，部署后自动写入本地 <code className="font-mono-num text-zinc-300">0600</code> 凭据并接入看板。
+              将下方指令发给装有 <code className="rounded bg-fill px-1 py-0.5 text-emerald-300">clearpath</code> Skill 的 AI Agent，部署后自动写入本地 <code className="font-mono-num text-zinc-300">0600</code> 凭据并接入看板。
             </p>
-            <div className="mt-2.5 rounded-lg bg-black/45 px-3 py-2 font-mono-num text-[11px] text-zinc-400">
+            <div className="mt-2.5 rounded-lg bg-well px-3 py-2 font-mono-num text-[11px] text-zinc-400">
               监听路径：{inboxDir}
             </div>
           </div>
 
-          <div className="rounded-xl border border-white/8 bg-black/35 p-3">
+          <div className="rounded-xl border border-hairline bg-well p-3">
             <div className="mb-1.5 flex items-center justify-between">
               <span className="text-[11px] font-medium text-zinc-400">一键发给 AI 的标准部署指令</span>
               <button
@@ -416,7 +416,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
             <span className="text-[11.5px] text-zinc-400">
               支持仅填公网 IP 进行轻量化观测，或补充面板与 SSH 配置
             </span>
-            <div className="flex rounded-lg bg-black/35 p-0.5 text-[11px]">
+            <div className="flex rounded-lg bg-well p-0.5 text-[11px]">
               <button
                 type="button"
                 onClick={() => {
@@ -425,7 +425,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
                 }}
                 className={`rounded-md px-2.5 py-1 font-medium transition ${
                   manualMode === "form"
-                    ? "bg-white/12 text-zinc-100"
+                    ? "bg-thumb text-zinc-100"
                     : "text-zinc-500 hover:text-zinc-300"
                 }`}
               >
@@ -439,7 +439,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
                 }}
                 className={`rounded-md px-2.5 py-1 font-medium transition ${
                   manualMode === "json"
-                    ? "bg-white/12 text-zinc-100"
+                    ? "bg-thumb text-zinc-100"
                     : "text-zinc-500 hover:text-zinc-300"
                 }`}
               >
@@ -457,7 +457,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
                     value={host}
                     onChange={(e) => setHost(e.target.value)}
                     placeholder="例如 203.0.113.88"
-                    className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2 font-mono-num text-[12px] text-zinc-100 outline-none focus:border-emerald-500/50"
+                    className="w-full rounded-lg border border-hairline bg-well px-3 py-2 font-mono-num text-[12px] text-zinc-100 outline-none focus:border-emerald-500/50"
                   />
                 </label>
                 <label className="block">
@@ -468,13 +468,13 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
                       onChange={(e) => setFlag(e.target.value)}
                       placeholder="🌐"
                       aria-label="国旗 Emoji"
-                      className="w-10 rounded-lg border border-white/10 bg-black/40 px-2 py-2 text-center text-[12px] outline-none"
+                      className="w-10 rounded-lg border border-hairline bg-well px-2 py-2 text-center text-[12px] outline-none"
                     />
                     <input
                       value={city}
                       onChange={(e) => setCity(e.target.value)}
                       placeholder="Los Angeles"
-                      className="w-full rounded-lg border border-white/10 bg-black/40 px-2.5 py-2 text-[12px] text-zinc-100 outline-none focus:border-emerald-500/50"
+                      className="w-full rounded-lg border border-hairline bg-well px-2.5 py-2 text-[12px] text-zinc-100 outline-none focus:border-emerald-500/50"
                     />
                   </div>
                 </label>
@@ -486,7 +486,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
                   value={panelUrl}
                   onChange={(e) => setPanelUrl(e.target.value)}
                   placeholder="http://203.0.113.88:2053/yourpath"
-                  className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2 font-mono-num text-[12px] text-zinc-100 outline-none focus:border-emerald-500/50"
+                  className="w-full rounded-lg border border-hairline bg-well px-3 py-2 font-mono-num text-[12px] text-zinc-100 outline-none focus:border-emerald-500/50"
                 />
               </label>
 
@@ -501,7 +501,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
                     value={apiToken}
                     onChange={(e) => setApiToken(e.target.value)}
                     placeholder="Bearer Token"
-                    className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2 font-mono-num text-[12px] text-zinc-100 outline-none focus:border-emerald-500/50"
+                    className="w-full rounded-lg border border-hairline bg-well px-3 py-2 font-mono-num text-[12px] text-zinc-100 outline-none focus:border-emerald-500/50"
                   />
                 </label>
                 <label className="block">
@@ -510,7 +510,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
                     value={ispTag}
                     onChange={(e) => setIspTag(e.target.value)}
                     placeholder="Dual ISP / CN2 GIA"
-                    className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2 text-[12px] text-zinc-100 outline-none focus:border-emerald-500/50"
+                    className="w-full rounded-lg border border-hairline bg-well px-3 py-2 text-[12px] text-zinc-100 outline-none focus:border-emerald-500/50"
                   />
                 </label>
               </div>
@@ -522,7 +522,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
                     value={panelUsername}
                     onChange={(e) => setPanelUsername(e.target.value)}
                     placeholder="admin"
-                    className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2 text-[12px] text-zinc-100 outline-none focus:border-emerald-500/50"
+                    className="w-full rounded-lg border border-hairline bg-well px-3 py-2 text-[12px] text-zinc-100 outline-none focus:border-emerald-500/50"
                   />
                 </label>
                 <label className="block">
@@ -532,7 +532,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
                     value={panelPassword}
                     onChange={(e) => setPanelPassword(e.target.value)}
                     placeholder="••••••••"
-                    className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2 text-[12px] text-zinc-100 outline-none focus:border-emerald-500/50"
+                    className="w-full rounded-lg border border-hairline bg-well px-3 py-2 text-[12px] text-zinc-100 outline-none focus:border-emerald-500/50"
                   />
                 </label>
               </div>
@@ -543,7 +543,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
                   value={subUrl}
                   onChange={(e) => setSubUrl(e.target.value)}
                   placeholder="http://203.0.113.88:2096/sub/xxxxxxxx"
-                  className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2 font-mono-num text-[12px] text-zinc-100 outline-none focus:border-emerald-500/50"
+                  className="w-full rounded-lg border border-hairline bg-well px-3 py-2 font-mono-num text-[12px] text-zinc-100 outline-none focus:border-emerald-500/50"
                 />
               </label>
 
@@ -553,7 +553,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
                   <input
                     value={monthlyTotalGb}
                     onChange={(e) => setMonthlyTotalGb(e.target.value)}
-                    className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2 font-mono-num text-[12px] text-zinc-100 outline-none"
+                    className="w-full rounded-lg border border-hairline bg-well px-3 py-2 font-mono-num text-[12px] text-zinc-100 outline-none"
                   />
                 </label>
                 <label className="block">
@@ -561,7 +561,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
                   <input
                     value={resetDay}
                     onChange={(e) => setResetDay(e.target.value)}
-                    className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2 font-mono-num text-[12px] text-zinc-100 outline-none"
+                    className="w-full rounded-lg border border-hairline bg-well px-3 py-2 font-mono-num text-[12px] text-zinc-100 outline-none"
                   />
                 </label>
                 <label className="block">
@@ -570,7 +570,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
                     value={sshKeyPath}
                     onChange={(e) => setSshKeyPath(e.target.value)}
                     placeholder="~/.ssh/id_ed25519"
-                    className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2 font-mono-num text-[12px] text-zinc-100 outline-none"
+                    className="w-full rounded-lg border border-hairline bg-well px-3 py-2 font-mono-num text-[12px] text-zinc-100 outline-none"
                   />
                 </label>
               </div>
@@ -585,14 +585,14 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
                 <button
                   type="button"
                   onClick={handleClose}
-                  className="rounded-lg border border-white/10 px-4 py-2 text-[12px] text-zinc-300 hover:bg-white/6"
+                  className="rounded-lg border border-hairline px-4 py-2 text-[12px] text-zinc-300 hover:bg-hover"
                 >
                   取消
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="rounded-lg bg-emerald-500 px-4 py-2 text-[12px] font-medium text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-50"
+                  className="rounded-lg lg-cta px-4 py-2 text-[12px] font-medium transition disabled:opacity-50"
                 >
                   {submitting ? "保存接入中..." : "保存并接入"}
                 </button>
@@ -605,7 +605,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
                 value={rawJson}
                 onChange={(e) => setRawJson(e.target.value)}
                 placeholder={`{\n  "host": "203.0.113.88",\n  "flag": "🇺🇸",\n  "city": "Los Angeles",\n  "ispTag": "Dual ISP",\n  "panelUrl": "",\n  "monthlyTotalGb": 2000,\n  "resetDay": 25\n}`}
-                className="w-full rounded-xl border border-white/10 bg-black/45 p-3 font-mono-num text-[11.5px] text-zinc-200 outline-none focus:border-emerald-500/50"
+                className="w-full rounded-xl border border-hairline bg-well p-3 font-mono-num text-[11.5px] text-zinc-200 outline-none focus:border-emerald-500/50"
               />
               {error && (
                 <div className="rounded-lg border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-[12px] text-rose-300">
@@ -616,7 +616,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
                 <button
                   type="button"
                   onClick={handleClose}
-                  className="rounded-lg border border-white/10 px-4 py-2 text-[12px] text-zinc-300 hover:bg-white/6"
+                  className="rounded-lg border border-hairline px-4 py-2 text-[12px] text-zinc-300 hover:bg-hover"
                 >
                   取消
                 </button>
@@ -624,7 +624,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
                   type="button"
                   onClick={handleJsonSubmit}
                   disabled={submitting || !rawJson.trim()}
-                  className="rounded-lg bg-emerald-500 px-4 py-2 text-[12px] font-medium text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
+                  className="rounded-lg lg-cta px-4 py-2 text-[12px] font-medium disabled:opacity-50"
                 >
                   导入并保存凭据
                 </button>

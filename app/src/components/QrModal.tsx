@@ -51,7 +51,7 @@ export const QrModal: React.FC<QrModalProps> = ({ title, url, onClose }) => {
         <button
           onClick={onClose}
           aria-label="关闭"
-          className="rounded-lg p-1 text-zinc-400 transition hover:bg-white/8 hover:text-zinc-100"
+          className="rounded-lg p-1 text-zinc-400 transition hover:bg-hover hover:text-zinc-100"
         >
           <X className="h-4 w-4" />
         </button>
@@ -73,7 +73,7 @@ export const QrModal: React.FC<QrModalProps> = ({ title, url, onClose }) => {
           if (url && await copyText(url) && requestSession === session.current) flashCopied();
         }}
         disabled={!url}
-        className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/6 py-2 text-[12px] font-medium text-zinc-100 transition hover:bg-white/12"
+        className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-hairline bg-fill py-2 text-[12px] font-medium text-zinc-100 transition hover:bg-hover"
       >
         {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
         {copied ? "订阅链接已复制" : "复制订阅链接"}

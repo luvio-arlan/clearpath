@@ -1,0 +1,125 @@
+import React from "react";
+
+interface SwitchProps {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+  disabled?: boolean;
+}
+
+export const Switch: React.FC<SwitchProps> = ({ checked, onChange, label, disabled }) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={checked}
+    aria-label={label}
+    disabled={disabled}
+    onClick={() => onChange(!checked)}
+    className="ui-switch disabled:cursor-not-allowed disabled:opacity-45"
+  >
+    <span />
+  </button>
+);
+
+interface SegmentOption<T extends string> {
+  id: T;
+  label: React.ReactNode;
+  title?: string;
+}
+
+interface SegmentedControlProps<T extends string> {
+  value: T | null;
+  options: ReadonlyArray<SegmentOption<T>>;
+  onChange: (next: T) => void;
+  label: string;
+  size?: "sm" | "md";
+}
+
+export function SegmentedControl<T extends string>({
+  value,
+  options,
+  onChange,
+  label,
+  size = "md",
+}: SegmentedControlProps<T>) {
+  const index = options.findIndex((opt) => opt.id === value);
+  const pad = size === "sm" ? "px-2.5 py-[3px] text-[11.5px]" : "px-3.5 py-[5px] text-[12px]";
+  return (
+    <div role="radiogroup" aria-label={label} className="ui-seg shrink-0">
+      {index >= 0 && (
+        <span
+          aria-hidden
+          className="ui-seg-thumb"
+          style={{
+            width: `calc((100% - 4px) / ${options.length})`,
+            transform: `translateX(${index * 100}%)`,
+          }}
+        />
+      )}
+      {options.map((opt) => {
+        const active = opt.id === value;
+        return (
+          <button
+            key={opt.id}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            title={opt.title}
+            onClick={() => onChange(opt.id)}
+            className={`relative z-10 cursor-pointer whitespace-nowrap rounded-full font-medium transition-colors ${pad} ${
+              active ? "text-zinc-100" : "text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            {opt.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+interface FormSectionProps {
+  title?: React.ReactNode;
+  footer?: React.ReactNode;
+  accessory?: React.ReactNode;
+  children: React.ReactNode;
+}
+
+export const FormSection: React.FC<FormSectionProps> = ({ title, footer, accessory, children }) => (
+  <section>
+    {(title || accessory) && (
+      <div className="mb-1.5 flex items-end justify-between gap-3 px-3.5">
+        <h2 className="text-[12px] font-semibold text-zinc-400">{title}</h2>
+        {accessory}
+      </div>
+    )}
+    <div className="ui-group">{children}</div>
+    {footer && <div className="mt-1.5 px-3.5 text-[11.5px] leading-relaxed text-zinc-500">{footer}</div>}
+  </section>
+);
+
+interface FormRowProps {
+  title: React.ReactNode;
+  subtitle?: React.ReactNode;
+  icon?: React.ReactNode;
+  children?: React.ReactNode;
+}
+
+export const FormRow: React.FC<FormRowProps> = ({ title, subtitle, icon, children }) => (
+  <div className={`ui-row ${icon ? "ui-row-iconed" : ""} flex min-h-[48px] items-center justify-between gap-4 px-3.5 py-2.5`}>
+    <div className="flex min-w-0 items-center gap-3">
+      {icon}
+      <div className="min-w-0">
+        <div className="text-[13px] text-zinc-100">{title}</div>
+        {subtitle && <div className="mt-0.5 text-[11.5px] text-zinc-500">{subtitle}</div>}
+      </div>
+    </div>
+    {children && <div className="flex shrink-0 items-center gap-2">{children}</div>}
+  </div>
+);
+
+export const IconTile: React.FC<{ tone: string; children: React.ReactNode }> = ({ tone, children }) => (
+  <span className={`flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[7px] text-white shadow-sm ${tone}`}>
+    {children}
+  </span>
+);

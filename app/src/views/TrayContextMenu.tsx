@@ -181,7 +181,7 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
             type="button"
             onClick={handleCopyAddr}
             title="点击复制节点地址"
-            className="group inline-flex min-w-0 items-center gap-1 rounded-md px-1 py-0.5 font-mono-num text-[11px] text-zinc-400 transition hover:bg-white/8 hover:text-zinc-200"
+            className="group inline-flex min-w-0 items-center gap-1 rounded-md px-1 py-0.5 font-mono-num text-[11px] text-zinc-400 transition hover:bg-hover hover:text-zinc-200"
           >
             {copiedAddr ? (
               <Check className="h-3 w-3 shrink-0 text-emerald-400" />
@@ -194,7 +194,7 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
           </button>
 
           <div className="flex shrink-0 items-center gap-1">
-            <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-white/8 bg-black/25 px-2 py-0.5 font-mono-num text-[11px] text-zinc-300">
+            <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-hairline bg-well px-2 py-0.5 font-mono-num text-[11px] text-zinc-300">
               <span className="font-medium text-emerald-400">
                 {snapshot?.rttMs != null ? `${Math.round(snapshot.rttMs)}ms` : "离线"}
               </span>
@@ -206,7 +206,7 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
               onClick={handleRefresh}
               title="立即刷新遥测"
               aria-label="立即刷新遥测"
-              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-white/8 bg-black/25 text-zinc-300 transition hover:bg-white/10 hover:text-zinc-100"
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-hairline bg-well text-zinc-300 transition hover:bg-hover hover:text-zinc-100"
             >
               {refreshState === "done" ? (
                 <Check className="h-3 w-3 text-emerald-400" />
@@ -223,7 +223,7 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
 
         {/* Integrated Node Switcher (multi-node only) */}
         {nodes.length > 1 && (
-          <div className="mt-2 border-t border-white/8 pt-2">
+          <div className="mt-2 border-t border-hairline pt-2">
             <div className="scrollbar-none flex max-h-[56px] flex-wrap items-center gap-1.5 overflow-x-hidden overflow-y-auto">
               {nodes.map((n) => {
                 const selected = !isDemo && n.id === activeNode.id;
@@ -236,7 +236,7 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
                     className={`inline-flex max-w-full shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-0.5 text-[11px] leading-[16px] font-medium transition ${
                       selected
                         ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-200"
-                        : "border-white/8 bg-white/5 text-zinc-400 hover:bg-white/10 hover:text-zinc-200"
+                        : "border-hairline bg-fill text-zinc-400 hover:bg-hover hover:text-zinc-200"
                     }`}
                   >
                     <span className="shrink-0 leading-none">{n.flag}</span>
@@ -277,7 +277,7 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
               <span className="shrink-0 whitespace-nowrap text-[11.5px] font-medium text-zinc-400">
                 状态栏
               </span>
-              <div className="flex rounded-lg bg-black/30 p-0.5 text-[11px]">
+              <div className="flex rounded-lg bg-well p-0.5 text-[11px]">
                 {TRAY_OPTIONS.map((opt) => {
                   const active = currentTrayMode === opt.value;
                   return (
@@ -286,7 +286,7 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
                       onClick={() => onSaveSettings({ trayDisplay: opt.value })}
                       className={`shrink-0 whitespace-nowrap rounded-md px-2.5 py-0.5 font-medium transition ${
                         active
-                          ? "bg-white/12 text-zinc-100"
+                          ? "bg-thumb text-zinc-100"
                           : "text-zinc-500 hover:text-zinc-300"
                       }`}
                     >
@@ -302,7 +302,7 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
             <span className="shrink-0 whitespace-nowrap text-[11.5px] font-medium text-zinc-400">
               主题
             </span>
-            <div className="flex rounded-lg bg-black/30 p-0.5 text-[11px]">
+            <div className="flex rounded-lg bg-well p-0.5 text-[11px]">
               {THEME_OPTIONS.map(({ value, label, icon: Icon }) => {
                 const active = theme === value;
                 return (
@@ -311,7 +311,7 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
                     onClick={() => onSaveSettings({ theme: value })}
                     className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-0.5 font-medium transition ${
                       active
-                        ? "bg-white/12 text-zinc-100"
+                        ? "bg-thumb text-zinc-100"
                         : "text-zinc-500 hover:text-zinc-300"
                     }`}
                   >
@@ -330,7 +330,7 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
       </div>
 
       {/* Slim Footer Row */}
-      <div className="flex items-center justify-between gap-2 border-t border-white/8 px-1 pt-1.5">
+      <div className="flex items-center justify-between gap-2 border-t border-hairline px-1 pt-1.5">
         <div className="flex min-w-0 items-center gap-1.5">
           <span className="shrink-0 whitespace-nowrap font-mono-num text-[11px] text-zinc-500">
             Clearpath · v{pkg.version}

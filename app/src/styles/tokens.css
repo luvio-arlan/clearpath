@@ -63,7 +63,10 @@
     padding: 0;
     overflow: hidden;
     background: transparent;
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "PingFang SC", "Hiragino Sans GB", sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", sans-serif;
+    font-size: 13px;
+    letter-spacing: -0.003em;
+    text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     user-select: none;
@@ -71,7 +74,12 @@
 }
 
 .font-mono-num {
-  font-family: "SF Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+
+.font-code {
+  font-family: "SF Mono", ui-monospace, SFMono-Regular, Menlo, "Cascadia Mono", monospace;
   font-variant-numeric: tabular-nums;
 }
 
@@ -90,10 +98,10 @@
 }
 
 .node-dragging {
-  background: rgba(18, 24, 36, 0.96);
+  background: rgba(58, 58, 62, 0.96);
   box-shadow:
     0 12px 26px -8px rgba(0, 0, 0, 0.55),
-    0 2px 6px rgba(0, 0, 0, 0.3);
+    0 0 0 0.5px rgba(255, 255, 255, 0.1);
 }
 
 ::-webkit-scrollbar {
@@ -104,7 +112,7 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(120, 126, 140, 0.26);
+  background: rgba(128, 128, 136, 0.32);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
