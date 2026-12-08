@@ -54,11 +54,23 @@ fn is_mihomo_ipc_name(name: &str) -> bool {
     IPC_NAME_PREFIXES.iter().any(|p| lower.starts_with(p))
 }
 
+#[cfg(test)]
 pub(super) async fn ipc_response(
     stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
     endpoint: &str,
     host: &str,
     secret: Option<&str>,
+) -> Result<hyper::body::Incoming, String> {
+    ipc_request(stream, hyper::Method::GET, endpoint, host, secret, None).await
+}
+
+async fn ipc_request(
+    stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    method: hyper::Method,
+    endpoint: &str,
+    host: &str,
+    secret: Option<&str>,
+    json_body: Option<bytes::Bytes>,
 ) -> Result<hyper::body::Incoming, String> {
     let (mut sender, conn) =
         hyper::client::conn::http1::handshake(hyper_util::rt::TokioIo::new(stream))
@@ -67,13 +79,21 @@ pub(super) async fn ipc_response(
     tokio::spawn(async move {
         let _ = conn.await;
     });
-    let mut request = hyper::Request::get(endpoint).header("Host", host);
+    let mut request = hyper::Request::builder()
+        .method(method)
+        .uri(endpoint)
+        .header("Host", host);
     if let Some(secret) = secret {
         request = request.header("Authorization", format!("Bearer {secret}"));
     }
-    let request = request
-        .body(http_body_util::Empty::<bytes::Bytes>::new())
-        .map_err(|e| e.to_string())?;
+    let body = match json_body {
+        Some(payload) => {
+            request = request.header("Content-Type", "application/json");
+            http_body_util::Full::new(payload)
+        }
+        None => http_body_util::Full::new(bytes::Bytes::new()),
+    };
+    let request = request.body(body).map_err(|e| e.to_string())?;
     let response = tokio::time::timeout(Duration::from_secs(3), sender.send_request(request))
         .await
         .map_err(|e| e.to_string())?
@@ -257,8 +277,10 @@ async fn open_pipe(name: &str) -> Result<tokio::net::windows::named_pipe::NamedP
 
 async fn connect(
     ep: &Endpoint,
+    method: hyper::Method,
     endpoint: &str,
     secret: Option<&str>,
+    json_body: Option<bytes::Bytes>,
 ) -> Result<hyper::body::Incoming, String> {
     match ep {
         #[cfg(unix)]
@@ -268,18 +290,26 @@ async fn connect(
                     .await
                     .map_err(|e| e.to_string())?
                     .map_err(|e| e.to_string())?;
-            ipc_response(stream, endpoint, "localhost", secret).await
+            ipc_request(stream, method, endpoint, "localhost", secret, json_body).await
         }
         #[cfg(windows)]
         Endpoint::Pipe(name) => {
-            ipc_response(open_pipe(name).await?, endpoint, "localhost", secret).await
+            ipc_request(
+                open_pipe(name).await?,
+                method,
+                endpoint,
+                "localhost",
+                secret,
+                json_body,
+            )
+            .await
         }
         Endpoint::Tcp(host) => {
             let stream = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(host.as_str()))
                 .await
                 .map_err(|e| e.to_string())?
                 .map_err(|e| e.to_string())?;
-            ipc_response(stream, endpoint, host, secret).await
+            ipc_request(stream, method, endpoint, host, secret, json_body).await
         }
     }
 }
@@ -306,18 +336,42 @@ async fn candidates(configured: Option<String>) -> Vec<Endpoint> {
 
 /// GETs `endpoint` from the last working controller, re-discovering across clients on failure.
 pub(super) async fn open(endpoint: &str) -> Result<(hyper::body::Incoming, &'static str), String> {
-    tokio::time::timeout(Duration::from_secs(8), discover(endpoint))
-        .await
-        .map_err(|_| "controller discovery timed out")?
+    tokio::time::timeout(
+        Duration::from_secs(8),
+        discover(hyper::Method::GET, endpoint, None),
+    )
+    .await
+    .map_err(|_| "controller discovery timed out")?
 }
 
-async fn discover(endpoint: &str) -> Result<(hyper::body::Incoming, &'static str), String> {
+pub(super) async fn put_json(endpoint: &str, payload: bytes::Bytes) -> Result<&'static str, String> {
+    let (body, source) = tokio::time::timeout(
+        Duration::from_secs(8),
+        discover(hyper::Method::PUT, endpoint, Some(payload)),
+    )
+    .await
+    .map_err(|_| "controller discovery timed out")??;
+    let _ = tokio::time::timeout(
+        CONNECT_TIMEOUT,
+        http_body_util::Limited::new(body, 64 * 1024).collect(),
+    )
+    .await;
+    Ok(source)
+}
+
+async fn discover(
+    method: hyper::Method,
+    endpoint: &str,
+    json_body: Option<bytes::Bytes>,
+) -> Result<(hyper::body::Incoming, &'static str), String> {
     let (configured, secret) = controller().await;
     let token = |ep: &Endpoint| ep.token(configured.as_deref(), secret.as_deref());
     let mut tried = std::collections::HashSet::new();
     let cached = LAST_GOOD.lock().ok().and_then(|g| g.clone());
     if let Some(ep) = cached.as_ref() {
-        if let Ok(body) = connect(ep, endpoint, token(ep)).await {
+        if let Ok(body) =
+            connect(ep, method.clone(), endpoint, token(ep), json_body.clone()).await
+        {
             return Ok((body, ep.source()));
         }
         tried.insert(ep);
@@ -328,7 +382,7 @@ async fn discover(endpoint: &str) -> Result<(hyper::body::Incoming, &'static str
         if !tried.insert(ep) {
             continue;
         }
-        match connect(ep, endpoint, token(ep)).await {
+        match connect(ep, method.clone(), endpoint, token(ep), json_body.clone()).await {
             Ok(body) => {
                 let source = ep.source();
                 remember(Some(ep.to_owned()));

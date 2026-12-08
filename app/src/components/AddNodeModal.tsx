@@ -1,8 +1,10 @@
 import React, { useCallback, useLayoutEffect, useRef, useState } from "react";
 import {
+  ArrowRight,
   Check,
   Copy,
   KeyRound,
+  Layers,
   Radar,
   RefreshCw,
   Server,
@@ -23,6 +25,7 @@ interface AddNodeModalProps {
   inboxDir: string;
   platform?: string;
   onClose: () => void;
+  onOpenProfiles?: () => void;
   onSubmit: (payload: HandoffPayload) => Promise<void>;
 }
 
@@ -46,6 +49,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
   inboxDir,
   platform,
   onClose,
+  onOpenProfiles,
   onSubmit,
 }) => {
   const [tab, setTab] = useState<"auto" | "ai" | "manual">("auto");
@@ -239,7 +243,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
       </div>
 
       {/* Mode Switcher */}
-      <div className="mb-4 grid grid-cols-3 gap-1.5 rounded-xl bg-well p-1">
+      <div className="mb-3 grid grid-cols-3 gap-1.5 rounded-xl bg-well p-1">
         {[
           { id: "auto", label: "自动识别", icon: Radar },
           { id: "ai", label: "AI 托管", icon: Sparkles },
@@ -267,6 +271,20 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
           );
         })}
       </div>
+
+      {onOpenProfiles && (
+        <button
+          type="button"
+          onClick={onOpenProfiles}
+          className="mb-3.5 flex w-full items-center justify-between gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.06] px-3.5 py-2 text-left text-[12px] text-emerald-300 transition hover:bg-emerald-500/[0.12]"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <Layers className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">导入 Clash / Sing-box / V2Ray / Surge 订阅或自定义配置</span>
+          </span>
+          <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+        </button>
+      )}
 
       {tab === "auto" && (
         <div key="tab-auto" className="animate-modal-tab space-y-3.5">

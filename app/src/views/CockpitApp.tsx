@@ -8,6 +8,7 @@ import {
   Radar,
   Settings,
   ShieldCheck,
+  SlidersHorizontal,
   Terminal,
   Users,
   Wifi,
@@ -37,6 +38,7 @@ const loadAuditTab = () => import("./AuditTab");
 const loadShieldTab = () => import("./ShieldTab");
 const loadIpCareTab = () => import("./IpCareTab");
 const loadWifiDoctorTab = () => import("./WifiDoctorTab");
+const loadProfilesTab = () => import("./ProfilesTab");
 const loadSettingsTab = () => import("./SettingsTab");
 const NetworkTab = lazy(() => loadNetworkTab().then((m) => ({ default: m.NetworkTab })));
 const UsersTab = lazy(() => loadUsersTab().then((m) => ({ default: m.UsersTab })));
@@ -44,10 +46,11 @@ const AuditTab = lazy(() => loadAuditTab().then((m) => ({ default: m.AuditTab })
 const ShieldTab = lazy(() => loadShieldTab().then((m) => ({ default: m.ShieldTab })));
 const IpCareTab = lazy(() => loadIpCareTab().then((m) => ({ default: m.IpCareTab })));
 const WifiDoctorTab = lazy(() => loadWifiDoctorTab().then((m) => ({ default: m.WifiDoctorTab })));
+const ProfilesTab = lazy(() => loadProfilesTab().then((m) => ({ default: m.ProfilesTab })));
 const SettingsTab = lazy(() => loadSettingsTab().then((m) => ({ default: m.SettingsTab })));
-const prefetchTabs = () => [loadNetworkTab, loadUsersTab, loadAuditTab, loadShieldTab, loadIpCareTab, loadWifiDoctorTab, loadSettingsTab].forEach((load) => void load().catch(() => {}));
+const prefetchTabs = () => [loadNetworkTab, loadUsersTab, loadAuditTab, loadShieldTab, loadIpCareTab, loadWifiDoctorTab, loadProfilesTab, loadSettingsTab].forEach((load) => void load().catch(() => {}));
 
-type NavKey = "overview" | "network" | "wifi" | "users" | "audit" | "shield" | "ipcare" | "settings";
+type NavKey = "overview" | "network" | "profiles" | "wifi" | "users" | "audit" | "shield" | "ipcare" | "settings";
 
 interface NavItem {
   id: NavKey;
@@ -61,6 +64,7 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
     items: [
       { id: "overview", label: "节点总览", icon: Gauge },
       { id: "network", label: "链路测速", icon: Activity },
+      { id: "profiles", label: "订阅配置", icon: SlidersHorizontal },
       { id: "users", label: "用户订阅", icon: Users },
     ],
   },
@@ -410,6 +414,12 @@ export const CockpitApp: React.FC = () => {
                 onLoadHistory24h={loadHistory24h}
               />
             )}
+            {nav === "profiles" && (
+              <ProfilesTab
+                mihomoConnected={Boolean(snapshot?.localShield.mihomoConnected)}
+                onToast={showToast}
+              />
+            )}
             {nav === "wifi" && (
               <WifiDoctorTab
                 platformInfo={platformInfo}
@@ -504,6 +514,10 @@ export const CockpitApp: React.FC = () => {
         inboxDir={settings?.inboxDir ?? "~/.local/share/clearpath/inbox"}
         platform={platformInfo.os}
         onClose={() => setAddModalOpen(false)}
+        onOpenProfiles={() => {
+          setAddModalOpen(false);
+          setNav("profiles");
+        }}
         onSubmit={async (payload) => {
           await addNode(payload);
         }}

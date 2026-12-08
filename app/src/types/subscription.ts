@@ -1,0 +1,107 @@
+import type { NodeConfig } from "./telemetry";
+
+export type SubscriptionFormat = "clash" | "singbox" | "uri" | "surge" | string;
+
+export interface SubscriptionUserInfo {
+  upload: number;
+  download: number;
+  total: number;
+  expire?: number | null;
+}
+
+export interface ParsedProxyPreview {
+  index: number;
+  name: string;
+  protocol: string;
+  server: string;
+  port: number;
+  flag: string;
+  city: string;
+  ispTag: string;
+  alreadyInFleet: boolean;
+}
+
+export interface SubscriptionProfile {
+  id: string;
+  name: string;
+  sourceType: "url" | "manual" | string;
+  hasUrl: boolean;
+  urlPreview?: string | null;
+  format: SubscriptionFormat;
+  nodeCount: number;
+  ruleCount: number;
+  groupCount: number;
+  userInfo?: SubscriptionUserInfo | null;
+  updatedAt: string;
+  lastError?: string | null;
+  nodes: ParsedProxyPreview[];
+}
+
+export interface CustomConfig {
+  mode: "rule" | "global" | "direct" | string;
+  mixedPort: number;
+  allowLan: boolean;
+  ipv6: boolean;
+  tcpConcurrent: boolean;
+  keepAliveIdle: number;
+  keepAliveInterval: number;
+  clientFingerprint: "chrome" | "firefox" | "safari" | "ios" | "random" | string;
+  tunEnable: boolean;
+  tunStack: "mixed" | "system" | "gvisor" | string;
+  snifferEnable: boolean;
+  dnsEnable: boolean;
+  dnsEnhancedMode: "fake-ip" | "redir-host" | string;
+  blockQuic: boolean;
+  cnDirect: boolean;
+  directDns: string[];
+  proxyDns: string[];
+  customRules: string[];
+  extraYaml: string;
+}
+
+export interface ConfigValidationIssue {
+  severity: "error" | "warn" | string;
+  code: string;
+  line?: number | null;
+  message: string;
+}
+
+export interface ComposedConfigResult {
+  yaml: string;
+  proxyCount: number;
+  ruleCount: number;
+  issues: ConfigValidationIssue[];
+  savedPath?: string | null;
+}
+
+export interface ImportSubscriptionRequest {
+  name?: string;
+  url?: string;
+  rawContent?: string;
+  profileId?: string;
+}
+
+export interface BatchImportNodesRequest {
+  profileId: string;
+  nodeIndices: number[];
+}
+
+export interface BatchImportNodesResult {
+  imported: number;
+  updated: number;
+  skipped: number;
+  nodes: NodeConfig[];
+}
+
+export interface ExportClashConfigRequest {
+  profileId?: string | null;
+  config?: CustomConfig;
+  applyToMihomo?: boolean;
+}
+
+export interface MihomoApplyResult {
+  ok: boolean;
+  savedPath: string;
+  reloadedMihomo: boolean;
+  message: string;
+}

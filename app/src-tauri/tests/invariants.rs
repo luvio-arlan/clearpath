@@ -255,3 +255,43 @@ fn stability_store_end_to_end_coalesces_excludes_sleep_and_aggregates_all_ranges
     assert!(report.incidents[0].sleep_excluded_ms >= 2 * HOUR_MS as u64 - 120_000);
     assert!(report.incidents[0].log_snippets.iter().all(|l| !l.contains("203.0.113.88")));
 }
+
+#[test]
+fn subscription_pipeline_validates_bounds_and_composes_safe_clash_yaml() {
+    use native_isp_cockpit_lib::models::CustomConfig;
+    use native_isp_cockpit_lib::storage::validate_profile_id;
+    use native_isp_cockpit_lib::subscription::{
+        compose::compose_clash_yaml, mask_url, parser::parse_subscription_content,
+    };
+
+    assert!(validate_profile_id("../secret").is_err());
+    assert_eq!(
+        mask_url("https://sub.example.com/api/v1?token=very-secret"),
+        "https://sub.example.com/•••"
+    );
+
+    let raw = "vless://11111111-1111-1111-1111-111111111111@203.0.113.50:443?security=reality&sni=www.cisco.com&pbk=pub123#US-A\ntrojan://pw@198.51.100.8:443#US-A\n";
+    let parsed = parse_subscription_content(raw).unwrap();
+    assert_eq!(parsed.format, "uri");
+    assert_eq!(parsed.proxies.len(), 2);
+
+    let mut cfg = CustomConfig {
+        mode: "invalid-mode".into(),
+        mixed_port: 0,
+        custom_rules: vec!["GEOIP,CN,DIRECT".into()],
+        ..CustomConfig::default()
+    };
+    cfg.normalize();
+    assert_eq!(cfg.mode, "rule");
+    assert_eq!(cfg.mixed_port, 7897);
+
+    let bad = compose_clash_yaml(&cfg, &parsed.proxies);
+    assert!(bad.issues.iter().any(|i| i.code == "GEOIP_NO_RESOLVE"));
+
+    cfg.custom_rules = vec!["GEOIP,CN,DIRECT,no-resolve".into()];
+    let good = compose_clash_yaml(&cfg, &parsed.proxies);
+    assert!(good.issues.is_empty());
+    assert_eq!(good.proxy_count, 2);
+    assert!(good.yaml.contains("US-A #2"));
+    assert!(good.yaml.contains("mixed-port: 7897"));
+}

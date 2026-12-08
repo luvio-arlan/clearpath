@@ -24,6 +24,16 @@ import type {
   WifiFixAction,
   WifiQuickFixResult,
 } from "../types/telemetry";
+import type {
+  BatchImportNodesRequest,
+  BatchImportNodesResult,
+  ComposedConfigResult,
+  CustomConfig,
+  ExportClashConfigRequest,
+  ImportSubscriptionRequest,
+  MihomoApplyResult,
+  SubscriptionProfile,
+} from "../types/subscription";
 
 export const isTauriRuntime = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -70,6 +80,28 @@ export const api = {
   collapseToTray: (): Promise<void> => invoke("collapse_to_tray"),
   hidePopover: (): Promise<void> => invoke("hide_popover"),
   quitApp: (): Promise<void> => invoke("quit_app"),
+  listSubscriptions: (): Promise<SubscriptionProfile[]> => invoke("list_subscriptions"),
+  importSubscription: (request: ImportSubscriptionRequest): Promise<SubscriptionProfile> =>
+    invoke("import_subscription", { request }),
+  refreshSubscription: (profileId: string): Promise<SubscriptionProfile> =>
+    invoke("refresh_subscription", { profileId }),
+  deleteSubscription: (profileId: string): Promise<SubscriptionProfile[]> =>
+    invoke("delete_subscription", { profileId }),
+  importSubscriptionNodes: (request: BatchImportNodesRequest): Promise<BatchImportNodesResult> =>
+    invoke("import_subscription_nodes", { request }),
+  getCustomConfig: (): Promise<CustomConfig> => invoke("get_custom_config"),
+  saveCustomConfig: (config: CustomConfig): Promise<CustomConfig> =>
+    invoke("save_custom_config", { config }),
+  composeClashConfig: (
+    profileId?: string | null,
+    config?: CustomConfig
+  ): Promise<ComposedConfigResult> =>
+    invoke("compose_clash_config", {
+      profileId: profileId ?? null,
+      config: config ?? null,
+    }),
+  exportClashConfig: (request: ExportClashConfigRequest): Promise<MihomoApplyResult> =>
+    invoke("export_clash_config", { request }),
 };
 
 export async function subscribeEvent<T>(

@@ -140,6 +140,57 @@ pub fn reorder_nodes(ordered_ids: &[String]) -> Result<Vec<NodeConfig>, String> 
     Ok(reordered)
 }
 
+pub struct BatchUpsertOutcome {
+    pub imported: usize,
+    pub updated: usize,
+    pub skipped: usize,
+    pub touched: Vec<NodeConfig>,
+    pub nodes: Vec<NodeConfig>,
+}
+
+pub fn upsert_batch_from_handoffs(
+    payloads: Vec<HandoffPayload>,
+) -> Result<BatchUpsertOutcome, String> {
+    let _nodes_guard = lock_ignoring_poison(&NODES_LOCK);
+    let mut nodes: Vec<NodeConfig> = load_json_for_write(&nodes_file())?.unwrap_or_default();
+    let mut imported = 0usize;
+    let mut updated = 0usize;
+    let mut skipped = 0usize;
+    let mut touched: Vec<NodeConfig> = Vec::new();
+
+    for payload in payloads {
+        let Ok(host) = validate::host(&payload.host) else {
+            skipped += 1;
+            continue;
+        };
+        let existing_pos = nodes.iter().position(|n| n.host == host);
+        let existing_ref = existing_pos.and_then(|pos| nodes.get(pos));
+        let Ok(node) = merge_handoff(&payload, existing_ref) else {
+            skipped += 1;
+            continue;
+        };
+        if let Some(pos) = existing_pos {
+            nodes[pos] = node.clone();
+            updated += 1;
+        } else {
+            nodes.push(node.clone());
+            imported += 1;
+        }
+        touched.push(node);
+    }
+
+    if imported > 0 || updated > 0 {
+        save_nodes(&nodes)?;
+    }
+    Ok(BatchUpsertOutcome {
+        imported,
+        updated,
+        skipped,
+        touched,
+        nodes,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

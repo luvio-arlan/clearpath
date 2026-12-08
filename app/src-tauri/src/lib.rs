@@ -22,6 +22,7 @@ mod ssh_audit;
 pub mod stability;
 mod state;
 pub mod storage;
+pub mod subscription;
 mod tray;
 mod updater;
 pub mod validate;
@@ -135,7 +136,16 @@ pub fn run() {
             commands::open_main_tab,
             commands::collapse_to_tray,
             commands::hide_popover,
-            commands::quit_app
+            commands::quit_app,
+            commands::list_subscriptions,
+            commands::import_subscription,
+            commands::refresh_subscription,
+            commands::delete_subscription,
+            commands::import_subscription_nodes,
+            commands::get_custom_config,
+            commands::save_custom_config,
+            commands::compose_clash_config,
+            commands::export_clash_config
         ])
         .build(tauri::generate_context!());
     let app = match app {

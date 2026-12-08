@@ -364,9 +364,11 @@ mod nodes;
 mod schema;
 mod secrets;
 mod stability;
+mod subscriptions;
 pub use nodes::*;
 pub use secrets::*;
 pub use stability::*;
+pub use subscriptions::*;
 use secrets::{intel_keys_cache, secrets_cache, update_secrets};
 
 #[cfg(test)]

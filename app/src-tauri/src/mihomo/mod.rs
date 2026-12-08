@@ -372,6 +372,16 @@ pub async fn detect_active_proxy() -> ActiveProxyInfo {
     }
 }
 
+/// Requests the running local Mihomo controller to load a generated YAML profile via PUT /configs.
+pub async fn reload_config_path(path: &std::path::Path) -> Result<&'static str, String> {
+    let body = serde_json::json!({ "path": path.to_string_lossy() }).to_string();
+    let source = ipc::put_json("/configs?force=true", bytes::Bytes::from(body)).await?;
+    if let Ok(mut guard) = SLOW_SHIELD_CACHE.get_or_init(|| Mutex::new(None)).lock() {
+        *guard = None;
+    }
+    Ok(source)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

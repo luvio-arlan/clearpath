@@ -1,5 +1,6 @@
 pub use crate::ip_care::models::*;
 pub use crate::stability::models::*;
+pub use crate::subscription::models::*;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
