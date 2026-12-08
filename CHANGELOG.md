@@ -3,6 +3,16 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v1.4.0 — 2026-12-08
+
+### ✨ Apple 级液态玻璃整体视觉升级
+- **原生系统级液态玻璃折射材质**（`platform/window.rs` / `tauri.conf.json` / `styles/liquid-glass.css`）：为桌面主窗口与状态栏浮窗全面引入原生玻璃背景材质——macOS 26+ 原生启用 `NSGlassEffectView`（支持 Regular / Clear 自适应折射与交互响应），macOS 12–15 自动回退至 `NSVisualEffectView`，Windows 11/10 自动启用 `Acrylic` 圆角透明边框；同步重构曜石黑与简洁白双皮肤的多层高光棱线、双环对比描边、弹窗、导航胶囊、状态徽章与全屏更新视图，兼顾通透层次与高可读性。
+- **可自定义液态玻璃透明度**（`models.rs` / `commands.rs` / `GlassTransparencyControl.tsx` / `SettingsTab.tsx`）：在「系统设置 → 外观与状态栏」新增「液态玻璃透明度」控制条（`0%–85%`，默认 `52%`）与三档快捷预设（实体 / 均衡 / 通透），拖动时 60fps 实时联动主窗口、状态栏面板与悬浮提示框的透光与折射强度，并持久化同步至所有窗口。
+
+### 💬 状态栏悬浮预览卡与全站液态玻璃悬浮提示
+- **状态栏鼠标悬浮液态玻璃预览卡**（`tray/mod.rs` / `tray/layout.rs` / `TrayHoverCard.tsx`）：替换原生系统纯文本悬浮提示，鼠标悬停菜单栏/托盘图标后以非抢焦、鼠标穿透方式浮现紧凑液态玻璃预览卡，实时展示当前观测目标健康分、延迟与抖动、实时上下行速率与防护状态，点击即可平滑过渡至完整面板或快捷菜单。
+- **应用内全站液态玻璃悬浮提示框**（`LiquidTooltipLayer.tsx` / `tooltipPosition.ts` / `SparklineChart.tsx` / `StabilityChart.tsx`）：统一接管应用内 60+ 处原生提示与曲线悬浮读数浮标，提供带弹簧动效、边缘自动上下翻转与高光描边的液态玻璃提示框。
+
 ## v1.3.4 — 2026-12-07
 
 ### 📈 全周期稳定性曲线全面优化（24h / 7天 / 30天 / 全部历史）
