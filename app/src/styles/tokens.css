@@ -2,18 +2,20 @@
   :root,
   [data-theme="obsidian"] {
     color-scheme: dark;
-    --chart-grid: rgba(255, 255, 255, 0.055);
-    --chart-cursor: rgba(255, 255, 255, 0.22);
-    --chart-axis: rgba(255, 255, 255, 0.4);
+    --glass-t: 0.6118;
+    --glass-pct: 52%;
+    --chart-grid: rgba(255, 255, 255, 0.065);
+    --chart-cursor: rgba(255, 255, 255, 0.26);
+    --chart-axis: rgba(255, 255, 255, 0.44);
     --chart-dot-fill: #0b0d14;
-    --gauge-track: rgba(255, 255, 255, 0.075);
-    --slot-empty: rgba(255, 255, 255, 0.085);
-    --stability-outage-band: rgba(244, 63, 94, 0.22);
-    --stability-degraded-band: rgba(245, 158, 11, 0.14);
+    --gauge-track: rgba(255, 255, 255, 0.09);
+    --slot-empty: rgba(255, 255, 255, 0.09);
+    --stability-outage-band: rgba(244, 63, 94, 0.24);
+    --stability-degraded-band: rgba(245, 158, 11, 0.16);
     --stability-outage-stroke: #fb7185;
-    --tooltip-bg: rgba(13, 16, 24, 0.94);
-    --tooltip-border: rgba(255, 255, 255, 0.11);
-    --update-canvas-bg: #090b12;
+    --tooltip-bg: rgb(14 19 30 / calc(0.9 - var(--glass-t) * 0.26));
+    --tooltip-border: rgb(255 255 255 / calc(0.14 + var(--glass-t) * 0.1));
+    --update-canvas-bg: rgb(9 12 20 / calc(0.92 - var(--glass-t) * 0.48));
     --update-surface-btn: rgba(255, 255, 255, 0.065);
     --update-surface-btn-hover: rgba(255, 255, 255, 0.12);
     --update-surface-border: rgba(255, 255, 255, 0.11);
@@ -71,51 +73,6 @@
 .font-mono-num {
   font-family: "SF Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   font-variant-numeric: tabular-nums;
-}
-
-.cockpit-shell {
-  background:
-    radial-gradient(900px 420px at 82% -10%, rgba(16, 185, 129, 0.08), transparent 62%),
-    radial-gradient(640px 360px at 18% 0%, rgba(56, 189, 248, 0.06), transparent 60%),
-    linear-gradient(180deg, #0b0d14 0%, #07080d 100%);
-  color: #f4f4f5;
-}
-
-.cockpit-rail {
-  background: rgba(0, 0, 0, 0.26);
-  border-right: 1px solid rgba(255, 255, 255, 0.07);
-}
-
-.cockpit-header {
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-}
-
-.popover-shell {
-  background:
-    radial-gradient(280px 180px at 85% 0%, rgba(16, 185, 129, 0.12), transparent 65%),
-    linear-gradient(180deg, rgba(16, 19, 28, 0.97) 0%, rgba(9, 11, 17, 0.99) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  box-shadow:
-    0 8px 18px -6px rgba(0, 0, 0, 0.48),
-    0 2px 6px -2px rgba(0, 0, 0, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.09);
-  color: #f4f4f5;
-}
-
-.glass-card {
-  background: linear-gradient(180deg, rgba(22, 26, 38, 0.74) 0%, rgba(14, 16, 24, 0.86) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.075);
-  box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.35),
-    inset 0 1px 0 rgba(255, 255, 255, 0.045);
-}
-
-.glass-card-hover {
-  transition: border-color 180ms ease, box-shadow 180ms ease, background 180ms ease;
-}
-
-.glass-card-hover:hover {
-  border-color: rgba(255, 255, 255, 0.14);
 }
 
 .titlebar-drag {

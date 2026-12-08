@@ -211,6 +211,7 @@ export interface AppSettings {
   launchAtLogin: boolean;
   inboxDir: string;
   theme: "titanium" | "obsidian" | string;
+  glassTransparency?: number;
 }
 
 /** Partial settings update; the backend merges only the present fields (`inboxDir` is fixed). */

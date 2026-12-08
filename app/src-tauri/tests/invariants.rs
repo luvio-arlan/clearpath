@@ -43,6 +43,7 @@ fn settings_normalize_clamps_corrupt_disk_values() {
         poll_active_secs: 0,
         poll_idle_secs: 9999,
         theme: "neon".into(),
+        glass_transparency: 250,
         ..AppSettings::default()
     };
     settings.normalize();
@@ -50,17 +51,20 @@ fn settings_normalize_clamps_corrupt_disk_values() {
     assert_eq!(settings.poll_active_secs, 1);
     assert_eq!(settings.poll_idle_secs, 120);
     assert_eq!(settings.theme, "titanium");
+    assert_eq!(settings.glass_transparency, 85);
 
     let patch = AppSettingsPatch {
         poll_active_secs: Some(99),
         poll_idle_secs: Some(1),
         theme: Some("obsidian".into()),
+        glass_transparency: Some(120),
         ..Default::default()
     };
     patch.apply_to(&mut settings);
     assert_eq!(settings.poll_active_secs, 30);
     assert_eq!(settings.poll_idle_secs, 5);
     assert_eq!(settings.theme, "obsidian");
+    assert_eq!(settings.glass_transparency, 85);
 }
 
 #[test]

@@ -22,6 +22,7 @@ import {
   summarizeReleaseNotes,
 } from "../lib/updater";
 import { UpdateMeterBar } from "../components/UpdatePrimitives";
+import { GlassTransparencyControl } from "../components/GlassTransparencyControl";
 import type {
   AppSettings,
   AppSettingsPatch,
@@ -338,6 +339,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             ))}
           </div>
         </div>
+
+        <GlassTransparencyControl
+          value={settings.glassTransparency}
+          onCommit={(glassTransparency) => onSaveSettings({ glassTransparency })}
+        />
 
         {platformInfo.supportsTrayTitle && (
           <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/7 bg-black/30 px-4 py-3">

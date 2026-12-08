@@ -1,9 +1,13 @@
 import React, { Suspense, lazy } from "react";
 import ReactDOM from "react-dom/client";
 import "./index.css";
-import { readCachedTheme } from "./lib/theme";
+import { applyAppearance, readCachedGlassTransparency, readCachedTheme } from "./lib/theme";
 
-document.documentElement.setAttribute("data-theme", readCachedTheme());
+document.documentElement.setAttribute(
+  "data-runtime",
+  typeof window !== "undefined" && "__TAURI_INTERNALS__" in window ? "tauri" : "browser",
+);
+applyAppearance(readCachedTheme(), readCachedGlassTransparency());
 
 const params = new URLSearchParams(window.location.search);
 const isPopover = params.get("view") === "popover";

@@ -151,7 +151,7 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
   };
 
   return (
-    <div className="flex w-full flex-col gap-2 text-zinc-100">
+    <div className="flex h-full w-full flex-col justify-between gap-2 text-zinc-100">
       {/* Live Node Status Header */}
       <div className="glass-card rounded-xl px-3 py-2.5">
         <div className="flex items-center justify-between gap-2">

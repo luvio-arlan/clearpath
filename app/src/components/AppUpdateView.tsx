@@ -165,7 +165,7 @@ export const AppUpdateView: React.FC<AppUpdateViewProps> = ({
       aria-modal="true"
       aria-label={headline}
       data-update-stage={stage}
-      className="update-condense-in fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden px-6 py-8"
+      className="update-condense-in fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden px-6 py-8 backdrop-blur-2xl"
       style={{ background: "var(--update-canvas-bg)" }}
     >
       {/* Ambient breathing radial glow */}

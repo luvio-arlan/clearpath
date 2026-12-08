@@ -36,7 +36,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, label }) => {
   const style = CONFIG[status] ?? CONFIG.degraded;
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${style.pill} ${style.text}`}
+      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] backdrop-blur-md ${style.pill} ${style.text}`}
     >
       <span className="relative flex h-2 w-2">
         <span className={`animate-pulse-ring absolute inline-flex h-full w-full rounded-full ${style.dot}`} />

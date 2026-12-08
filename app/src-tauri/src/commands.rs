@@ -530,8 +530,12 @@ pub async fn update_settings(
     {
         let mut guard = state.settings.write().await;
         *guard = candidate.clone();
-        if patch.theme.is_some() {
-            crate::platform::window::sync_window_theme(&app, &guard.theme);
+        if patch.theme.is_some() || patch.glass_transparency.is_some() {
+            crate::platform::window::sync_window_appearance(
+                &app,
+                &guard.theme,
+                guard.glass_transparency,
+            );
         }
     }
     let _ = app.emit("cockpit://settings-updated", &candidate);

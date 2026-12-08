@@ -18,9 +18,9 @@
 }
 
 .modal-backdrop {
-  background-color: rgba(4, 6, 12, 0.66);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background-color: rgba(4, 6, 12, 0.52);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
   opacity: 0;
   pointer-events: none;
   will-change: opacity;
@@ -54,122 +54,58 @@
 @keyframes popover-suction-out {
   0% {
     opacity: 0;
-    transform: translate3d(0, -18px, 0) scale(0.56, 0.42);
+    transform: translate3d(0, -10px, 0) scale(0.955);
   }
-  10% {
-    opacity: 0.48;
-    transform: translate3d(0, -14.8px, 0) scale(0.635, 0.518);
-  }
-  20% {
-    opacity: 0.9;
-    transform: translate3d(0, -9.2px, 0) scale(0.774, 0.702);
-  }
-  30% {
+  65% {
     opacity: 1;
-    transform: translate3d(0, -3.8px, 0) scale(0.906, 0.876);
-  }
-  40% {
-    opacity: 1;
-    transform: translate3d(0, -0.4px, 0) scale(0.989, 0.986);
-  }
-  50% {
-    opacity: 1;
-    transform: translate3d(0, 1.8px, 0) scale(1.019, 1.026);
-  }
-  60% {
-    opacity: 1;
-    transform: translate3d(0, 1.2px, 0) scale(1.014, 1.019);
-  }
-  70% {
-    opacity: 1;
-    transform: translate3d(0, 0.3px, 0) scale(1.004, 1.006);
-  }
-  80% {
-    opacity: 1;
-    transform: translate3d(0, -0.2px, 0) scale(0.998, 0.998);
-  }
-  90% {
-    opacity: 1;
-    transform: translate3d(0, -0.05px, 0) scale(0.999, 0.999);
+    transform: translate3d(0, 0.6px, 0) scale(1.003);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1, 1);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 @keyframes popover-suction-in {
   0% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1, 1);
+    transform: translate3d(0, 0, 0) scale(1);
   }
   100% {
     opacity: 0;
-    transform: translate3d(0, -18px, 0) scale(0.48, 0.32);
+    transform: translate3d(0, -8px, 0) scale(0.96);
   }
 }
 
 @keyframes popover-suction-out-bottom {
   0% {
     opacity: 0;
-    transform: translate3d(0, 18px, 0) scale(0.56, 0.42);
+    transform: translate3d(0, 10px, 0) scale(0.955);
   }
-  10% {
-    opacity: 0.48;
-    transform: translate3d(0, 14.8px, 0) scale(0.635, 0.518);
-  }
-  20% {
-    opacity: 0.9;
-    transform: translate3d(0, 9.2px, 0) scale(0.774, 0.702);
-  }
-  30% {
+  65% {
     opacity: 1;
-    transform: translate3d(0, 3.8px, 0) scale(0.906, 0.876);
-  }
-  40% {
-    opacity: 1;
-    transform: translate3d(0, 0.4px, 0) scale(0.989, 0.986);
-  }
-  50% {
-    opacity: 1;
-    transform: translate3d(0, -1.8px, 0) scale(1.019, 1.026);
-  }
-  60% {
-    opacity: 1;
-    transform: translate3d(0, -1.2px, 0) scale(1.014, 1.019);
-  }
-  70% {
-    opacity: 1;
-    transform: translate3d(0, -0.3px, 0) scale(1.004, 1.006);
-  }
-  80% {
-    opacity: 1;
-    transform: translate3d(0, 0.2px, 0) scale(0.998, 0.998);
-  }
-  90% {
-    opacity: 1;
-    transform: translate3d(0, 0.05px, 0) scale(0.999, 0.999);
+    transform: translate3d(0, -0.6px, 0) scale(1.003);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1, 1);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 @keyframes popover-suction-in-bottom {
   0% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1, 1);
+    transform: translate3d(0, 0, 0) scale(1);
   }
   100% {
     opacity: 0;
-    transform: translate3d(0, 18px, 0) scale(0.48, 0.32);
+    transform: translate3d(0, 8px, 0) scale(0.96);
   }
 }
 
 .popover-motion {
   opacity: 0;
-  transform: translate3d(0, -18px, 0) scale(0.56, 0.42);
+  transform: translate3d(0, -10px, 0) scale(0.955);
   transform-origin: 50% 0%;
   pointer-events: none;
   will-change: transform, opacity;
@@ -178,26 +114,42 @@
 }
 
 .popover-motion[data-placement="bottom"] {
-  transform: translate3d(0, 18px, 0) scale(0.56, 0.42);
+  transform: translate3d(0, 10px, 0) scale(0.955);
   transform-origin: 50% 100%;
 }
 
 .popover-motion[data-state="open"] {
   pointer-events: auto;
-  animation: popover-suction-out 350ms linear both;
+  animation: popover-suction-out 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .popover-motion[data-placement="bottom"][data-state="open"] {
-  animation: popover-suction-out-bottom 350ms linear both;
+  animation: popover-suction-out-bottom 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .popover-motion[data-state="closing"] {
   pointer-events: none;
-  animation: popover-suction-in 195ms cubic-bezier(0.45, 0.02, 0.85, 0.25) both;
+  animation: popover-suction-in 165ms cubic-bezier(0.4, 0, 1, 1) both;
 }
 
 .popover-motion[data-placement="bottom"][data-state="closing"] {
-  animation: popover-suction-in-bottom 195ms cubic-bezier(0.45, 0.02, 0.85, 0.25) both;
+  animation: popover-suction-in-bottom 165ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+@keyframes liquid-tooltip-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, var(--tip-enter-y, 4px), 0) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.liquid-tooltip-motion {
+  animation: liquid-tooltip-in 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
 }
 
 .toast-motion {

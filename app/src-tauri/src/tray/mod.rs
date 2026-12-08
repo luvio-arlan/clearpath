@@ -9,7 +9,9 @@ use tauri::{App, AppHandle, Emitter, EventTarget, Manager, PhysicalPosition, Win
 mod layout;
 pub use layout::*;
 
-const POPOVER_EXIT_DURATION_MS: u64 = 215;
+const POPOVER_EXIT_DURATION_MS: u64 = 185;
+const HOVER_SHOW_DELAY_MS: u64 = 150;
+const HOVER_HIDE_DELAY_MS: u64 = 90;
 
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -28,7 +30,9 @@ static POPOVER_OPEN: AtomicBool = AtomicBool::new(false);
 static SUPPRESS_NEXT_UP_OPEN: AtomicBool = AtomicBool::new(false);
 static POPOVER_MODE: AtomicU8 = AtomicU8::new(0);
 static POPOVER_SEQ: AtomicU64 = AtomicU64::new(0);
-/// Anchor horizontal percentage in tenths (500 == 50.0%) so suction-in always targets the tray icon.
+static HOVER_INSIDE: AtomicBool = AtomicBool::new(false);
+static HOVER_SEQ: AtomicU64 = AtomicU64::new(0);
+/// Anchor horizontal percentage in tenths (500 == 50.0%) so entrance always targets the tray icon.
 static LAST_POPOVER_ANCHOR_X_TENTHS: AtomicU32 = AtomicU32::new(500);
 
 fn last_blur_slot() -> &'static Mutex<Option<Instant>> {
@@ -131,8 +135,6 @@ pub fn update_tray_title_values(
             apply_macos_tray_layout(&tray, tray_display);
         }
         if title_changed || mode_changed {
-            #[cfg(windows)]
-            let _ = tray.set_tooltip(Some(format!("Clearpath\n{}", title.trim())));
             #[cfg(not(windows))]
             let _ = tray.set_title(Some(&title));
         }
@@ -274,6 +276,165 @@ fn collect_monitors(app: &AppHandle) -> Vec<MonitorRect> {
         .collect()
 }
 
+fn resolve_event_anchor(
+    app_handle: &AppHandle,
+    tray: &tauri::tray::TrayIcon,
+    position: PhysicalPosition<f64>,
+    rect: tauri::Rect,
+) -> (f64, f64, f64, f64) {
+    let monitors = collect_monitors(app_handle);
+    let target_monitor = pick_monitor_for_point(&monitors, position.x, position.y)
+        .and_then(|idx| monitors.get(idx));
+    let scale = target_monitor
+        .map(|m| m.scale)
+        .or_else(|| {
+            app_handle
+                .get_webview_window("popover")
+                .and_then(|w| w.scale_factor().ok())
+        })
+        .or_else(|| {
+            app_handle
+                .primary_monitor()
+                .ok()
+                .flatten()
+                .map(|m| m.scale_factor())
+        })
+        .unwrap_or(if cfg!(target_os = "macos") { 2.0 } else { 1.0 });
+    let to_tuple = |r: tauri::Rect| {
+        let p = r.position.to_physical::<f64>(scale);
+        let s = r.size.to_physical::<f64>(scale);
+        (p.x, p.y, s.width, s.height)
+    };
+    let live_rect = tray.rect().ok().flatten().map(to_tuple);
+    let event_rect = Some(to_tuple(rect));
+    resolve_tray_anchor(live_rect, event_rect, (position.x, position.y), target_monitor)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn open_popover_window(
+    app: &AppHandle,
+    pop: &tauri::WebviewWindow,
+    tray_x: f64,
+    tray_y: f64,
+    tray_w: f64,
+    tray_h: f64,
+    mode: PopoverMode,
+    state: &Arc<CockpitState>,
+) {
+    let monitors = collect_monitors(app);
+    let target_monitor = pick_monitor_for_point(&monitors, tray_x + tray_w / 2.0, tray_y + tray_h / 2.0)
+        .and_then(|idx| monitors.get(idx).copied());
+
+    let scale = target_monitor
+        .map(|m| m.scale)
+        .or_else(|| pop.scale_factor().ok())
+        .unwrap_or(if cfg!(target_os = "macos") { 2.0 } else { 1.0 });
+    let (logical_w, logical_h) = match mode {
+        PopoverMode::Menu => {
+            let multi_node = state.nodes.try_read().is_ok_and(|n| n.len() > 1);
+            PopoverMode::menu_logical_size(multi_node, cfg!(target_os = "macos"))
+        }
+        other => other.logical_size(),
+    };
+    let monitor_bounds = target_monitor
+        .map(|m| {
+            if cfg!(windows) {
+                (m.work_x, m.work_y, m.work_w, m.work_h)
+            } else {
+                (m.x, m.y, m.width, m.height)
+            }
+        })
+        .or_else(|| {
+            pop.current_monitor().ok().flatten().map(|m| {
+                let area = m.work_area();
+                let pos = m.position();
+                let size = m.size();
+                if cfg!(windows) {
+                    (
+                        area.position.x as f64,
+                        area.position.y as f64,
+                        area.size.width as f64,
+                        area.size.height as f64,
+                    )
+                } else {
+                    (
+                        pos.x as f64,
+                        pos.y as f64,
+                        size.width as f64,
+                        size.height as f64,
+                    )
+                }
+            })
+        });
+    let geom = compute_popover_geometry(
+        tray_x,
+        tray_y,
+        tray_w,
+        tray_h,
+        logical_w,
+        logical_h,
+        scale,
+        monitor_bounds,
+    );
+
+    LAST_POPOVER_PLACEMENT.store(geom.placement == PopoverPlacement::Bottom, Ordering::SeqCst);
+    LAST_POPOVER_ANCHOR_X_TENTHS.store((geom.anchor_x * 10.0).round() as u32, Ordering::SeqCst);
+    POPOVER_SEQ.fetch_add(1, Ordering::SeqCst);
+    POPOVER_MODE.store(mode.to_u8(), Ordering::SeqCst);
+    POPOVER_OPEN.store(true, Ordering::SeqCst);
+
+    let phys_size = tauri::PhysicalSize::new(
+        (logical_w * scale).round() as u32,
+        (logical_h * scale).round() as u32,
+    );
+    let phys_pos = PhysicalPosition::new(geom.x, geom.y);
+    let interactive = mode != PopoverMode::Hover;
+
+    let _ = pop.set_ignore_cursor_events(!interactive);
+    let _ = pop.set_focusable(interactive);
+    // Move to the target DPI before sizing; Win32 may resize again during WM_DPICHANGED.
+    #[cfg(windows)]
+    let _ = pop.set_position(phys_pos);
+    let _ = pop.set_size(phys_size);
+    #[cfg(not(windows))]
+    let _ = pop.set_position(phys_pos);
+    if interactive {
+        let _ = pop.show();
+        #[cfg(windows)]
+        let _ = pop.set_size(phys_size);
+        let _ = pop.set_position(phys_pos);
+        crate::platform::window::invalidate_window_shadow(pop);
+        let _ = pop.set_focus();
+    } else {
+        #[cfg(windows)]
+        let _ = pop.set_size(phys_size);
+        let _ = pop.set_position(phys_pos);
+        crate::platform::window::show_floating_no_activate(pop);
+    }
+
+    let _ = app.emit_to(
+        EventTarget::webview_window("popover"),
+        "cockpit://popover-visibility",
+        PopoverVisibilityPayload {
+            placement: geom.placement.as_str().into(),
+            open: true,
+            anchor_x: geom.anchor_x,
+            mode: mode.as_str().to_string(),
+        },
+    );
+
+    let app_clone = app.clone();
+    let state_clone = Arc::clone(state);
+    tauri::async_runtime::spawn(async move {
+        state_clone
+            .push_snapshot_to_window(&app_clone, "popover")
+            .await;
+    });
+    if interactive {
+        state.wake_on_window_shown();
+    }
+}
+
 pub fn toggle_popover_at(
     app: &AppHandle,
     tray_x: f64,
@@ -295,101 +456,35 @@ pub fn toggle_popover_at(
             return;
         }
 
-        let monitors = collect_monitors(app);
-        let target_monitor = pick_monitor_for_point(
-            &monitors,
-            tray_x + tray_w / 2.0,
-            tray_y + tray_h / 2.0,
-        )
-        .and_then(|idx| monitors.get(idx).copied());
+        open_popover_window(app, &pop, tray_x, tray_y, tray_w, tray_h, mode, state);
+    }
+}
 
-        let scale = target_monitor
-            .map(|m| m.scale)
-            .or_else(|| pop.scale_factor().ok())
-            .unwrap_or(if cfg!(target_os = "macos") { 2.0 } else { 1.0 });
-        let (logical_w, logical_h) = mode.logical_size();
-        let monitor_bounds = target_monitor
-            .map(|m| {
-                if cfg!(windows) {
-                    (m.work_x, m.work_y, m.work_w, m.work_h)
-                } else {
-                    (m.x, m.y, m.width, m.height)
-                }
-            })
-            .or_else(|| {
-                pop.current_monitor().ok().flatten().map(|m| {
-                    let area = m.work_area();
-                    let pos = m.position();
-                    let size = m.size();
-                    if cfg!(windows) {
-                        (
-                            area.position.x as f64,
-                            area.position.y as f64,
-                            area.size.width as f64,
-                            area.size.height as f64,
-                        )
-                    } else {
-                        (
-                            pos.x as f64,
-                            pos.y as f64,
-                            size.width as f64,
-                            size.height as f64,
-                        )
-                    }
-                })
-            });
-        let geom = compute_popover_geometry(
+fn show_hover_preview_at(
+    app: &AppHandle,
+    tray_x: f64,
+    tray_y: f64,
+    tray_w: f64,
+    tray_h: f64,
+    state: &Arc<CockpitState>,
+) {
+    let is_open = POPOVER_OPEN.load(Ordering::SeqCst);
+    let current_mode = PopoverMode::from_u8(POPOVER_MODE.load(Ordering::SeqCst));
+    let inside = HOVER_INSIDE.load(Ordering::SeqCst);
+    if !should_show_hover(is_open, current_mode, inside) {
+        return;
+    }
+    if let Some(pop) = app.get_webview_window("popover") {
+        open_popover_window(
+            app,
+            &pop,
             tray_x,
             tray_y,
             tray_w,
             tray_h,
-            logical_w,
-            logical_h,
-            scale,
-            monitor_bounds,
+            PopoverMode::Hover,
+            state,
         );
-
-        LAST_POPOVER_PLACEMENT.store(geom.placement == PopoverPlacement::Bottom, Ordering::SeqCst);
-        LAST_POPOVER_ANCHOR_X_TENTHS.store((geom.anchor_x * 10.0).round() as u32, Ordering::SeqCst);
-        POPOVER_SEQ.fetch_add(1, Ordering::SeqCst);
-        POPOVER_MODE.store(mode.to_u8(), Ordering::SeqCst);
-        POPOVER_OPEN.store(true, Ordering::SeqCst);
-
-        let phys_size = tauri::PhysicalSize::new(
-            (logical_w * scale).round() as u32,
-            (logical_h * scale).round() as u32,
-        );
-        let phys_pos = PhysicalPosition::new(geom.x, geom.y);
-        // Move to the target DPI before sizing; Win32 may resize again during WM_DPICHANGED.
-        #[cfg(windows)]
-        let _ = pop.set_position(phys_pos);
-        let _ = pop.set_size(phys_size);
-        #[cfg(not(windows))]
-        let _ = pop.set_position(phys_pos);
-        let _ = pop.show();
-        #[cfg(windows)]
-        let _ = pop.set_size(phys_size);
-        let _ = pop.set_position(phys_pos);
-        let _ = pop.set_focus();
-        let _ = app.emit_to(
-            EventTarget::webview_window("popover"),
-            "cockpit://popover-visibility",
-            PopoverVisibilityPayload {
-                placement: geom.placement.as_str().into(),
-                open: true,
-                anchor_x: geom.anchor_x,
-                mode: mode.as_str().to_string(),
-            },
-        );
-
-        let app_clone = app.clone();
-        let state_clone = Arc::clone(state);
-        tauri::async_runtime::spawn(async move {
-            state_clone
-                .push_snapshot_to_window(&app_clone, "popover")
-                .await;
-        });
-        state.wake_on_window_shown();
     }
 }
 
@@ -411,16 +506,52 @@ pub fn setup_tray_and_windows(app: &App, state: Arc<CockpitState>) -> tauri::Res
         .icon(tray_icon)
         .icon_as_template(template)
         .title(initial_title)
-        .tooltip("Clearpath")
-        .on_tray_icon_event(move |tray, event| {
-            if let TrayIconEvent::Click {
+        .on_tray_icon_event(move |tray, event| match event {
+            TrayIconEvent::Enter { position, rect, .. } => {
+                HOVER_INSIDE.store(true, Ordering::SeqCst);
+                let is_open = POPOVER_OPEN.load(Ordering::SeqCst);
+                let current_mode = PopoverMode::from_u8(POPOVER_MODE.load(Ordering::SeqCst));
+                if !should_show_hover(is_open, current_mode, true) {
+                    return;
+                }
+                let seq = HOVER_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
+                let app_handle = tray.app_handle().clone();
+                let (ax, ay, aw, ah) = resolve_event_anchor(&app_handle, tray, position, rect);
+                let state_clone = Arc::clone(&state_for_tray);
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(HOVER_SHOW_DELAY_MS)).await;
+                    if HOVER_SEQ.load(Ordering::SeqCst) == seq {
+                        show_hover_preview_at(&app_handle, ax, ay, aw, ah, &state_clone);
+                    }
+                });
+            }
+            TrayIconEvent::Leave { .. } => {
+                HOVER_INSIDE.store(false, Ordering::SeqCst);
+                let seq = HOVER_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
+                let is_open = POPOVER_OPEN.load(Ordering::SeqCst);
+                let current_mode = PopoverMode::from_u8(POPOVER_MODE.load(Ordering::SeqCst));
+                if is_open && current_mode == PopoverMode::Hover {
+                    let app_handle = tray.app_handle().clone();
+                    tauri::async_runtime::spawn(async move {
+                        tokio::time::sleep(Duration::from_millis(HOVER_HIDE_DELAY_MS)).await;
+                        if HOVER_SEQ.load(Ordering::SeqCst) == seq
+                            && PopoverMode::from_u8(POPOVER_MODE.load(Ordering::SeqCst))
+                                == PopoverMode::Hover
+                        {
+                            hide_popover_animated(&app_handle);
+                        }
+                    });
+                }
+            }
+            TrayIconEvent::Click {
                 button,
                 button_state,
                 position,
                 rect,
                 ..
-            } = event
-            {
+            } => {
+                HOVER_INSIDE.store(false, Ordering::SeqCst);
+                HOVER_SEQ.fetch_add(1, Ordering::SeqCst);
                 let mode = match button {
                     MouseButton::Left => PopoverMode::Hud,
                     MouseButton::Right => PopoverMode::Menu,
@@ -447,43 +578,10 @@ pub fn setup_tray_and_windows(app: &App, state: Arc<CockpitState>) -> tauri::Res
                     }
                 }
 
-                let monitors = collect_monitors(app_handle);
-                let target_monitor = pick_monitor_for_point(&monitors, position.x, position.y)
-                    .and_then(|idx| monitors.get(idx));
-                let scale = target_monitor
-                    .map(|m| m.scale)
-                    .or_else(|| app_handle.get_webview_window("popover").and_then(|w| w.scale_factor().ok()))
-                    .or_else(|| {
-                        app_handle
-                            .primary_monitor()
-                            .ok()
-                            .flatten()
-                            .map(|m| m.scale_factor())
-                    })
-                    .unwrap_or(if cfg!(target_os = "macos") { 2.0 } else { 1.0 });
-                let to_tuple = |r: tauri::Rect| {
-                    let p = r.position.to_physical::<f64>(scale);
-                    let s = r.size.to_physical::<f64>(scale);
-                    (p.x, p.y, s.width, s.height)
-                };
-                let live_rect = tray.rect().ok().flatten().map(to_tuple);
-                let event_rect = Some(to_tuple(rect));
-                let (ax, ay, aw, ah) = resolve_tray_anchor(
-                    live_rect,
-                    event_rect,
-                    (position.x, position.y),
-                    target_monitor,
-                );
-                toggle_popover_at(
-                    app_handle,
-                    ax,
-                    ay,
-                    aw,
-                    ah,
-                    mode,
-                    &state_for_tray,
-                );
+                let (ax, ay, aw, ah) = resolve_event_anchor(app_handle, tray, position, rect);
+                toggle_popover_at(app_handle, ax, ay, aw, ah, mode, &state_for_tray);
             }
+            _ => {}
         })
         .build(app)?;
 
@@ -507,14 +605,16 @@ pub fn setup_tray_and_windows(app: &App, state: Arc<CockpitState>) -> tauri::Res
     }
 
     if let Some(pop_win) = app.get_webview_window("popover") {
-        let _ = pop_win.set_shadow(false);
+        let _ = pop_win.set_shadow(true);
         #[cfg(target_os = "macos")]
         let _ = pop_win.set_visible_on_all_workspaces(true);
         let handle = app.handle().clone();
         pop_win.on_window_event(move |event| {
             if let WindowEvent::Focused(false) = event {
-                record_popover_blur();
-                hide_popover_animated(&handle);
+                if PopoverMode::from_u8(POPOVER_MODE.load(Ordering::SeqCst)) != PopoverMode::Hover {
+                    record_popover_blur();
+                    hide_popover_animated(&handle);
+                }
             }
         });
     }

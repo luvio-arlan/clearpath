@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   Activity,
@@ -13,7 +13,10 @@ import {
 import { useTelemetry } from "../hooks/useTelemetry";
 import { SparklineChart } from "../components/SparklineChart";
 import { StatusBadge } from "../components/StatusBadge";
-import { TrayContextMenu } from "./TrayContextMenu";
+import { TrayHoverCard } from "./TrayHoverCard";
+
+const LiquidTooltipLayer = lazy(() => import("../components/LiquidTooltipLayer").then((m) => ({ default: m.LiquidTooltipLayer })));
+const TrayContextMenu = lazy(() => import("./TrayContextMenu").then((m) => ({ default: m.TrayContextMenu })));
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import { isWindowsPlatform } from "../lib/platform";
 import { useTransientFlag } from "../hooks/useTransientFlag";
@@ -29,7 +32,7 @@ import {
 } from "../lib/format";
 
 type PopoverMotionPhase = "idle" | "open" | "closing";
-type PopoverMode = "hud" | "menu";
+type PopoverMode = "hud" | "menu" | "hover";
 type PopoverPlacement = "top" | "bottom";
 
 interface PopoverVisibilityPayload {
@@ -41,7 +44,9 @@ interface PopoverVisibilityPayload {
 
 function resolveInitialMode(): PopoverMode {
   const m = new URLSearchParams(window.location.search).get("mode");
-  return m === "menu" ? "menu" : "hud";
+  if (m === "menu") return "menu";
+  if (m === "hover") return "hover";
+  return "hud";
 }
 
 export const PopoverHud: React.FC = () => {
@@ -137,14 +142,16 @@ export const PopoverHud: React.FC = () => {
       receivedVisibility = true;
       const open = typeof payload === "boolean" ? payload : payload.open;
       const nextAnchor = typeof payload === "boolean" ? undefined : payload.anchorX;
-      const nextMode =
+      const nextMode: PopoverMode | undefined =
         typeof payload === "boolean"
           ? undefined
           : payload.mode === "menu"
             ? "menu"
-            : payload.mode === "hud"
-              ? "hud"
-              : undefined;
+            : payload.mode === "hover"
+              ? "hover"
+              : payload.mode === "hud"
+                ? "hud"
+                : undefined;
       const nextPlacement =
         typeof payload === "boolean"
           ? undefined
@@ -247,53 +254,60 @@ export const PopoverHud: React.FC = () => {
   const originY = placement === "bottom" ? "100%" : "0%";
   const transformOrigin = `${anchorX.toFixed(1)}% ${originY}`;
 
-  if (mode === "menu") {
+  if (mode === "hover") {
     return (
-      <div
-        onClick={(e) => {
-          if (e.target === e.currentTarget) {
-            api.hidePopover().catch(() => {});
-          }
-        }}
-        className={`flex h-screen w-screen flex-col items-center bg-transparent px-6 ${
-          placement === "bottom" ? "justify-end pt-8 pb-2" : "justify-start pt-2 pb-8"
-        }`}
-      >
+      <div className="h-screen w-screen overflow-hidden rounded-[20px] bg-transparent">
         <div
           data-state={motionPhase}
           data-placement={placement}
           style={{ transformOrigin }}
-          className="popover-shell popover-motion flex h-fit w-full max-w-[336px] flex-col rounded-2xl p-2.5 text-zinc-100"
+          className="hover-lens-shell popover-motion h-full w-full overflow-hidden rounded-[20px]"
         >
-          <TrayContextMenu
-            nodes={nodes}
-            activeNode={activeNode}
-            isDemo={isDemo}
-            theme={theme}
-            supportsTrayTitle={platformInfo.supportsTrayTitle}
-            snapshot={snapshot}
-            settings={settings}
-            availableUpdateTag={availableUpdateTag}
-            onSelectNode={selectNode}
-            onRefresh={refreshNow}
-            onSaveSettings={saveSettings}
-          />
+          <TrayHoverCard activeNode={activeNode} isDemo={isDemo} snapshot={snapshot} />
         </div>
       </div>
     );
   }
 
+  if (mode === "menu") {
+    return (
+      <div className="h-screen w-screen overflow-hidden rounded-[20px] bg-transparent">
+        <div
+          data-state={motionPhase}
+          data-placement={placement}
+          style={{ transformOrigin }}
+          className="popover-shell popover-motion flex h-full w-full flex-col justify-between overflow-hidden rounded-[20px] p-3 text-zinc-100"
+        >
+          <Suspense fallback={null}>
+            <TrayContextMenu
+              nodes={nodes}
+              activeNode={activeNode}
+              isDemo={isDemo}
+              theme={theme}
+              supportsTrayTitle={platformInfo.supportsTrayTitle}
+              snapshot={snapshot}
+              settings={settings}
+              availableUpdateTag={availableUpdateTag}
+              onSelectNode={selectNode}
+              onRefresh={refreshNow}
+              onSaveSettings={saveSettings}
+            />
+          </Suspense>
+        </div>
+        <Suspense fallback={null}>
+          <LiquidTooltipLayer />
+        </Suspense>
+      </div>
+    );
+  }
+
   return (
-    <div
-      className={`h-screen w-screen bg-transparent px-5 ${
-        placement === "bottom" ? "pt-7 pb-2.5" : "pt-2.5 pb-7"
-      }`}
-    >
+    <div className="h-screen w-screen overflow-hidden rounded-[20px] bg-transparent">
       <div
         data-state={motionPhase}
         data-placement={placement}
         style={{ transformOrigin }}
-        className="popover-shell popover-motion flex h-full w-full flex-col justify-between rounded-2xl p-3.5 text-zinc-100"
+        className="popover-shell popover-motion flex h-full w-full flex-col justify-between overflow-hidden rounded-[20px] p-3.5 text-zinc-100"
       >
         {/* Top Node Header */}
         <div className="flex items-center justify-between gap-2">
@@ -470,7 +484,8 @@ export const PopoverHud: React.FC = () => {
           <button
             onClick={runFullProbe}
             disabled={isProbing}
-            className="flex items-center justify-center gap-1 rounded-xl border border-white/8 bg-white/5 py-2 text-[11px] font-medium text-zinc-200 transition hover:bg-white/10 disabled:opacity-50"
+            title="立即执行 AI 连通性与防泄露端到端验真"
+            className="lg-glass-pill flex items-center justify-center gap-1 rounded-xl py-2 text-[11px] font-medium text-zinc-200 transition disabled:opacity-50"
           >
             {isProbing ? (
               <Activity className="h-3.5 w-3.5 animate-spin text-emerald-400" />
@@ -482,7 +497,8 @@ export const PopoverHud: React.FC = () => {
 
           <button
             onClick={handleCopySub}
-            className="flex items-center justify-center gap-1 rounded-xl border border-white/8 bg-white/5 py-2 text-[11px] font-medium text-zinc-200 transition hover:bg-white/10"
+            title="复制当前节点通用订阅链接"
+            className="lg-glass-pill flex items-center justify-center gap-1 rounded-xl py-2 text-[11px] font-medium text-zinc-200 transition"
           >
             {copied ? (
               <Check className="h-3.5 w-3.5 text-emerald-400" />
@@ -494,13 +510,17 @@ export const PopoverHud: React.FC = () => {
 
           <button
             onClick={() => api.openMainWindow().catch(() => {})}
-            className="flex items-center justify-center gap-1 rounded-xl bg-emerald-500/18 py-2 text-[11px] font-medium text-emerald-200 transition hover:bg-emerald-500/28"
+            title="打开完整 Clearpath 驾驶舱"
+            className="flex items-center justify-center gap-1 rounded-xl border border-emerald-400/30 bg-emerald-500/20 py-2 text-[11px] font-medium text-emerald-200 transition hover:bg-emerald-500/30"
           >
             <Sparkles className="h-3.5 w-3.5" />
             完整看板
           </button>
         </div>
       </div>
+      <Suspense fallback={null}>
+        <LiquidTooltipLayer />
+      </Suspense>
     </div>
   );
 };

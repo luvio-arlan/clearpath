@@ -382,7 +382,8 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           <div className="mt-2.5 flex gap-2 border-t border-white/6 pt-2.5">
             <button
               onClick={handleCopySub}
-              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/6 py-1.5 text-[11.5px] font-medium text-zinc-100 transition hover:bg-white/12"
+              title="复制通用订阅链接至剪贴板"
+              className="lg-glass-pill flex flex-1 items-center justify-center gap-1.5 rounded-xl py-1.5 text-[11.5px] font-medium text-zinc-100 transition"
             >
               {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5 text-sky-400" />}
               {copied ? "已复制" : "复制订阅"}
@@ -390,7 +391,8 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             {subUrl && (
               <button
                 onClick={() => onShowQr(`${node.city} 订阅二维码`, subUrl)}
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/6 px-3 py-1.5 text-[11.5px] font-medium text-zinc-200 transition hover:bg-white/12"
+                title="显示移动端扫码导入二维码"
+                className="lg-glass-pill flex items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-[11.5px] font-medium text-zinc-200 transition"
               >
                 <QrCode className="h-3.5 w-3.5 text-emerald-400" />
                 扫码

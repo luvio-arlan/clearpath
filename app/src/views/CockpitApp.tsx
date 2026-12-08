@@ -20,7 +20,6 @@ import { StatusBadge } from "../components/StatusBadge";
 import { AddNodeModal } from "../components/AddNodeModal";
 import { QrModal } from "../components/QrModal";
 import { ConfirmModal, useAnimatedPresence } from "../components/AnimatedModal";
-import { AppUpdateView } from "../components/AppUpdateView";
 import { UpdateBanner } from "../components/UpdateBanner";
 import { WindowControls } from "../components/WindowControls";
 import { NodeRailList } from "../components/NodeRailList";
@@ -28,6 +27,9 @@ import { OverviewTab } from "./OverviewTab";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import { summarizeAudit } from "../lib/diagnostic";
 import pkg from "../../package.json";
+
+const AppUpdateView = lazy(() => import("../components/AppUpdateView").then((m) => ({ default: m.AppUpdateView })));
+const LiquidTooltipLayer = lazy(() => import("../components/LiquidTooltipLayer").then((m) => ({ default: m.LiquidTooltipLayer })));
 
 // Secondary tabs are split into their own chunks and prefetched once the cockpit is idle,
 // so first paint only parses the overview while tab switches stay instant.
@@ -307,10 +309,10 @@ export const CockpitApp: React.FC = () => {
                     key={item.id}
                     onClick={() => setNav(item.id)}
                     aria-current={active ? "page" : undefined}
-                    className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-[12.5px] font-medium outline-none transition focus-visible:ring-1 focus-visible:ring-emerald-400/50 ${
+                    className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-[12.5px] font-medium outline-none transition focus-visible:ring-1 focus-visible:ring-emerald-400/50 ${
                       active
-                        ? "bg-white/10 text-zinc-50 shadow-sm"
-                        : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
+                        ? "lg-nav-active text-zinc-50"
+                        : "border-transparent text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
                     }`}
                   >
                     <span className="flex min-w-0 items-center gap-2.5">
@@ -359,7 +361,8 @@ export const CockpitApp: React.FC = () => {
         <div className="border-t border-white/[0.07] p-3">
           <button
             onClick={() => api.collapseToTray().catch(() => {})}
-            className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/8 bg-white/[0.04] py-2 text-[12px] font-medium text-zinc-300 transition hover:border-white/15 hover:bg-white/[0.08] hover:text-zinc-100"
+            title={platformInfo.supportsTrayTitle ? "隐藏主窗口并常驻顶部状态栏" : "隐藏主窗口并常驻系统托盘"}
+            className="lg-glass-pill flex w-full items-center justify-center gap-2 rounded-xl py-2 text-[12px] font-medium text-zinc-300 transition hover:text-zinc-100"
           >
             <Minimize2 className="h-3.5 w-3.5 text-emerald-400" />
             {platformInfo.supportsTrayTitle ? "收起至状态栏" : "收起至托盘"}
@@ -405,8 +408,8 @@ export const CockpitApp: React.FC = () => {
             />
             <button
               onClick={() => saveSettings({ theme: theme === "titanium" ? "obsidian" : "titanium" })}
-              title={theme === "titanium" ? "切换到曜石黑 · 暗夜皮肤" : "切换到简洁白 · 浅色皮肤"}
-              className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-white/8 bg-white/[0.04] px-2.5 text-[11.5px] font-medium text-zinc-300 transition hover:bg-white/10 hover:text-zinc-100"
+              title={theme === "titanium" ? "切换到曜石黑 · 暗夜液态玻璃" : "切换到简洁白 · 浅色液态玻璃"}
+              className="lg-glass-pill inline-flex h-8 items-center gap-1.5 rounded-xl px-2.5 text-[11.5px] font-medium text-zinc-300 transition hover:text-zinc-100"
             >
               {theme === "titanium" ? (
                 <>
@@ -422,7 +425,8 @@ export const CockpitApp: React.FC = () => {
             </button>
             <button
               onClick={() => setAddModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 text-[12px] font-medium text-zinc-950 transition hover:bg-emerald-400"
+              title="自动识别出口、AI 托管或手动录入观测节点"
+              className="lg-cta inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[12px] font-medium"
             >
               <Plus className="h-3.5 w-3.5" />
               接入节点
@@ -542,7 +546,7 @@ export const CockpitApp: React.FC = () => {
             <div
               role="status"
               data-state={toastPresence.phase === "entered" ? "open" : "closed"}
-              className="toast-motion inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-[#0d121a]/95 px-4 py-2 text-[12px] font-medium text-emerald-200 shadow-2xl backdrop-blur-md"
+              className="toast-motion liquid-toast inline-flex items-center gap-2 rounded-full px-4 py-2 text-[12px] font-medium text-emerald-200"
             >
               <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
               <span>{toast ?? cachedToast}</span>
@@ -586,23 +590,26 @@ export const CockpitApp: React.FC = () => {
         onClose={() => setPendingDeleteNode(null)}
       />
 
-      {updater.overlayOpen && (
-        <AppUpdateView
-          onDragMouseDown={handleDragMouseDown}
-          stage={updater.stage}
-          releaseInfo={updater.releaseInfo}
-          progressPct={updater.progressPct}
-          downloadedBytes={updater.downloadedBytes}
-          totalBytes={updater.totalBytes}
-          stageDetail={updater.stageDetail}
-          errorMsg={updater.errorMsg}
-          previewMode={updater.previewMode}
-          onMinimize={updater.closeOverlay}
-          onInstall={updater.installUpdate}
-          onRetry={updater.retryUpdate}
-          onDismissError={updater.dismissError}
-        />
-      )}
+      <Suspense fallback={null}>
+        {updater.overlayOpen && (
+          <AppUpdateView
+            onDragMouseDown={handleDragMouseDown}
+            stage={updater.stage}
+            releaseInfo={updater.releaseInfo}
+            progressPct={updater.progressPct}
+            downloadedBytes={updater.downloadedBytes}
+            totalBytes={updater.totalBytes}
+            stageDetail={updater.stageDetail}
+            errorMsg={updater.errorMsg}
+            previewMode={updater.previewMode}
+            onMinimize={updater.closeOverlay}
+            onInstall={updater.installUpdate}
+            onRetry={updater.retryUpdate}
+            onDismissError={updater.dismissError}
+          />
+        )}
+        <LiquidTooltipLayer />
+      </Suspense>
     </div>
   );
 };

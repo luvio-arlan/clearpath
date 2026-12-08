@@ -1,9 +1,13 @@
 //! Pure tray/popover layout math and fixed-width menu bar formatters (unit-tested, no Tauri runtime).
 
-const HUD_LOGICAL_WIDTH: f64 = 420.0;
-const HUD_LOGICAL_HEIGHT: f64 = 520.0;
-const MENU_LOGICAL_WIDTH: f64 = 384.0;
-const MENU_LOGICAL_HEIGHT: f64 = 420.0;
+const HUD_LOGICAL_WIDTH: f64 = 408.0;
+const HUD_LOGICAL_HEIGHT: f64 = 488.0;
+const MENU_LOGICAL_WIDTH: f64 = 344.0;
+const MENU_LOGICAL_HEIGHT: f64 = 368.0;
+const HOVER_LOGICAL_WIDTH: f64 = 344.0;
+const HOVER_LOGICAL_HEIGHT: f64 = 150.0;
+const POPOVER_TRAY_GAP_LOGICAL: f64 = 6.0;
+const POPOVER_EDGE_MARGIN_LOGICAL: f64 = 8.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MonitorRect {
@@ -90,6 +94,7 @@ pub fn resolve_tray_anchor(
 pub enum PopoverMode {
     Hud,
     Menu,
+    Hover,
 }
 
 impl PopoverMode {
@@ -97,14 +102,15 @@ impl PopoverMode {
         match self {
             Self::Hud => "hud",
             Self::Menu => "menu",
+            Self::Hover => "hover",
         }
     }
 
     pub(super) fn from_u8(raw: u8) -> Self {
-        if raw == 1 {
-            Self::Menu
-        } else {
-            Self::Hud
+        match raw {
+            1 => Self::Menu,
+            2 => Self::Hover,
+            _ => Self::Hud,
         }
     }
 
@@ -112,6 +118,7 @@ impl PopoverMode {
         match self {
             Self::Hud => 0,
             Self::Menu => 1,
+            Self::Hover => 2,
         }
     }
 
@@ -119,7 +126,14 @@ impl PopoverMode {
         match self {
             Self::Hud => (HUD_LOGICAL_WIDTH, HUD_LOGICAL_HEIGHT),
             Self::Menu => (MENU_LOGICAL_WIDTH, MENU_LOGICAL_HEIGHT),
+            Self::Hover => (HOVER_LOGICAL_WIDTH, HOVER_LOGICAL_HEIGHT),
         }
+    }
+
+    pub fn menu_logical_size(multi_node: bool, supports_tray_title: bool) -> (f64, f64) {
+        let base = if supports_tray_title { 324.0 } else { 292.0 };
+        let extra = if multi_node { 60.0 } else { 0.0 };
+        (MENU_LOGICAL_WIDTH, base + extra)
     }
 }
 
@@ -155,14 +169,22 @@ pub fn compute_popover_geometry(
     monitor_bounds: Option<(f64, f64, f64, f64)>,
 ) -> PopoverGeometry {
     let (width, height) = (logical_w * scale, logical_h * scale);
+    let gap = POPOVER_TRAY_GAP_LOGICAL * scale;
+    let margin = POPOVER_EDGE_MARGIN_LOGICAL * scale;
     let center = tray_x + tray_w / 2.;
     let (min_x, min_y, w, h) = monitor_bounds.unwrap_or((0., 0., f64::INFINITY, f64::INFINITY));
-    let x = (center - width / 2.).clamp(min_x, (min_x + w - width).max(min_x));
+    let left_bound = if w.is_finite() { min_x + margin } else { min_x };
+    let right_bound = if w.is_finite() {
+        (min_x + w - width - margin).max(left_bound)
+    } else {
+        f64::INFINITY
+    };
+    let x = (center - width / 2.).clamp(left_bound, right_bound);
     let bottom = tray_y + tray_h / 2. > min_y + h / 2.;
     let y = if bottom {
-        tray_y - height
+        tray_y - height - gap
     } else {
-        tray_y + tray_h
+        tray_y + tray_h + gap
     };
     PopoverGeometry {
         x: x.round() as i32,
@@ -174,6 +196,10 @@ pub fn compute_popover_geometry(
             PopoverPlacement::Top
         },
     }
+}
+
+pub(super) fn should_show_hover(is_open: bool, current_mode: PopoverMode, hover_inside: bool) -> bool {
+    hover_inside && (!is_open || current_mode == PopoverMode::Hover)
 }
 
 /// Pure toggle decision evaluated on `MouseButtonState::Down`:
@@ -257,8 +283,8 @@ pub fn paint_health_badge(rgba: &[u8], width: u32, height: u32, rgb: [u8; 3]) ->
 #[cfg(test)]
 mod tests {
     use super::{
-        compute_popover_geometry, format_compact_bps, format_compact_rtt, should_suppress_on_down,
-        PopoverMode,
+        compute_popover_geometry, format_compact_bps, format_compact_rtt, should_show_hover,
+        should_suppress_on_down, PopoverMode,
     };
 
     #[test]
@@ -295,14 +321,19 @@ mod tests {
     fn popover_modes_define_distinct_sizes_and_labels() {
         assert_eq!(PopoverMode::Hud.as_str(), "hud");
         assert_eq!(PopoverMode::Menu.as_str(), "menu");
-        assert_eq!(PopoverMode::Hud.logical_size(), (420.0, 520.0));
-        assert_eq!(PopoverMode::Menu.logical_size(), (384.0, 420.0));
+        assert_eq!(PopoverMode::Hover.as_str(), "hover");
+        assert_eq!(PopoverMode::Hud.logical_size(), (408.0, 488.0));
+        assert_eq!(PopoverMode::Menu.logical_size(), (344.0, 368.0));
+        assert_eq!(PopoverMode::Hover.logical_size(), (344.0, 150.0));
+        assert_eq!(PopoverMode::menu_logical_size(false, true), (344.0, 324.0));
+        assert_eq!(PopoverMode::menu_logical_size(true, true), (344.0, 384.0));
+        assert_eq!(PopoverMode::menu_logical_size(false, false), (344.0, 292.0));
     }
 
     #[test]
     fn computes_centered_and_edge_clamped_popover_geometry() {
         let (menu_w, menu_h) = PopoverMode::Menu.logical_size();
-        // Centered tray icon on a 3024px-wide Retina display (scale 2.0 -> pop_w = 768)
+        // Centered tray icon on a 3024px-wide Retina display (scale 2.0 -> pop_w = 688, gap = 12)
         let centered = compute_popover_geometry(
             1800.0,
             0.0,
@@ -313,12 +344,12 @@ mod tests {
             2.0,
             Some((0.0, 0., 3024.0, 1964.)),
         );
-        assert_eq!(centered.x, 1556);
-        assert_eq!(centered.y, 48);
+        assert_eq!(centered.x, 1596);
+        assert_eq!(centered.y, 60);
         assert_eq!(centered.placement.as_str(), "top");
         assert!((centered.anchor_x - 50.0).abs() < 0.01);
 
-        // Near right edge: clamped within monitor width, anchor shifts toward right side
+        // Near right edge: clamped within monitor width minus 8pt margin, anchor shifts right
         let right_edge = compute_popover_geometry(
             2920.0,
             0.0,
@@ -329,7 +360,7 @@ mod tests {
             2.0,
             Some((0.0, 0., 3024.0, 1964.)),
         );
-        assert_eq!(right_edge.x, 2256);
+        assert_eq!(right_edge.x, 2320);
         assert!(right_edge.anchor_x > 80.0 && right_edge.anchor_x <= 86.0);
     }
     #[test]
@@ -340,16 +371,28 @@ mod tests {
                 height - 40.,
                 24.,
                 24.,
-                420.,
-                520.,
+                388.,
+                488.,
                 scale,
                 Some((left, 0., width, height)),
             );
-            assert_eq!(g.y, (height - 40. - 520. * scale) as i32);
-            assert_eq!(g.x, left as i32);
+            assert_eq!(g.y, (height - 40. - 488. * scale - 6. * scale) as i32);
+            assert_eq!(g.x, (left + 8. * scale) as i32);
             assert_eq!(g.anchor_x, 14.);
             assert_eq!(g.placement.as_str(), "bottom");
         }
+    }
+
+    #[test]
+    fn hover_preview_yields_to_open_hud_or_menu_and_never_suppresses_click() {
+        assert!(should_show_hover(false, PopoverMode::Hud, true));
+        assert!(should_show_hover(true, PopoverMode::Hover, true));
+        assert!(!should_show_hover(true, PopoverMode::Hud, true));
+        assert!(!should_show_hover(true, PopoverMode::Menu, true));
+        assert!(!should_show_hover(false, PopoverMode::Hover, false));
+        // Clicking while Hover preview is open must never suppress opening Hud or Menu
+        assert!(!should_suppress_on_down(true, false, PopoverMode::Hover, PopoverMode::Hud));
+        assert!(!should_suppress_on_down(true, false, PopoverMode::Hover, PopoverMode::Menu));
     }
 
     #[test]

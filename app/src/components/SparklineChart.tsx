@@ -256,11 +256,7 @@ export const SparklineChart: React.FC<SparklineChartProps> = React.memo(({
 
       {activePoint && (
         <div
-          className="pointer-events-none absolute right-2 top-1 rounded-lg px-2.5 py-1 text-[11px] shadow-xl backdrop-blur-md"
-          style={{
-            background: "var(--tooltip-bg)",
-            border: "1px solid var(--tooltip-border)",
-          }}
+          className="liquid-tooltip pointer-events-none absolute right-2 top-1 rounded-[10px] px-2.5 py-1 text-[11px]"
         >
           <div className="flex items-center gap-3 font-mono-num">
             {formatTime && (

@@ -26,14 +26,14 @@
         "visible": true,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
-        "transparent": false
+        "transparent": true
       },
       {
         "label": "popover",
         "title": "Clearpath HUD",
         "url": "index.html?view=popover",
-        "width": 420,
-        "height": 520,
+        "width": 408,
+        "height": 488,
         "resizable": false,
         "decorations": false,
         "transparent": true,
@@ -41,7 +41,7 @@
         "skipTaskbar": true,
         "visible": false,
         "focus": false,
-        "shadow": false
+        "shadow": true
       }
     ],
     "security": {

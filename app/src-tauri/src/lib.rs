@@ -97,8 +97,11 @@ pub fn run() {
             storage::initialize()?;
             let state = Arc::new(CockpitState::new());
             app.manage(Arc::clone(&state));
-            let initial_theme = state.settings.try_read()?.theme.clone();
-            platform::window::configure_main_window(app, &initial_theme);
+            let (initial_theme, initial_glass) = {
+                let cfg = state.settings.try_read()?;
+                (cfg.theme.clone(), cfg.glass_transparency)
+            };
+            platform::window::configure_main_window(app, &initial_theme, initial_glass);
             tray::setup_tray_and_windows(app, Arc::clone(&state))?;
             poller::spawn_background_loops(app.handle().clone(), state);
             Ok(())

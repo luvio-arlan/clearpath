@@ -4,7 +4,7 @@ import { detectBrowserPlatform } from "../lib/platform";
 import { startPendingJob } from "../lib/pendingJobs";
 import { useNodeResults } from "./useNodeResults";
 import { reorderNodesByIds } from "../lib/nodeOrder";
-import { applyTheme, normalizeTheme, readCachedTheme, type ThemeId } from "../lib/theme";
+import { applyAppearance, normalizeGlassTransparency, normalizeTheme, readCachedGlassTransparency, readCachedTheme, type ThemeId } from "../lib/theme";
 import {
   DEMO_NODE_ID,
   type AiProbeResult,
@@ -145,6 +145,7 @@ export function useTelemetry(options?: UseTelemetryOptions) {
         launchAtLogin: false,
         inboxDir: "~/.local/share/clearpath/inbox",
         theme: readCachedTheme(),
+        glassTransparency: readCachedGlassTransparency(),
       });
       return;
     }
@@ -606,25 +607,24 @@ export function useTelemetry(options?: UseTelemetryOptions) {
     [showToast, wifiReport]
   );
 
-  const saveSettings = useCallback(
-    async (patch: AppSettingsPatch) => {
-      if (!isTauriRuntime()) {
-        setSettings((prev) => (prev ? { ...prev, ...patch } : prev));
-        showToast("偏好设置已更新");
-        return;
-      }
-      try {
-        await api.updateSettings(patch);
-        showToast("偏好设置已更新");
-      } catch {
-        showToast("保存偏好设置失败");
-      }
-    },
-    [showToast]
-  );
+  const saveSettings = useCallback(async (patch: AppSettingsPatch) => {
+    const quiet = Object.keys(patch).length === 1 && patch.glassTransparency !== undefined;
+    if (!isTauriRuntime()) {
+      setSettings((prev) => (prev ? { ...prev, ...patch } : prev));
+      if (!quiet) showToast("偏好设置已更新");
+      return;
+    }
+    try {
+      await api.updateSettings(patch);
+      if (!quiet) showToast("偏好设置已更新");
+    } catch {
+      showToast("保存偏好设置失败");
+    }
+  }, [showToast]);
 
   const theme: ThemeId = settings ? normalizeTheme(settings.theme) : readCachedTheme();
-  useEffect(() => { applyTheme(theme); }, [theme]);
+  const glassTransparency = settings ? normalizeGlassTransparency(settings.glassTransparency) : readCachedGlassTransparency();
+  useEffect(() => { applyAppearance(theme, glassTransparency); }, [theme, glassTransparency]);
 
   return {
     nodes,

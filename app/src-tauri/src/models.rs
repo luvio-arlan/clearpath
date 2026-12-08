@@ -310,6 +310,8 @@ pub struct AppSettings {
     pub inbox_dir: String,
     #[serde(default = "default_theme")]
     pub theme: String,
+    #[serde(default = "default_glass_transparency")]
+    pub glass_transparency: u8,
 }
 
 fn default_true() -> bool {
@@ -318,6 +320,13 @@ fn default_true() -> bool {
 
 fn default_theme() -> String {
     "titanium".to_string()
+}
+
+pub const DEFAULT_GLASS_TRANSPARENCY: u8 = 52;
+pub const MAX_GLASS_TRANSPARENCY: u8 = 85;
+
+fn default_glass_transparency() -> u8 {
+    DEFAULT_GLASS_TRANSPARENCY
 }
 
 impl Default for AppSettings {
@@ -333,6 +342,7 @@ impl Default for AppSettings {
             ip_care_daily_check: true,
             inbox_dir: inbox,
             theme: default_theme(),
+            glass_transparency: DEFAULT_GLASS_TRANSPARENCY,
         }
     }
 }
@@ -347,6 +357,7 @@ impl AppSettings {
         }
         self.poll_active_secs = self.poll_active_secs.clamp(1, 30);
         self.poll_idle_secs = self.poll_idle_secs.clamp(5, 120);
+        self.glass_transparency = self.glass_transparency.min(MAX_GLASS_TRANSPARENCY);
     }
 }
 
@@ -368,6 +379,7 @@ pub struct AppSettingsPatch {
     pub auto_check_updates: Option<bool>,
     pub ip_care_daily_check: Option<bool>,
     pub theme: Option<String>,
+    pub glass_transparency: Option<u8>,
 }
 
 impl AppSettingsPatch {
@@ -400,6 +412,9 @@ impl AppSettingsPatch {
             if THEMES.contains(&theme) {
                 settings.theme = theme.to_string();
             }
+        }
+        if let Some(transparency) = self.glass_transparency {
+            settings.glass_transparency = transparency.min(MAX_GLASS_TRANSPARENCY);
         }
     }
 }
@@ -607,9 +622,11 @@ mod tests {
         assert!(parsed.auto_check_updates);
         assert!(parsed.ip_care_daily_check);
         assert_eq!(parsed.theme, "titanium");
+        assert_eq!(parsed.glass_transparency, DEFAULT_GLASS_TRANSPARENCY);
         let empty: AppSettings = serde_json::from_str("{}").unwrap();
         assert_eq!(empty.tray_display, "speed-rtt");
         assert!(empty.ip_care_daily_check);
+        assert_eq!(empty.glass_transparency, DEFAULT_GLASS_TRANSPARENCY);
     }
 
     #[test]
@@ -625,12 +642,14 @@ mod tests {
         assert!(cfg.demo_mode, "absent fields must keep their current value");
         assert!(cfg.ip_care_daily_check);
         assert_eq!(cfg.tray_display, "speed-rtt");
+        assert_eq!(cfg.glass_transparency, DEFAULT_GLASS_TRANSPARENCY);
 
         AppSettingsPatch {
             tray_display: Some("bogus".into()),
             poll_active_secs: Some(0),
             poll_idle_secs: Some(9999),
             theme: Some("neon".into()),
+            glass_transparency: Some(99),
             launch_at_login: Some(true),
             demo_mode: Some(false),
             ip_care_daily_check: Some(false),
@@ -641,6 +660,7 @@ mod tests {
         assert_eq!(cfg.poll_active_secs, 1);
         assert_eq!(cfg.poll_idle_secs, 120);
         assert_eq!(cfg.theme, "obsidian");
+        assert_eq!(cfg.glass_transparency, MAX_GLASS_TRANSPARENCY);
         assert!(cfg.launch_at_login);
         assert!(!cfg.demo_mode);
         assert!(!cfg.ip_care_daily_check);
