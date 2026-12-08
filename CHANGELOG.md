@@ -3,6 +3,13 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v1.6.0 — 2026-12-08
+
+### 🧩 自定义配置与主流订阅自由导入
+- **多格式订阅自由导入与管理**（`subscription/{mod,parser,formats,uri}.rs` / `ProfilesTab.tsx` / `ImportSubscriptionModal.tsx`）：新增「订阅配置」独立工作区，支持用户自由导入并管理自有 **Clash / Mihomo YAML**（块式与流式 `proxies:`）、**Sing-box JSON**、**Surge `.conf`** 及 **V2Ray / URI**（明文与 Base64，覆盖 `vless` / `vmess` / `trojan` / `ss` / `hysteria2` / `tuic` / `socks5` / `http`）配置；支持订阅链接拉取（自动解析 `Subscription-Userinfo` 流量与到期时间）、文本粘贴及本地文件导入，并可按协议筛选节点一键批量接入 Clearpath 观测列表。
+- **可视化自定义覆写与 Clash YAML 一键合成**（`subscription/compose.rs` / `CustomConfigEditor.tsx` / `ComposePreviewPanel.tsx`）：提供运行模式、混合端口、TUN 协议栈、Fake-IP DoH、禁用 IPv6、TCP 并发、域名嗅探、QUIC UDP/443 拦截、自定义分流规则与附加 YAML 编辑；实时校验 Fake-IP 下缺少 `,no-resolve` 的 `GEOIP` 规则并支持一键补全，合成标准 Mihomo v1.19+ 配置，支持一键复制、保存本地及通过本地控制器（`PUT /configs?force=true`）热加载至正在运行的 Mihomo。
+- **本地私有存储与安全边界**（`storage/subscriptions.rs` / `mihomo/ipc.rs`）：所有订阅清单、原始配置、自定义覆写与导出文件均以 `0600` 权限原子写入 `~/.config/clearpath/`，严格校验配置 ID 防路径穿越，UI 自动脱敏订阅 URL，不内置任何远端节点或订阅源。
+
 ## v1.5.1 — 2026-12-08
 
 ### 📐 窗口缩放自适应
