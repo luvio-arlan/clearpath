@@ -73,6 +73,10 @@ html[data-runtime="browser"][data-theme="titanium"] {
 }
 
 .cockpit-rail {
+  --rail-w: 244px;
+  --rail-row: 34px;
+  --rail-gap: 20px;
+  --rail-node-py: 10px;
   margin: 8px 0 8px 8px;
   border-radius: 18px;
   background:
@@ -83,6 +87,30 @@ html[data-runtime="browser"][data-theme="titanium"] {
 
 .cockpit-header {
   background: transparent;
+}
+
+@media (max-width: 1100px) {
+  .cockpit-rail {
+    --rail-w: 220px;
+  }
+}
+
+@media (max-height: 760px) {
+  .cockpit-rail {
+    --rail-row: 30px;
+    --rail-gap: 12px;
+    --rail-node-py: 7px;
+  }
+}
+
+.rail-scroll {
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 16px), transparent);
+  mask-image: linear-gradient(180deg, #000 calc(100% - 16px), transparent);
+}
+
+.rail-scroll::-webkit-scrollbar {
+  display: none;
 }
 
 .cockpit-scroll {

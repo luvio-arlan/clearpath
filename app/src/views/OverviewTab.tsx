@@ -65,21 +65,22 @@ const Metric: React.FC<{
   tone?: Tone;
   children?: React.ReactNode;
 }> = ({ title, value, unit, caption, tone = "idle", children }) => (
-  <>
-    <div className="text-[12px] font-medium text-zinc-400">{title}</div>
-    <div className="mt-1.5 flex items-baseline gap-1 font-mono-num">
-      <span className="text-[28px] font-semibold leading-none tracking-[-0.02em] text-zinc-100">{value}</span>
-      {unit && <span className="text-[13px] font-medium text-zinc-400">{unit}</span>}
+  <div className="@container min-w-0">
+    <div className="truncate text-[12px] font-medium text-zinc-400">{title}</div>
+    <div className="mt-1.5 flex min-w-0 items-baseline gap-1 whitespace-nowrap font-mono-num">
+      <span className="text-[28px] font-semibold leading-none tracking-[-0.02em] text-zinc-100 @max-[140px]:text-[24px]">{value}</span>
+      {unit && <span className="truncate text-[13px] font-medium text-zinc-400 @max-[140px]:text-[12px]">{unit}</span>}
     </div>
     {children}
     <div className={`mt-1.5 truncate text-[12px] font-medium ${TONE_TEXT[tone]}`}>{caption}</div>
-  </>
+  </div>
 );
 
 const Meter: React.FC<{ label: string; pct: number; sub: string }> = ({ label, pct, sub }) => {
   const tone = pct >= 90 ? "bg-rose-500" : pct >= 75 ? "bg-amber-500" : "bg-emerald-500";
+  const [used, total] = sub.split(" / ");
   return (
-    <div className="min-w-0">
+    <div className="@container min-w-0">
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-[12px] text-zinc-400">{label}</span>
         <span className="font-mono-num text-[15px] font-semibold text-zinc-100">
@@ -90,7 +91,10 @@ const Meter: React.FC<{ label: string; pct: number; sub: string }> = ({ label, p
       <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-track">
         <div className={`h-full rounded-full transition-all duration-500 ${tone}`} style={{ width: `${Math.max(1, Math.min(100, pct))}%` }} />
       </div>
-      <div className="mt-1 truncate font-mono-num text-[11px] text-zinc-500">{sub}</div>
+      <div className="mt-1 truncate font-mono-num text-[11px] text-zinc-500" title={sub}>
+        {used}
+        {total && <span className="@max-[104px]:hidden"> / {total}</span>}
+      </div>
     </div>
   );
 };
@@ -167,7 +171,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   };
 
   return (
-    <div className="flex min-h-full flex-col gap-3.5">
+    <div className="flex h-full min-h-[500px] flex-col gap-3.5">
       <div className="grid shrink-0 grid-cols-4 gap-3.5">
         <div className="glass-card rounded-2xl px-4 py-3.5">
           <Metric
@@ -205,9 +209,14 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             value={formatBytes(quota.usedBytes).split(" ")[0]}
             unit={`${formatBytes(quota.usedBytes).split(" ")[1] ?? ""} / ${formatBytes(quota.totalBytes)}`}
             caption={
-              forecast
-                ? `剩余 ${daysUntilReset(quota.resetDay)} 天 · 预计 ${formatBytes(forecast.projectedBytes)}`
-                : "开机至今"
+              forecast ? (
+                <>
+                  <span className="@max-[150px]:hidden">剩余 {daysUntilReset(quota.resetDay)} 天 · </span>
+                  预计 {formatBytes(forecast.projectedBytes)}
+                </>
+              ) : (
+                "开机至今"
+              )
             }
             tone={forecast?.willExceed || quotaPct > 85 ? "warn" : "idle"}
           >
@@ -221,7 +230,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
         </div>
       </div>
 
-      <div className="glass-card flex min-h-[240px] flex-1 flex-col rounded-2xl px-4 pb-3 pt-3.5">
+      <div className="glass-card flex min-h-[200px] flex-1 flex-col rounded-2xl px-4 pb-3 pt-3.5">
         <div className="flex items-start justify-between gap-3">
           <div>
             <div className="text-[12px] font-medium text-zinc-400">实时吞吐</div>
@@ -250,8 +259,10 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           />
         </div>
 
-        <div ref={chartRef} className="mt-2 min-h-0 flex-1">
-          <SparklineChart data={speedSeries} height={Math.max(120, chartHeight)} formatValue={formatSpeedInline} />
+        <div ref={chartRef} className="relative mt-2 min-h-0 flex-1">
+          <div className="absolute inset-0">
+            <SparklineChart data={speedSeries} height={Math.max(96, chartHeight)} formatValue={formatSpeedInline} />
+          </div>
         </div>
 
         <div className="mt-2 flex items-center justify-between gap-4 font-mono-num text-[11.5px] text-zinc-500">
@@ -278,7 +289,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                 : "未接入面板"}
             </span>
           </div>
-          <div className="grid grid-cols-4 gap-5">
+          <div className="grid grid-cols-4 gap-4 min-[1100px]:gap-5">
             <Meter label="CPU" pct={xui?.cpuPercent ?? 0} sub={xui?.xrayVersion ? `Xray ${xui.xrayVersion}` : "--"} />
             <Meter label="内存" pct={memPct} sub={xui ? `${formatBytes(xui.memUsed)} / ${formatBytes(xui.memTotal)}` : "--"} />
             <Meter label="Swap" pct={swapPct} sub={xui && xui.swapTotal > 0 ? formatBytes(xui.swapUsed) : "未启用"} />
