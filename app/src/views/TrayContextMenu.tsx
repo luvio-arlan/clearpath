@@ -6,6 +6,7 @@ import { useTransientFlag } from "../hooks/useTransientFlag";
 import { copyText } from "../lib/clipboard";
 import { buildNodeSwitchLabelMap, formatNodeSwitchLabel, formatSpeedInline } from "../lib/format";
 import { api } from "../lib/tauri";
+import { lineHeadline } from "../lib/lines";
 import type { ThemeId } from "../lib/theme";
 import type { AppSettings, AppSettingsPatch, NodeConfig, TelemetrySnapshot } from "../types/telemetry";
 import pkg from "../../package.json";
@@ -87,6 +88,9 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
     ? snapshot.localShield.localDownBps
     : snapshot?.xui.netDownBps ?? 0;
   const score = snapshot?.healthScore ?? (isDemo ? 98 : "--");
+  const live = snapshot?.subscription;
+  const head = live ? lineHeadline(live) : null;
+  const title = head?.title ?? `${activeNode.city} · ${activeNode.ispTag}`;
 
   const handleRefresh = async () => {
     if (refreshing) return;
@@ -109,17 +113,21 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
     <div className="flex h-full flex-col gap-2">
       <section className="glass-card flex min-h-0 flex-col rounded-2xl px-3 py-2.5">
         <div className="flex shrink-0 items-center gap-2">
-          <span className="shrink-0 text-[18px] leading-none">{activeNode.flag}</span>
-          <span
-            title={`${activeNode.city} · ${activeNode.ispTag}`}
-            className="min-w-0 flex-1 truncate text-[13.5px] font-semibold tracking-tight text-zinc-100"
-          >
-            {activeNode.city} · {activeNode.ispTag}
+          <span className="shrink-0 text-[18px] leading-none">{head?.flag ?? activeNode.flag}</span>
+          <span title={title} className="min-w-0 flex-1 truncate text-[13.5px] font-semibold tracking-tight text-zinc-100">
+            {title}
           </span>
-          <StatusBadge status={snapshot?.healthStatus ?? "demo"} label={isDemo ? `演示 ${score}` : `${score}分`} />
+          {live && !live.mihomoConnected ? (
+            <StatusBadge status="idle" label="未接管" />
+          ) : (
+            <StatusBadge status={snapshot?.healthStatus ?? "demo"} label={isDemo && !live ? `演示 ${score}` : `${score}分`} />
+          )}
         </div>
 
         <div className="mt-2 flex shrink-0 items-center gap-1.5">
+          {head ? (
+            <span className="min-w-0 flex-1 truncate px-0.5 text-[11.5px] text-zinc-400">{head.subtitle}</span>
+          ) : (
           <button
             type="button"
             onClick={handleCopyAddr}
@@ -133,6 +141,7 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
             )}
             <span className={`truncate ${copied ? "text-emerald-400" : ""}`}>{copied ? "已复制地址" : nodeAddr}</span>
           </button>
+          )}
           <span className="inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-well px-2 font-mono-num text-[11.5px] text-zinc-300">
             <span className="font-medium text-emerald-400">
               {snapshot?.rttMs != null ? `${Math.round(snapshot.rttMs)}ms` : "离线"}

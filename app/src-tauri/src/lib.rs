@@ -153,7 +153,10 @@ pub fn run() {
             commands::engine_uninstall_helper,
             commands::engine_start,
             commands::engine_stop,
-            commands::engine_set_mode
+            commands::engine_set_mode,
+            commands::proxy_catalog,
+            commands::proxy_select,
+            commands::proxy_test
         ])
         .build(tauri::generate_context!());
     let app = match app {

@@ -3,6 +3,28 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v1.7.0 — 2026-12-09
+
+### 🧭 澄径引擎：内置 Mihomo 内核 + TUN 一键接管
+- **接管全部流量**（`HudPanel.tsx` / `EngineToggleRow.tsx` / `engine/`）：状态栏浮窗新增一键开关，首次开启时一次系统授权安装本机网络服务，之后开关 TUN 无需再输密码；支持规则 / 全局 / 直连三档出站模式，状态实时推送（启动、运行时长、自动恢复、失败原因与直达修复入口）。
+- **特权网络服务 `clearpath-helper`**（`app/helper/`）：只接受启动 / 停止 / 状态 / 恢复 / 版本 / 卸载六条固定指令；本地套接字 `0600` + 对端 uid 校验（Windows 命名管道 + SDDL）；内核二进制 SHA-256 锁定、配置净化（剥离外部控制器 / 面板、拒绝越界路径与特权端口）并经 `mihomo -t` 预检；启动前快照路由与 DNS，内核异常退出时**先恢复系统网络**再按 1s/2s/4s… 退避重启，开机自动恢复。
+- **退出行为**：默认退出澄径后 TUN 保持运行；可在「系统设置 → 澄径引擎」改为退出时关闭，并可一键更新或卸载网络服务。
+- **直连名单与链式中转**（`subscription/bypass.rs` / `RoutingEditor.tsx`）：一条输入同时落到分流规则、Fake-IP 过滤、DNS 策略与 TUN 路由排除；内置局域网与认证页预设；支持「线路机 → 落地机」链式中转。
+- **TUN 参数**：新增 MTU 与 strict-route；合成配置拆分为 `compose/{tun,dns,rules}.rs`。
+- **接管冲突保护**（`platform/tun_guard.rs`）：若检测到其他客户端的 TUN 已接管公网路由，开启接管前直接提示先关闭对方 TUN，避免双 TUN 争抢导致 AI 助手、IDE 等长连接异常中断；接管生效后自动刷新系统 DNS 缓存，旧连接与旧解析立即改走新内核。
+- **引擎事件日志**：启动、停止、自动恢复与失败原因写入应用日志（脱敏），便于对照排查。
+- 内核随包分发：锁定 Mihomo v1.19.33（GPL-3.0，独立进程、未修改），构建时校验 SHA-256，许可证与源码地址见 `THIRD_PARTY_NOTICES.md`。
+
+### 🌐 订阅模式：没有自建主机也能完整使用
+- **真实数据替代演示数据**（`subscription/live.rs`）：只导入自有订阅、未接入主机时，浮窗与驾驶舱显示经当前线路实测的延迟 / 抖动 / 丢包、本机实时流量、连接分布、防泄露状态，以及订阅提供的已用流量、剩余流量与到期时间。
+- **线路选择器**（`LinePicker.tsx` / `mihomo/proxies.rs`）：按地区分组、搜索、按延迟排序、一键测速与实时切换（切换后自动断开旧连接，立即生效）；支持自动选择与故障转移；浮窗头部点按即可打开。
+- **线路总览**：驾驶舱在订阅模式下以「线路总览」替代主机面板，并隐藏仅适用于自建主机的页面；首次使用提供「导入订阅 / 接入主机」两条入口。
+- **订阅信息条目自动过滤**：订阅中「剩余流量 / 到期时间 / 官网」等说明性伪节点不再出现在线路与测速中。
+- 全局模式固定经由「节点选择」组，切换线路在规则与全局模式下一致生效。
+
+### 🛡️ 质量门禁
+- 新增 `HELPER_COMMAND_ALLOWLIST` / `NO_CORE_SPAWN_OUTSIDE_HELPER` 架构守卫（含负样本单测）；`scripts/prepare-engine.mjs` 拉取并校验内核、构建网络服务组件；浮窗体积预算 380 KB → 392 KB（订阅模式与线路选择器，选择器按需懒加载）。
+
 ## v1.6.3 — 2026-12-08
 
 ### 🐛 订阅导入修复

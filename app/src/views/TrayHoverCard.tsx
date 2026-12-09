@@ -2,6 +2,7 @@ import React from "react";
 import { ArrowDown, ArrowUp, ShieldAlert, ShieldCheck, ShieldOff } from "lucide-react";
 import { StatusBadge } from "../components/StatusBadge";
 import { formatSpeedInline } from "../lib/format";
+import { lineHeadline } from "../lib/lines";
 import type { NodeConfig, TelemetrySnapshot } from "../types/telemetry";
 
 interface TrayHoverCardProps {
@@ -32,6 +33,11 @@ export const TrayHoverCard: React.FC<TrayHoverCardProps> = ({
     : snapshot?.xui.netUpBps ?? 0;
 
   const shield = snapshot?.localShield;
+  const live = snapshot?.subscription;
+  const head = live ? lineHeadline(live) : null;
+  const badgeLabel = live
+    ? live.mihomoConnected ? `${snapshot?.healthScore ?? "--"}分` : "未接管"
+    : isDemo ? `演示 ${snapshot?.healthScore ?? 98}` : `${snapshot?.healthScore ?? "--"}分`;
   const shieldOk = shield?.ipv6Leak === false && shield.tunEnabled === true;
   const shieldAlert =
     shield?.ipv6Leak === true || (shield?.ipv6Leak === false && shield.tunEnabled === false);
@@ -40,11 +46,11 @@ export const TrayHoverCard: React.FC<TrayHoverCardProps> = ({
     <div className="flex h-full w-full flex-col gap-2 p-3 text-zinc-100">
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
-          <span className="shrink-0 text-[15px] leading-none">{activeNode.flag}</span>
+          <span className="shrink-0 text-[15px] leading-none">{head?.flag ?? activeNode.flag}</span>
           <span className="truncate text-[13px] font-semibold tracking-tight text-zinc-100">
-            {activeNode.city}
+            {head?.title ?? activeNode.city}
           </span>
-          {activeNode.ispTag && (
+          {!head && activeNode.ispTag && (
             <span className="shrink-0 truncate rounded-md border border-hairline bg-fill px-1.5 py-0.5 text-[11px] font-medium text-zinc-300">
               {activeNode.ispTag}
             </span>
@@ -52,12 +58,8 @@ export const TrayHoverCard: React.FC<TrayHoverCardProps> = ({
         </div>
         <span className="shrink-0 whitespace-nowrap">
           <StatusBadge
-            status={snapshot?.healthStatus ?? "demo"}
-            label={
-              isDemo
-                ? `演示 ${snapshot?.healthScore ?? 98}`
-                : `${snapshot?.healthScore ?? "--"}分`
-            }
+            status={live && !live.mihomoConnected ? "idle" : snapshot?.healthStatus ?? "demo"}
+            label={badgeLabel}
           />
         </span>
       </div>

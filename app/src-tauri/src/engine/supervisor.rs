@@ -83,6 +83,9 @@ impl Engine {
         };
         crate::mihomo::set_managed_controller(managed);
         if *guard != next {
+            if let Some(note) = super::models::transition_note(&guard, &next) {
+                crate::storage::log::record("info", &note);
+            }
             *guard = next.clone();
             drop(guard);
             state::emit_to_visible_windows(app, STATE_EVENT, &next);

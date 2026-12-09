@@ -193,6 +193,9 @@ impl Actor {
         self.restarts = 0;
         self.restart_at = None;
         let res = self.respawn_now().await;
+        if res.is_ok() && clean.tun_enabled {
+            netrestore::flush_resolver().await;
+        }
         if res.is_err() {
             self.shutdown().await;
             self.set(|s| s.phase = CorePhase::Failed);

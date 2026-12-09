@@ -11,9 +11,9 @@ use std::collections::HashSet;
 pub use dns::valid_dns_entry;
 pub use tun::default_mtu;
 
-const SELECT_GROUP: &str = "🚀 节点选择";
-const AUTO_GROUP: &str = "⚡ 自动测速";
-const FALLBACK_GROUP: &str = "♻️ 故障转移";
+pub const SELECT_GROUP: &str = "🚀 节点选择";
+pub const AUTO_GROUP: &str = "⚡ 自动测速";
+pub const FALLBACK_GROUP: &str = "♻️ 故障转移";
 
 pub(super) fn yaml_str(s: &str) -> String {
     serde_json::to_string(s).unwrap_or_else(|_| "\"\"".to_string())
@@ -365,6 +365,8 @@ pub fn compose_clash_yaml(
         for name in &auto_members {
             out.push_str(&format!("      - {}\n", yaml_str(name)));
         }
+        // Global mode routes through GLOBAL; pin it to the picker's group so 全局 follows the chosen line.
+        out.push_str(&format!("  - name: GLOBAL\n    type: select\n    proxies:\n      - {}\n      - DIRECT\n", yaml_str(SELECT_GROUP)));
     }
 
     let rules = rules::build_rules(&cfg, &plan, if deduped.is_empty() { "DIRECT" } else { SELECT_GROUP });
@@ -425,6 +427,7 @@ mod tests {
         assert!(res.yaml.contains("- \"US-1 #2\""));
         assert!(res.yaml.contains("GEOIP,CN,DIRECT,no-resolve"));
         assert!(res.yaml.contains("AND,((NETWORK,UDP),(DST-PORT,443)),REJECT"));
+        assert!(res.yaml.contains("  - name: GLOBAL\n    type: select\n    proxies:\n      - \"🚀 节点选择\"\n"));
     }
 
     #[test]

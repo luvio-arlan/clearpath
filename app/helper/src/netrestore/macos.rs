@@ -91,10 +91,15 @@ pub async fn restore(snap: Option<&Snapshot>) -> Vec<String> {
             }
         }
     }
-    run("/usr/bin/dscacheutil", &["-flushcache"]).await;
-    run("/usr/bin/killall", &["-HUP", "mDNSResponder"]).await;
+    flush_resolver().await;
     actions.push("dns cache flushed".into());
     actions
+}
+
+pub async fn flush_resolver() -> bool {
+    let (a, _) = run("/usr/bin/dscacheutil", &["-flushcache"]).await;
+    let (b, _) = run("/usr/bin/killall", &["-HUP", "mDNSResponder"]).await;
+    a && b
 }
 
 #[cfg(test)]

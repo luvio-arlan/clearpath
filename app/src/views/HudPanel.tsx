@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from "react";
-import { Activity, Check, Copy, LayoutDashboard, ShieldAlert, ShieldCheck, Zap } from "lucide-react";
+import React, { Suspense, lazy, useMemo, useState } from "react";
+import { Activity, Check, ChevronRight, Copy, LayoutDashboard, Route, ShieldAlert, ShieldCheck, Zap } from "lucide-react";
 import { EngineToggleRow } from "../components/engine/EngineToggleRow";
+import { SubscriptionQuota } from "../components/engine/SubscriptionQuota";
 import { SparklineChart } from "../components/SparklineChart";
 import { StatusBadge } from "../components/StatusBadge";
 import { SegmentedControl } from "../components/ui/Controls";
@@ -9,9 +10,12 @@ import { useEngine } from "../hooks/useEngine";
 import { useTransientFlag } from "../hooks/useTransientFlag";
 import { copyText } from "../lib/clipboard";
 import { daysUntilReset, formatBytes, formatSpeed, formatSpeedInline } from "../lib/format";
+import { lineHeadline } from "../lib/lines";
 import { summarizeQuota } from "../lib/quota";
 import { api } from "../lib/tauri";
 import type { NodeConfig, TelemetrySnapshot } from "../types/telemetry";
+
+const LinePicker = lazy(() => import("../components/engine/LinePicker").then((m) => ({ default: m.LinePicker })));
 
 type Channel = "local" | "vps";
 
@@ -67,10 +71,17 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
   const [copied, flashCopied] = useTransientFlag(1800, activeNode.id);
   const [chartRef, chartHeight] = useElementHeight<HTMLDivElement>(120);
   const engine = useEngine(onProbe);
+  const [picker, setPicker] = useState<"open" | "closing" | null>(null);
+  const closePicker = () => {
+    setPicker("closing");
+    window.setTimeout(() => setPicker(null), 170);
+  };
 
   const xui = snapshot?.xui;
   const shield = snapshot?.localShield;
-  const useLocal = channel === "local" && Boolean(shield?.mihomoConnected);
+  const live = snapshot?.subscription;
+  const head = live ? lineHeadline(live) : null;
+  const useLocal = Boolean(live) || (channel === "local" && Boolean(shield?.mihomoConnected));
   const vpsOffline = !useLocal && Boolean(xui?.panelTransport && xui.panelTransport !== "none") && !xui?.connected;
   const down = vpsOffline
     ? { value: "离线", unit: "" }
@@ -117,6 +128,11 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
   const shieldOk = shield?.ipv6Leak === false && shield.tunEnabled === true;
   const shieldAlert = shield?.ipv6Leak === true || (shield?.ipv6Leak === false && shield.tunEnabled === false);
   const score = snapshot?.healthScore ?? (isDemo ? 98 : "--");
+  const badge = live
+    ? live.mihomoConnected
+      ? { status: snapshot?.healthStatus ?? "degraded", label: `${score}分` }
+      : { status: "idle", label: "未接管" }
+    : { status: snapshot?.healthStatus ?? "demo", label: isDemo ? `演示 · ${score}分` : `${score}分` };
 
   const handleCopySub = async () => {
     const url = clients[0]?.subUrl || activeNode.subUrl;
@@ -124,21 +140,36 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
   };
 
   return (
-    <div className="flex h-full flex-col gap-2.5">
+    <div data-picker={picker === "open"} className="hud-stack relative flex h-full flex-col gap-2.5">
       <header className="flex items-center gap-2.5 px-1 pt-0.5">
-        <span className="shrink-0 text-[22px] leading-none">{activeNode.flag}</span>
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-[14px] font-semibold tracking-tight text-zinc-100">
-            {activeNode.city} · {activeNode.ispTag}
-          </div>
-          <div className="truncate font-mono-num text-[11.5px] text-zinc-500">
-            {activeNode.host}:{activeNode.vlessPort}
-          </div>
-        </div>
-        <StatusBadge
-          status={snapshot?.healthStatus ?? "demo"}
-          label={isDemo ? `演示 · ${score}分` : `${score}分`}
-        />
+        {head ? (
+          <button
+            type="button"
+            onClick={() => setPicker("open")}
+            title="切换线路"
+            className="group -m-1 flex min-w-0 flex-1 items-center gap-2.5 rounded-xl p-1 text-left transition-colors hover:bg-[var(--capsule-hover)]"
+          >
+            <span className="shrink-0 text-[22px] leading-none">{head.flag}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[14px] font-semibold tracking-tight text-zinc-100">{head.title}</span>
+              <span className="block truncate text-[11.5px] text-zinc-500">{head.subtitle}</span>
+            </span>
+            <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500 transition-transform group-hover:translate-x-0.5" />
+          </button>
+        ) : (
+          <>
+            <span className="shrink-0 text-[22px] leading-none">{activeNode.flag}</span>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-[14px] font-semibold tracking-tight text-zinc-100">
+                {activeNode.city} · {activeNode.ispTag}
+              </div>
+              <div className="truncate font-mono-num text-[11.5px] text-zinc-500">
+                {activeNode.host}:{activeNode.vlessPort}
+              </div>
+            </div>
+          </>
+        )}
+        <StatusBadge status={badge.status} label={badge.label} />
       </header>
 
       <EngineToggleRow engine={engine} verifying={isProbing && engine.status.phase === "running"} />
@@ -157,7 +188,9 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
               <span className="text-[11px] text-zinc-500">{up.unit}</span>
             </span>
           </div>
-          <SegmentedControl label="流量来源" size="sm" value={channel} options={CHANNEL_OPTIONS} onChange={setChannel} />
+          {!live && (
+            <SegmentedControl label="流量来源" size="sm" value={channel} options={CHANNEL_OPTIONS} onChange={setChannel} />
+          )}
         </div>
         <div ref={chartRef} className="mt-2 min-h-0 flex-1">
           <SparklineChart data={chartData} height={chartHeight} compact formatValue={formatSpeedInline} />
@@ -167,14 +200,22 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
       <div className="grid grid-cols-3 gap-2">
         <Tile
           label="延迟 / 抖动"
-          value={snapshot?.rttMs != null ? `${Math.round(snapshot.rttMs)}ms` : "离线"}
-          detail={`±${snapshot?.jitterMs ?? 0}ms · 丢包 ${snapshot?.packetLossPct ?? 0}%`}
+          value={snapshot?.rttMs != null ? `${Math.round(snapshot.rttMs)}ms` : live && !live.mihomoConnected ? "--" : "离线"}
+          detail={live && !live.mihomoConnected ? "未接管" : `±${snapshot?.jitterMs ?? 0}ms · 丢包 ${snapshot?.packetLossPct ?? 0}%`}
         />
-        <Tile
-          label="VPS 负载"
-          value={`CPU ${Math.round(xui?.cpuPercent ?? 0)}%`}
-          detail={`内存 ${memPct}% · ${xui?.tcpCount ?? 0} 连接`}
-        />
+        {live ? (
+          <Tile
+            label="连接"
+            value={`${shield?.activeConnections ?? 0}`}
+            detail={`代理 ${shield?.proxyConnections ?? 0} · 直连 ${shield?.directConnections ?? 0}`}
+          />
+        ) : (
+          <Tile
+            label="VPS 负载"
+            value={`CPU ${Math.round(xui?.cpuPercent ?? 0)}%`}
+            detail={`内存 ${memPct}% · ${xui?.tcpCount ?? 0} 连接`}
+          />
+        )}
         <Tile
           label="防泄露盾"
           value={
@@ -196,6 +237,9 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
         />
       </div>
 
+      {live ? (
+        <SubscriptionQuota live={live} shield={shield} />
+      ) : (
       <section className="glass-card rounded-2xl px-3.5 py-3">
         <div className="flex items-baseline justify-between gap-2 text-[12px]">
           <span className="truncate font-medium text-zinc-200" title={quotaHint}>
@@ -220,6 +264,7 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
           {clients.length > 1 && <span className="font-sans">{clients.length} 位成员</span>}
         </div>
       </section>
+      )}
 
       <div className="grid grid-cols-3 gap-2">
         <ActionButton
@@ -235,12 +280,21 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
           }
           label="验真测速"
         />
-        <ActionButton
-          onClick={handleCopySub}
-          title="复制当前节点通用订阅链接"
-          icon={copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5 text-sky-400" />}
-          label={copied ? "已复制" : "复制订阅"}
-        />
+        {live ? (
+          <ActionButton
+            onClick={() => setPicker("open")}
+            title="查看全部线路、测速并切换"
+            icon={<Route className="h-3.5 w-3.5 text-sky-400" />}
+            label="切换线路"
+          />
+        ) : (
+          <ActionButton
+            onClick={handleCopySub}
+            title="复制当前节点通用订阅链接"
+            icon={copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5 text-sky-400" />}
+            label={copied ? "已复制" : "复制订阅"}
+          />
+        )}
         <ActionButton
           primary
           onClick={() => api.openMainWindow().catch(() => {})}
@@ -249,6 +303,12 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
           label="完整看板"
         />
       </div>
+
+      {picker && (
+        <Suspense fallback={null}>
+          <LinePicker closing={picker === "closing"} onRequestClose={closePicker} />
+        </Suspense>
+      )}
     </div>
   );
 };

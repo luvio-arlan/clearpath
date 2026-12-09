@@ -136,8 +136,7 @@ pub struct XuiStatus {
     /// How the panel API was reached: `ssh-tunnel` | `tls` | `plaintext` | `paused` (see `panel_tunnel.rs`).
     #[serde(default)]
     pub panel_transport: String,
-    /// Optional host-level current-month NIC traffic (`rx + tx` from `vnstat`) for Route B landing nodes
-    /// whose proxy traffic bypasses 3x-ui (e.g. `sing-box` Hysteria 2 / SS2022).
+    /// Host current-month NIC traffic (`vnstat`) for landing nodes whose traffic bypasses 3x-ui.
     #[serde(default)]
     pub host_monthly_bytes: Option<u64>,
 }
@@ -285,6 +284,8 @@ pub struct TelemetrySnapshot {
     pub clients: Vec<ClientQuota>,
     pub local_shield: LocalShieldStatus,
     pub history: Vec<TelemetryPoint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subscription: Option<crate::subscription::models::SubscriptionLive>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -372,8 +373,7 @@ pub const TRAY_DISPLAY_MODES: [&str; 3] = ["speed-rtt", "rtt-only", "dot-only"];
 /// Allowed `AppSettings.theme` values (mirrors `index.css` `[data-theme]` skins).
 pub const THEMES: [&str; 2] = ["titanium", "obsidian"];
 
-/// Partial settings update from the WebView: only fields that are `Some` change, so two quick
-/// toggles (or a backend-side change in between) can never revert each other.
+/// Partial settings update: only `Some` fields change, so quick toggles never revert each other.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettingsPatch {

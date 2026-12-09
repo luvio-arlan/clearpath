@@ -22,6 +22,8 @@ import { ConfirmModal, useAnimatedPresence } from "../components/AnimatedModal";
 import { UpdateBanner } from "../components/UpdateBanner";
 import { WindowControls } from "../components/WindowControls";
 import { NodeRailList } from "../components/NodeRailList";
+import { WelcomeCard } from "../components/WelcomeCard";
+import { lineHeadline } from "../lib/lines";
 import { OverviewTab } from "./OverviewTab";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import { summarizeAudit } from "../lib/diagnostic";
@@ -40,6 +42,7 @@ const loadIpCareTab = () => import("./IpCareTab");
 const loadWifiDoctorTab = () => import("./WifiDoctorTab");
 const loadProfilesTab = () => import("./ProfilesTab");
 const loadSettingsTab = () => import("./SettingsTab");
+const loadLineOverviewTab = () => import("./LineOverviewTab");
 const NetworkTab = lazy(() => loadNetworkTab().then((m) => ({ default: m.NetworkTab })));
 const UsersTab = lazy(() => loadUsersTab().then((m) => ({ default: m.UsersTab })));
 const AuditTab = lazy(() => loadAuditTab().then((m) => ({ default: m.AuditTab })));
@@ -48,6 +51,7 @@ const IpCareTab = lazy(() => loadIpCareTab().then((m) => ({ default: m.IpCareTab
 const WifiDoctorTab = lazy(() => loadWifiDoctorTab().then((m) => ({ default: m.WifiDoctorTab })));
 const ProfilesTab = lazy(() => loadProfilesTab().then((m) => ({ default: m.ProfilesTab })));
 const SettingsTab = lazy(() => loadSettingsTab().then((m) => ({ default: m.SettingsTab })));
+const LineOverviewTab = lazy(() => loadLineOverviewTab().then((m) => ({ default: m.LineOverviewTab })));
 const prefetchTabs = () => [loadNetworkTab, loadUsersTab, loadAuditTab, loadShieldTab, loadIpCareTab, loadWifiDoctorTab, loadProfilesTab, loadSettingsTab].forEach((load) => void load().catch(() => {}));
 
 type NavKey = "overview" | "network" | "profiles" | "wifi" | "users" | "audit" | "shield" | "ipcare" | "settings";
@@ -93,6 +97,14 @@ const NAV_GROUPS_NO_USERS: Array<{ title: string; items: NavItem[] }> = [
 ];
 
 const ALL_NAV_IDS: NavKey[] = NAV_GROUPS.flatMap((g) => g.items.map((i) => i.id));
+/** Tabs that need a host of the user's own; hidden when a subscription alone drives the line. */
+const HOST_ONLY: ReadonlySet<NavKey> = new Set(["network", "users", "audit", "ipcare"]);
+const NAV_GROUPS_LINE = NAV_GROUPS.map((g) => ({
+  title: g.title,
+  items: g.items
+    .filter((i) => !HOST_ONLY.has(i.id))
+    .map((i) => (i.id === "overview" ? { ...i, label: "线路总览" } : i)),
+}));
 
 export const CockpitApp: React.FC = () => {
   const initialTab = (() => {
@@ -191,11 +203,13 @@ export const CockpitApp: React.FC = () => {
     if (toast) setCachedToast(toast);
   }, [toast]);
 
+  const live = snapshot?.subscription;
+  const head = live ? lineHeadline(live) : null;
   const showUsersTab = (snapshot?.clients.length ?? 0) > 1;
-  const visibleNavGroups = showUsersTab ? NAV_GROUPS : NAV_GROUPS_NO_USERS;
+  const visibleNavGroups = live ? NAV_GROUPS_LINE : showUsersTab ? NAV_GROUPS : NAV_GROUPS_NO_USERS;
   useEffect(() => {
-    if (nav === "users" && snapshot && !showUsersTab) setNav("overview");
-  }, [nav, snapshot, showUsersTab]);
+    if ((nav === "users" && snapshot && !showUsersTab) || (live && HOST_ONLY.has(nav))) setNav("overview");
+  }, [nav, snapshot, showUsersTab, live]);
 
   useEffect(() => {
     let active = true;
@@ -240,6 +254,7 @@ export const CockpitApp: React.FC = () => {
           nodes={nodes}
           activeNode={activeNode}
           isDemo={isDemo}
+          hostless={live ? { title: live.profileName, subtitle: `订阅模式 · ${live.nodeCount} 条线路` } : undefined}
           onSelectNode={selectNode}
           onReorderNodes={reorderNodes}
           onRequestAdd={() => setAddModalOpen(true)}
@@ -339,12 +354,14 @@ export const CockpitApp: React.FC = () => {
         >
           <div className="pointer-events-none flex min-w-0 items-center gap-2.5">
             <h1 className="truncate text-[17px] font-semibold tracking-[-0.015em] text-zinc-100">
-              {activeNode.name}
+              {head ? `${head.flag} ${head.title}` : activeNode.name}
             </h1>
             <StatusBadge
-              status={snapshot?.healthStatus ?? "demo"}
+              status={live && !live.mihomoConnected ? "idle" : snapshot?.healthStatus ?? "demo"}
               label={
-                isDemo
+                live && !live.mihomoConnected
+                  ? "未接管"
+                  : isDemo && !live
                   ? "演示数据"
                   : snapshot?.healthStatus === "optimal"
                     ? "链路极佳"
@@ -383,7 +400,13 @@ export const CockpitApp: React.FC = () => {
 
         <div className="cockpit-scroll flex-1 overflow-y-auto px-6 pb-6 pt-2">
           <Suspense fallback={null}>
-            {nav === "overview" && (
+            {nav === "overview" && live && snapshot && (
+              <LineOverviewTab snapshot={snapshot} live={live} isProbing={isProbing} onProbe={runFullProbe} />
+            )}
+            {nav === "overview" && !live && nodes.length === 0 && (
+              <WelcomeCard onImport={() => setNav("profiles")} onAddHost={() => setAddModalOpen(true)} />
+            )}
+            {nav === "overview" && !live && (
               <OverviewTab
                 node={activeNode}
                 snapshot={snapshot}

@@ -7,6 +7,8 @@ interface NodeRailListProps {
   nodes: NodeConfig[];
   activeNode: NodeConfig;
   isDemo: boolean;
+  /** Shown instead of the demo entry when a subscription alone drives the line. */
+  hostless?: { title: string; subtitle: string };
   onSelectNode: (id: string) => void;
   onReorderNodes: (orderedIds: string[]) => void;
   onRequestAdd: () => void;
@@ -28,6 +30,7 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
   nodes,
   activeNode,
   isDemo,
+  hostless,
   onSelectNode,
   onReorderNodes,
   onRequestAdd,
@@ -204,10 +207,12 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
         {nodes.length === 0 ? (
           <div className="lg-nav-active rounded-[12px] px-3 py-[var(--rail-node-py)]">
             <div className="flex items-center gap-2 text-[13px] font-medium text-zinc-100">
-              <span>{activeNode.flag}</span>
-              <span className="truncate">{activeNode.city}</span>
+              <span>{hostless ? "🌐" : activeNode.flag}</span>
+              <span className="truncate">{hostless?.title ?? activeNode.city}</span>
             </div>
-            <div className="mt-0.5 pl-6 text-[11px] text-sky-400">演示节点</div>
+            <div className={`mt-0.5 truncate pl-6 text-[11px] ${hostless ? "text-emerald-300" : "text-sky-400"}`}>
+              {hostless?.subtitle ?? "演示节点"}
+            </div>
           </div>
         ) : (
           nodes.map((n, idx) => {

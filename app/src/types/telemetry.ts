@@ -1,3 +1,4 @@
+import type { SubscriptionLive } from "./subscription";
 /** Stable node id for the built-in demo snapshot / audit / carrier data (matches Rust `demo::DEMO_NODE_ID`). */
 export const DEMO_NODE_ID = "demo-la";
 
@@ -192,6 +193,8 @@ export interface TelemetrySnapshot {
   clients: ClientQuota[];
   localShield: LocalShieldStatus;
   history: TelemetryPoint[];
+  /** Present when no host is configured and a subscription drives the line. */
+  subscription?: SubscriptionLive;
 }
 
 export interface PlatformInfo {

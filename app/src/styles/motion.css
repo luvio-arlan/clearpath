@@ -437,6 +437,67 @@
   animation: engine-detail-in 260ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+@keyframes line-sheet-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes line-sheet-out {
+  to {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.99);
+  }
+}
+
+@keyframes line-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.line-sheet[data-state="open"] {
+  animation: line-sheet-in 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.line-sheet[data-state="closing"] {
+  animation: line-sheet-out 170ms cubic-bezier(0.4, 0, 1, 1) both;
+  pointer-events: none;
+}
+
+.hud-stack > * {
+  transition: opacity 200ms ease;
+}
+
+.hud-stack[data-picker="true"] > :not(.line-sheet) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.line-pill-pending,
+.line-skeleton {
+  animation: line-pulse 1.1s ease-in-out infinite;
+}
+
+.line-gauge-spin {
+  animation: engine-orbit 0.9s linear infinite;
+}
+
+.line-scroll {
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 14px), transparent);
+  mask-image: linear-gradient(180deg, #000 calc(100% - 14px), transparent);
+}
+
+.line-scroll::-webkit-scrollbar {
+  display: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     transition-duration: 1ms !important;

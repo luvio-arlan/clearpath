@@ -155,6 +155,7 @@ pub async fn build_demo_snapshot(
         clients,
         local_shield: shield,
         history: history_vec,
+        subscription: None,
     }
 }
 

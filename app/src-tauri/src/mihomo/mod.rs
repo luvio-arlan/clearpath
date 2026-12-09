@@ -1,5 +1,6 @@
 //! Local Clash/Mihomo shield inspection (TUN, fake-ip, IPv6, QUIC, connection split).
 mod ipc;
+pub mod proxies;
 mod traffic;
 
 use crate::models::LocalShieldStatus;

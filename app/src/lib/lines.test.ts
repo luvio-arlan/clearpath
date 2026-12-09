@@ -1,0 +1,78 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildSections, delayTone, describeQuota, expireLabel, formatDelay, lineHeadline, stripFlag } from "./lines.ts";
+import type { ProxyNode } from "../types/engine.ts";
+import type { SubscriptionLive } from "../types/subscription.ts";
+
+const node = (name: string, region: string, delayMs: number | null, kind = "Vless"): ProxyNode => ({
+  name,
+  kind,
+  delayMs,
+  flag: region === "日本" ? "🇯🇵" : region === "香港" ? "🇭🇰" : "🌐",
+  region,
+});
+
+const NODES = [
+  node("⚡ 自动测速", "", null, "group"),
+  node("🇭🇰 香港 01", "香港", 180),
+  node("🇯🇵 东京 01", "日本", 0),
+  node("Relay-X", "其他地区", null),
+  node("🇯🇵 大阪 02", "日本", 60),
+];
+
+test("delays read as tones and short labels", () => {
+  assert.deepEqual([null, 0, 120, 260, 900].map(delayTone), ["unknown", "fail", "good", "fair", "slow"]);
+  assert.deepEqual([null, 0, 86.4].map(formatDelay), ["—", "超时", "86ms"]);
+  assert.equal(stripFlag("🇯🇵 东京 01"), "东京 01");
+  assert.equal(stripFlag("🇺🇸"), "🇺🇸");
+});
+
+test("sections keep subscription order and push unknown regions last", () => {
+  const { groups, sections, total } = buildSections(NODES, "", "default");
+  assert.deepEqual(groups.map((g) => g.name), ["⚡ 自动测速"]);
+  assert.deepEqual(sections.map((s) => s.region), ["香港", "日本", "其他地区"]);
+  assert.deepEqual(sections[1].nodes.map((n) => n.name), ["🇯🇵 东京 01", "🇯🇵 大阪 02"]);
+  assert.equal(total, 4);
+});
+
+test("delay sort puts the fastest region and node first, failures last", () => {
+  const { sections } = buildSections(NODES, "", "delay");
+  assert.equal(sections[0].region, "日本");
+  assert.deepEqual(sections[0].nodes.map((n) => n.name), ["🇯🇵 大阪 02", "🇯🇵 东京 01"]);
+});
+
+test("search matches names and regions and hides auto groups", () => {
+  const byRegion = buildSections(NODES, "日本", "default");
+  assert.equal(byRegion.groups.length, 0);
+  assert.equal(byRegion.total, 2);
+  assert.equal(buildSections(NODES, "relay", "default").total, 1);
+});
+
+test("quota and expiry come from the provider's user info", () => {
+  const now = Date.UTC(2026, 11, 8);
+  const q = describeQuota({ upload: 10, download: 40, total: 200, expire: now / 1000 + 86_400 * 12 }, now);
+  assert.ok(q);
+  assert.deepEqual([q.used, q.remaining, q.pct, q.expireDays], [50, 150, 25, 12]);
+  assert.equal(describeQuota({ upload: 1, download: 1, total: 0 }, now), null);
+  assert.deepEqual([null, 0, 1, 30].map(expireLabel), ["长期有效", "已到期", "明天到期", "30 天后到期"]);
+});
+
+test("headline names the real exit node and how it was chosen", () => {
+  const live: SubscriptionLive = {
+    profileId: "p",
+    profileName: "家宽订阅",
+    nodeCount: 42,
+    userInfo: null,
+    mihomoConnected: true,
+    selected: "⚡ 自动测速",
+    proxyName: "🇯🇵 大阪 02",
+    proxyFlag: "🇯🇵",
+  };
+  assert.deepEqual(lineHeadline(live), { flag: "🇯🇵", title: "大阪 02", subtitle: "自动选择 · 家宽订阅" });
+  assert.equal(lineHeadline({ ...live, selected: "🇯🇵 大阪 02" }).subtitle, "手动选择 · 家宽订阅");
+  assert.deepEqual(lineHeadline({ ...live, mihomoConnected: false }), {
+    flag: "🌐",
+    title: "家宽订阅",
+    subtitle: "42 条线路 · 开启接管后生效",
+  });
+});

@@ -24,6 +24,12 @@ const CONFIG: Record<string, { dot: string; pill: string; text: string; defaultL
     text: "text-amber-300",
     defaultLabel: "波动",
   },
+  idle: {
+    dot: "bg-zinc-400",
+    pill: "bg-zinc-500/14",
+    text: "text-zinc-300",
+    defaultLabel: "未接管",
+  },
   critical: {
     dot: "bg-rose-400",
     pill: "bg-rose-500/14",

@@ -52,3 +52,15 @@ pub async fn restore(snap: Option<&Snapshot>) -> Vec<String> {
     };
     actions
 }
+
+/// Drops answers cached before takeover (real IPs, or another client's fake-ip pool) so every
+/// new lookup lands in the core's resolver instead of a dead mapping.
+pub async fn flush_resolver() -> bool {
+    #[cfg(target_os = "macos")]
+    let ok = macos::flush_resolver().await;
+    #[cfg(windows)]
+    let ok = windows::flush_resolver().await;
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let ok = false;
+    ok
+}

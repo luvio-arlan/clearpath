@@ -102,6 +102,19 @@ pub fn derive(prev: &EngineStatus, obs: &Observation, in_flight: Option<EnginePh
     next
 }
 
+/// One app-log line per phase change, so "it broke at 14:02" can be matched to a core restart.
+pub fn transition_note(prev: &EngineStatus, next: &EngineStatus) -> Option<String> {
+    if prev.phase == next.phase && prev.restarts == next.restarts {
+        return None;
+    }
+    let mut note = format!("engine {:?} -> {:?} (restarts {})", prev.phase, next.phase, next.restarts);
+    if let Some(err) = next.last_error.as_deref().filter(|e| prev.last_error.as_deref() != Some(e)) {
+        note.push_str(": ");
+        note.push_str(err);
+    }
+    Some(note)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -145,5 +158,15 @@ mod tests {
         assert_eq!(derive(&prev, &Observation::Unsupported, Some(EnginePhase::Starting), "1").phase, EnginePhase::Unsupported);
         assert!(EnginePhase::Recovering.is_transient() && !EnginePhase::Running.is_transient());
         assert!(EnginePhase::Running.has_core() && !EnginePhase::Failed.has_core());
+    }
+
+    #[test]
+    fn phase_changes_and_restarts_are_logged_once() {
+        let stopped = EngineStatus { phase: EnginePhase::Stopped, ..EngineStatus::default() };
+        let running = EngineStatus { phase: EnginePhase::Running, ..EngineStatus::default() };
+        assert_eq!(transition_note(&stopped, &stopped), None);
+        assert_eq!(transition_note(&stopped, &running).as_deref(), Some("engine Stopped -> Running (restarts 0)"));
+        let crashed = EngineStatus { phase: EnginePhase::Recovering, restarts: 1, last_error: Some("exit 137".into()), ..running.clone() };
+        assert_eq!(transition_note(&running, &crashed).as_deref(), Some("engine Running -> Recovering (restarts 1): exit 137"));
     }
 }

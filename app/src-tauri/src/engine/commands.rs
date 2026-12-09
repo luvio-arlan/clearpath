@@ -2,6 +2,8 @@ use super::helper_client::{self, ClientError};
 use super::models::{EnginePhase, EngineStatus};
 use super::protocol::{Command, StartArgs};
 use super::install;
+use crate::mihomo::proxies::{self, ProxyCatalog};
+use crate::platform::tun_guard;
 use crate::state::CockpitState;
 use crate::storage;
 use crate::subscription::{compose, models::ALLOWED_MODES, parser::parse_subscription_content};
@@ -90,6 +92,12 @@ pub async fn engine_start(
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<EngineStatus, String> {
     let _op = state.engine.op_lock.try_lock().map_err(|_| BUSY)?;
+    if state.engine.refresh(&app).await.phase != EnginePhase::Running {
+        if let Some(iface) = tun_guard::detect_foreign_tunnel().await {
+            storage::log::record("warn", &format!("engine start refused: foreign tunnel {iface}"));
+            return Err(tun_guard::conflict_message(&iface));
+        }
+    }
     let remembered = state.settings.read().await.engine_profile_id.clone();
     let composed = tokio::task::spawn_blocking(move || compose_for_engine(profile_id, remembered))
         .await
@@ -147,6 +155,23 @@ pub async fn engine_set_mode(mode: String, app: AppHandle, state: State<'_, Arc<
         crate::mihomo::set_mode(&mode).await?;
     }
     Ok(state.engine.refresh(&app).await)
+}
+
+#[tauri::command]
+pub async fn proxy_catalog() -> Result<ProxyCatalog, String> {
+    Ok(proxies::catalog().await)
+}
+
+#[tauri::command]
+pub async fn proxy_select(group: String, name: String, state: State<'_, Arc<CockpitState>>) -> Result<ProxyCatalog, String> {
+    let catalog = proxies::select(&group, &name).await?;
+    state.poll_wake.notify_one();
+    Ok(catalog)
+}
+
+#[tauri::command]
+pub async fn proxy_test(group: String) -> Result<ProxyCatalog, String> {
+    Ok(proxies::test_group(&group).await)
 }
 
 /// Exit hook for the opt-in "stop TUN on quit" setting; bounded so quitting never hangs.

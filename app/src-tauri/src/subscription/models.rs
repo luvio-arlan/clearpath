@@ -47,6 +47,21 @@ pub struct SubscriptionUserInfo {
     pub expire: Option<i64>,
 }
 
+/// Live line state for hostless (subscription-only) use, carried on the telemetry snapshot.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SubscriptionLive {
+    pub profile_id: String,
+    pub profile_name: String,
+    pub node_count: usize,
+    pub user_info: Option<SubscriptionUserInfo>,
+    pub mihomo_connected: bool,
+    /// The selector's direct choice (an auto group or a node) and the node traffic actually uses.
+    pub selected: Option<String>,
+    pub proxy_name: Option<String>,
+    pub proxy_flag: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ParsedProxyPreview {

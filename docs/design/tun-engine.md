@@ -220,3 +220,10 @@ IPC 命令：`engine_status`、`engine_install_helper`、`engine_uninstall_helpe
 打包与开发：`node scripts/prepare-engine.mjs [--target <triple>] [--dev]` 下载锁定版本 mihomo（校验 SHA-256）、构建 helper（构建期写入内核摘要）并放入 `app/src-tauri/binaries/`（已 gitignore）；`--dev` 另将二者放到 `target/debug/` 供 `tauri dev` 安装。`externalBin` 与许可证资源只写在 `tauri.release.conf.json`，发版工作流在 `tauri build` 前执行该脚本。
 
 已验证：helper / App 单测、macOS clippy、Windows 交叉 clippy；合成配置（链式中转 + 直连名单 + MTU + strict-route）经 helper 净化后由真实 mihomo v1.19.33 `-t` 通过；HUD 与设置页在 1140×780 / 940×640 预览。**未验证（需真机）**：实际授权安装（osascript / UAC）、`kill -9` 后 3s 内网络恢复、TUN 启动耗时、问题 5。
+
+## 12. 订阅模式与线路选择器（v1.7.0）
+
+- **订阅模式**：未接入自建主机、但存在有节点的订阅时，轮询不再生成演示快照，而由 `subscription/live.rs` 产出真实快照（沿用无主机槽位 id，附 `subscription` 字段）：延迟为经当前出口节点的 `GET /proxies/{name}/delay` 实测，抖动 / 丢包 / 健康分复用 `metrics` 历史（独立键 `subscription-live`），流量与连接来自本机内核，订阅流量与到期来自 `Subscription-Userinfo`。内核未连接时不记样本，徽章显示「未接管」。
+- **线路选择器**：`mihomo/proxies.rs` 选定用户实际操控的选择组（优先合成配置的「🚀 节点选择」，否则取名称含 proxy / 节点 / 选择且成员最多的 Selector），返回成员、最近延迟、地区与真实出口叶子节点；切换走 `PUT /proxies/{group}` 后 `DELETE /connections` 让新线路立即生效；测速走 `GET /group/{group}/delay`（超时 2.5s，低于控制器 3s 请求上限）。合成配置新增自定义 `GLOBAL` 组（指向「节点选择」+ DIRECT），全局模式与规则模式的线路选择一致。
+- **订阅说明伪节点**：解析阶段按名称过滤「剩余流量 / 套餐到期 / 官网」等条目（若过滤后为空则保留原列表）。
+- **界面**：浮窗头部显示真实出口节点，点按打开选择器（懒加载，浮窗内容淡出、选择器上滑）；驾驶舱以「线路总览」替代主机面板并隐藏仅适用于主机的页面；托盘悬停卡与右键菜单同步显示出口节点；完全未配置时总览顶部提供「导入订阅 / 接入主机」入口。

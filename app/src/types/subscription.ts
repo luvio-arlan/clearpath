@@ -9,6 +9,18 @@ export interface SubscriptionUserInfo {
   expire?: number | null;
 }
 
+/** Live line state for hostless use (rides on TelemetrySnapshot.subscription). */
+export interface SubscriptionLive {
+  profileId: string;
+  profileName: string;
+  nodeCount: number;
+  userInfo: SubscriptionUserInfo | null;
+  mihomoConnected: boolean;
+  selected: string | null;
+  proxyName: string | null;
+  proxyFlag: string;
+}
+
 export interface ParsedProxyPreview {
   index: number;
   name: string;

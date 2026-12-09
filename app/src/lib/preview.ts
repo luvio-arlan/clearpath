@@ -15,6 +15,8 @@ import {
   type StabilitySlot,
   type TelemetrySnapshot,
 } from "../types/telemetry.ts";
+import type { ProxyCatalog, ProxyNode } from "../types/engine.ts";
+import type { SubscriptionLive } from "../types/subscription.ts";
 
 export const DEMO_NODE: NodeConfig = {
   id: DEMO_NODE_ID,
@@ -384,6 +386,8 @@ export function buildBrowserPreviewData() {
     matchesVpsIp: snapshot.localShield.matchesVpsIp ?? null,
     checkedAt: new Date().toISOString(),
   };
+  const sub = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("sub");
+  if (sub) snapshot.subscription = previewSubscriptionLive(sub !== "off", now);
   return { snapshot, probes, audit, history24h, carrierQuality, wifiReport, ipCareState, leakResult };
 }
 
@@ -482,5 +486,56 @@ export function buildPreviewStabilityReport(
     statusBars,
     curve,
     incidents,
+  };
+}
+
+/** Browser preview of hostless use: `?view=popover&sub=1` (engine on) or `&sub=off`. */
+export function previewSubscriptionLive(connected: boolean, now: number): SubscriptionLive {
+  return {
+    profileId: "preview",
+    profileName: "自有订阅",
+    nodeCount: PREVIEW_LINES.length - 2,
+    userInfo: { upload: 9.6e9, download: 118.4e9, total: 400e9, expire: Math.round(now / 1000) + 86_400 * 23 },
+    mihomoConnected: connected,
+    selected: connected ? "⚡ 自动测速" : null,
+    proxyName: connected ? "🇯🇵 东京 03 | IPLC" : null,
+    proxyFlag: connected ? "🇯🇵" : "🌐",
+  };
+}
+
+const line = (name: string, flag: string, region: string, delayMs: number | null): ProxyNode => ({
+  name,
+  kind: region ? "Vless" : "group",
+  delayMs,
+  flag,
+  region,
+});
+
+const PREVIEW_LINES: ProxyNode[] = [
+  line("⚡ 自动测速", "🌐", "", null),
+  line("♻️ 故障转移", "🌐", "", null),
+  line("🇭🇰 香港 01 | IPLC", "🇭🇰", "香港", 48),
+  line("🇭🇰 香港 02", "🇭🇰", "香港", 61),
+  line("🇭🇰 香港 03 | 家宽", "🇭🇰", "香港", 0),
+  line("🇯🇵 东京 01", "🇯🇵", "日本", 92),
+  line("🇯🇵 东京 03 | IPLC", "🇯🇵", "日本", 74),
+  line("🇯🇵 大阪 02", "🇯🇵", "日本", 118),
+  line("🇸🇬 新加坡 01", "🇸🇬", "新加坡", 136),
+  line("🇸🇬 新加坡 02 | 原生", "🇸🇬", "新加坡", 151),
+  line("🇺🇸 洛杉矶 01", "🇺🇸", "美国", 172),
+  line("🇺🇸 圣何塞 02 | 原生", "🇺🇸", "美国", 189),
+  line("🇺🇸 纽约 01", "🇺🇸", "美国", 236),
+  line("🇹🇼 台北 01", "🇹🇼", "台湾", 83),
+  line("🇬🇧 伦敦 01", "🇬🇧", "英国", 268),
+  line("🇩🇪 法兰克福 01", "🇩🇪", "德国", 422),
+];
+
+export function buildPreviewCatalog(): ProxyCatalog {
+  return {
+    connected: true,
+    group: "🚀 节点选择",
+    now: "⚡ 自动测速",
+    leaf: "🇯🇵 东京 03 | IPLC",
+    nodes: PREVIEW_LINES.map((n) => ({ ...n })),
   };
 }

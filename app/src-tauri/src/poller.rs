@@ -225,7 +225,14 @@ pub async fn poll_once(
     let with_connections = state::any_window_visible(app);
     let snapshot = if settings.demo_mode || active_node.is_none() {
         let real_shield = mihomo::probe_local_shield(force_slow, with_connections).await;
-        demo::build_demo_snapshot(state, real_shield).await
+        let live = match active_node {
+            None => crate::subscription::live::build_snapshot(state, &real_shield).await,
+            Some(_) => None,
+        };
+        match live {
+            Some(snapshot) => snapshot,
+            None => demo::build_demo_snapshot(state, real_shield).await,
+        }
     } else if let Some(node) = active_node {
         let secrets = storage::load_secrets(&node.id);
         let (probe_outcome, (xui_status, clients), mut shield) = tokio::join!(
@@ -374,6 +381,7 @@ pub async fn poll_once(
             clients,
             local_shield: shield,
             history: history_vec,
+            subscription: None,
         }
     } else {
         return;

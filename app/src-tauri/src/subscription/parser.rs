@@ -498,6 +498,33 @@ fn parse_uri_list(content: &str) -> Option<ParsedSubscription> {
 }
 
 pub fn parse_subscription_content(raw: &str) -> Result<ParsedSubscription, String> {
+    parse_raw(raw).map(drop_info_nodes)
+}
+
+const INFO_MARKERS: [&str; 14] = [
+    "剩余流量", "套餐到期", "到期时间", "过期时间", "下次重置", "重置剩余", "官网", "网址",
+    "tg群", "qq群", "expire", "traffic:", "remaining", "到期：",
+];
+
+/// Providers publish quota / expiry / website as fake proxies; they are labels, never routes.
+pub fn is_info_node(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    INFO_MARKERS.iter().any(|m| lower.contains(m))
+}
+
+fn drop_info_nodes(mut parsed: ParsedSubscription) -> ParsedSubscription {
+    if parsed.proxies.iter().any(|p| !is_info_node(&p.name)) {
+        parsed.proxies.retain(|p| !is_info_node(&p.name));
+    }
+    parsed
+}
+
+/// Chinese region label for a flag emoji (picker section titles).
+pub fn region_label(flag: &str) -> &'static str {
+    REGION_HINTS.iter().find(|(f, _, _)| *f == flag).map_or("其他地区", |(_, cn, _)| cn)
+}
+
+fn parse_raw(raw: &str) -> Result<ParsedSubscription, String> {
     let cleaned = raw.trim_start_matches('\u{feff}').trim();
     if cleaned.is_empty() {
         return Err("订阅或配置内容为空".to_string());
@@ -547,6 +574,17 @@ pub fn parse_subscription_content(raw: &str) -> Result<ParsedSubscription, Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn provider_info_entries_are_dropped_but_never_empty_the_list() {
+        let raw = "proxies:\n  - {name: \"剩余流量：120 GB\", type: ss, server: 203.0.113.1, port: 1, cipher: aes-128-gcm, password: p}\n  - {name: \"套餐到期：2027-01-01\", type: ss, server: 203.0.113.1, port: 1, cipher: aes-128-gcm, password: p}\n  - {name: \"🇯🇵 东京 01\", type: ss, server: 203.0.113.2, port: 443, cipher: aes-128-gcm, password: p}\n";
+        let parsed = parse_subscription_content(raw).unwrap();
+        assert_eq!(parsed.proxies.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["🇯🇵 东京 01"]);
+        let only_info = "proxies:\n  - {name: \"Expire: 2027-01-01\", type: ss, server: 203.0.113.1, port: 1, cipher: aes-128-gcm, password: p}\n";
+        assert_eq!(parse_subscription_content(only_info).unwrap().proxies.len(), 1);
+        assert!(!is_info_node("🇺🇸 洛杉矶 IPLC") && is_info_node("官网 example.com"));
+        assert_eq!((region_label("🇯🇵"), region_label("🌐")), ("日本", "其他地区"));
+    }
 
     #[test]
     fn parses_clash_block_and_flow_yaml() {
