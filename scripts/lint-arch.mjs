@@ -84,6 +84,14 @@ for (const file of feFiles) {
           `  Fix: Use explicit types from app/src/types/telemetry.ts or proper type narrowing.`
       );
     }
+    const cls = line.match(/className=\{?["`]([^"`]*)/)?.[1] ?? "";
+    if (/\bh-(?:full|screen)\b/.test(cls) && /\bflex-col\b/.test(cls) && /\bjustify-(?:between|around|evenly)\b/.test(cls)) {
+      failures.push(
+        `[NO_STRETCHED_STACK] ${r}:${idx + 1}: full-height flex-col container distributes leftover height as gaps.\n` +
+          `  Why: Fixed-size windows/panels then show random empty bands between cards (v1.6.0 tray popovers).\n` +
+          `  Fix: Use 'gap-*' spacing; let one region absorb height ('flex-1 min-h-0') or pin the last row with 'mt-auto'.`
+      );
+    }
     if (r !== "app/src/lib/tauri.ts" && rawInvokeRe.test(line)) {
       failures.push(
         `[IPC_BOUNDARY] ${r}:${idx + 1}: direct '@tauri-apps/api/core' import outside facade.\n` +

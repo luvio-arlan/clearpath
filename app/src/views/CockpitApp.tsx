@@ -246,7 +246,7 @@ export const CockpitApp: React.FC = () => {
           onRequestDelete={setPendingDeleteNode}
         />
 
-        <nav className="rail-scroll mt-[var(--rail-gap)] min-h-0 flex-1 space-y-[var(--rail-gap)] overflow-y-auto px-3 pb-3">
+        <nav className="rail-scroll mt-[var(--rail-gap)] min-h-0 flex-1 space-y-[var(--rail-gap)] overflow-y-auto px-3 pb-4">
           {visibleNavGroups.map((group) => (
             <div key={group.title} className="space-y-0.5">
               <div className="mb-1.5 px-3 text-[11px] font-semibold text-zinc-500">
@@ -314,20 +314,20 @@ export const CockpitApp: React.FC = () => {
                   </button>
                 );
               })}
+              {group.title === "系统" && (
+                <button
+                  onClick={() => api.collapseToTray().catch(() => {})}
+                  title={platformInfo.supportsTrayTitle ? "隐藏主窗口并常驻顶部状态栏" : "隐藏主窗口并常驻系统托盘"}
+                  className="flex h-[var(--rail-row)] w-full items-center gap-3 rounded-[10px] px-3 text-[13px] text-zinc-300 transition-colors hover:bg-hover hover:text-zinc-100"
+                >
+                  <Minimize2 className="h-[17px] w-[17px] shrink-0 text-zinc-400" />
+                  <span className="truncate">{platformInfo.supportsTrayTitle ? "收起至状态栏" : "收起至托盘"}</span>
+                </button>
+              )}
             </div>
           ))}
         </nav>
 
-        <div className="shrink-0 px-3 pb-3.5 pt-1">
-          <button
-            onClick={() => api.collapseToTray().catch(() => {})}
-            title={platformInfo.supportsTrayTitle ? "隐藏主窗口并常驻顶部状态栏" : "隐藏主窗口并常驻系统托盘"}
-            className="flex h-[var(--rail-row)] w-full items-center gap-3 rounded-[10px] px-3 text-[13px] text-zinc-300 transition-colors hover:bg-hover hover:text-zinc-100"
-          >
-            <Minimize2 className="h-[15px] w-[15px] text-zinc-400" />
-            {platformInfo.supportsTrayTitle ? "收起至状态栏" : "收起至托盘"}
-          </button>
-        </div>
       </aside>
 
       <main className="relative flex min-w-0 flex-1 flex-col">

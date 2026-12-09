@@ -103,6 +103,14 @@ html[data-runtime="browser"][data-theme="titanium"] {
   }
 }
 
+@media (max-height: 680px) {
+  .cockpit-rail {
+    --rail-row: 28px;
+    --rail-gap: 8px;
+    --rail-node-py: 5px;
+  }
+}
+
 .rail-scroll {
   scrollbar-width: none;
   -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 16px), transparent);

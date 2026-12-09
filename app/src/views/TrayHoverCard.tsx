@@ -37,7 +37,7 @@ export const TrayHoverCard: React.FC<TrayHoverCardProps> = ({
     shield?.ipv6Leak === true || (shield?.ipv6Leak === false && shield.tunEnabled === false);
 
   return (
-    <div className="flex h-full w-full flex-col justify-between p-3 text-zinc-100">
+    <div className="flex h-full w-full flex-col gap-2 p-3 text-zinc-100">
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <span className="shrink-0 text-[15px] leading-none">{activeNode.flag}</span>

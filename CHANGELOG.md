@@ -3,6 +3,13 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v1.6.2 — 2026-12-08
+
+### 📐 侧栏与排版规范
+- **侧栏底部不再重叠**（`CockpitApp.tsx` / `liquid-glass.css`）：默认窗口下导航列表溢出时，底部渐隐与独立悬挂的「收起至状态栏」按钮叠在「系统设置」上；现将「收起至状态栏」并入「系统」分组作为普通行，并新增 `max-height: 680px` 紧凑档，默认 1140×780 与最小 940×640 下侧栏均完整显示、无需滚动。
+- **悬停卡片等距排列**（`TrayHoverCard.tsx`）：改为固定间距，不再按窗口高度撑开。
+- **排版与对齐写入工程规范**（`AGENTS.md` / `scripts/lint-arch.mjs`）：新增「间距只用 gap、同行卡片等高等宽平行对齐、可滚动区下方不悬挂独立按钮、零重复入口、固定尺寸窗口与内容同步」规则，并以 `NO_STRETCHED_STACK` 门禁阻断满高 `flex-col` 容器使用 `justify-between` 撑开布局。
+
 ## v1.6.1 — 2026-12-08
 
 ### 🪟 状态栏浮窗排版重构

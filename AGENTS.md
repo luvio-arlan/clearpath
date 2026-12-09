@@ -50,7 +50,7 @@
    - 依赖与安全：`KEYCHAIN_BAN`（禁用 `keyring`）、`CSP_REQUIRED`、`NO_TRACKED_SECRETS`、`SSH_BUILDER_ONLY`、`NO_DANGER_INVALID_CERTS`、`NO_UNBOUNDED_MPSC`、`NO_SHARED_TMP_CONTROL_PATH`、`NO_RESOLV_ROTATE`、`NO_GEOIP_WITHOUT_NO_RESOLVE`。
    - 性能与跨平台：`NO_BLOCKING_FS_IN_HOT_ASYNC`（仅 `storage/` 与 `platform/fs_sec.rs` 允许 `std::fs`）、`NO_RAW_COMMAND_NEW`（仅 `platform/process.rs`）、`NO_HARDCODED_OS_PATH`、`NO_GLOBAL_TELEMETRY_BROADCAST`、`WINDOWS_CI_PARITY`。
    - 契约与体量：`IPC_CONTRACT_PARITY` / `IPC_DEAD_COMMAND`、双向 `EVENT_CONTRACT_PARITY`、`IPC_BOUNDARY`、`TS_ESCAPE_HATCH`、`FILE_SIZE`（`.ts`/`.tsx`/`.css`/`.rs` `<= 680` 行）、`VERSION_PARITY`、`CHANGELOG_PARITY`、`TEST_DISCOVERY`、`BUDGET_CONFIG_REQUIRED`。
-   - 双皮肤与排版：`TITANIUM_SURFACE_PARITY`（扫描 `app/src/**/*.css`）、`SMALL_TEXT_RATCHET`（子 11px 文本只降不升）。
+   - 双皮肤与排版：`TITANIUM_SURFACE_PARITY`（扫描 `app/src/**/*.css`）、`SMALL_TEXT_RATCHET`（子 11px 文本只降不升）、`NO_STRETCHED_STACK`（满高 `flex-col` 容器禁用 `justify-between/around/evenly`）。
 2. **编译器与 Linter 强约束**：
    - Rust（`app/src-tauri/Cargo.toml`，MSRV `1.90`）：`warnings = "deny"`，`clippy::unwrap_used / expect_used / panic = "deny"`（仅 `#[cfg(test)]` 放行）。
    - TypeScript（`app/tsconfig.json`）：`strict` + `noUnusedLocals` + `noUnusedParameters` + `noImplicitReturns` + `noFallthroughCasesInSwitch`。
@@ -59,6 +59,12 @@
    - 最小完整 diff，先复用既有原语（`ssh::run_output_bounded`、`storage::SaveGate`、`useTransientFlag`、`describeRttMethod` 等）。
    - 精简代码注释（实现文件注释占比 `<= 5%`，只保留防踩坑的非显而易见约束）。
    - 所有 UI 遵循「大号核心数值 + 简短标签 + 必要时 1 行说明」、徽章 `shrink-0 whitespace-nowrap`、零死控件与 Titanium 对比度 `>= 4.5:1`。
+4. **排版与对齐（新增或改 UI 必须满足，提交前在 `pnpm --dir app dev` 预览默认 1140×780 与最小 940×640 两档）**：
+   - **间距只用 `gap-*`**：满高窗口 / 面板用固定间距自上而下排列，剩余高度交给唯一一个伸缩区（图表、列表：`flex-1 min-h-0`），或用 `mt-auto` 把最后一行压到底；禁止用 `justify-between` 把卡片撑开（`NO_STRETCHED_STACK` 阻断）。
+   - **平行对齐**：同一行的卡片 / 按钮等高等宽（`grid grid-cols-N gap-2` 统一间距），标签、主数值、说明三行在相邻卡片间位于同一基线；同一层级的圆角、内边距与字号一致（卡片 `rounded-2xl`、按钮 `rounded-xl h-9`、标签 `11px`、主数值 `15px+` 等宽数字）。
+   - **无重叠、无挤压**：可滚动区域下方不再固定悬挂独立按钮（操作并入列表末组，如侧栏「收起至状态栏」）；窗口变矮时先按 `@media (max-height)` 档位收紧行高与组距，再允许滚动；文本一律 `truncate` 或 `whitespace-nowrap`，绝不换行顶开布局。
+   - **零重复入口**：同一视图内同一动作只保留一个控件；同类切换统一用 `components/ui/Controls.tsx` 的 `SegmentedControl`，不手写分段按钮。
+   - **固定尺寸窗口须与内容同步**：托盘浮窗尺寸常量（`tray/layout.rs`）按实测内容高度（根字号 13px）设定，改动浮窗内容必须同步更新常量与单测，留白不得超过一个间距单位。
    - 新增或修复缺陷必补对应单测/集成测（`app/src/lib/*.test.ts` 或 `app/src-tauri/tests/`），提交前必须全量跑通 `bash scripts/check.sh`。
 
 ## 常见改动入口
