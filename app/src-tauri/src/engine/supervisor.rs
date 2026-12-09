@@ -105,6 +105,10 @@ impl Engine {
         *self.in_flight.write().await = phase;
         if phase.is_none() {
             *self.version.write().await = None;
+            // Re-observe before publishing, else the pre-operation snapshot flashes "stopped".
+            if let Some(obs) = self.observe().await {
+                *self.last_obs.write().await = Some(obs);
+            }
         }
         self.publish(app).await;
     }
