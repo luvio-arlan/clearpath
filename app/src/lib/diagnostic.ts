@@ -58,7 +58,7 @@ export function describePanelTransport(
       };
     case "plaintext":
       return {
-        label: "明文 HTTP ⚠",
+        label: "明文 HTTP",
         secure: false,
         hint: "面板 Token 以明文跨公网传输：请按 Stage 3 配置 SSH 体检私钥以自动启用加密隧道",
       };

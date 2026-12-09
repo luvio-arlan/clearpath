@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import {
   aiLatencyTone,
   buildRiskBadges,
-  ccFlag,
   describeAiStatus,
   describeExitSource,
   summarizeAi,
@@ -101,11 +100,7 @@ test("shield tile shows active TUN protection instead of misleading standby copy
   assert.equal(leaked.tone, "rose");
 });
 
-test("per-service AI exits carry flag, provenance and a plain summary", () => {
-  assert.equal(ccFlag("us"), "🇺🇸");
-  assert.equal(ccFlag("JP"), "🇯🇵");
-  assert.equal(ccFlag(null), "");
-  assert.equal(ccFlag("USA"), "");
+test("per-service AI exits carry provenance and a plain summary", () => {
   assert.match(describeExitSource("google", "192.220.61.0/24"), /\/24/);
   assert.match(describeExitSource("google", "192.220.61.94"), /吻合/);
   assert.match(describeExitSource("cloudflare", "1.2.3.4"), /Cloudflare/);

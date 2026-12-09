@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { Check, Copy, Gauge, Moon, Power, RefreshCw, ShieldCheck, Sun, Wifi } from "lucide-react";
+import { RegionMark } from "../components/ui/RegionMark";
 import { StatusBadge } from "../components/StatusBadge";
 import { SegmentedControl } from "../components/ui/Controls";
 import { useTransientFlag } from "../hooks/useTransientFlag";
@@ -114,14 +115,14 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
     <div className="flex h-full flex-col gap-2">
       <section className="glass-card flex min-h-0 flex-col rounded-2xl px-3 py-2.5">
         <div className="flex shrink-0 items-center gap-2">
-          <span className="shrink-0 text-[18px] leading-none">{head?.flag ?? activeNode.flag}</span>
+          {head ? <RegionMark cc={head.cc} /> : <RegionMark flag={activeNode.flag} />}
           <span title={title} className="min-w-0 flex-1 truncate text-[13.5px] font-semibold tracking-tight text-zinc-100">
             {title}
           </span>
           {isDirect ? (
             <StatusBadge status="degraded" label="直连模式" />
           ) : hostless && live && !live.mihomoConnected ? (
-            <StatusBadge status="idle" label="未接管" />
+            <StatusBadge status="idle" label="未开启" />
           ) : (
             <StatusBadge status={snapshot?.healthStatus ?? "demo"} label={isDemo && !hostless ? `演示 ${score}` : `${score}分`} />
           )}
@@ -183,8 +184,7 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
                       : "bg-fill text-zinc-400 hover:bg-hover hover:text-zinc-200"
                   }`}
                 >
-                  <span className="leading-none">{n.flag}</span>
-                  <span className="min-w-0 truncate">{formatNodeSwitchLabel(n, labels)}</span>
+                                    <span className="min-w-0 truncate">{formatNodeSwitchLabel(n, labels)}</span>
                 </button>
               );
             })}

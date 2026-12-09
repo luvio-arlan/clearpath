@@ -11,6 +11,8 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
+import { RegionMark } from "./ui/RegionMark";
+import { ccToFlag } from "../lib/display";
 import type { DetectedExitNode, HandoffPayload } from "../types/telemetry";
 import { parseNodeInput, validateNodeInput } from "../lib/nodeInput";
 import { buildAiDeployPrompt } from "../lib/diagnostic";
@@ -206,7 +208,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
     void submit({
       host: host.trim(),
       city: city.trim() || host.trim(),
-      flag: flag.trim() || "🌐",
+      flag: ccToFlag(flag) || "🌐",
       ispTag: ispTag.trim() || "Dual ISP",
       panelUrl: panelUrl.trim(),
       apiToken: apiToken.trim() || undefined,
@@ -312,7 +314,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
             <div className="space-y-3 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.06] p-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex min-w-0 items-center gap-2.5">
-                  <span className="shrink-0 text-[24px] leading-none">{detected.flag}</span>
+                  <RegionMark flag={detected.flag} size="md" />
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="truncate text-[14px] font-semibold text-zinc-100">
@@ -483,9 +485,11 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
                     <input
                       value={flag}
                       onChange={(e) => setFlag(e.target.value)}
-                      placeholder="🌐"
-                      aria-label="国旗 Emoji"
-                      className="w-10 rounded-lg border border-hairline bg-well px-2 py-2 text-center text-[12px] outline-none"
+                      placeholder="US"
+                      maxLength={2}
+                      aria-label="地区代码"
+                      title="两位地区代码，如 US、JP、HK"
+                      className="w-11 rounded-lg border border-hairline bg-well px-2 py-2 text-center text-[12px] uppercase text-zinc-100 outline-none focus:border-emerald-500/50"
                     />
                     <input
                       value={city}

@@ -1,5 +1,6 @@
 import type { ProxyCatalog, ProxyGroup, ProxyNode } from "../types/engine.ts";
 import type { SubscriptionLive, SubscriptionUserInfo } from "../types/subscription.ts";
+import { cleanLabel, flagToCc, groupIntent, type GroupIntent } from "./display.ts";
 
 export type DelayTone = "good" | "fair" | "slow" | "fail" | "unknown";
 export type LineSort = "default" | "delay";
@@ -9,17 +10,15 @@ export const LINE_SORT_OPTIONS = [
   { id: "delay", label: "延迟", title: "最快的线路排在最前" },
 ] as const satisfies ReadonlyArray<{ id: LineSort; label: string; title: string }>;
 
-const GROUP_COPY: Record<string, { title: string; hint: string }> = {
-  "⚡ 自动测速": { title: "自动选择", hint: "持续测速，始终使用最快的线路" },
-  "♻️ 故障转移": { title: "故障转移", hint: "首选线路不可用时自动切换下一条" },
-  DIRECT: { title: "直连 (DIRECT)", hint: "该策略组命中的流量不经代理直接连接" },
+const INTENT_HINT: Partial<Record<GroupIntent, string>> = {
+  auto: "持续测速，始终使用最快的线路",
+  fallback: "首选线路不可用时自动切换下一条",
+  balance: "在多条线路间分摊连接",
+  direct: "不经代理，直接连接",
+  reject: "命中的连接会被拦截",
 };
 
-const FLAG = /[\u{1F1E6}-\u{1F1FF}]{2}/gu;
-
-export function stripFlag(name: string): string {
-  return name.replace(FLAG, "").replace(/^[\s|·\-_]+/, "").trim() || name;
-}
+export const stripFlag = cleanLabel;
 
 export function delayTone(ms: number | null | undefined): DelayTone {
   if (ms == null) return "unknown";
@@ -32,13 +31,15 @@ export function formatDelay(ms: number | null | undefined): string {
   return ms <= 0 ? "超时" : `${Math.round(ms)}ms`;
 }
 
-export function groupCopy(name: string): { title: string; hint: string } {
-  return GROUP_COPY[name] ?? { title: stripFlag(name), hint: "订阅自带的线路组" };
+export function groupCopy(name: string): { title: string; hint: string; intent: GroupIntent } {
+  const intent = groupIntent(name);
+  const title = name === "DIRECT" ? "直连" : name === "REJECT" ? "拦截" : intent === "auto" && /测速/.test(name) ? "自动选择" : cleanLabel(name);
+  return { title, hint: INTENT_HINT[intent] ?? "订阅自带的策略组", intent };
 }
 
 export interface LineSection {
   key: string;
-  flag: string;
+  cc: string | null;
   region: string;
   nodes: ProxyNode[];
 }
@@ -69,7 +70,7 @@ export function buildSections(nodes: ProxyNode[], query: string, sort: LineSort)
   for (const node of nodes) {
     if (node.kind === "group" || node.kind === "direct" || !match(node)) continue;
     const key = node.region || "其他地区";
-    const section = sections.get(key) ?? { key, flag: node.flag, region: key, nodes: [] };
+    const section = sections.get(key) ?? { key, cc: flagToCc(node.flag) ?? flagToCc(node.name), region: key, nodes: [] };
     section.nodes.push(node);
     sections.set(key, section);
   }
@@ -108,10 +109,14 @@ export function expireLabel(days: number | null): string {
   return days === 1 ? "明天到期" : `${days} 天后到期`;
 }
 
-export function lineHeadline(live: SubscriptionLive): { flag: string; title: string; subtitle: string } {
+export function lineHeadline(live: SubscriptionLive): { cc: string | null; title: string; subtitle: string } {
   if (!live.mihomoConnected || !live.proxyName) {
-    return { flag: "🌐", title: live.profileName || "我的订阅", subtitle: `${live.nodeCount} 条线路 · 开启接管后生效` };
+    return { cc: null, title: cleanLabel(live.profileName) || "我的订阅", subtitle: `${live.nodeCount} 条线路 · 开启代理后生效` };
   }
   const how = live.selected && live.selected !== live.proxyName ? groupCopy(live.selected).title : "手动选择";
-  return { flag: live.proxyFlag, title: stripFlag(live.proxyName), subtitle: `${how} · ${live.profileName}` };
+  return {
+    cc: flagToCc(live.proxyFlag) ?? flagToCc(live.proxyName),
+    title: cleanLabel(live.proxyName),
+    subtitle: `${how} · ${cleanLabel(live.profileName)}`,
+  };
 }

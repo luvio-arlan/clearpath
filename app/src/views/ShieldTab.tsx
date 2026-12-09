@@ -101,7 +101,7 @@ export const ShieldTab: React.FC<ShieldTabProps> = ({ shield, leakResult, nodeHo
           </div>
           {exitIpv4 && (
             <div className={`mt-1 text-[12px] ${matchesVps ? "text-emerald-300" : "text-amber-300"}`}>
-              {matchesVps ? "✓ 与节点 IP 一致" : `节点 IP：${nodeHost}`}
+              {matchesVps ? "与节点 IP 一致" : `节点 IP：${nodeHost}`}
             </div>
           )}
         </div>

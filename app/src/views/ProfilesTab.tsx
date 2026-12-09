@@ -368,8 +368,8 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({ mihomoConnected, onToa
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="flex flex-col gap-4">
+      <div className="flex h-8 items-center justify-between gap-3">
         {subView === "compose" ? (
           <div className="flex items-center gap-2.5">
             <button
@@ -385,7 +385,6 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({ mihomoConnected, onToa
         ) : (
           <SegmentedControl
             label="订阅配置视图"
-            size="sm"
             value={subView}
             options={[
               { id: "subs", label: "我的订阅" },

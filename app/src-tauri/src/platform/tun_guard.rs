@@ -44,7 +44,7 @@ pub async fn detect_foreign_tunnel() -> Option<String> {
 }
 
 pub fn conflict_message(iface: &str) -> String {
-    format!("检测到其他客户端的 TUN（{iface}）正在接管流量。请先关闭它的 TUN / 增强模式，再开启接管。")
+    format!("检测到其他客户端的 TUN（{iface}）正在接管流量。请先关闭它的 TUN / 增强模式，再开启代理。")
 }
 
 #[cfg(any(target_os = "macos", test))]

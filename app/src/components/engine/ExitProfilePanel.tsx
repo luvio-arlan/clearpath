@@ -1,12 +1,12 @@
 import React from "react";
 import { Check, Copy, Globe2, RefreshCw } from "lucide-react";
 import { AiBrandIcon } from "../AiBrandIcon";
+import { CardHeader, PillButton, RegionMark, StatusDot, TONE_TEXT as TEXT } from "../ui/Primitives";
 import { useTransientFlag } from "../../hooks/useTransientFlag";
 import { copyText } from "../../lib/clipboard";
 import {
   aiLatencyTone,
   buildRiskBadges,
-  ccFlag,
   describeAiStatus,
   describeExitSource,
   describeIpKind,
@@ -19,30 +19,18 @@ import type { ExitAiService, ExitProfileSnapshot } from "../../types/engine";
 
 type Tone = ToneBadge["tone"];
 
+const formatClock = (ms: number) => new Date(ms).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
+
 const PILL: Record<Tone, string> = {
-  emerald: "bg-emerald-500/14 text-emerald-300",
-  sky: "bg-sky-500/14 text-sky-300",
-  amber: "bg-amber-500/15 text-amber-300",
-  rose: "bg-rose-500/14 text-rose-300",
+  emerald: "bg-emerald-500/12 text-emerald-300",
+  sky: "bg-sky-500/12 text-sky-300",
+  amber: "bg-amber-500/12 text-amber-300",
+  rose: "bg-rose-500/12 text-rose-300",
   zinc: "bg-fill text-zinc-400",
-};
-const DOT: Record<Tone, string> = {
-  emerald: "bg-emerald-400",
-  sky: "bg-sky-400",
-  amber: "bg-amber-400",
-  rose: "bg-rose-400",
-  zinc: "bg-zinc-500",
-};
-const TEXT: Record<Tone, string> = {
-  emerald: "text-emerald-300",
-  sky: "text-sky-300",
-  amber: "text-amber-300",
-  rose: "text-rose-300",
-  zinc: "text-zinc-400",
 };
 
 const Pill: React.FC<{ badge: ToneBadge }> = ({ badge }) => (
-  <span className={`inline-flex h-[22px] shrink-0 items-center whitespace-nowrap rounded-full px-2 text-[11px] font-medium ${PILL[badge.tone]}`}>
+  <span className={`inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-[6px] px-1.5 text-[11px] font-medium ${PILL[badge.tone]}`}>
     {badge.label}
   </span>
 );
@@ -68,25 +56,27 @@ const CopyIp: React.FC<{ ip: string; title: string; className: string; iconCls?:
 
 const AiRow: React.FC<{ svc: ExitAiService; fallbackCc: string | null | undefined }> = ({ svc, fallbackCc }) => {
   const st = describeAiStatus(svc.status);
-  const flag = ccFlag(svc.region ?? (svc.status === "clean" ? fallbackCc : null));
+  const cc = svc.region ?? (svc.status === "clean" ? fallbackCc : null);
   const latTone = aiLatencyTone(svc.latencyMs);
   return (
-    <div title={svc.detail} className="grid h-9 grid-cols-[18px_minmax(0,76px)_64px_minmax(0,1fr)_52px] items-center gap-2.5">
-      <AiBrandIcon brand={svc.key} className="h-4 w-4" />
-      <span className="truncate text-[12.5px] font-medium text-zinc-100">{svc.name}</span>
-      <span className={`inline-flex items-center gap-1.5 whitespace-nowrap text-[11.5px] font-medium ${TEXT[st.tone]}`}>
-        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[st.tone]}`} />
-        {st.label}
+    <div title={svc.detail} className="grid h-10 grid-cols-[20px_minmax(0,1fr)_auto_44px] items-center gap-3">
+      <AiBrandIcon brand={svc.key} className="h-[18px] w-[18px]" />
+      <span className="flex min-w-0 items-center gap-2">
+        <span className="truncate text-[12.5px] font-medium text-zinc-100">{svc.name}</span>
+        <span className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11.5px] ${TEXT[st.tone]}`}>
+          <StatusDot tone={st.tone} />
+          {st.label}
+        </span>
       </span>
-      <span className="flex min-w-0 items-center justify-end gap-1.5">
-        {flag && <span className="shrink-0 text-[12px] leading-none">{flag}</span>}
+      <span className="flex min-w-0 items-center justify-end gap-2">
+        {cc && <RegionMark cc={cc} />}
         {svc.exitIp ? (
           <CopyIp ip={svc.exitIp} title={describeExitSource(svc.exitSource, svc.exitIp)} className="font-mono-num text-[12px] text-zinc-300" />
         ) : (
           <span className="font-mono-num text-[12px] text-zinc-500">—</span>
         )}
       </span>
-      <span className={`text-right font-mono-num text-[12px] ${TEXT[latTone]}`}>
+      <span className={`text-right font-mono-num text-[12px] ${latTone === "emerald" ? "text-zinc-300" : TEXT[latTone]}`}>
         {svc.latencyMs != null ? `${svc.latencyMs}ms` : "--"}
       </span>
     </div>
@@ -94,12 +84,12 @@ const AiRow: React.FC<{ svc: ExitAiService; fallbackCc: string | null | undefine
 };
 
 const WebCell: React.FC<{ label: string; value: string; tone: Tone; ms: number | null | undefined; title?: string }> = ({ label, value, tone, ms, title }) => (
-  <div title={title} className="min-w-0 rounded-xl bg-fill px-3 py-2">
-    <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-500">
+  <div title={title} className="min-w-0 rounded-[12px] bg-fill px-3 py-2.5">
+    <div className="flex h-4 items-center justify-between gap-2 text-[11px] text-zinc-500">
       <span className="truncate">{label}</span>
-      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[tone]}`} />
+      <StatusDot tone={tone} />
     </div>
-    <div className="mt-1 flex items-baseline justify-between gap-2">
+    <div className="mt-1 flex h-[18px] items-center justify-between gap-2">
       <span className={`truncate text-[12.5px] font-medium ${tone === "zinc" ? "text-zinc-400" : "text-zinc-100"}`}>{value}</span>
       <span className="shrink-0 font-mono-num text-[11px] text-zinc-500">{ms != null ? `${ms}ms` : "--"}</span>
     </div>
@@ -115,21 +105,23 @@ interface ExitProfilePanelProps {
 
 export const ExitProfilePanel: React.FC<ExitProfilePanelProps> = ({ profile, loading, error, onRefresh }) => {
   const header = (
-    <div className="flex h-8 shrink-0 items-center justify-between gap-2">
-      <div className="min-w-0">
-        <div className="text-[13.5px] font-semibold tracking-tight text-zinc-100">出口与 AI 检测</div>
-      </div>
-      <button
-        type="button"
-        onClick={onRefresh}
-        disabled={loading}
-        title="重新检测出口 IP、AI 可用性、纯净度与防泄露"
-        className="lg-glass-pill inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[12px] font-medium text-zinc-200 disabled:opacity-60"
-      >
-        <RefreshCw className={`h-3.5 w-3.5 text-emerald-400 ${loading ? "animate-spin" : ""}`} />
-        {loading ? "检测中" : "重新检测"}
-      </button>
-    </div>
+    <CardHeader
+      title="出口与 AI 检测"
+      subtitle={
+        !profile ? "出口 IP、AI 可用性与防泄露" : profile.partial ? "正在补全 IP 信誉…" : `检测于 ${formatClock(profile.checkedAtMs)}`
+      }
+      accessory={
+        <PillButton
+          onClick={onRefresh}
+          disabled={loading}
+          busy={loading}
+          title="重新检测出口 IP、AI 可用性、纯净度与防泄露"
+          icon={<RefreshCw className={`h-3.5 w-3.5 text-zinc-400 ${loading ? "animate-spin" : ""}`} />}
+        >
+          {loading ? "检测中" : "重新检测"}
+        </PillButton>
+      }
+    />
   );
 
   if (!profile && loading) {
@@ -177,7 +169,7 @@ export const ExitProfilePanel: React.FC<ExitProfilePanelProps> = ({ profile, loa
         <div className="min-w-0 flex-1">
           <div className="text-[11px] text-zinc-500">当前出口 IP</div>
           <div className="mt-1 flex min-w-0 items-center gap-2">
-            <span className="shrink-0 text-[20px] leading-none">{overseas?.flag ?? "🌐"}</span>
+            <RegionMark cc={overseas?.countryCode} flag={overseas?.flag} size="md" />
             {overseas ? (
               <CopyIp
                 ip={overseas.ip}
@@ -215,8 +207,8 @@ export const ExitProfilePanel: React.FC<ExitProfilePanelProps> = ({ profile, loa
       <div className="h-px shrink-0 bg-hairline" />
 
       <div>
-        <div className="mb-1 flex items-center justify-between gap-2">
-          <span className="text-[12px] font-medium text-zinc-400">AI 服务 · 实测出口</span>
+        <div className="flex h-6 items-center justify-between gap-2">
+          <span className="text-[11.5px] font-medium text-zinc-500">AI 服务 · 实测出口</span>
           <Pill badge={ai} />
         </div>
         {profile.aiServices.map((svc) => (
@@ -227,7 +219,7 @@ export const ExitProfilePanel: React.FC<ExitProfilePanelProps> = ({ profile, loa
       <div className="mt-auto grid grid-cols-3 gap-2">
         <WebCell
           label="Google"
-          value={profile.googleRegion ? `${ccFlag(profile.googleRegion)} ${profile.googleRegion}` : google?.ok ? "可达" : "不可达"}
+          value={profile.googleRegion ? `${profile.googleRegion} 区` : google?.ok ? "可达" : "不可达"}
           tone={web.tone}
           ms={google?.latencyMs}
           title={google?.detail}

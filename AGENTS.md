@@ -65,7 +65,8 @@
    - **间距只用 `gap-*`**：满高窗口 / 面板用固定间距自上而下排列，剩余高度交给唯一一个伸缩区（图表、列表：`flex-1 min-h-0`），或用 `mt-auto` 把最后一行压到底；禁止用 `justify-between` 把卡片撑开（`NO_STRETCHED_STACK` 阻断）。
    - **平行对齐**：同一行的卡片 / 按钮等高等宽（`grid grid-cols-N gap-2` 统一间距），标签、主数值、说明三行在相邻卡片间位于同一基线；同一层级的圆角、内边距与字号一致（卡片 `rounded-2xl`、按钮 `rounded-xl h-9`、标签 `11px`、主数值 `15px+` 等宽数字）。
    - **无重叠、无挤压**：可滚动区域下方不再固定悬挂独立按钮（操作并入列表末组，如侧栏「收起至状态栏」）；窗口变矮时先按 `@media (max-height)` 档位收紧行高与组距，再允许滚动；文本一律 `truncate` 或 `whitespace-nowrap`，绝不换行顶开布局。
-   - **零重复入口**：同一视图内同一动作只保留一个控件；同类切换统一用 `components/ui/Controls.tsx` 的 `SegmentedControl`，不手写分段按钮。
+   - **零重复入口**：同一视图内同一动作只保留一个控件；同类切换统一用 `components/ui/Controls.tsx` 的 `SegmentedControl`，不手写分段按钮；卡片标题、图标按钮、延迟、状态点与地区标记复用 `components/ui/Primitives.tsx` / `RegionMark.tsx`。
+   - **界面零 emoji**：订阅节点 / 分组名中的国旗与表情只在展示层经 `lib/display.ts`（`cleanLabel` / `flagToCc` / `groupIntent`）剥离并换成单色 `RegionMark` 与线性图标；后端名称保持原样（`store-selected` 以名称为键）。
    - **固定尺寸窗口须与内容同步**：托盘浮窗尺寸常量（`tray/layout.rs`）按实测内容高度（根字号 13px）设定，改动浮窗内容必须同步更新常量与单测，留白不得超过一个间距单位。
    - 新增或修复缺陷必补对应单测/集成测（`app/src/lib/*.test.ts` 或 `app/src-tauri/tests/`），提交前必须全量跑通 `bash scripts/check.sh`。
 

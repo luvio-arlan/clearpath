@@ -198,7 +198,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           type="button"
           onClick={onOpenIpCare}
           title={ipCare.title}
-          className="glass-card glass-card-hover group relative cursor-pointer rounded-2xl px-4 py-3.5 text-left"
+          className="glass-card glass-card-hover group relative flex cursor-pointer flex-col rounded-2xl px-4 py-3.5 text-left"
         >
           <ChevronRight className="absolute right-3 top-3.5 h-4 w-4 text-zinc-500 transition-transform group-hover:translate-x-0.5" />
           <Metric title="IP 纯净度" value={ipCare.value} caption={ipCare.caption} tone={ipCare.tone} />

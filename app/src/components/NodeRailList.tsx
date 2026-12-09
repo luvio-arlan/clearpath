@@ -1,5 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
-import { GripVertical, Plus, Trash2 } from "lucide-react";
+import { GripVertical, Plus, Rss, Trash2 } from "lucide-react";
+import { RegionMark } from "./ui/RegionMark";
 import type { NodeConfig } from "../types/telemetry";
 import { moveItem, resolveDropIndex, type VerticalSpan } from "../lib/nodeOrder";
 
@@ -206,10 +207,16 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
         {nodes.length === 0 ? (
           <div className="lg-nav-active rounded-[12px] px-3 py-[var(--rail-node-py)]">
             <div className="flex items-center gap-2 text-[13px] font-medium text-zinc-100">
-              <span>{hostless ? "🌐" : activeNode.flag}</span>
+              {hostless ? (
+                <span className="flex h-[18px] w-[26px] shrink-0 items-center justify-center rounded-[5px] bg-fill text-zinc-300">
+                  <Rss className="h-3 w-3" />
+                </span>
+              ) : (
+                <RegionMark flag={activeNode.flag} />
+              )}
               <span className="truncate">{hostless?.title ?? activeNode.city}</span>
             </div>
-            <div className={`mt-0.5 truncate pl-6 text-[11px] ${hostless ? "text-emerald-300" : "text-sky-400"}`}>
+            <div className={`mt-0.5 truncate pl-[34px] text-[11px] ${hostless ? "text-zinc-400" : "text-sky-400"}`}>
               {hostless?.subtitle ?? "演示节点"}
             </div>
           </div>
@@ -284,11 +291,11 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
                     className="min-w-0 flex-1 cursor-pointer rounded-md text-left focus-visible:outline-2 focus-visible:outline-emerald-500"
                   >
                     <span className="flex items-center gap-2 text-[13px] font-medium">
-                      <span className="text-[15px] leading-none">{n.flag}</span>
+                      <RegionMark flag={n.flag} />
                       <span className="truncate">{n.city}</span>
                       {selected && <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />}
                     </span>
-                    <span className="mt-1 block truncate pl-[25px] font-mono-num text-[11px] text-zinc-500">
+                    <span className="mt-1 block truncate pl-[34px] font-mono-num text-[11px] text-zinc-500">
                       {n.host}
                     </span>
                   </button>

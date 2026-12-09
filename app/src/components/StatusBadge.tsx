@@ -28,7 +28,7 @@ const CONFIG: Record<string, { dot: string; pill: string; text: string; defaultL
     dot: "bg-zinc-400",
     pill: "bg-zinc-500/14",
     text: "text-zinc-300",
-    defaultLabel: "未接管",
+    defaultLabel: "未开启",
   },
   critical: {
     dot: "bg-rose-400",

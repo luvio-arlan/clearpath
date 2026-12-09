@@ -16,7 +16,6 @@ import {
 import { useTelemetry } from "../hooks/useTelemetry";
 import { useUpdater } from "../hooks/useUpdater";
 import { StatusBadge } from "../components/StatusBadge";
-import { AddNodeModal } from "../components/AddNodeModal";
 import { QrModal } from "../components/QrModal";
 import { ConfirmModal, useAnimatedPresence } from "../components/AnimatedModal";
 import { UpdateBanner } from "../components/UpdateBanner";
@@ -24,11 +23,13 @@ import { WindowControls } from "../components/WindowControls";
 import { NodeRailList } from "../components/NodeRailList";
 import { WelcomeCard } from "../components/WelcomeCard";
 import { lineHeadline } from "../lib/lines";
+import { cleanLabel } from "../lib/display";
 import { OverviewTab } from "./OverviewTab";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import { summarizeAudit } from "../lib/diagnostic";
 import pkg from "../../package.json";
 
+const AddNodeModal = lazy(() => import("../components/AddNodeModal").then((m) => ({ default: m.AddNodeModal })));
 const AppUpdateView = lazy(() => import("../components/AppUpdateView").then((m) => ({ default: m.AppUpdateView })));
 const LiquidTooltipLayer = lazy(() => import("../components/LiquidTooltipLayer").then((m) => ({ default: m.LiquidTooltipLayer })));
 
@@ -97,8 +98,8 @@ const NAV_GROUPS_NO_USERS: Array<{ title: string; items: NavItem[] }> = [
 
 const ALL_NAV_IDS: NavKey[] = NAV_GROUPS.flatMap((g) => g.items.map((i) => i.id));
 const HOST_ONLY: ReadonlySet<NavKey> = new Set(["proxy", "network", "users", "audit", "ipcare"]);
-const NAV_GROUPS_LINE = NAV_GROUPS.map((g) => ({
-  title: g.title,
+const NAV_GROUPS_LINE = NAV_GROUPS.map((g, idx) => ({
+  title: idx === 0 ? "代理" : g.title,
   items: g.items
     .filter((i) => !HOST_ONLY.has(i.id))
     .map((i) => (i.id === "overview" ? { ...i, label: "线路总览" } : i)),
@@ -110,7 +111,12 @@ export const CockpitApp: React.FC = () => {
     return t && ALL_NAV_IDS.includes(t) ? t : "overview";
   })();
   const [nav, setNav] = useState<NavKey>(initialTab);
-  const [addModalOpen, setAddModalOpen] = useState(false);
+  const [addModalOpen, setAddModalOpenRaw] = useState(false);
+  const [addModalLoaded, setAddModalLoaded] = useState(false);
+  const setAddModalOpen = useCallback((open: boolean) => {
+    if (open) setAddModalLoaded(true);
+    setAddModalOpenRaw(open);
+  }, []);
   const [qrState, setQrState] = useState<{ title: string; url: string } | null>(null);
   const [pendingDeleteNode, setPendingDeleteNode] = useState<{ id: string; name: string } | null>(
     null
@@ -209,6 +215,7 @@ export const CockpitApp: React.FC = () => {
   );
   const showUsersTab = (snapshot?.clients.length ?? 0) > 1;
   const visibleNavGroups = hostless ? NAV_GROUPS_LINE : showUsersTab ? NAV_GROUPS : NAV_GROUPS_NO_USERS;
+  const pageTitle = visibleNavGroups.flatMap((g) => g.items).find((i) => i.id === nav)?.label ?? "Clearpath";
   useEffect(() => {
     if ((nav === "users" && snapshot && !showUsersTab) || (hostless && HOST_ONLY.has(nav))) setNav("overview");
   }, [nav, snapshot, showUsersTab, hostless]);
@@ -354,10 +361,9 @@ export const CockpitApp: React.FC = () => {
           onDoubleClick={handleTitlebarDoubleClick}
           className="cockpit-header titlebar-drag flex h-[60px] shrink-0 items-center justify-between pl-6 pr-4"
         >
-          <div className="pointer-events-none flex min-w-0 items-center gap-2.5">
-            <h1 className="truncate text-[17px] font-semibold tracking-[-0.015em] text-zinc-100">
-              {head ? `${head.flag} ${head.title}` : activeNode.name}
-            </h1>
+          <div className="pointer-events-none flex min-w-0 items-center gap-3">
+            <h1 className="shrink-0 whitespace-nowrap text-[20px] font-semibold tracking-[-0.02em] text-zinc-100">{pageTitle}</h1>
+            <span className="min-w-0 truncate text-[13px] text-zinc-500">{head ? head.title : cleanLabel(activeNode.name)}</span>
             <StatusBadge
               status={
                 isDirectMode
@@ -370,7 +376,7 @@ export const CockpitApp: React.FC = () => {
                 isDirectMode
                   ? "直连模式"
                   : hostless && live && !live.mihomoConnected
-                    ? "未接管"
+                    ? "未开启"
                     : isDemo && !hostless
                       ? "演示数据"
                       : snapshot?.healthStatus === "optimal"
@@ -538,19 +544,23 @@ export const CockpitApp: React.FC = () => {
         )}
       </main>
 
-      <AddNodeModal
-        open={addModalOpen}
-        inboxDir={settings?.inboxDir ?? "~/.local/share/clearpath/inbox"}
-        platform={platformInfo.os}
-        onClose={() => setAddModalOpen(false)}
-        onOpenProfiles={() => {
-          setAddModalOpen(false);
-          setNav("profiles");
-        }}
-        onSubmit={async (payload) => {
-          await addNode(payload);
-        }}
-      />
+      {addModalLoaded && (
+        <Suspense fallback={null}>
+          <AddNodeModal
+            open={addModalOpen}
+            inboxDir={settings?.inboxDir ?? "~/.local/share/clearpath/inbox"}
+            platform={platformInfo.os}
+            onClose={() => setAddModalOpen(false)}
+            onOpenProfiles={() => {
+              setAddModalOpen(false);
+              setNav("profiles");
+            }}
+            onSubmit={async (payload) => {
+              await addNode(payload);
+            }}
+          />
+        </Suspense>
+      )}
 
       <QrModal
         title={qrState?.title ?? ""}

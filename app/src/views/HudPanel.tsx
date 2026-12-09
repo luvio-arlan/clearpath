@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useMemo, useState } from "react";
 import { Activity, Check, ChevronRight, Copy, LayoutDashboard, Route, ShieldAlert, ShieldCheck, Zap } from "lucide-react";
+import { RegionMark } from "../components/ui/RegionMark";
 import { EngineToggleRow } from "../components/engine/EngineToggleRow";
 import { SparklineChart } from "../components/SparklineChart";
 import { StatusBadge } from "../components/StatusBadge";
@@ -138,7 +139,7 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
     : hostless && live
       ? live.mihomoConnected
         ? { status: snapshot?.healthStatus ?? "degraded", label: `${score}分` }
-        : { status: "idle", label: "未接管" }
+        : { status: "idle", label: "未开启" }
       : { status: snapshot?.healthStatus ?? "demo", label: isDemo ? `演示 · ${score}分` : `${score}分` };
 
   const handleCopySub = async () => {
@@ -156,7 +157,7 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
             title="切换线路"
             className="group -m-1 flex min-w-0 flex-1 items-center gap-2.5 rounded-xl p-1 text-left transition-colors hover:bg-[var(--capsule-hover)]"
           >
-            <span className="shrink-0 text-[22px] leading-none">{head.flag}</span>
+            <RegionMark cc={head.cc} size="md" />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[14px] font-semibold tracking-tight text-zinc-100">{head.title}</span>
               <span className="block truncate text-[11.5px] text-zinc-500">{head.subtitle}</span>
@@ -165,7 +166,7 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
           </button>
         ) : (
           <>
-            <span className="shrink-0 text-[22px] leading-none">{activeNode.flag}</span>
+            <RegionMark flag={activeNode.flag} size="md" />
             <div className="min-w-0 flex-1">
               <div className="truncate text-[14px] font-semibold tracking-tight text-zinc-100">
                 {activeNode.city} · {activeNode.ispTag}
@@ -208,7 +209,7 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
         <Tile
           label="延迟 / 抖动"
           value={snapshot?.rttMs != null ? `${Math.round(snapshot.rttMs)}ms` : hostless && live && !live.mihomoConnected ? "--" : "离线"}
-          detail={hostless && live && !live.mihomoConnected ? "未接管" : `±${snapshot?.jitterMs ?? 0}ms · 丢包 ${snapshot?.packetLossPct ?? 0}%`}
+          detail={hostless && live && !live.mihomoConnected ? "未开启" : `±${snapshot?.jitterMs ?? 0}ms · 丢包 ${snapshot?.packetLossPct ?? 0}%`}
         />
         {hostless ? (
           <Tile

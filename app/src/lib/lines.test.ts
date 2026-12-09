@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildSections, catalogGroups, delayTone, describeQuota, expireLabel, formatDelay, lineHeadline, resolveActiveGroup, stripFlag } from "./lines.ts";
+import { buildSections, catalogGroups, delayTone, describeQuota, expireLabel, formatDelay, groupCopy, lineHeadline, resolveActiveGroup, stripFlag } from "./lines.ts";
 import type { ProxyCatalog, ProxyNode } from "../types/engine.ts";
 import type { SubscriptionLive } from "../types/subscription.ts";
 
@@ -68,12 +68,12 @@ test("headline names the real exit node and how it was chosen", () => {
     proxyName: "🇯🇵 大阪 02",
     proxyFlag: "🇯🇵",
   };
-  assert.deepEqual(lineHeadline(live), { flag: "🇯🇵", title: "大阪 02", subtitle: "自动选择 · 家宽订阅" });
+  assert.deepEqual(lineHeadline(live), { cc: "JP", title: "大阪 02", subtitle: "自动选择 · 家宽订阅" });
   assert.equal(lineHeadline({ ...live, selected: "🇯🇵 大阪 02" }).subtitle, "手动选择 · 家宽订阅");
   assert.deepEqual(lineHeadline({ ...live, mihomoConnected: false }), {
-    flag: "🌐",
+    cc: null,
     title: "家宽订阅",
-    subtitle: "42 条线路 · 开启接管后生效",
+    subtitle: "42 条线路 · 开启代理后生效",
   });
 });
 
@@ -95,4 +95,11 @@ test("multi-group catalog resolves active group and keeps DIRECT option in group
   const { groups, total } = buildSections(ai?.nodes ?? [], "", "default");
   assert.deepEqual(groups.map((g) => g.name), ["DIRECT"]);
   assert.equal(total, 1);
+});
+
+test("group copy hides emoji and explains built-in strategies", () => {
+  assert.deepEqual(groupCopy("⚡ 自动测速"), { title: "自动选择", hint: "持续测速，始终使用最快的线路", intent: "auto" });
+  assert.equal(groupCopy("DIRECT").title, "直连");
+  assert.equal(groupCopy("🤖 AI 专线").title, "AI 专线");
+  assert.equal(groupCopy("🤖 AI 专线").intent, "ai");
 });

@@ -13,7 +13,7 @@ export const WelcomeCard: React.FC<WelcomeCardProps> = ({ onImport, onAddHost })
     </span>
     <div className="min-w-0 flex-1">
       <div className="truncate text-[14px] font-semibold tracking-tight text-zinc-100">从这里开始 · 当前为演示数据</div>
-      <div className="truncate text-[12px] text-zinc-400">导入你自己的订阅即可一键接管全部流量；有自建主机也可接入监控</div>
+      <div className="truncate text-[12px] text-zinc-400">导入你自己的订阅即可一键开启代理；有自建主机也可接入监控</div>
     </div>
     <button
       type="button"

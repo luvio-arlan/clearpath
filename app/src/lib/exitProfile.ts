@@ -105,12 +105,6 @@ export function describeShieldTile(opts: {
   return { title: "仅端口", tone: "amber", detail: `未接管 :${opts.mixedPort}` };
 }
 
-export function ccFlag(cc: string | null | undefined): string {
-  const code = cc?.trim().toUpperCase() ?? "";
-  if (!/^[A-Z]{2}$/.test(code)) return "";
-  return String.fromCodePoint(...[...code].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65));
-}
-
 export function describeExitSource(source: string | null | undefined, exitIp: string | null): string {
   if (!exitIp) return "该服务未回显出口 IP";
   if (source === "google") {

@@ -13,7 +13,7 @@ const PILL =
 
 function serviceSubtitle(s: EngineStatus, busy: boolean): string {
   if (busy) return "处理中…";
-  if (s.phase === "notInstalled") return "未安装 · 首次开启「接管全部流量」时一次授权安装";
+  if (s.phase === "notInstalled") return "未安装 · 首次开启代理时授权一次即可安装";
   if (s.phase === "needsUpdate") return "版本不兼容 · 需要更新后才能接管流量";
   const state = isEngineOn(s.phase)
     ? !s.tunEnabled && !s.systemProxy

@@ -1,5 +1,6 @@
 import React from "react";
 import { ArrowDown, ArrowUp, ShieldAlert, ShieldCheck, ShieldOff } from "lucide-react";
+import { RegionMark } from "../components/ui/RegionMark";
 import { StatusBadge } from "../components/StatusBadge";
 import { formatSpeedInline } from "../lib/format";
 import { lineHeadline } from "../lib/lines";
@@ -40,7 +41,7 @@ export const TrayHoverCard: React.FC<TrayHoverCardProps> = ({
   const badgeLabel = isDirect
     ? "直连模式"
     : hostless && live
-      ? live.mihomoConnected ? `${snapshot?.healthScore ?? "--"}分` : "未接管"
+      ? live.mihomoConnected ? `${snapshot?.healthScore ?? "--"}分` : "未开启"
       : isDemo ? `演示 ${snapshot?.healthScore ?? 98}` : `${snapshot?.healthScore ?? "--"}分`;
   const shieldOk = !isDirect && shield?.ipv6Leak === false && shield.tunEnabled === true;
   const shieldAlert =
@@ -50,7 +51,7 @@ export const TrayHoverCard: React.FC<TrayHoverCardProps> = ({
     <div className="flex h-full w-full flex-col gap-2 p-3 text-zinc-100">
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
-          <span className="shrink-0 text-[15px] leading-none">{head?.flag ?? activeNode.flag}</span>
+          {head ? <RegionMark cc={head.cc} /> : <RegionMark flag={activeNode.flag} />}
           <span className="truncate text-[13px] font-semibold tracking-tight text-zinc-100">
             {head?.title ?? activeNode.city}
           </span>

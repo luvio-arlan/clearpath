@@ -190,7 +190,7 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
           ? "有新版服务 · 打开开关自动同步"
           : `打开开关即可使用：${modeCopy}`,
         hint: status.updateAvailable
-          ? "开启接管时将顺带升级网络服务（需授权一次）并立即启动"
+          ? "开启代理时将顺带升级网络服务（需授权一次）并立即启动"
           : `线路：${profile}`,
       };
   }
