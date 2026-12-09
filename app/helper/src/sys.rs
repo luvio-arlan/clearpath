@@ -1,13 +1,9 @@
-//! Process, file and crypto primitives for the helper. System tools are invoked by absolute path
-//! only; this is the sole place (besides `core.rs` for the kernel) that may construct a Command.
-
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::Path;
 use std::time::Duration;
 
-/// Build-time SHA-256 of the bundled mihomo (`build.rs`); empty means this build ships no core.
 pub const CORE_SHA256: &str = env!("CLEARPATH_CORE_SHA256");
 const TOOL_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_TOOL_OUTPUT: usize = 64 * 1024;
@@ -45,7 +41,6 @@ pub fn tool_blocking(program: &str) -> std::process::Command {
     cmd
 }
 
-/// Runs a system tool with a timeout; returns (success, bounded stdout+stderr).
 pub async fn run(program: &str, args: &[&str]) -> (bool, String) {
     let out = tokio::time::timeout(TOOL_TIMEOUT, tool(program).args(args).output()).await;
     match out {
@@ -70,7 +65,6 @@ pub fn truncate(mut s: String, max: usize) -> String {
     s
 }
 
-/// Keeps the last `max` bytes (kernel errors are printed at the end of `-t` output).
 pub fn tail(s: &str, max: usize) -> String {
     if s.len() <= max {
         return s.trim().to_string();
@@ -96,7 +90,6 @@ pub fn sha256_file(path: &Path) -> std::io::Result<String> {
     Ok(hex::encode(hasher.finalize()))
 }
 
-/// Verifies the installed kernel against the hash baked into this helper build.
 pub fn verify_core(path: &Path) -> Result<(), String> {
     if CORE_SHA256.is_empty() {
         return Err("此构建未内置内核校验值，拒绝启动".into());
@@ -115,7 +108,6 @@ pub fn random_hex(bytes: usize) -> Result<String, String> {
     Ok(hex::encode(buf))
 }
 
-/// Writes `data` to `path` with owner-only permissions via a sibling temp file + rename.
 pub fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
     let tmp = path.with_extension("tmp");
     let _ = std::fs::remove_file(&tmp);
@@ -144,16 +136,13 @@ pub fn ensure_private_dir(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Kills a leftover core from a previous helper life, but only if `pid` still runs our binary.
 #[cfg(target_os = "macos")]
 pub fn kill_if_core(pid: u32, core: &Path) {
     let Ok(pid) = i32::try_from(pid) else { return };
     let mut buf = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
-    // SAFETY: `buf` is a valid writable buffer of the declared size.
     let n = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr().cast(), buf.len() as u32) };
     let Ok(n) = usize::try_from(n) else { return };
     if n > 0 && Path::new(&*String::from_utf8_lossy(&buf[..n])) == core {
-        // SAFETY: signal delivery only; pid was just verified to be our core binary.
         unsafe {
             libc::kill(pid, libc::SIGKILL);
         }
@@ -167,7 +156,6 @@ pub fn kill_if_core(pid: u32, core: &Path) {
         OpenProcess, QueryFullProcessImageNameW, TerminateProcess, PROCESS_NAME_WIN32,
         PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
     };
-    // SAFETY: handle is checked for null and closed; the name buffer outlives the call.
     unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE, 0, pid);
         if h.is_null() {

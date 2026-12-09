@@ -7,7 +7,6 @@ interface NodeRailListProps {
   nodes: NodeConfig[];
   activeNode: NodeConfig;
   isDemo: boolean;
-  /** Shown instead of the demo entry when a subscription alone drives the line. */
   hostless?: { title: string; subtitle: string };
   onSelectNode: (id: string) => void;
   onReorderNodes: (orderedIds: string[]) => void;

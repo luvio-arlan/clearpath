@@ -512,7 +512,6 @@ const INFO_MARKERS: [&str; 14] = [
     "tg群", "qq群", "expire", "traffic:", "remaining", "到期：",
 ];
 
-/// Providers publish quota / expiry / website as fake proxies; they are labels, never routes.
 pub fn is_info_node(name: &str) -> bool {
     let lower = name.to_lowercase();
     INFO_MARKERS.iter().any(|m| lower.contains(m))
@@ -525,7 +524,6 @@ fn drop_info_nodes(mut parsed: ParsedSubscription) -> ParsedSubscription {
     parsed
 }
 
-/// Chinese region label for a flag emoji (picker section titles).
 pub fn region_label(flag: &str) -> &'static str {
     REGION_HINTS.iter().find(|(f, _, _)| *f == flag).map_or("其他地区", |(_, cn, _)| cn)
 }
@@ -643,7 +641,6 @@ rules:
         assert_eq!(p_surge.proxies.len(), 1);
         assert_eq!(p_surge.proxies[0].flag, "🇭🇰");
 
-        // Base64 of "trojan://pw@203.0.113.20:443#US-Node\n"
         let b64 = "dHJvamFuOi8vcHdAMjAzLjAuMTEzLjIwOjQ0MyNVUy1Ob2RlCg==";
         let p_uri = parse_subscription_content(b64).unwrap();
         assert_eq!(p_uri.format, "uri");

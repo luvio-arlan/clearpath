@@ -132,8 +132,6 @@ fn field_key(seg: &str) -> Option<String> {
     Some(k.trim().trim_matches('"').trim_matches('\'').to_ascii_lowercase())
 }
 
-/// Sets a top-level key on a normalized proxy snippet (flow `  - {..}` or block `  - k: v` / `    k: v`).
-/// Missing keys are appended only when `append` is set, so renames never invent fields.
 pub(super) fn set_proxy_field(clash_yaml: &str, key: &str, value: &str, append: bool) -> String {
     let entry = format!("{key}: {}", yaml_str(value));
     let trimmed = clash_yaml.trim();
@@ -191,7 +189,6 @@ pub(super) fn set_proxy_field(clash_yaml: &str, key: &str, value: &str, append: 
     lines.join("\n")
 }
 
-/// Mihomo 1.19.x removed `global-client-fingerprint`; uTLS fingerprints belong only on TLS proxies.
 const FINGERPRINT_PROTOCOLS: [&str; 3] = ["vless", "vmess", "trojan"];
 
 fn has_proxy_field(clash_yaml: &str, key: &str) -> bool {
@@ -277,7 +274,6 @@ fn deduplicate_proxies(proxies: &[InternalProxy], fingerprint: &str) -> Vec<(Str
     out
 }
 
-/// Each enabled chain becomes a copy of the landing proxy dialed through the relay (`dialer-proxy`).
 fn build_chains(
     cfg: &CustomConfig,
     deduped: &[(String, String)],
@@ -341,6 +337,7 @@ pub fn compose_clash_yaml(
     out.push_str("log-level: info\n");
     out.push_str(&format!("ipv6: {}\n", cfg.ipv6));
     out.push_str(&format!("tcp-concurrent: {}\n", cfg.tcp_concurrent));
+    out.push_str("unified-delay: true\n");
     out.push_str(&format!("keep-alive-idle: {}\n", cfg.keep_alive_idle));
     out.push_str(&format!("keep-alive-interval: {}\n", cfg.keep_alive_interval));
     out.push_str(&format!("find-process-mode: {}\n", cfg.find_process_mode));
@@ -392,7 +389,7 @@ pub fn compose_clash_yaml(
 
         out.push_str(&format!("  - name: {}\n", yaml_str(AUTO_GROUP)));
         out.push_str("    type: url-test\n");
-        out.push_str("    url: https://www.gstatic.com/generate_204\n");
+        out.push_str("    url: http://www.gstatic.com/generate_204\n");
         out.push_str("    interval: 300\n");
         out.push_str("    tolerance: 50\n");
         out.push_str("    proxies:\n");
@@ -402,14 +399,13 @@ pub fn compose_clash_yaml(
 
         out.push_str(&format!("  - name: {}\n", yaml_str(FALLBACK_GROUP)));
         out.push_str("    type: fallback\n");
-        out.push_str("    url: https://www.gstatic.com/generate_204\n");
+        out.push_str("    url: http://www.gstatic.com/generate_204\n");
         out.push_str("    interval: 300\n");
         out.push_str("    proxies:\n");
         for name in &auto_members {
             out.push_str(&format!("      - {}\n", yaml_str(name)));
         }
-        // Global mode routes through GLOBAL; pin it to the picker's group so 全局 follows the chosen line.
-        out.push_str(&format!("  - name: GLOBAL\n    type: select\n    proxies:\n      - {}\n      - DIRECT\n", yaml_str(SELECT_GROUP)));
+        out.push_str(&format!("  - name: GLOBAL\n    type: select\n    proxies:\n      - {}\n", yaml_str(SELECT_GROUP)));
     }
 
     let rules = rules::build_rules(&cfg, &plan, if deduped.is_empty() { "DIRECT" } else { SELECT_GROUP });
@@ -429,9 +425,6 @@ pub fn compose_clash_yaml(
     }
 }
 
-/// Composes final Mihomo YAML for a subscription profile: uses Merge mode by default for native
-/// Clash YAML profiles (preserving provider groups/rules/providers), falling back to Managed mode
-/// for URI lists, Sing-box, Surge, or when `compose_mode == "managed"`.
 pub fn compose_for_profile(
     cfg_input: &CustomConfig,
     raw_content: Option<&str>,
@@ -486,6 +479,8 @@ mod tests {
         assert!(res.yaml.contains("- \"US-1 #2\""));
         assert!(res.yaml.contains("GEOIP,CN,DIRECT,no-resolve"));
         assert!(res.yaml.contains("AND,((NETWORK,UDP),(DST-PORT,443)),REJECT"));
+        assert!(res.yaml.contains("unified-delay: true\n"));
+        assert!(res.yaml.contains("url: http://www.gstatic.com/generate_204\n"));
         assert!(res.yaml.contains("  - name: GLOBAL\n    type: select\n    proxies:\n      - \"🚀 节点选择\"\n"));
     }
 

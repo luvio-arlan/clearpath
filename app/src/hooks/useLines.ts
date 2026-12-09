@@ -11,7 +11,6 @@ async function previewCatalog(): Promise<ProxyCatalog> {
   return buildPreviewCatalog();
 }
 
-/** Line catalog for the picker: loads on mount, auto-refreshes when engine state changes, and supports multi-group selectors. */
 export function useLines() {
   const [catalog, setCatalog] = useState<ProxyCatalog | null>(null);
   const [selectedGroup, setSelectedGroup] = useState<string | null>(null);

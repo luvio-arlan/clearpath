@@ -7,8 +7,6 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const IS_WIN = process.platform === "win32";
 const args = new Set(process.argv.slice(2));
-// --fast: lint + typecheck + unit tests only (seconds; for AI/edit loops). Run the full gate before committing.
-// --xwin / --no-xwin: force or skip the macOS-hosted Windows cross-clippy step (auto when cargo-xwin exists).
 const FAST = args.has("--fast");
 const explicitXwin = args.has("--xwin") || (process.env.CLEARPATH_XWIN ?? process.env.NISP_XWIN) === "1";
 const skipXwin = FAST || args.has("--no-xwin") || process.env.CLEARPATH_XWIN === "0";

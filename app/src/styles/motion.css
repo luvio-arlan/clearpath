@@ -374,7 +374,6 @@
   color: var(--update-ink);
 }
 
-/* Engine status orb: spinning arc while busy, soft breathing halo once traffic is taken over. */
 @keyframes engine-orbit {
   to {
     transform: rotate(360deg);

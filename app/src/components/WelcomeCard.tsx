@@ -6,7 +6,6 @@ interface WelcomeCardProps {
   onAddHost: () => void;
 }
 
-/** First run with nothing configured: two honest ways in, the demo stays visible underneath. */
 export const WelcomeCard: React.FC<WelcomeCardProps> = ({ onImport, onAddHost }) => (
   <section className="glass-card mb-3 flex items-center gap-3.5 rounded-2xl px-4 py-3.5">
     <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sky-500/14 text-sky-300">

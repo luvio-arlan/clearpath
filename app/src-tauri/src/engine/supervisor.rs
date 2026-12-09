@@ -1,10 +1,9 @@
-//! App-side engine state: observes the helper, folds in in-flight operations, publishes
-//! `engine://state`, and points the Mihomo client at the managed controller while it lives.
 use super::helper_client::{self, ClientError};
 use super::models::{derive, EnginePhase, EngineStatus, Observation};
 use super::protocol::{Command, VersionInfo};
 use crate::state::{self, CockpitState};
 use crate::subscription::models::CustomConfig;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::AppHandle;
@@ -18,6 +17,7 @@ pub struct Engine {
     last_obs: RwLock<Option<Observation>>,
     in_flight: RwLock<Option<EnginePhase>>,
     version: RwLock<Option<VersionInfo>>,
+    reload_gen: AtomicU64,
     pub op_lock: Mutex<()>,
     pub wake: Notify,
 }
@@ -37,9 +37,18 @@ impl Engine {
             last_obs: RwLock::new(None),
             in_flight: RwLock::new(None),
             version: RwLock::new(None),
+            reload_gen: AtomicU64::new(0),
             op_lock: Mutex::new(()),
             wake: Notify::new(),
         }
+    }
+
+    pub fn bump_reload_gen(&self) -> u64 {
+        self.reload_gen.fetch_add(1, Ordering::AcqRel) + 1
+    }
+
+    pub fn current_reload_gen(&self) -> u64 {
+        self.reload_gen.load(Ordering::Acquire)
     }
 
     pub async fn snapshot(&self) -> EngineStatus {
@@ -69,11 +78,15 @@ impl Engine {
     }
 
     async fn on_error(&self, e: ClientError) -> Option<Observation> {
-        *self.version.write().await = None;
         match e {
-            ClientError::Unavailable => Some(Observation::HelperMissing),
-            ClientError::ProtocolMismatch => Some(Observation::ProtocolMismatch),
-            // Transient I/O hiccup: keep the last known state rather than flapping the UI.
+            ClientError::Unavailable => {
+                *self.version.write().await = None;
+                Some(Observation::HelperMissing)
+            }
+            ClientError::ProtocolMismatch => {
+                *self.version.write().await = None;
+                Some(Observation::ProtocolMismatch)
+            }
             ClientError::Failed(_) => None,
         }
     }
@@ -118,12 +131,10 @@ impl Engine {
         status
     }
 
-    /// Marks an app-side operation (install / start) so the UI reflects it before the helper does.
     pub async fn set_in_flight(&self, app: &AppHandle, phase: Option<EnginePhase>) {
         *self.in_flight.write().await = phase;
         if phase.is_none() {
             *self.version.write().await = None;
-            // Re-observe before publishing, else the pre-operation snapshot flashes "stopped".
             if let Some(obs) = self.observe().await {
                 *self.last_obs.write().await = Some(obs);
             }
@@ -187,7 +198,6 @@ impl Engine {
     }
 }
 
-/// Polls fast only while something is changing on its own; otherwise stays near-idle.
 pub fn spawn(app: AppHandle, cockpit: Arc<CockpitState>) {
     tauri::async_runtime::spawn(async move {
         let remembered = cockpit.engine.snapshot().await.profile_id;

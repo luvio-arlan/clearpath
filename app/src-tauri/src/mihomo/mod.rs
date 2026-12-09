@@ -1,5 +1,3 @@
-//! Local Clash/Mihomo shield inspection (TUN, fake-ip, IPv6, QUIC, connection split).
-pub mod connections;
 mod ipc;
 pub mod proxies;
 mod traffic;
@@ -10,7 +8,9 @@ use serde::Deserialize;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 pub use ipc::is_managed_active;
-pub use traffic::{ensure_traffic_stream, latest_live_traffic, subscribe_live_traffic};
+pub use traffic::{
+    ensure_traffic_stream, latest_live_traffic, reconnect_traffic_stream, subscribe_live_traffic,
+};
 
 pub fn set_managed_controller(controller: Option<(String, String)>) {
     if ipc::set_managed_controller(controller) {
@@ -158,8 +158,6 @@ async fn refresh_slow_shield_cache() -> Option<CachedSlowShield> {
     Some(entry)
 }
 
-/// `with_connections = false` (no window visible) skips the potentially large `/connections`
-/// payload; the tray speed comes from the `/traffic` stream and the counters are not shown.
 pub async fn probe_local_shield(force_slow: bool, with_connections: bool) -> LocalShieldStatus {
     let mut shield = LocalShieldStatus {
         mihomo_source: "offline".to_string(),
@@ -257,8 +255,6 @@ pub async fn probe_local_shield(force_slow: bool, with_connections: bool) -> Loc
     shield
 }
 
-/// `(direct, proxied)` by each connection's outbound (first chain hop). REJECT/REJECT-DROP
-/// outbounds are blocked traffic, not proxied traffic, so they count toward neither.
 fn split_direct_proxy<'a>(outbounds: impl Iterator<Item = Option<&'a String>>) -> (usize, usize) {
     outbounds.fold((0, 0), |(direct, proxy), out| match out {
         Some(o) if o.eq_ignore_ascii_case("DIRECT") => (direct + 1, proxy),
@@ -286,7 +282,6 @@ fn is_group_type(kind: &str) -> bool {
         .any(|s| kind.trim().eq_ignore_ascii_case(s))
 }
 
-/// Resolves the currently active leaf proxy name from live connections first, then `/proxies` selector chains.
 fn resolve_active_proxy_name(
     proxies_val: Option<&serde_json::Value>,
     conns: &[MihomoConnEntry],
@@ -366,7 +361,6 @@ fn resolve_active_proxy_name(
     None
 }
 
-/// Detects the active local Mihomo controller mode and current outbound proxy name (best-effort).
 pub async fn detect_active_proxy() -> ActiveProxyInfo {
     let (cfg_res, proxies_res, conns_res) = tokio::join!(
         ipc::get_typed::<MihomoConfigsResp>("/configs"),
@@ -388,7 +382,6 @@ pub async fn detect_active_proxy() -> ActiveProxyInfo {
     }
 }
 
-/// Requests the running local Mihomo controller to load a generated YAML profile via PUT /configs.
 pub async fn reload_config_path(path: &std::path::Path) -> Result<&'static str, String> {
     let body = serde_json::json!({ "path": path.to_string_lossy() }).to_string();
     let source = ipc::send_json(hyper::Method::PUT, "/configs?force=true", bytes::Bytes::from(body)).await?;
@@ -397,14 +390,14 @@ pub async fn reload_config_path(path: &std::path::Path) -> Result<&'static str, 
     Ok(source)
 }
 
-/// Closes all active connections and clears Fake-IP / DNS caches so routing switches apply immediately.
 pub async fn flush_connections_and_caches() {
     let _ = ipc::send_json(hyper::Method::DELETE, "/connections", bytes::Bytes::new()).await;
-    let _ = ipc::send_json(hyper::Method::POST, "/cache/fakeip/flush", bytes::Bytes::new()).await;
-    let _ = ipc::send_json(hyper::Method::POST, "/cache/dns/flush", bytes::Bytes::new()).await;
+    let _ = tokio::join!(
+        ipc::send_json(hyper::Method::POST, "/cache/fakeip/flush", bytes::Bytes::new()),
+        ipc::send_json(hyper::Method::POST, "/cache/dns/flush", bytes::Bytes::new()),
+    );
 }
 
-/// Reads the live outbound mode (`rule` / `global` / `direct`) directly from `/configs`.
 pub async fn live_mode() -> Option<String> {
     ipc::get_typed::<MihomoConfigsResp>("/configs")
         .await
@@ -413,16 +406,18 @@ pub async fn live_mode() -> Option<String> {
         .map(|m| m.to_ascii_lowercase())
 }
 
-/// Switches rule / global / direct on the live controller and tears down pinned connections/caches.
 pub async fn set_mode(mode: &str) -> Result<&'static str, String> {
     let body = serde_json::json!({ "mode": mode }).to_string();
     let source = ipc::send_json(hyper::Method::PATCH, "/configs", bytes::Bytes::from(body)).await?;
+    if mode.eq_ignore_ascii_case("global") {
+        proxies::sync_global_to_primary().await;
+    }
     flush_connections_and_caches().await;
     invalidate_slow_shield();
     Ok(source)
 }
 
-fn invalidate_slow_shield() {
+pub(crate) fn invalidate_slow_shield() {
     if let Ok(mut guard) = SLOW_SHIELD_CACHE.get_or_init(|| Mutex::new(None)).lock() {
         *guard = None;
     }

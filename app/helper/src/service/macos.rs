@@ -8,7 +8,6 @@ use std::time::{Duration, Instant};
 const LAUNCHCTL: &str = "/bin/launchctl";
 
 fn require_root() -> Result<(), String> {
-    // SAFETY: geteuid has no preconditions and cannot fail.
     if unsafe { libc::geteuid() } == 0 {
         Ok(())
     } else {
@@ -71,7 +70,6 @@ pub fn install(args: &InstallArgs) -> Result<(), String> {
     sys::verify_core(&src_core)?;
 
     launchctl(&["bootout", &format!("system/{LAUNCHD_LABEL}")]);
-    // Give the outgoing daemon time to stop mihomo and release its port/utun before bootstrapping.
     let stop_deadline = Instant::now() + Duration::from_secs(2);
     while Path::new(crate::protocol::SOCKET_PATH).exists() && Instant::now() < stop_deadline {
         std::thread::sleep(Duration::from_millis(100));
@@ -117,7 +115,6 @@ fn remove_files() {
     let _ = std::fs::remove_dir_all(paths::socket_dir());
 }
 
-/// Elevated CLI uninstall: launchd SIGTERMs the daemon, which stops the core and restores DNS.
 pub fn uninstall() -> Result<(), String> {
     require_root()?;
     launchctl(&["bootout", &format!("system/{LAUNCHD_LABEL}")]);
@@ -129,7 +126,6 @@ pub fn uninstall() -> Result<(), String> {
     Ok(())
 }
 
-/// Called by the running daemon after answering Uninstall: delete files, then let launchd unload us.
 pub fn remove_self() {
     remove_files();
     launchctl(&["bootout", &format!("system/{LAUNCHD_LABEL}")]);

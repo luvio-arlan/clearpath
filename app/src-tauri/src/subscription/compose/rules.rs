@@ -21,7 +21,6 @@ pub(super) fn validate_rule_line(rule: &str) -> bool {
         && !parts[2].trim().is_empty()
 }
 
-/// Bypass rules lead so intranet targets never reach QUIC blocking or user rules; one MATCH closes.
 pub(super) fn build_rules(cfg: &CustomConfig, plan: &BypassPlan, fallback_target: &str) -> Vec<String> {
     let mut rules: Vec<String> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();

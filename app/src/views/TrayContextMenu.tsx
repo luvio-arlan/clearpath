@@ -101,7 +101,6 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
       await onRefresh();
       flashRefreshed();
     } catch {
-      // Telemetry errors surface in the cockpit; the menu only shows spinner state.
     } finally {
       setRefreshing(false);
     }

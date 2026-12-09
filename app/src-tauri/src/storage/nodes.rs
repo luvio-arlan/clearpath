@@ -164,7 +164,6 @@ pub fn upsert_batch_from_handoffs(
             skipped += 1;
             continue;
         };
-        // Nodes are keyed by host: later entries for the same server in one batch would silently clobber the first.
         if !batch_hosts.insert(host.clone()) {
             skipped += 1;
             continue;

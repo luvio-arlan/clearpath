@@ -87,7 +87,6 @@ pub fn parse_windows_ping_output(
         .filter_map(|line| {
             let lower = line.to_ascii_lowercase();
             let before_ttl = lower.split("ttl=").next()?.trim_end();
-            // "ms" (most locales) or "мс" (ru-RU); FR inserts a space before the unit.
             let unit_pos = before_ttl.rfind("ms").or_else(|| before_ttl.rfind("мс"))?;
             let prefix = before_ttl[..unit_pos].trim_end();
             let i = prefix.rfind(['=', '<'])?;

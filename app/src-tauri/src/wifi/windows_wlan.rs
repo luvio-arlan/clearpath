@@ -33,10 +33,7 @@ pub(super) struct Scan {
     pub profile: Option<Profile>,
     pub denied: bool,
 }
-/// Drivers must finish an active scan within 4 s (WLAN spec), so never wait longer than that.
 const SCAN_WAIT: Duration = Duration::from_secs(4);
-/// Scan-complete/-fail notification generation counter. Static (not a callback context) so a
-/// late ACM callback can never touch freed memory.
 static SCAN_DONE: (Mutex<std::collections::BTreeMap<u128, u64>>, Condvar) = (
     Mutex::new(std::collections::BTreeMap::new()),
     Condvar::new(),
@@ -99,8 +96,6 @@ impl Wlan {
         }
         Ok(Self(handle))
     }
-    /// Triggers a fresh active scan and waits (bounded) for it, so neighbor/channel data is not
-    /// the OS's possibly minute-old cached BSS list. Best effort: on any failure the cache is used.
     unsafe fn active_scan(&self, guid: &GUID) {
         let key = guid_key(guid);
         let start_gen = SCAN_DONE
@@ -311,7 +306,6 @@ impl Wlan {
         Ok(scan)
     }
 }
-/// `refresh = true` runs an active scan first (diagnostics); `false` reads the cached list.
 pub(super) async fn scan(refresh: bool, route_index: Option<u32>) -> Result<Scan, String> {
     tokio::task::spawn_blocking(move || Wlan::open()?.scan(refresh, route_index))
         .await

@@ -138,7 +138,6 @@ mod native {
                 return Err(io::Error::from_raw_os_error(status as i32));
             }
             let mut net = Network::default();
-            // All returned nodes and strings are owned by the aligned buffer until traversal ends.
             unsafe {
                 while let Some(a) = ptr.as_ref() {
                     ptr = a.Next;
@@ -250,7 +249,6 @@ enum UplinkRoute {
 static UPLINK: Mutex<Option<(Instant, UplinkRoute)>> = Mutex::new(None);
 #[cfg(windows)]
 static UPLINK: Mutex<Option<(Instant, Option<NonZeroU32>)>> = Mutex::new(None);
-/// Last port that answered per host, so steady-state polling costs exactly one handshake.
 #[cfg(any(target_os = "macos", windows))]
 static GOOD_PORT: Mutex<Option<HashMap<String, u16>>> = Mutex::new(None);
 
@@ -282,7 +280,6 @@ async fn uplink_route() -> UplinkRoute {
                 Some(name) if name.starts_with("utun") || name.starts_with("lo") => UplinkRoute::Tunnel,
                 Some(name) => std::ffi::CString::new(name)
                     .ok()
-                    // SAFETY: `name` is a valid NUL-terminated C string that outlives the call.
                     .and_then(|n| NonZeroU32::new(unsafe { libc::if_nametoindex(n.as_ptr()) }))
                     .map_or(UplinkRoute::Missing, UplinkRoute::Physical),
             }
@@ -294,7 +291,6 @@ async fn uplink_route() -> UplinkRoute {
     route
 }
 
-/// Interface index of the default route (e.g. `en0`); `None` when the default is a tunnel or absent.
 #[cfg(target_os = "macos")]
 async fn uplink_index() -> Option<NonZeroU32> {
     match uplink_route().await {
@@ -335,7 +331,6 @@ async fn tcping_bound(ip: IpAddr, port: u16, index: NonZeroU32, timeout: Duratio
         .then(|| (start.elapsed().as_secs_f64() * 1000.0 * 10.0).round() / 10.0)
 }
 
-/// Drop the cached default-route interface and remembered ports (system resume / network change).
 #[cfg(any(target_os = "macos", windows))]
 pub fn reset_cache() {
     if let Ok(mut g) = UPLINK.lock() {
@@ -384,8 +379,6 @@ pub async fn probe_candidates(host: &str, ip: IpAddr, ports: &[u16]) -> UplinkPr
     UplinkProbe::AllPortsFailed
 }
 
-/// Checks local internet reachability over the physical NIC to separate local Wi-Fi/WAN outages
-/// from remote host failures; returns `Some(false)` when no default route exists (Wi-Fi off).
 #[cfg(any(target_os = "macos", windows))]
 pub async fn local_uplink_reachable() -> Option<bool> {
     #[cfg(target_os = "macos")]

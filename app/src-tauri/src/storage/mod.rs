@@ -403,7 +403,6 @@ mod tests {
         assert_eq!(backups.len(), 1);
         assert_eq!(fs::read_to_string(&backups[0]).unwrap(), garbage);
 
-        // After the backup, a write path starts clean and the backup stays untouched.
         assert!(load_json_for_write::<Vec<NodeConfig>>(&path).unwrap().is_none());
         write_atomic_file(&path, b"[]", true).unwrap();
         assert_eq!(fs::read_to_string(&backups[0]).unwrap(), garbage);
@@ -491,12 +490,10 @@ mod tests {
             fs::read_to_string(target.join("secrets.json")).unwrap(),
             r#"{"n1":{"apiToken":"tok"}}"#
         );
-        // Existing files in target are never overwritten.
         assert_eq!(
             fs::read_to_string(target.join("settings.json")).unwrap(),
             r#"{"theme":"titanium"}"#
         );
-        // Legacy source files remain intact for rollback safety.
         assert!(legacy.join("nodes.json").is_file());
         assert!(legacy.join("secrets.json").is_file());
         #[cfg(unix)]

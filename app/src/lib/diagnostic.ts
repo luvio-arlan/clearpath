@@ -13,7 +13,6 @@ import { describeIncidentBadge, formatDurationMs, formatIncidentWindow, formatUp
 
 const privateKeyBlock = /-----BEGIN [^\r\n]*?PRIVATE KEY-----[\s\S]*?(?:-----END [^\r\n]*?PRIVATE KEY-----|$)/gi;
 
-// Discard the whole diagnostic line: cached values may contain spaces, quoting, or several secrets.
 function hideCredentials(text: string): string {
   const credential = /\bBearer\s+\S|(?:authorization|password|passwd|token|secret|api[\s_-]?key|private[\s_-]?key|密码|密钥)["']?\s*[:=：]|[?&]key=/i;
   return text
@@ -43,7 +42,6 @@ interface PanelTransportInfo {
   hint: string;
 }
 
-/** Human-readable panel API transport (`null` before the first real poll / in demo mode). */
 export function describePanelTransport(
   transport: PanelTransport | "" | undefined
 ): PanelTransportInfo | null {
@@ -83,13 +81,11 @@ export function ipCareScore(report?: IpCareReport | null): number | null {
 }
 
 export function auditOutcome(item: AuditItem): boolean | null {
-  // Older caches stored both true and false for probes that could not run.
   if ((item.key === "dns" && item.actual === "未探测（VPS 缺少 python3 / dig）") ||
       (item.key === "bt_block" && item.actual === "无法核验")) return null;
   return item.passed;
 }
 
-/** Failures first, then unverifiable items, then passes; stable within each group. */
 export function partitionAudit(items: AuditItem[]): { attention: AuditItem[]; passed: AuditItem[] } {
   const rank = (item: AuditItem) => {
     const outcome = auditOutcome(item);

@@ -571,7 +571,6 @@ mod tests {
         assert_eq!(trojan.protocol, "trojan");
         assert_eq!(trojan.port, 8443);
 
-        // aes-256-gcm:pw123 -> YWVzLTI1Ni1nY206cHcxMjM=
         let ss = parse_proxy_uri("ss://YWVzLTI1Ni1nY206cHcxMjM=@sg.example.com:8388#SG").unwrap();
         assert_eq!(ss.protocol, "ss");
         assert_eq!(ss.server, "sg.example.com");
@@ -580,7 +579,6 @@ mod tests {
         assert_eq!(hy2.protocol, "hysteria2");
         assert!(hy2.clash_yaml.contains("\"obfs\":\"salamander\""));
 
-        // {"v":"2","ps":"JP-VMess","add":"198.51.100.9","port":"10086","id":"uuid-1","aid":"0","net":"ws","path":"/ws","tls":"tls"}
         let vmess_b64 = "eyJ2IjoiMiIsInBzIjoiSlAtVk1lc3MiLCJhZGQiOiIxOTguNTEuMTAwLjkiLCJwb3J0IjoiMTAwODYiLCJpZCI6InV1aWQtMSIsImFpZCI6IjAiLCJuZXQiOiJ3cyIsInBhdGgiOiIvd3MiLCJ0bHMiOiJ0bHMifQ==";
         let vmess = parse_proxy_uri(&format!("vmess://{vmess_b64}")).unwrap();
         assert_eq!(vmess.protocol, "vmess");

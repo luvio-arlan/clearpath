@@ -1,11 +1,11 @@
 import React from "react";
 
 interface GaugeRingProps {
-  value: number | null; // 0..100, null when unavailable
+  value: number | null;
   label: string;
   sublabel?: string;
   size?: number;
-  invertColor?: boolean; // true for health score (higher is greener)
+  invertColor?: boolean;
 }
 
 export const GaugeRing: React.FC<GaugeRingProps> = ({

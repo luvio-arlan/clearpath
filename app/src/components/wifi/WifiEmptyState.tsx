@@ -7,7 +7,6 @@ interface WifiEmptyStateProps {
   onRunDiag: (deep: boolean) => void;
 }
 
-/** Minimal first-run empty state shown before any Wi-Fi report exists. */
 export const WifiEmptyState: React.FC<WifiEmptyStateProps> = ({
   busy,
   isRunningDiag,

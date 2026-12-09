@@ -8,6 +8,7 @@ mod commands;
 mod demo;
 mod engine;
 mod exit_detect;
+mod exit_profile;
 mod inbox;
 pub mod ip_care;
 mod jobs;
@@ -89,7 +90,6 @@ pub fn run() {
                 tray::show_main_window_internal(app, &state);
             }
         }))
-        // Retain the 0.4.x Run value / LaunchAgent identity across the product rename.
         .plugin(tauri_plugin_autostart::Builder::new().app_name("Native ISP Cockpit").build())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
@@ -123,6 +123,7 @@ pub fn run() {
             commands::probe_ai_endpoints_cmd,
             commands::probe_carrier_quality_cmd,
             commands::run_leak_check_cmd,
+            commands::probe_exit_profile_cmd,
             commands::run_ssh_audit_cmd,
             commands::run_ip_care_cmd,
             commands::get_intel_keys_status,
@@ -158,10 +159,7 @@ pub fn run() {
             commands::engine_set_system_proxy,
             commands::proxy_catalog,
             commands::proxy_select,
-            commands::proxy_test,
-            commands::list_connections,
-            commands::close_connection,
-            commands::close_all_connections
+            commands::proxy_test
         ])
         .build(tauri::generate_context!());
     let app = match app {

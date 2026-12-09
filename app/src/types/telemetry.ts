@@ -1,5 +1,4 @@
 import type { SubscriptionLive } from "./subscription";
-/** Stable node id for the built-in demo snapshot / audit / carrier data (matches Rust `demo::DEMO_NODE_ID`). */
 export const DEMO_NODE_ID = "demo-la";
 
 export interface NodeConfig {
@@ -66,9 +65,7 @@ export interface XuiStatus {
   netRecvTotal: number;
   tcpCount: number;
   udpCount: number;
-  /** How the panel API was reached (see `app/src-tauri/src/panel_tunnel.rs`). */
   panelTransport?: PanelTransport | "";
-  /** Optional host-level monthly NIC traffic (`rx + tx` from `vnstat`) for Route B landing nodes. */
   hostMonthlyBytes?: number | null;
 }
 
@@ -185,7 +182,6 @@ export interface TelemetrySnapshot {
   healthStatus: "optimal" | "degraded" | "critical" | "demo" | string;
   nodeState?: NodeState;
   rttMs?: number | null;
-  /** How rttMs was measured; methods are not comparable (see local_probe::RttMethod). */
   rttMethod?: RttMethod;
   jitterMs: number;
   packetLossPct: number;
@@ -193,7 +189,6 @@ export interface TelemetrySnapshot {
   clients: ClientQuota[];
   localShield: LocalShieldStatus;
   history: TelemetryPoint[];
-  /** Present when no host is configured and a subscription drives the line. */
   subscription?: SubscriptionLive;
 }
 
@@ -219,7 +214,6 @@ export interface AppSettings {
   engineStopOnQuit?: boolean;
 }
 
-/** Partial settings update; the backend merges only the present fields (`inboxDir` is fixed). */
 export type AppSettingsPatch = Partial<Omit<AppSettings, "inboxDir" | "engineProfileId">>;
 
 export interface GitHubReleaseInfo {

@@ -1,5 +1,6 @@
 use crate::demo;
 use crate::exit_detect;
+use crate::exit_profile::{self, ExitProfileSnapshot};
 use crate::local_probe;
 use crate::models::{
     AiProbeResult, AppSettings, AppSettingsPatch, AuditReport, CachedDiagnostics,
@@ -308,8 +309,6 @@ pub async fn trigger_refresh(
         return Ok(Some(snap));
     }
     if state.poll_lock.try_lock().is_err() {
-        // A poll is already in flight (e.g. the startup tick): wait for it and reuse its result
-        // instead of queueing a second back-to-back slow poll.
         drop(state.poll_lock.lock().await);
         if let Some(snap) = poller::recent_snapshot(&state, REFRESH_COALESCE_MS).await {
             return Ok(Some(snap));
@@ -365,6 +364,62 @@ pub async fn run_leak_check_cmd(
         *cache = Some(result.clone());
         let _ = app.emit("cockpit://leak-updated", Some(&result));
     }
+    Ok(result)
+}
+
+const EXIT_PROFILE_CACHE_MS: i64 = 90_000;
+
+#[tauri::command]
+pub async fn probe_exit_profile_cmd(
+    force: Option<bool>,
+    app: AppHandle,
+    state: State<'_, Arc<CockpitState>>,
+) -> Result<ExitProfileSnapshot, String> {
+    let force = force.unwrap_or(false);
+    let fresh_cached = |cached: &Option<ExitProfileSnapshot>| -> Option<ExitProfileSnapshot> {
+        if force {
+            return None;
+        }
+        let snap = cached.as_ref()?;
+        let age = Utc::now().timestamp_millis() - snap.checked_at_ms;
+        ((0..EXIT_PROFILE_CACHE_MS).contains(&age) && snap.error.is_none()).then(|| snap.clone())
+    };
+    if let Some(hit) = fresh_cached(&*state.latest_exit_profile.read().await) {
+        return Ok(hit);
+    }
+    let _guard = state.exit_profile_lock.lock().await;
+    if let Some(hit) = fresh_cached(&*state.latest_exit_profile.read().await) {
+        return Ok(hit);
+    }
+    let result = exit_profile::probe_exit_profile().await;
+    {
+        let mut cache = state.latest_exit_profile.write().await;
+        *cache = Some(result.clone());
+    }
+    if let Some(overseas) = result.overseas.as_ref() {
+        let (target_node_id, matches_vps_ip) = {
+            let demo = state.settings.read().await.demo_mode;
+            let nodes = state.nodes.read().await;
+            let active_id = state.active_node_id.read().await;
+            let node = (!demo)
+                .then(|| active_id.as_deref().and_then(|id| nodes.iter().find(|n| n.id == id)))
+                .flatten();
+            match node {
+                Some(n) => (Some(n.id.clone()), Some(n.host == overseas.ip)),
+                None => (None, None),
+            }
+        };
+        let leak = LeakCheckResult {
+            node_id: target_node_id,
+            exit_ipv4: Some(overseas.ip.clone()),
+            ipv6_leak: result.ipv6_leak,
+            matches_vps_ip,
+            checked_at: result.checked_at.clone(),
+        };
+        *state.latest_leak.write().await = Some(leak.clone());
+        let _ = app.emit("cockpit://leak-updated", Some(&leak));
+    }
+    state::emit_to_visible_windows(&app, "cockpit://exit-profile-updated", &Some(&result));
     Ok(result)
 }
 

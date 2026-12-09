@@ -1,0 +1,105 @@
+import type { ExitIpDetail, ExitProfileSnapshot } from "../types/engine.ts";
+
+export interface ToneBadge {
+  label: string;
+  tone: "emerald" | "sky" | "amber" | "rose" | "zinc";
+}
+
+export function describePurity(score: number | null | undefined, level: string | undefined): ToneBadge {
+  if (score == null || level === "unknown") return { label: "待核验", tone: "zinc" };
+  if (level === "high" || score < 55) return { label: "高危", tone: "rose" };
+  if (level === "watch" || score < 80) return { label: "注意", tone: "amber" };
+  return { label: score >= 92 ? "极净" : "纯净", tone: "emerald" };
+}
+
+export function describeIpKind(detail: ExitIpDetail | null | undefined): ToneBadge {
+  if (!detail) return { label: "未知出口", tone: "zinc" };
+  if (detail.ipKind === "dual_isp") return { label: detail.ipKindLabel || "原生双 ISP", tone: "emerald" };
+  if (detail.ipKind === "isp") return { label: detail.ipKindLabel || "原生 ISP", tone: "sky" };
+  if (detail.ipKind === "datacenter") return { label: detail.ipKindLabel || "机房 IP", tone: "amber" };
+  return { label: detail.ipKindLabel || "常规出口", tone: "zinc" };
+}
+
+export function describeAiStatus(status: string): ToneBadge {
+  if (status === "clean") return { label: "纯净", tone: "emerald" };
+  if (status === "challenge") return { label: "出盾", tone: "amber" };
+  if (status === "blocked") return { label: "受限", tone: "rose" };
+  return { label: "未测", tone: "zinc" };
+}
+
+export function buildRiskBadges(detail: ExitIpDetail, ipv6Leak: boolean | null): ToneBadge[] {
+  const badges: ToneBadge[] = [];
+  if (detail.dnsblChecked > 0) {
+    badges.push(
+      detail.dnsblListed === 0
+        ? { label: `DNSBL 0/${detail.dnsblChecked}`, tone: "emerald" }
+        : { label: `黑名单 ${detail.dnsblListed}/${detail.dnsblChecked}`, tone: "rose" }
+    );
+  }
+  const flags: string[] = [];
+  if (detail.isTor === true) flags.push("Tor");
+  if (detail.isAbuser === true) flags.push("历史滥用");
+  if (detail.isProxy === true) flags.push("Proxy");
+  if (detail.isVpn === true) flags.push("VPN");
+  if (flags.length > 0) {
+    badges.push({
+      label: flags.join(" · "),
+      tone: detail.isTor || detail.isAbuser ? "rose" : "amber",
+    });
+  } else if (
+    detail.isProxy === false ||
+    detail.isVpn === false ||
+    detail.isTor === false ||
+    detail.isAbuser === false
+  ) {
+    badges.push({ label: "无风控标记", tone: "emerald" });
+  }
+  if (ipv6Leak === false) {
+    badges.push({ label: "IPv6 零泄露", tone: "emerald" });
+  } else if (ipv6Leak === true) {
+    badges.push({ label: "IPv6 泄露", tone: "rose" });
+  }
+  return badges;
+}
+
+export function describeOverseasWeb(profile: ExitProfileSnapshot): ToneBadge {
+  if (profile.googleStatus === "cn_locked") return { label: "CN 锁区", tone: "rose" };
+  if (profile.googleStatus === "drifted") return { label: "区域漂移", tone: "amber" };
+  const okCount = profile.webChecks.filter((w) => w.ok).length;
+  if (okCount > 0) return { label: "畅通", tone: "emerald" };
+  return { label: "异常", tone: "rose" };
+}
+
+export function describeShieldTile(opts: {
+  connected: boolean;
+  isDirect: boolean;
+  tunEnabled: boolean | null | undefined;
+  tunStack: string | null | undefined;
+  systemProxy: boolean;
+  mixedPort: number;
+  ipv6Leak: boolean | null | undefined;
+  fakeIpEnabled: boolean | null | undefined;
+}): { title: string; tone: ToneBadge["tone"]; detail: string } {
+  if (opts.isDirect) {
+    return { title: "直连中", tone: "amber", detail: "流量直接出站" };
+  }
+  if (!opts.connected) {
+    return { title: "未接管", tone: "zinc", detail: "开启上方开关接管" };
+  }
+  if (opts.ipv6Leak === true) {
+    return { title: "IPv6 泄露", tone: "rose", detail: "建议开启禁用 IPv6" };
+  }
+  if (opts.tunEnabled) {
+    const stack = opts.tunStack || "mixed";
+    const sub = opts.fakeIpEnabled ? `TUN · Fake-IP` : `TUN · ${stack}`;
+    return {
+      title: opts.ipv6Leak === false ? "零泄露" : "TUN 守护",
+      tone: "emerald",
+      detail: sub,
+    };
+  }
+  if (opts.systemProxy) {
+    return { title: "系统代理", tone: "sky", detail: `127.0.0.1:${opts.mixedPort}` };
+  }
+  return { title: "仅端口", tone: "amber", detail: `未接管 :${opts.mixedPort}` };
+}

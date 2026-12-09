@@ -124,7 +124,7 @@ export const TrayHoverCard: React.FC<TrayHoverCardProps> = ({
               : mihomoUp
                 ? shield?.tunEnabled
                   ? `TUN ${shield.tunStack ?? "mixed"}`
-                  : "系统代理"
+                  : "本地代理"
                 : "直连观测"}
           </div>
         </div>

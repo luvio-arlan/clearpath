@@ -160,7 +160,6 @@ export function useUpdater(autoCheck = true) {
           return;
         }
 
-        // Fallback when GitHub REST API failed or hit anonymous rate limit: query signed latest.json directly.
         try {
           const upd = await check({ timeout: UPDATER_CHECK_TIMEOUT_MS });
           if (seq !== requestSeqRef.current) {
@@ -213,7 +212,6 @@ export function useUpdater(autoCheck = true) {
     [hydrateTauriHandle, publishRelease, replaceTauriUpdate],
   );
 
-  // Startup check + 6-hour periodic auto-check + wake/online catch-up
   useEffect(() => {
     if (!autoCheck || !isTauriRuntime()) return;
 
@@ -243,7 +241,6 @@ export function useUpdater(autoCheck = true) {
     };
   }, [autoCheck, checkForUpdates]);
 
-  // Receive periodic background discoveries from Rust patrol (active even when collapsed to tray)
   useEffect(() => {
     if (!isTauriRuntime()) return;
     let active = true;
@@ -273,7 +270,6 @@ export function useUpdater(autoCheck = true) {
     };
   }, [hydrateTauriHandle, publishRelease, replaceTauriUpdate]);
 
-  // Preview animation loop for `?preview=update`
   useEffect(() => {
     if (!previewMode || !overlayOpen) return;
     const total = 28_600_000;

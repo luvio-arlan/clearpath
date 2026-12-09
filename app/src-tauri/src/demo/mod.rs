@@ -11,7 +11,6 @@ use crate::state::CockpitState;
 use chrono::Utc;
 use std::collections::VecDeque;
 
-/// Stable node id for the built-in demo snapshot / audit / carrier data.
 pub const DEMO_NODE_ID: &str = "demo-la";
 
 pub async fn build_demo_snapshot(
@@ -161,7 +160,6 @@ pub async fn build_demo_snapshot(
 
 pub fn build_demo_history_24h() -> Vec<HistoryBucket> {
     let now_min = (Utc::now().timestamp_millis() / 60_000) * 60_000;
-    // Generate 96 points (every 15 minutes over 24h) showing gentle evening peak bump
     (0..96)
         .rev()
         .map(|i| {

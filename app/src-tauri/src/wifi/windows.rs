@@ -323,8 +323,6 @@ pub(super) async fn prioritize(_hint: bool) -> WifiFixStep {
     let elevated = tokio::task::spawn_blocking(move || elevate_metric(index, target_metric))
         .await
         .unwrap_or_else(|e| Err(e.to_string()));
-    // Judge by the routing table, not the elevated process: a UAC/PowerShell timeout can still
-    // have applied the metric, and a "successful" exit can still leave Wi-Fi behind a VPN.
     match network().await {
         Ok(after)
             if (!net.tun_active || after.tun_active)
@@ -354,7 +352,6 @@ pub(super) async fn prioritize(_hint: bool) -> WifiFixStep {
         ),
     }
 }
-/// Up to ~15 s after `WlanConnect` (2 s disconnect pause included in `wlan::cycle`).
 const RECONNECT_POLLS: u32 = 13;
 
 pub(super) async fn reconnect(force: bool) -> (WifiFixStep, Option<String>, Option<u32>) {
@@ -375,8 +372,6 @@ pub(super) async fn reconnect(force: bool) -> (WifiFixStep, Option<String>, Opti
                 .ok_or("无法读取当前 WLAN 配置，请检查位置权限")?,
         )
         .await?;
-        // Re-association + DHCP can take well over 6 s (WPA3/enterprise): poll instead of
-        // judging after a fixed delay, so a slow-but-successful reconnect is not reported failed.
         let mut after = wlan::scan(false, Some(index)).await?.radio;
         for _ in 0..RECONNECT_POLLS {
             if after.connected && matches!(after.band.as_str(), "5GHz" | "6GHz") {

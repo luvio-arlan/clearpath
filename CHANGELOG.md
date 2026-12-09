@@ -3,6 +3,23 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v1.9.0 — 2026-12-09
+
+### 🔄 订阅自动更新（超越 Clash 的零心智体验）
+- **按服务商周期后台自动更新**（`subscription/mod.rs` / `poller.rs`）：远程订阅遵循 `profile-update-interval` 响应头（缺省每 24 小时）静默更新，失败保留旧内容并记录原因；更新的是使用中的订阅时自动校验并热重载内核，无需手动点击。
+- **订阅卡片**（`SubscriptionListPanel.tsx`）：悬停显示更新时间与自动更新周期；协议筛选统一为分段控件。
+
+### 🧭 出口画像与配置预设
+- **出口画像**（`exit_profile.rs` / `ExitProfilePanel.tsx`）：一键核验当前出口 IP 类型（原生 ISP / 机房）、纯净度、AI 服务可用性与 IPv6 泄露。
+- **内核偏好预设**（`lib/configPresets.ts` / `CustomConfigEditor.tsx`）：「极净防泄露 / 极速兼容 / 局域网共享」三档一键套用。
+- **精简连接面板**：移除低频的活跃连接排查面板，「代理线路」聚焦线路切换与出口状态。
+
+### 🛠 修复
+- **合并模式链式中转落位**（`compose/merge.rs`）：链式中转节点改为插入主策略组（与 GLOBAL 指向一致），不再误入首个 `select` 分组（如「流媒体」）。
+
+### 🧹 代码库
+- 全量移除源码注释，约束沉淀为测试与 `lint-arch` 门禁。
+
 ## v1.8.1 — 2026-12-09
 
 ### ⚡ 网络服务自动顺带更新

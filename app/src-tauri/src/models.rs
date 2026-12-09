@@ -133,10 +133,8 @@ pub struct XuiStatus {
     pub net_recv_total: u64,
     pub tcp_count: u64,
     pub udp_count: u64,
-    /// How the panel API was reached: `ssh-tunnel` | `tls` | `plaintext` | `paused` (see `panel_tunnel.rs`).
     #[serde(default)]
     pub panel_transport: String,
-    /// Host current-month NIC traffic (`vnstat`) for landing nodes whose traffic bypasses 3x-ui.
     #[serde(default)]
     pub host_monthly_bytes: Option<u64>,
 }
@@ -275,7 +273,6 @@ pub struct TelemetrySnapshot {
     #[serde(default)]
     pub node_state: NodeState,
     pub rtt_ms: Option<f64>,
-    /// `uplink-tcp` | `tcp` | `http-head` | `ssh-banner` (see `local_probe::RttMethod`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rtt_method: Option<String>,
     pub jitter_ms: f64,
@@ -314,7 +311,6 @@ pub struct AppSettings {
     pub theme: String,
     #[serde(default = "default_glass_transparency")]
     pub glass_transparency: u8,
-    /// Last subscription the TUN engine started from; TUN outlives the app unless opted out.
     pub engine_profile_id: Option<String>,
     pub engine_stop_on_quit: bool,
 }
@@ -368,12 +364,9 @@ impl AppSettings {
     }
 }
 
-/// Allowed `AppSettings.tray_display` values (mirrors `SettingsTab.tsx`).
 pub const TRAY_DISPLAY_MODES: [&str; 3] = ["speed-rtt", "rtt-only", "dot-only"];
-/// Allowed `AppSettings.theme` values (mirrors `index.css` `[data-theme]` skins).
 pub const THEMES: [&str; 2] = ["titanium", "obsidian"];
 
-/// Partial settings update: only `Some` fields change, so quick toggles never revert each other.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettingsPatch {
@@ -390,7 +383,6 @@ pub struct AppSettingsPatch {
 }
 
 impl AppSettingsPatch {
-    /// Merges the patch into `settings`, clamping intervals and ignoring unknown enum values.
     pub fn apply_to(&self, settings: &mut AppSettings) {
         if let Some(enabled) = self.launch_at_login {
             settings.launch_at_login = enabled;

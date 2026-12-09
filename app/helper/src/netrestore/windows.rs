@@ -1,7 +1,5 @@
 use super::Snapshot;
 
-/// wintun routes and adapter DNS vanish with the adapter when the core exits, so Windows only
-/// needs the resolver cache flushed to drop fake-ip answers.
 pub async fn restore(_snap: Option<&Snapshot>) -> Vec<String> {
     vec![format!("dns cache flushed={}", flush_resolver().await)]
 }

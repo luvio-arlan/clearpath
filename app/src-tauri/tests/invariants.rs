@@ -240,7 +240,6 @@ fn stability_store_end_to_end_coalesces_excludes_sleep_and_aggregates_all_ranges
     for i in 0..6 {
         store.record_sample("n1", mk(t0 + i * 10_000, NodeState::Online, Some(120.0)));
     }
-    // Two consecutive offline polls open incident, then sleep 2h, then recover
     store.record_sample("n1", mk(t0 + 60_000, NodeState::Offline, None));
     store.record_sample("n1", mk(t0 + 70_000, NodeState::Offline, None));
     store.on_system_resume(t0 + 70_000, t0 + 2 * HOUR_MS);

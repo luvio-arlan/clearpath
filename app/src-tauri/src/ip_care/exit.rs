@@ -173,8 +173,8 @@ async fn probe_via_local_proxy(client: &Client) -> ExitProbeData {
         head_status_and_header(client, "https://api.anthropic.com/", "cf-mitigated"),
         head_status_and_header(client, "https://gemini.google.com/", "location"),
     );
-    let (gpt_loc, gpt_warp) = gpt_trace.unwrap_or((None, None));
-    let (claude_loc, claude_warp) = claude_trace.unwrap_or((None, None));
+    let gpt = gpt_trace.unwrap_or_default();
+    let claude = claude_trace.unwrap_or_default();
     ExitProbeData {
         probe_mode: "proxy+local".into(),
         google_radar: IpCareGoogleRadar {
@@ -186,8 +186,8 @@ async fn probe_via_local_proxy(client: &Client) -> ExitProbeData {
             summary: String::new(),
         },
         ai_risks: build_ai_risk_items(
-            gpt_hdr.0, gpt_loc, gpt_warp, &gpt_hdr.1,
-            claude_loc, claude_warp, claude_api.0, &claude_api.1,
+            gpt_hdr.0, gpt.loc, gpt.warp, &gpt_hdr.1,
+            claude.loc, claude.warp, claude_api.0, &claude_api.1,
             gemini_hdr.0, &gemini_hdr.1,
         ),
         port25_outbound: "unknown".into(),
@@ -199,20 +199,36 @@ async fn fetch_yt_gl(client: &Client, url: &str) -> Option<String> {
     extract_youtube_gl(&body)
 }
 
-async fn fetch_cf_trace(client: &Client, url: &str) -> Option<(Option<String>, Option<String>)> {
-    let text = probe_text(client, url, 4096).await?;
-    let (mut loc, mut warp) = (None, None);
-    for line in text.lines() {
-        if let Some(v) = line.strip_prefix("loc=") {
-            loc = normalize_cc(Some(v));
-        } else if let Some(v) = line.strip_prefix("warp=") {
-            warp = Some(v.trim().to_string());
-        }
-    }
-    Some((loc, warp))
+#[derive(Debug, Default, Clone)]
+pub(crate) struct CfTrace {
+    pub ip: Option<String>,
+    pub loc: Option<String>,
+    pub warp: Option<String>,
 }
 
-async fn head_status_and_header(client: &Client, url: &str, hdr: &str) -> (Option<u16>, String) {
+pub(crate) fn parse_cf_trace(text: &str) -> CfTrace {
+    let mut out = CfTrace::default();
+    for line in text.lines() {
+        if let Some(v) = line.strip_prefix("ip=") {
+            let trimmed = v.trim();
+            if trimmed.parse::<std::net::IpAddr>().is_ok() {
+                out.ip = Some(trimmed.to_string());
+            }
+        } else if let Some(v) = line.strip_prefix("loc=") {
+            out.loc = normalize_cc(Some(v));
+        } else if let Some(v) = line.strip_prefix("warp=") {
+            out.warp = Some(v.trim().to_string());
+        }
+    }
+    out
+}
+
+pub(crate) async fn fetch_cf_trace(client: &Client, url: &str) -> Option<CfTrace> {
+    let text = probe_text(client, url, 4096).await?;
+    Some(parse_cf_trace(&text))
+}
+
+pub(crate) async fn head_status_and_header(client: &Client, url: &str, hdr: &str) -> (Option<u16>, String) {
     match client.head(url).send().await {
         Ok(resp) => (
             Some(resp.status().as_u16()),

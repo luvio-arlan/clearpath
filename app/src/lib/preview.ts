@@ -15,7 +15,7 @@ import {
   type StabilitySlot,
   type TelemetrySnapshot,
 } from "../types/telemetry.ts";
-import type { ProxyCatalog, ProxyNode } from "../types/engine.ts";
+import type { ExitProfileSnapshot, ProxyCatalog, ProxyNode } from "../types/engine.ts";
 import type { SubscriptionLive } from "../types/subscription.ts";
 
 export const DEMO_NODE: NodeConfig = {
@@ -489,7 +489,6 @@ export function buildPreviewStabilityReport(
   };
 }
 
-/** Browser preview of hostless use: `?view=popover&sub=1` (engine on) or `&sub=off`. */
 export function previewSubscriptionLive(connected: boolean, now: number): SubscriptionLive {
   return {
     profileId: "preview",
@@ -548,5 +547,57 @@ export function buildPreviewCatalog(): ProxyCatalog {
       { name: "🚀 节点选择", now: "⚡ 自动测速", leaf: "🇯🇵 东京 03 | IPLC", nodes: mainNodes },
       { name: "🤖 AI 专线", now: "🇺🇸 圣何塞 02 | 原生", leaf: "🇺🇸 圣何塞 02 | 原生", nodes: aiNodes },
     ],
+  };
+}
+
+export function buildPreviewExitProfile(): ExitProfileSnapshot {
+  const now = Date.now();
+  return {
+    checkedAt: new Date(now).toISOString(),
+    checkedAtMs: now,
+    mode: "rule",
+    activeProxy: "🇺🇸 圣何塞 02 | 原生",
+    overseas: {
+      ip: "203.0.113.88",
+      flag: "🇺🇸",
+      countryCode: "US",
+      regionLabel: "美国 · Los Angeles",
+      city: "Los Angeles",
+      asn: "AS174",
+      org: "Cogent Residential ISP",
+      ipKind: "dual_isp",
+      ipKindLabel: "原生双 ISP",
+      purityScore: 98,
+      purityLevel: "clean",
+      isProxy: false,
+      isVpn: false,
+      isTor: false,
+      isAbuser: false,
+      dnsblChecked: 5,
+      dnsblListed: 0,
+      riskScore: 0.01,
+    },
+    aiExit: null,
+    aiSameAsOverseas: true,
+    aiServices: [
+      { key: "chatgpt", name: "ChatGPT", status: "clean", region: "US", exitIp: "203.0.113.88", latencyMs: 184, detail: "HTTP 200 · trace=US · warp=off" },
+      { key: "claude", name: "Claude", status: "clean", region: "US", exitIp: "203.0.113.88", latencyMs: 168, detail: "API HTTP 404 · trace=US · warp=off" },
+      { key: "gemini", name: "Gemini", status: "clean", region: "US", exitIp: null, latencyMs: 152, detail: "HTTP 200 · 出口正常可访问" },
+    ],
+    webChecks: [
+      { key: "google", name: "Google", ok: true, region: "US", latencyMs: 141, detail: "区域 US" },
+      { key: "github", name: "GitHub", ok: true, region: "US", latencyMs: 166, detail: "连通正常" },
+    ],
+    direct: {
+      ip: "116.228.0.1",
+      location: "上海 · 电信",
+      isp: "电信",
+      latencyMs: 18,
+      isDirect: true,
+    },
+    ipv6Leak: false,
+    googleRegion: "US",
+    googleStatus: "ok",
+    error: null,
   };
 }

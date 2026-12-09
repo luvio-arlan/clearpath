@@ -32,7 +32,6 @@ static POPOVER_MODE: AtomicU8 = AtomicU8::new(0);
 static POPOVER_SEQ: AtomicU64 = AtomicU64::new(0);
 static HOVER_INSIDE: AtomicBool = AtomicBool::new(false);
 static HOVER_SEQ: AtomicU64 = AtomicU64::new(0);
-/// Anchor horizontal percentage in tenths (500 == 50.0%) so entrance always targets the tray icon.
 static LAST_POPOVER_ANCHOR_X_TENTHS: AtomicU32 = AtomicU32::new(500);
 
 fn last_blur_slot() -> &'static Mutex<Option<Instant>> {
@@ -80,7 +79,6 @@ fn apply_macos_tray_layout(tray: &tauri::tray::TrayIcon, display_mode: &str) {
 #[cfg(not(target_os = "macos"))]
 fn apply_macos_tray_layout(_tray: &tauri::tray::TrayIcon, _display_mode: &str) {}
 
-/// `tray-icon` 0.25 highlights the status button on `rightMouseDown:` but never clears it on `rightMouseUp:`.
 #[cfg(target_os = "macos")]
 fn clear_macos_tray_highlight(tray: &tauri::tray::TrayIcon) {
     use objc2::MainThreadMarker;
@@ -127,7 +125,6 @@ pub fn update_tray_title_values(
         }
     };
 
-    // Deduplicate identical titles to avoid redundant macOS NSStatusItem redraws
     let title_changed = {
         let slot = LAST_TRAY_TITLE.get_or_init(|| Mutex::new(String::new()));
         if let Ok(mut last) = slot.lock() {
@@ -168,7 +165,6 @@ pub fn update_tray_title(app: &AppHandle, snapshot: &TelemetrySnapshot, settings
     update_tray_health_icon(app, &snapshot.health_status);
 }
 
-/// Swaps the Windows tray icon for a health-badged variant, only when the status changes.
 #[cfg(windows)]
 fn update_tray_health_icon(app: &AppHandle, status: &str) {
     use tauri::image::Image;
@@ -440,7 +436,6 @@ fn open_popover_window(
             (logical_h * scale).round() as u32,
         );
         let phys_pos = PhysicalPosition::new(geom.x, geom.y);
-        // Move to the target DPI before sizing; Win32 may resize again during WM_DPICHANGED.
         #[cfg(windows)]
         let _ = pop.set_position(phys_pos);
         let _ = pop.set_size(phys_size);

@@ -19,7 +19,6 @@ export interface EngineStatus {
   mixedPort: number;
   composeMode: string;
   helperVersion: string | null;
-  /** Installed network service predates this app build (still compatible). */
   updateAvailable: boolean;
   restarts: number;
   lastError: string | null;
@@ -30,9 +29,7 @@ export interface EngineStatus {
 
 export interface ProxyNode {
   name: string;
-  /** "group" for nested auto / fallback groups, "direct" for DIRECT, otherwise the protocol. */
   kind: string;
-  /** Last measured delay; 0 means the last test failed, null means never tested. */
   delayMs: number | null;
   flag: string;
   region: string;
@@ -54,24 +51,67 @@ export interface ProxyCatalog {
   groups?: ProxyGroup[];
 }
 
-export interface ConnectionItem {
-  id: string;
-  host: string;
-  dstIp: string;
-  dstPort: string;
-  network: string;
-  process: string;
-  rule: string;
-  rulePayload: string;
-  chains: string[];
-  upload: number;
-  download: number;
-  start: string;
+export interface ExitIpDetail {
+  ip: string;
+  flag: string;
+  countryCode: string | null;
+  regionLabel: string;
+  city: string | null;
+  asn: string | null;
+  org: string | null;
+  ipKind: "dual_isp" | "isp" | "datacenter" | "unknown" | string;
+  ipKindLabel: string;
+  purityScore: number | null;
+  purityLevel: "clean" | "watch" | "high" | "unknown" | string;
+  isProxy: boolean | null;
+  isVpn: boolean | null;
+  isTor: boolean | null;
+  isAbuser: boolean | null;
+  dnsblChecked: number;
+  dnsblListed: number;
+  riskScore: number | null;
 }
 
-export interface ConnectionsSnapshot {
-  connected: boolean;
-  uploadTotal: number;
-  downloadTotal: number;
-  items: ConnectionItem[];
+export interface ExitAiService {
+  key: "chatgpt" | "claude" | "gemini" | string;
+  name: string;
+  status: "clean" | "challenge" | "blocked" | "unavailable" | string;
+  region: string | null;
+  exitIp: string | null;
+  latencyMs: number | null;
+  detail: string;
+}
+
+export interface ExitWebCheck {
+  key: "google" | "github" | string;
+  name: string;
+  ok: boolean;
+  region: string | null;
+  latencyMs: number | null;
+  detail: string;
+}
+
+export interface DirectExitInfo {
+  ip: string | null;
+  location: string;
+  isp: string | null;
+  latencyMs: number | null;
+  isDirect: boolean;
+}
+
+export interface ExitProfileSnapshot {
+  checkedAt: string;
+  checkedAtMs: number;
+  mode: EngineMode | string;
+  activeProxy: string | null;
+  overseas: ExitIpDetail | null;
+  aiExit: ExitIpDetail | null;
+  aiSameAsOverseas: boolean;
+  aiServices: ExitAiService[];
+  webChecks: ExitWebCheck[];
+  direct: DirectExitInfo | null;
+  ipv6Leak: boolean | null;
+  googleRegion: string | null;
+  googleStatus: "ok" | "drifted" | "cn_locked" | "unavailable" | string;
+  error: string | null;
 }

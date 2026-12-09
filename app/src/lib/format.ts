@@ -41,14 +41,12 @@ export function formatUptime(secs: number): string {
 
 const DAY_MS = 86_400_000;
 
-/** Local-midnight reset date for `resetDay` (1..31) clamped to the month length (31 → Feb 28/29). */
 function resetDateFor(year: number, month: number, resetDay: number): Date {
   const day = Math.max(1, Math.min(31, Math.round(resetDay) || 1));
   const lastDay = new Date(year, month + 1, 0).getDate();
   return new Date(year, month, Math.min(day, lastDay));
 }
 
-/** Current monthly billing cycle `[start, end)` in local time, matching 3x-ui `reset` semantics. */
 function billingCycle(resetDay: number, now: Date = new Date()): { start: Date; end: Date } {
   const y = now.getFullYear();
   const m = now.getMonth();
@@ -80,7 +78,6 @@ export function forecastCycleUsage(
   pct: number;
 } {
   const { start, end } = billingCycle(resetDay, now);
-  // At least one day elapsed so a fresh cycle never extrapolates a few minutes of traffic ×30.
   const elapsedMs = Math.max(DAY_MS, now.getTime() - start.getTime());
   const projectedBytes = (usedBytes / elapsedMs) * (end.getTime() - start.getTime());
   const pct = totalBytes > 0 ? Math.min(100, (usedBytes / totalBytes) * 100) : 0;
@@ -95,7 +92,6 @@ function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
 
-/** Formats an ISO timestamp into concise local time (`今天 21:05` / `11-28 21:05`), relative age, and full tooltip string. */
 export function formatCheckedAt(
   iso?: string | null,
   now: Date = new Date()
@@ -150,7 +146,6 @@ const RTT_METHOD_INFO: Record<RttMethod, { label: string; detail: string }> = {
   "ssh-banner": { label: "SSH 估算", detail: "落地机未开放 HTTP，按 SSH 横幅到达时间折半估算（受 sshd 反查等配置影响）" },
 };
 
-/** Short label + tooltip for the RTT measurement method shown next to latency charts. */
 export function describeRttMethod(method?: RttMethod | null): { label: string; detail: string } {
   return (method && RTT_METHOD_INFO[method]) || { label: "链路", detail: "等待首个延迟样本" };
 }

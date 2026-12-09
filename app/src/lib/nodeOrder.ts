@@ -3,7 +3,6 @@ export interface VerticalSpan {
   bottom: number;
 }
 
-/** Moves the element at `fromIndex` to `toIndex`, returning a new array. */
 export function moveItem<T>(items: readonly T[], fromIndex: number, toIndex: number): T[] {
   if (
     fromIndex === toIndex ||
@@ -20,7 +19,6 @@ export function moveItem<T>(items: readonly T[], fromIndex: number, toIndex: num
   return next;
 }
 
-/** Reorders items by `orderedIds`, deduplicating ids and preserving omitted items in order. */
 export function reorderNodesByIds<T extends { id: string }>(
   items: readonly T[],
   orderedIds: readonly string[]
@@ -45,7 +43,6 @@ export function reorderNodesByIds<T extends { id: string }>(
   return reordered;
 }
 
-/** Computes the target slot index from the dragged item's center against pre-drag spans. */
 export function resolveDropIndex(
   dragCenterY: number,
   spans: readonly VerticalSpan[],

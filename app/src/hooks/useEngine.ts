@@ -19,7 +19,6 @@ const INITIAL: EngineStatus = {
   profileName: null,
 };
 
-/** Browser preview has no backend: walk the same phases with realistic timings. */
 const PREVIEW_INITIAL: EngineStatus = { ...INITIAL, phase: "notInstalled", profileName: "家宽 · 自有订阅" };
 const PREVIEW_STEP_MS: Record<EngineStep, number> = { install: 1400, start: 1100, stop: 600 };
 
@@ -143,7 +142,6 @@ export function useEngine(onEngaged?: () => void) {
     [runSteps]
   );
 
-  /** Re-runs the one-time authorization to replace an outdated service, resuming core if it was on. */
   const reinstall = useCallback(
     () => runSteps(isEngineOn(statusRef.current.phase) ? ["install", "start"] : ["install"], false),
     [runSteps]

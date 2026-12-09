@@ -1,7 +1,3 @@
-/* Material system. Native Regular glass sits behind the webview; --glass-t (0..1)
-   only thins the tint. Glass is reserved for the navigation layer (rail, toolbar,
-   popovers, sheets); content rests on calm platters so nothing stacks glass-on-glass. */
-
 :root,
 [data-theme="obsidian"] {
   --lg-ink: var(--c-label-0);

@@ -1,5 +1,3 @@
-//! Line picker over the live controller: multi-group selector catalog, member delays,
-//! live switching (with connection/cache flush), and bounded latency tests.
 use super::ipc;
 use crate::subscription::{compose::SELECT_GROUP, parser};
 use serde::Serialize;
@@ -7,7 +5,7 @@ use serde_json::{Map, Value};
 use std::collections::HashSet;
 use std::time::Duration;
 
-const DELAY_URL: &str = "https%3A%2F%2Fwww.gstatic.com%2Fgenerate_204";
+const DELAY_URL: &str = "http%3A%2F%2Fwww.gstatic.com%2Fgenerate_204";
 const GROUP_DELAY_TIMEOUT_MS: u32 = 4000;
 const SINGLE_DELAY_TIMEOUT_MS: u32 = 2500;
 const GROUP_HTTP_TIMEOUT: Duration = Duration::from_secs(12);
@@ -16,9 +14,7 @@ const GROUP_HTTP_TIMEOUT: Duration = Duration::from_secs(12);
 #[serde(rename_all = "camelCase")]
 pub struct ProxyNode {
     pub name: String,
-    /// `group` for nested auto / fallback groups, `direct` for DIRECT, otherwise the protocol.
     pub kind: String,
-    /// Last measured delay; `Some(0)` means the last test failed.
     pub delay_ms: Option<u32>,
     pub flag: String,
     pub region: String,
@@ -40,16 +36,12 @@ pub struct ProxyGroup {
 pub struct ProxyCatalog {
     pub connected: bool,
     pub group: Option<String>,
-    /// The primary group's direct selection (may itself be an auto group).
     pub now: Option<String>,
-    /// The concrete proxy traffic currently leaves through.
     pub leaf: Option<String>,
     pub nodes: Vec<ProxyNode>,
-    /// All user-switchable selector groups in YAML declaration order (primary group first).
     pub groups: Vec<ProxyGroup>,
 }
 
-/// Percent-encodes one path segment (proxy names carry emoji, spaces and CJK).
 pub fn encode_segment(raw: &str) -> String {
     raw.bytes()
         .map(|b| match b {
@@ -75,7 +67,6 @@ fn last_delay(entry: &Value) -> Option<u32> {
     hist.last()?.get("delay")?.as_u64().map(|d| d.min(u64::from(u32::MAX)) as u32)
 }
 
-/// The primary selector users steer: our composed group, else the busiest "proxy / 节点" selector.
 fn pick_group(map: &Map<String, Value>) -> Option<String> {
     if map.get(SELECT_GROUP).is_some_and(is_group) {
         return Some(SELECT_GROUP.to_string());
@@ -168,8 +159,6 @@ fn build_group(map: &Map<String, Value>, name: &str, primary: bool) -> Option<Pr
     })
 }
 
-/// Ordered list of user-switchable groups: primary first, then remaining selectors in YAML order
-/// (`GLOBAL.all` preserves YAML declaration order in Mihomo).
 fn ordered_selector_names(map: &Map<String, Value>, primary: &str) -> Vec<String> {
     let mut out = vec![primary.to_string()];
     let mut seen = HashSet::from([primary.to_string(), "GLOBAL".to_string()]);
@@ -217,7 +206,32 @@ pub async fn catalog() -> ProxyCatalog {
     }
 }
 
-/// Switches any selectable group and tears down pinned connections & stale caches.
+pub async fn sync_global_to_primary() {
+    let Ok((value, _)) = ipc::get_typed::<Value>("/proxies").await else {
+        return;
+    };
+    let Some(map) = value.get("proxies").and_then(Value::as_object) else {
+        return;
+    };
+    let Some(primary) = pick_group(map) else {
+        return;
+    };
+    let Some(global) = map.get("GLOBAL").filter(|g| is_selector(g)) else {
+        return;
+    };
+    if global.get("now").and_then(Value::as_str) == Some(primary.as_str()) {
+        return;
+    }
+    let has_primary = global
+        .get("all")
+        .and_then(Value::as_array)
+        .is_some_and(|all| all.iter().any(|v| v.as_str() == Some(primary.as_str())));
+    if has_primary {
+        let body = serde_json::json!({ "name": primary }).to_string();
+        let _ = ipc::send_json(hyper::Method::PUT, "/proxies/GLOBAL", bytes::Bytes::from(body)).await;
+    }
+}
+
 pub async fn select(group: &str, name: &str) -> Result<ProxyCatalog, String> {
     let current = catalog().await;
     let allowed = current
@@ -234,14 +248,12 @@ pub async fn select(group: &str, name: &str) -> Result<ProxyCatalog, String> {
     Ok(catalog().await)
 }
 
-/// Tests every member concurrently with a generous HTTP timeout so large groups complete cleanly.
 pub async fn test_group(group: &str) -> ProxyCatalog {
     let path = format!("/group/{}/delay?url={DELAY_URL}&timeout={GROUP_DELAY_TIMEOUT_MS}", encode_segment(group));
     let _ = ipc::get_typed_with_timeout::<Value>(&path, GROUP_HTTP_TIMEOUT).await;
     catalog().await
 }
 
-/// One delay sample through `name` (the HUD latency tile in subscription mode).
 pub async fn delay_of(name: &str) -> Option<f64> {
     let path = format!("/proxies/{}/delay?url={DELAY_URL}&timeout={SINGLE_DELAY_TIMEOUT_MS}", encode_segment(name));
     let (value, _) = ipc::get_typed_with_timeout::<Value>(&path, Duration::from_secs(5)).await.ok()?;

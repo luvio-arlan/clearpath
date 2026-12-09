@@ -1,6 +1,6 @@
 use super::super::bypass::{self, BypassPlan};
 use super::super::models::{ComposedConfigResult, ConfigValidationIssue, CustomConfig};
-use super::{dns, tun, validate_custom_config};
+use super::{dns, tun, validate_custom_config, SELECT_GROUP};
 use serde_yaml::{Mapping, Value};
 use std::collections::HashSet;
 
@@ -108,6 +108,73 @@ fn proxy_uses_tls(map: &Mapping) -> bool {
         || map.contains_key(str_key("reality-opts"))
 }
 
+fn pick_primary_group(groups: &[Value]) -> Option<String> {
+    if groups.iter().any(|g| g.as_mapping().and_then(|m| map_str(m, "name")) == Some(SELECT_GROUP)) {
+        return Some(SELECT_GROUP.to_string());
+    }
+    let mut selectors: Vec<(usize, String, usize)> = groups
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, g)| {
+            let m = g.as_mapping()?;
+            let name = map_str(m, "name")?;
+            let is_select = map_str(m, "type").is_some_and(|t| t.eq_ignore_ascii_case("select"));
+            if name == "GLOBAL" || !is_select {
+                return None;
+            }
+            let size = m.get(str_key("proxies")).and_then(Value::as_sequence).map_or(0, Vec::len)
+                + m.get(str_key("use")).and_then(Value::as_sequence).map_or(0, Vec::len);
+            Some((idx, name.to_string(), size))
+        })
+        .collect();
+    selectors.sort_by_key(|(idx, name, size)| {
+        let lower = name.to_ascii_lowercase();
+        let preferred = lower.contains("proxy") || name.contains("节点") || name.contains("选择");
+        (!preferred, std::cmp::Reverse(*size), *idx)
+    });
+    if let Some((_, name, _)) = selectors.into_iter().next() {
+        return Some(name);
+    }
+    groups
+        .iter()
+        .filter_map(|g| g.as_mapping().and_then(|m| map_str(m, "name")))
+        .find(|name| *name != "GLOBAL")
+        .map(str::to_string)
+}
+
+fn pin_global_group(root: &mut Mapping) {
+    let target = root
+        .get(str_key("proxy-groups"))
+        .and_then(Value::as_sequence)
+        .and_then(|groups| pick_primary_group(groups))
+        .or_else(|| {
+            root.get(str_key("proxies"))
+                .and_then(Value::as_sequence)
+                .and_then(|seq| seq.iter().find_map(|v| v.as_mapping().and_then(|m| map_str(m, "name"))))
+                .map(str::to_string)
+        });
+    let Some(target) = target else {
+        return;
+    };
+    let mut global = Mapping::new();
+    global.insert(str_key("name"), str_key("GLOBAL"));
+    global.insert(str_key("type"), str_key("select"));
+    global.insert(str_key("proxies"), Value::Sequence(vec![str_key(&target)]));
+    let global_val = Value::Mapping(global);
+    if let Some(groups) = root.get_mut(str_key("proxy-groups")).and_then(Value::as_sequence_mut) {
+        if let Some(existing) = groups
+            .iter_mut()
+            .find(|g| g.as_mapping().and_then(|m| map_str(m, "name")) == Some("GLOBAL"))
+        {
+            *existing = global_val;
+        } else {
+            groups.push(global_val);
+        }
+    } else {
+        root.insert(str_key("proxy-groups"), Value::Sequence(vec![global_val]));
+    }
+}
+
 fn build_overlay_value(cfg: &CustomConfig, plan: &BypassPlan) -> Option<Value> {
     let mut overlay = String::with_capacity(2048);
     overlay.push_str(&format!("mixed-port: {}\n", cfg.mixed_port));
@@ -116,6 +183,7 @@ fn build_overlay_value(cfg: &CustomConfig, plan: &BypassPlan) -> Option<Value> {
     overlay.push_str("log-level: info\n");
     overlay.push_str(&format!("ipv6: {}\n", cfg.ipv6));
     overlay.push_str(&format!("tcp-concurrent: {}\n", cfg.tcp_concurrent));
+    overlay.push_str("unified-delay: true\n");
     overlay.push_str(&format!("keep-alive-idle: {}\n", cfg.keep_alive_idle));
     overlay.push_str(&format!("keep-alive-interval: {}\n", cfg.keep_alive_interval));
     overlay.push_str(&format!("find-process-mode: {}\n", cfg.find_process_mode));
@@ -128,9 +196,6 @@ fn build_overlay_value(cfg: &CustomConfig, plan: &BypassPlan) -> Option<Value> {
     serde_yaml::from_str::<Value>(&overlay).ok()
 }
 
-/// Clash Verge Rev-style Merge: keeps upstream `proxies`, `proxy-providers`, `proxy-groups`,
-/// `rule-providers`, and `rules`, while cleanly overlaying Clearpath's TUN, DNS, bypass,
-/// relay chains, custom rules, and extra YAML.
 pub fn try_merge_clash_yaml(
     raw_clash: &str,
     cfg_input: &CustomConfig,
@@ -155,7 +220,6 @@ pub fn try_merge_clash_yaml(
         .and_then(Value::as_sequence)
         .is_some_and(|s| !s.is_empty());
 
-    // Only merge when the subscription actually carries its own Clash groups or rules.
     if (!has_proxies && !has_providers) || (!has_groups && !has_rules) {
         return None;
     }
@@ -177,7 +241,6 @@ pub fn try_merge_clash_yaml(
         root.remove(str_key(key));
     }
 
-    // Apply per-TLS-proxy uTLS fingerprint and Clearpath relay chains on inline proxies.
     let mut chain_names = Vec::new();
     if let Some(seq) = root.get_mut(str_key("proxies")).and_then(Value::as_sequence_mut) {
         let mut names = HashSet::with_capacity(seq.len());
@@ -234,28 +297,21 @@ pub fn try_merge_clash_yaml(
             .get_mut(str_key("proxy-groups"))
             .and_then(Value::as_sequence_mut)
         {
-            if let Some(first_select) = groups.iter_mut().find(|g| {
-                g.as_mapping()
-                    .and_then(|m| map_str(m, "type"))
-                    .is_some_and(|t| t.eq_ignore_ascii_case("select"))
-                    && g.as_mapping()
-                        .and_then(|m| map_str(m, "name"))
-                        != Some("GLOBAL")
-            }) {
-                if let Some(list) = first_select
-                    .as_mapping_mut()
-                    .and_then(|m| m.get_mut(str_key("proxies")))
-                    .and_then(Value::as_sequence_mut)
-                {
-                    for name in chain_names.iter().rev() {
-                        list.insert(0, str_key(name));
-                    }
+            let primary = pick_primary_group(groups);
+            let list = groups
+                .iter_mut()
+                .filter_map(Value::as_mapping_mut)
+                .find(|m| primary.is_some() && map_str(m, "name") == primary.as_deref())
+                .and_then(|m| m.get_mut(str_key("proxies")))
+                .and_then(Value::as_sequence_mut);
+            if let Some(list) = list {
+                for name in chain_names.iter().rev() {
+                    list.insert(0, str_key(name));
                 }
             }
         }
     }
 
-    // Prepend Clearpath bypass rules, optional QUIC block, and user custom rules before upstream rules.
     let mut leading_rules: Vec<String> = Vec::new();
     let mut seen_rules: HashSet<String> = HashSet::new();
     let mut push_rule = |rule: String| {
@@ -287,6 +343,8 @@ pub fn try_merge_clash_yaml(
         str_key("rules"),
         Value::Sequence(leading_rules.into_iter().map(Value::String).collect()),
     );
+
+    pin_global_group(root);
 
     if let Some(overlay_val) = build_overlay_value(&cfg, &plan) {
         if let Some(over_map) = overlay_val.as_mapping() {
@@ -355,20 +413,23 @@ rules:
         assert!(res.issues.is_empty(), "{:?}", res.issues);
         let parsed: Value = serde_yaml::from_str(&res.yaml).unwrap();
         assert_eq!(parsed["mixed-port"].as_u64(), Some(7897));
+        assert_eq!(parsed["unified-delay"].as_bool(), Some(true));
         assert!(parsed.get("external-controller").is_none());
         assert!(parsed.get("secret").is_none());
         assert_eq!(parsed["dns"]["cache-algorithm"].as_str(), Some("arc"));
         assert_eq!(parsed["dns"]["direct-nameserver-follow-policy"].as_bool(), Some(true));
-        // Preserves both upstream groups and rule-providers
         let groups = parsed["proxy-groups"].as_sequence().unwrap();
-        assert_eq!(groups.len(), 2);
+        assert_eq!(groups.len(), 3);
         assert_eq!(groups[1]["name"].as_str(), Some("AI"));
+        assert_eq!(groups[2]["name"].as_str(), Some("GLOBAL"));
+        assert_eq!(
+            groups[2]["proxies"].as_sequence().unwrap(),
+            &vec![Value::String("Proxy".into())]
+        );
         assert!(parsed["rule-providers"]["ai_list"].is_mapping());
-        // TLS vless got fingerprint, plain non-TLS vmess did NOT
         let proxies = parsed["proxies"].as_sequence().unwrap();
         assert_eq!(proxies[0]["client-fingerprint"].as_str(), Some("chrome"));
         assert!(proxies[1].get("client-fingerprint").is_none());
-        // Custom rule sits before MATCH
         let rules: Vec<&str> = parsed["rules"]
             .as_sequence()
             .unwrap()
@@ -381,8 +442,67 @@ rules:
     }
 
     #[test]
+    fn merge_mode_replaces_upstream_global_that_defaults_to_direct() {
+        let raw = r#"
+proxies:
+  - { name: "US-1", type: vless, server: 203.0.113.1, port: 443, uuid: u1, tls: true }
+proxy-groups:
+  - name: "PROXY"
+    type: select
+    proxies: ["US-1", "DIRECT"]
+  - name: "GLOBAL"
+    type: select
+    proxies: ["DIRECT", "PROXY"]
+rules:
+  - MATCH,PROXY
+"#;
+        let res = try_merge_clash_yaml(raw, &CustomConfig::default()).unwrap();
+        let parsed: Value = serde_yaml::from_str(&res.yaml).unwrap();
+        let groups = parsed["proxy-groups"].as_sequence().unwrap();
+        let globals: Vec<&Value> = groups.iter().filter(|g| g["name"].as_str() == Some("GLOBAL")).collect();
+        assert_eq!(globals.len(), 1);
+        assert_eq!(globals[0]["proxies"].as_sequence().unwrap(), &vec![Value::String("PROXY".into())]);
+    }
+
+    #[test]
     fn merge_mode_falls_back_when_no_groups_or_rules() {
         let raw = "proxies:\n  - { name: A, type: ss, server: 1.1.1.1, port: 443, cipher: aes-128-gcm, password: p }\n";
         assert!(try_merge_clash_yaml(raw, &CustomConfig::default()).is_none());
+    }
+
+    #[test]
+    fn merge_mode_puts_chains_into_the_primary_selector_not_the_first_one() {
+        let raw = r#"
+proxies:
+  - { name: "R", type: ss, server: 203.0.113.1, port: 443, cipher: aes-128-gcm, password: p }
+  - { name: "L", type: ss, server: 203.0.113.2, port: 443, cipher: aes-128-gcm, password: p }
+proxy-groups:
+  - { name: "Streaming", type: select, proxies: ["R"] }
+  - { name: "节点选择", type: select, proxies: ["R", "L"] }
+rules:
+  - MATCH,节点选择
+"#;
+        let cfg = CustomConfig {
+            chains: vec![super::super::super::models::ProxyChain {
+                relay: "R".into(),
+                landing: "L".into(),
+                enabled: true,
+            }],
+            ..CustomConfig::default()
+        };
+        let parsed: Value = serde_yaml::from_str(&try_merge_clash_yaml(raw, &cfg).unwrap().yaml).unwrap();
+        let group = |name: &str| {
+            parsed["proxy-groups"]
+                .as_sequence()
+                .unwrap()
+                .iter()
+                .find(|g| g["name"].as_str() == Some(name))
+                .unwrap()["proxies"][0]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        assert_eq!(group("节点选择"), "⛓ R → L");
+        assert_eq!(group("Streaming"), "R");
     }
 }

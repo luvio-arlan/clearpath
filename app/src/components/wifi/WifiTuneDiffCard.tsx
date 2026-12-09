@@ -8,7 +8,6 @@ interface WifiTuneDiffCardProps {
   prevReport: LocalWifiReport | null;
 }
 
-/** Before/after diff shown after a one-click auto-tune run. */
 export const WifiTuneDiffCard: React.FC<WifiTuneDiffCardProps> = ({ lastFix, report, prevReport }) => {
   const gwHop = report?.hops.find((h) => h.key === "gateway");
   const prevGwHop = prevReport?.hops.find((h) => h.key === "gateway");

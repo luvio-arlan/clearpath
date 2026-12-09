@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Plus, SlidersHorizontal } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Check, ChevronLeft, FileCode2, Loader2, Plus } from "lucide-react";
 import type {
   ComposedConfigResult,
   CustomConfig,
@@ -57,7 +57,9 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({ mihomoConnected, onToa
   const [protoFilter, setProtoFilter] = useState("all");
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set());
   const [copiedYaml, flashCopiedYaml] = useTransientFlag(2000);
+  const [savedFlash, flashSaved] = useTransientFlag(1800);
   const [lastSavedPath, setLastSavedPath] = useState<string | null>(null);
+  const saveSeqRef = useRef(0);
 
   const dirty = useMemo(
     () => JSON.stringify(config) !== JSON.stringify(savedConfig),
@@ -241,33 +243,49 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({ mihomoConnected, onToa
     }
   };
 
-  const handleSaveConfig = async (goCompose: boolean) => {
-    const cleaned: CustomConfig = {
-      ...config,
-      customRules: parseMultilineText(config.customRules.join("\n")),
-    };
-    setSavingConfig(true);
-    try {
-      const persisted = isTauriRuntime() ? await api.saveCustomConfig(cleaned) : cleaned;
-      setConfig(persisted);
-      setSavedConfig(persisted);
-      const running = engine.status.phase === "running";
-      onToast(
-        isTauriRuntime()
-          ? running
-            ? "自定义配置已保存并热重载至运行中的内核"
-            : "自定义配置已保存至本地 0600 私有目录"
-          : "预览模式：自定义配置已更新"
-      );
-      if (goCompose) {
-        setSubView("compose");
-        await runCompose(composeProfileId, persisted, profiles);
+  const persistConfig = useCallback(
+    async (nextCfg: CustomConfig, opts?: { goCompose?: boolean; toast?: boolean }) => {
+      const cleaned: CustomConfig = {
+        ...nextCfg,
+        customRules: parseMultilineText(nextCfg.customRules.join("\n")),
+      };
+      const seq = ++saveSeqRef.current;
+      setConfig(nextCfg);
+      setSavingConfig(true);
+      try {
+        const persisted = isTauriRuntime() ? await api.saveCustomConfig(cleaned) : cleaned;
+        if (saveSeqRef.current === seq) {
+          setConfig(persisted);
+          setSavedConfig(persisted);
+          flashSaved();
+        }
+        if (opts?.toast) {
+          const running = engine.status.phase === "running";
+          onToast(
+            isTauriRuntime()
+              ? running
+                ? "配置已保存并热重载至运行中的内核"
+                : "配置已保存至本地私有目录"
+              : "预览模式：配置已更新"
+          );
+        }
+        if (opts?.goCompose) {
+          setSubView("compose");
+          await runCompose(composeProfileId, persisted, profiles);
+        }
+      } catch (err) {
+        onToast(typeof err === "string" ? err : "保存配置失败");
+      } finally {
+        if (saveSeqRef.current === seq) {
+          setSavingConfig(false);
+        }
       }
-    } catch (err) {
-      onToast(typeof err === "string" ? err : "保存自定义配置失败");
-    } finally {
-      setSavingConfig(false);
-    }
+    },
+    [composeProfileId, engine.status.phase, flashSaved, onToast, profiles, runCompose]
+  );
+
+  const handleSaveConfig = async (goCompose: boolean) => {
+    await persistConfig(config, { goCompose, toast: true });
   };
 
   const handleCopyYaml = async () => {
@@ -340,55 +358,94 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({ mihomoConnected, onToa
   };
 
   const toggleSelectAll = () => {
-    if (selectedIndices.size === filteredNodes.length && filteredNodes.length > 0) {
+    const unimported = filteredNodes.filter((n) => !n.alreadyInFleet);
+    const allSelected = unimported.length > 0 && unimported.every((n) => selectedIndices.has(n.index));
+    if (allSelected) {
       setSelectedIndices(new Set());
     } else {
-      setSelectedIndices(new Set(filteredNodes.map((n) => n.index)));
+      setSelectedIndices(new Set(unimported.map((n) => n.index)));
     }
   };
 
   return (
     <div className="space-y-4">
-      <div className="glass-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-5 py-4">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <SlidersHorizontal className="h-4 w-4 text-emerald-400" />
-            <span className="text-[14px] font-semibold text-zinc-100">订阅与自定义配置</span>
-            <span className="shrink-0 whitespace-nowrap rounded-full border border-hairline bg-fill px-2.5 py-0.5 font-mono-num text-[11px] text-zinc-300">
-              {profiles.length} 个订阅 · {totalNodes} 节点
-            </span>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {subView === "compose" ? (
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setSubView("subs")}
+              className="lg-glass-pill inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-3 text-[12px] font-medium text-zinc-200"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+              返回订阅
+            </button>
+            <span className="text-[14px] font-semibold text-zinc-100">导出 Clash YAML</span>
           </div>
-          <p className="mt-1 text-[11.5px] text-zinc-400">
-            自由导入 Clash / Mihomo、Sing-box、V2Ray / URI、Surge 订阅，支持可视化自定义覆写与一键合成导出
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
+        ) : (
           <SegmentedControl
-            label="功能视图"
+            label="订阅配置视图"
             size="sm"
             value={subView}
             options={[
-              { id: "subs", label: "订阅管理" },
-              { id: "routing", label: "中转与直连" },
-              { id: "config", label: "自定义配置" },
-              { id: "compose", label: "合成导出" },
+              { id: "subs", label: "我的订阅" },
+              { id: "routing", label: "分流与直连" },
+              { id: "config", label: "内核偏好" },
             ]}
-            onChange={(next) => {
-              setSubView(next);
-              if (next === "compose") {
-                void runCompose(composeProfileId, config, profiles);
-              }
-            }}
+            onChange={setSubView}
           />
-          <button
-            type="button"
-            onClick={() => setImportModalOpen(true)}
-            className="lg-cta inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[12px] font-medium"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            导入订阅
-          </button>
+        )}
+
+        <div className="flex items-center gap-2">
+          {subView === "subs" && (
+            <>
+              {profiles.length > 0 && (
+                <span className="hidden shrink-0 whitespace-nowrap font-mono-num text-[11.5px] text-zinc-500 sm:inline">
+                  {profiles.length} 个订阅 · {totalNodes} 条线路
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setImportModalOpen(true)}
+                className="lg-cta inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[12px] font-medium"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                导入订阅
+              </button>
+            </>
+          )}
+          {(subView === "routing" || subView === "config") && (
+            <>
+              <span className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-fill px-2.5 text-[11.5px] text-zinc-400">
+                {savingConfig ? (
+                  <>
+                    <Loader2 className="h-3 w-3 animate-spin text-emerald-400" />
+                    热重载中
+                  </>
+                ) : savedFlash ? (
+                  <>
+                    <Check className="h-3 w-3 text-emerald-400" />
+                    已热生效
+                  </>
+                ) : dirty ? (
+                  <span className="text-amber-400">专家项未应用</span>
+                ) : (
+                  "修改即时生效"
+                )}
+              </span>
+              {subView === "config" && (
+                <button
+                  type="button"
+                  onClick={() => void handleSaveConfig(true)}
+                  disabled={savingConfig}
+                  className="lg-glass-pill inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[12px] font-medium text-zinc-200 disabled:opacity-50"
+                >
+                  <FileCode2 className="h-3.5 w-3.5" />
+                  预览 YAML
+                </button>
+              )}
+            </>
+          )}
         </div>
       </div>
 
@@ -434,10 +491,7 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({ mihomoConnected, onToa
         <RoutingEditor
           config={config}
           profiles={profiles}
-          saving={savingConfig}
-          dirty={dirty}
-          onChange={setConfig}
-          onSave={() => handleSaveConfig(false)}
+          onCommit={(next) => void persistConfig(next)}
         />
       )}
 
@@ -447,8 +501,9 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({ mihomoConnected, onToa
           saving={savingConfig}
           dirty={dirty}
           onChange={setConfig}
+          onCommit={(next) => void persistConfig(next)}
           onSave={() => handleSaveConfig(false)}
-          onSaveAndCompose={() => handleSaveConfig(true)}
+          onResetDraft={() => setConfig(savedConfig)}
         />
       )}
 

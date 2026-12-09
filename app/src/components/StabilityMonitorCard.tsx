@@ -75,7 +75,6 @@ export const StabilityMonitorCard: React.FC<StabilityMonitorCardProps> = React.m
       const next = await api.getStabilityReport(targetId, targetRange);
       if (seq === requestSeq.current) setReport(next);
     } catch {
-      /* Retain last successful stability report on transient IPC failure. */
     }
   }, []);
 

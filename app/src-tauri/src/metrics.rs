@@ -227,8 +227,6 @@ pub fn compute_health_score_with_streak(
     (clamped, health_status_for_score(clamped))
 }
 
-/// `(jitter_ms, loss_pct)`. Loss counts every sample; jitter only compares RTTs measured since
-/// `epoch_ts` (the last RTT method switch) so a TCP-handshake -> HTTP-HEAD switch is not a spike.
 pub fn compute_rtt_metrics(history: &VecDeque<TelemetryPoint>, epoch_ts: i64) -> (f64, f64) {
     if history.is_empty() {
         return (0.0, 0.0);
@@ -255,7 +253,6 @@ pub fn compute_rtt_metrics(history: &VecDeque<TelemetryPoint>, epoch_ts: i64) ->
     (jitter, loss_pct)
 }
 
-/// Points measured with the current RTT method (`history` is time-ordered).
 pub fn since_epoch(history: &[TelemetryPoint], epoch_ts: i64) -> &[TelemetryPoint] {
     let start = history.partition_point(|pt| pt.ts < epoch_ts);
     &history[start..]
@@ -411,7 +408,6 @@ impl HistoryStore {
         (ring.iter().cloned().collect(), j, loss)
     }
 
-    /// Starts a new RTT comparison segment for `node_id` at `ts` (method switch or system resume).
     pub fn mark_rtt_epoch(&mut self, node_id: &str, ts: i64) {
         self.rtt_epoch.insert(node_id.to_string(), ts);
     }
@@ -420,7 +416,6 @@ impl HistoryStore {
         self.rtt_epoch.get(node_id).copied().unwrap_or(i64::MIN)
     }
 
-    /// Records a point into the 24h 1-minute bucket ring only (used by lightweight standby probes).
     pub fn record_minute_bucket(&mut self, node_id: &str, pt: &TelemetryPoint) {
         let minute_ts = (pt.ts / BUCKET_MS) * BUCKET_MS;
         let acc = self
@@ -434,7 +429,6 @@ impl HistoryStore {
                 .buckets
                 .entry(node_id.to_string())
                 .or_insert_with(|| VecDeque::with_capacity(MAX_24H_BUCKETS));
-            // Bound by both count and age so app downtime never stretches the "24h" window.
             while ring.len() >= MAX_24H_BUCKETS || ring.front().is_some_and(|b| b.ts < pt.ts - WINDOW_24H_MS) {
                 ring.pop_front();
             }
@@ -445,13 +439,11 @@ impl HistoryStore {
         acc.push(pt);
     }
 
-    /// Records a real node telemetry point into both the 2m fine ring and the 24h 1-minute bucket ring.
     pub fn record_real(&mut self, node_id: &str, pt: TelemetryPoint) -> (Vec<TelemetryPoint>, f64, f64) {
         self.record_minute_bucket(node_id, &pt);
         self.push_fine_only(node_id, pt, || VecDeque::with_capacity(MAX_FINE_HISTORY))
     }
 
-    /// Minute buckets inside `[now - 24h, now]` (incl. the live partial minute).
     pub fn get_24h_minute_buckets(&self, node_id: &str, now_ms: i64) -> Vec<HistoryBucket> {
         let window = now_ms.saturating_sub(WINDOW_24H_MS)..=now_ms;
         let mut minutes: Vec<HistoryBucket> = self
@@ -471,7 +463,6 @@ impl HistoryStore {
         downsample_buckets(&self.get_24h_minute_buckets(node_id, now_ms), CHART_GROUP_MS)
     }
 
-    /// Closes every partial minute into the persisted ring (called once on app exit).
     pub fn flush_partial_minutes(&mut self) {
         for (node_id, acc) in self.accumulators.drain() {
             if acc.samples == 0 {
@@ -562,7 +553,6 @@ mod tests {
 
     #[test]
     fn rtt_method_switch_does_not_count_as_jitter_but_loss_spans_all() {
-        // TCP handshake ~120ms, then HTTP HEAD ~180ms from ts=3 onwards; one lost sample.
         let ring: VecDeque<_> = [
             pt(1, Some(120.0)),
             pt(2, Some(122.0)),

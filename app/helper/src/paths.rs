@@ -1,4 +1,3 @@
-//! Fixed, root/SYSTEM-owned locations. Nothing here is derived from caller input.
 use std::path::PathBuf;
 
 pub const CORE_BIN_NAME: &str = if cfg!(windows) { "mihomo.exe" } else { "mihomo" };
@@ -17,8 +16,6 @@ pub fn install_dir() -> PathBuf {
     PathBuf::from("/Library/PrivilegedHelperTools/clearpath")
 }
 
-/// `%ProgramFiles%` is admin-only writable, unlike `%ProgramData%` whose default ACL lets users
-/// create files in SYSTEM-made folders.
 #[cfg(windows)]
 pub fn install_dir() -> PathBuf {
     let base = std::env::var_os("ProgramFiles").map_or_else(|| PathBuf::from(r"C:\Program Files"), PathBuf::from);
@@ -72,7 +69,6 @@ pub fn net_snapshot() -> PathBuf {
     state_dir().join("netsnap.json")
 }
 
-/// Present while the user wants the core running; lets the helper resume TUN after a reboot.
 pub fn autostart_flag() -> PathBuf {
     state_dir().join("autostart")
 }

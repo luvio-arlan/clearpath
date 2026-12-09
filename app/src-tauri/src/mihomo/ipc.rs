@@ -1,6 +1,3 @@
-//! Mihomo controller transport + discovery across GUI clients: Clash Verge Rev, Clash Party
-//! (ex Mihomo Party), Sparkle and bare cores / ClashX Meta / FlClash on TCP. Unix sockets, named
-//! pipes and TCP all speak HTTP/1.1 through hyper, so there is a single request path.
 use crate::platform::clash_verge_config_dir;
 use http_body_util::BodyExt;
 use serde::de::DeserializeOwned;
@@ -9,16 +6,36 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 
-/// Socket / pipe name prefixes of known mihomo GUI clients (matched case-insensitively).
 const IPC_NAME_PREFIXES: [&str; 4] = ["verge-mihomo", "mihomo-party", "sparkle-mihomo", "mihomo"];
-/// Verge's default controller, then the mihomo / ClashX Meta / FlClash default.
 const DEFAULT_TCP_CONTROLLERS: [&str; 2] = ["127.0.0.1:9097", "127.0.0.1:9090"];
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 const DEFAULT_REQ_TIMEOUT: Duration = Duration::from_secs(3);
+const MAX_POOLED_CONNS: usize = 4;
+
+type PooledSender = hyper::client::conn::http1::SendRequest<http_body_util::Full<bytes::Bytes>>;
+static CONN_POOL: Mutex<Vec<(Endpoint, PooledSender)>> = Mutex::new(Vec::new());
+
+fn clear_pool() {
+    if let Ok(mut pool) = CONN_POOL.lock() { pool.clear(); }
+}
+
+fn take_pooled(ep: &Endpoint) -> Option<PooledSender> {
+    let mut pool = CONN_POOL.lock().ok()?;
+    pool.retain(|(_, s)| !s.is_closed());
+    let pos = pool.iter().position(|(k, _)| k == ep)?;
+    Some(pool.swap_remove(pos).1)
+}
+
+fn return_pooled(ep: Endpoint, sender: PooledSender) {
+    if sender.is_closed() { return; }
+    if let Ok(mut pool) = CONN_POOL.lock() {
+        pool.retain(|(_, s)| !s.is_closed());
+        if pool.len() < MAX_POOLED_CONNS { pool.push((ep, sender)); }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Endpoint {
-    /// Clearpath's own helper-supervised core (loopback + per-boot secret); always tried first.
     Managed(String),
     #[cfg(unix)]
     Unix(std::path::PathBuf),
@@ -41,12 +58,18 @@ impl Endpoint {
             Self::Tcp(_) => "http-api",
         }
     }
+    fn host_header(&self) -> &str {
+        match self {
+            Self::Managed(h) | Self::Tcp(h) => h.as_str(),
+            #[cfg(unix)]
+            Self::Unix(_) => "localhost",
+            #[cfg(windows)]
+            Self::Pipe(_) => "localhost",
+        }
+    }
 }
 
-/// Last controller that answered; kept until it fails so the choice is stable when several
-/// clients are installed, and discovery (directory scans) only runs after a failure.
 static LAST_GOOD: Mutex<Option<Endpoint>> = Mutex::new(None);
-/// `(host:port, secret)` of the managed core while the engine reports it alive.
 static MANAGED: Mutex<Option<(String, String)>> = Mutex::new(None);
 
 pub fn set_managed_controller(controller: Option<(String, String)>) -> bool {
@@ -54,6 +77,7 @@ pub fn set_managed_controller(controller: Option<(String, String)>) -> bool {
         if *g != controller {
             *g = controller;
             remember(None);
+            clear_pool();
             return true;
         }
     }
@@ -69,6 +93,9 @@ fn managed() -> Option<(Endpoint, String)> {
 }
 
 fn remember(ep: Option<Endpoint>) {
+    if ep.is_none() {
+        clear_pool();
+    }
     if let Ok(mut g) = LAST_GOOD.lock() {
         *g = ep;
     }
@@ -79,32 +106,13 @@ fn is_mihomo_ipc_name(name: &str) -> bool {
     IPC_NAME_PREFIXES.iter().any(|p| lower.starts_with(p))
 }
 
-#[cfg(test)]
-pub(super) async fn ipc_response(
-    stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
-    endpoint: &str,
-    host: &str,
-    secret: Option<&str>,
-) -> Result<hyper::body::Incoming, String> {
-    ipc_request(stream, hyper::Method::GET, endpoint, host, secret, None, DEFAULT_REQ_TIMEOUT).await
-}
-
-async fn ipc_request(
-    stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
+fn build_request(
     method: hyper::Method,
     endpoint: &str,
     host: &str,
     secret: Option<&str>,
     json_body: Option<bytes::Bytes>,
-    timeout: Duration,
-) -> Result<hyper::body::Incoming, String> {
-    let (mut sender, conn) =
-        hyper::client::conn::http1::handshake(hyper_util::rt::TokioIo::new(stream))
-            .await
-            .map_err(|e| e.to_string())?;
-    tokio::spawn(async move {
-        let _ = conn.await;
-    });
+) -> Result<hyper::Request<http_body_util::Full<bytes::Bytes>>, String> {
     let mut request = hyper::Request::builder()
         .method(method)
         .uri(endpoint)
@@ -119,19 +127,54 @@ async fn ipc_request(
         }
         _ => http_body_util::Full::new(bytes::Bytes::new()),
     };
-    let request = request.body(body).map_err(|e| e.to_string())?;
+    request.body(body).map_err(|_| "构造内核控制请求失败".to_string())
+}
+
+async fn send_on_sender(
+    sender: &mut PooledSender,
+    method: hyper::Method,
+    endpoint: &str,
+    host: &str,
+    secret: Option<&str>,
+    json_body: Option<bytes::Bytes>,
+    timeout: Duration,
+) -> Result<hyper::body::Incoming, String> {
+    sender.ready().await.map_err(|_| "代理内核连接已断开".to_string())?;
+    let request = build_request(method, endpoint, host, secret, json_body)?;
     let response = tokio::time::timeout(timeout, sender.send_request(request))
         .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())?;
+        .map_err(|_| "代理内核响应超时".to_string())?
+        .map_err(|_| "代理内核连接已断开".to_string())?;
     if !response.status().is_success() {
-        return Err(format!("controller HTTP {}", response.status()));
+        return Err(format!("代理内核返回 HTTP {}", response.status().as_u16()));
     }
     Ok(response.into_body())
 }
 
-/// Reads a top-level (column 0) scalar: plain, 'single' ('' escape) or "double" (\\ \" escapes).
-/// Mihomo configs written by GUI clients keep these keys as flat scalars; nested keys are ignored.
+async fn handshake_stream(
+    stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
+) -> Result<PooledSender, String> {
+    let (sender, conn) =
+        hyper::client::conn::http1::handshake(hyper_util::rt::TokioIo::new(stream))
+            .await
+            .map_err(|_| "代理内核控制器握手失败".to_string())?;
+    tokio::spawn(async move {
+        let _ = conn.await;
+    });
+    Ok(sender)
+}
+
+#[cfg(test)]
+pub(super) async fn ipc_response(
+    stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    endpoint: &str,
+    host: &str,
+    secret: Option<&str>,
+) -> Result<hyper::body::Incoming, String> {
+    let mut sender = handshake_stream(stream).await?;
+    send_on_sender(&mut sender, hyper::Method::GET, endpoint, host, secret, None, DEFAULT_REQ_TIMEOUT).await
+}
+
 fn top_level_scalar(content: &str, key: &str) -> Option<String> {
     let line = content
         .lines()
@@ -192,7 +235,6 @@ fn parse_clash_controller_yaml(content: &str) -> (Option<String>, Option<String>
     )
 }
 
-/// `(external-controller, secret)` from the Clash Verge Rev profile (cached 5s).
 async fn controller() -> (Option<String>, Option<String>) {
     type Controller = (Option<String>, Option<String>);
     static CACHE: tokio::sync::Mutex<Option<(Instant, Controller)>> =
@@ -220,10 +262,8 @@ async fn controller() -> (Option<String>, Option<String>) {
     *cache = Some((Instant::now(), (address.clone(), secret.clone())));
     (address, secret)
 }
-/// Current user id without spawning `id -u` (which would block a Tokio worker).
 #[cfg(target_os = "macos")]
 async fn current_uid() -> Option<u32> {
-    // SAFETY: `getuid` takes no arguments, never fails and has no side effects.
     Some(unsafe { libc::getuid() })
 }
 
@@ -244,7 +284,6 @@ async fn unix_socket_candidates() -> Vec<std::path::PathBuf> {
         )));
     }
     paths.push(PathBuf::from("/tmp/verge/verge-mihomo.sock"));
-    // Clash Party / Sparkle embed uid/pid in the socket name, so scan the temp dirs by prefix.
     for dir in [PathBuf::from("/tmp"), std::env::temp_dir()] {
         let Ok(mut rd) = tokio::fs::read_dir(&dir).await else {
             continue;
@@ -298,7 +337,31 @@ async fn open_pipe(name: &str) -> Result<tokio::net::windows::named_pipe::NamedP
             Err(err) => return Err(err.to_string()),
         }
     }
-    Err("named pipe busy".into())
+    Err("代理内核通信管道繁忙，请稍后重试".into())
+}
+
+async fn open_sender(ep: &Endpoint) -> Result<PooledSender, String> {
+    match ep {
+        #[cfg(unix)]
+        Endpoint::Unix(path) => {
+            let stream =
+                tokio::time::timeout(CONNECT_TIMEOUT, tokio::net::UnixStream::connect(path))
+                    .await
+                    .map_err(|_| "连接本地代理内核超时".to_string())?
+                    .map_err(|_| "无法连接本地代理内核".to_string())?;
+            handshake_stream(stream).await
+        }
+        #[cfg(windows)]
+        Endpoint::Pipe(name) => handshake_stream(open_pipe(name).await?).await,
+        Endpoint::Managed(host) | Endpoint::Tcp(host) => {
+            let stream = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(host.as_str()))
+                .await
+                .map_err(|_| "连接本地代理内核超时".to_string())?
+                .map_err(|_| "代理内核尚未就绪或连接被拒绝".to_string())?;
+            let _ = stream.set_nodelay(true);
+            handshake_stream(stream).await
+        }
+    }
 }
 
 async fn connect(
@@ -308,38 +371,29 @@ async fn connect(
     secret: Option<&str>,
     json_body: Option<bytes::Bytes>,
     timeout: Duration,
-) -> Result<hyper::body::Incoming, String> {
-    match ep {
-        #[cfg(unix)]
-        Endpoint::Unix(path) => {
-            let stream =
-                tokio::time::timeout(CONNECT_TIMEOUT, tokio::net::UnixStream::connect(path))
-                    .await
-                    .map_err(|e| e.to_string())?
-                    .map_err(|e| e.to_string())?;
-            ipc_request(stream, method, endpoint, "localhost", secret, json_body, timeout).await
-        }
-        #[cfg(windows)]
-        Endpoint::Pipe(name) => {
-            ipc_request(
-                open_pipe(name).await?,
-                method,
+    use_pool: bool,
+) -> Result<(hyper::body::Incoming, Option<(Endpoint, PooledSender)>), String> {
+    let host = ep.host_header();
+    if use_pool {
+        if let Some(mut sender) = take_pooled(ep) {
+            if let Ok(body) = send_on_sender(
+                &mut sender,
+                method.clone(),
                 endpoint,
-                "localhost",
+                host,
                 secret,
-                json_body,
+                json_body.clone(),
                 timeout,
             )
             .await
-        }
-        Endpoint::Managed(host) | Endpoint::Tcp(host) => {
-            let stream = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(host.as_str()))
-                .await
-                .map_err(|e| e.to_string())?
-                .map_err(|e| e.to_string())?;
-            ipc_request(stream, method, endpoint, host, secret, json_body, timeout).await
+            {
+                return Ok((body, Some((ep.clone(), sender))));
+            }
         }
     }
+    let mut sender = open_sender(ep).await?;
+    let body = send_on_sender(&mut sender, method, endpoint, host, secret, json_body, timeout).await?;
+    Ok((body, use_pool.then(|| (ep.clone(), sender))))
 }
 
 async fn candidates(configured: Option<String>) -> Vec<Endpoint> {
@@ -362,21 +416,26 @@ async fn candidates(configured: Option<String>) -> Vec<Endpoint> {
     out
 }
 
-/// GETs `endpoint` from the last working controller, re-discovering across clients on failure.
 pub(super) async fn open(endpoint: &str) -> Result<(hyper::body::Incoming, &'static str), String> {
-    open_with_timeout(endpoint, DEFAULT_REQ_TIMEOUT).await
-}
-
-pub(super) async fn open_with_timeout(
-    endpoint: &str,
-    req_timeout: Duration,
-) -> Result<(hyper::body::Incoming, &'static str), String> {
-    tokio::time::timeout(
-        req_timeout + Duration::from_secs(5),
-        discover(hyper::Method::GET, endpoint, None, req_timeout),
+    let (body, _, source) = tokio::time::timeout(
+        DEFAULT_REQ_TIMEOUT + Duration::from_secs(5),
+        discover(hyper::Method::GET, endpoint, None, DEFAULT_REQ_TIMEOUT, false),
     )
     .await
-    .map_err(|_| "controller discovery timed out")?
+    .map_err(|_| "连接本地代理内核超时")??;
+    Ok((body, source))
+}
+
+async fn open_pooled_with_timeout(
+    endpoint: &str,
+    req_timeout: Duration,
+) -> Result<(hyper::body::Incoming, Option<(Endpoint, PooledSender)>, &'static str), String> {
+    tokio::time::timeout(
+        req_timeout + Duration::from_secs(5),
+        discover(hyper::Method::GET, endpoint, None, req_timeout, true),
+    )
+    .await
+    .map_err(|_| "连接本地代理内核超时")?
 }
 
 pub(super) async fn send_json(
@@ -384,17 +443,23 @@ pub(super) async fn send_json(
     endpoint: &str,
     payload: bytes::Bytes,
 ) -> Result<&'static str, String> {
-    let (body, source) = tokio::time::timeout(
+    let (body, pooled, source) = tokio::time::timeout(
         Duration::from_secs(8),
-        discover(method, endpoint, Some(payload), DEFAULT_REQ_TIMEOUT),
+        discover(method, endpoint, Some(payload), DEFAULT_REQ_TIMEOUT, true),
     )
     .await
-    .map_err(|_| "controller discovery timed out")??;
-    let _ = tokio::time::timeout(
+    .map_err(|_| "连接本地代理内核超时")??;
+    let drained = tokio::time::timeout(
         CONNECT_TIMEOUT,
         http_body_util::Limited::new(body, 64 * 1024).collect(),
     )
-    .await;
+    .await
+    .is_ok_and(|r| r.is_ok());
+    if drained {
+        if let Some((ep, sender)) = pooled {
+            return_pooled(ep, sender);
+        }
+    }
     Ok(source)
 }
 
@@ -403,23 +468,22 @@ async fn discover(
     endpoint: &str,
     json_body: Option<bytes::Bytes>,
     req_timeout: Duration,
-) -> Result<(hyper::body::Incoming, &'static str), String> {
-    // Strict isolation: while our managed core owns a controller, never fall back to external
-    // Clash clients (which would cause split-brain mode/node switches).
+    use_pool: bool,
+) -> Result<(hyper::body::Incoming, Option<(Endpoint, PooledSender)>, &'static str), String> {
     if let Some((ep, secret)) = managed() {
-        return connect(&ep, method, endpoint, Some(&secret), json_body, req_timeout)
+        return connect(&ep, method, endpoint, Some(&secret), json_body, req_timeout, use_pool)
             .await
-            .map(|body| (body, ep.source()));
+            .map(|(body, pooled)| (body, pooled, ep.source()));
     }
     let (configured, secret) = controller().await;
     let token = |ep: &Endpoint| ep.token(configured.as_deref(), secret.as_deref());
     let mut tried = std::collections::HashSet::new();
     let cached = LAST_GOOD.lock().ok().and_then(|g| g.clone());
     if let Some(ep) = cached.as_ref() {
-        if let Ok(body) =
-            connect(ep, method.clone(), endpoint, token(ep), json_body.clone(), req_timeout).await
+        if let Ok((body, pooled)) =
+            connect(ep, method.clone(), endpoint, token(ep), json_body.clone(), req_timeout, use_pool).await
         {
-            return Ok((body, ep.source()));
+            return Ok((body, pooled, ep.source()));
         }
         tried.insert(ep);
     }
@@ -429,11 +493,11 @@ async fn discover(
         if !tried.insert(ep) {
             continue;
         }
-        match connect(ep, method.clone(), endpoint, token(ep), json_body.clone(), req_timeout).await {
-            Ok(body) => {
+        match connect(ep, method.clone(), endpoint, token(ep), json_body.clone(), req_timeout, use_pool).await {
+            Ok((body, pooled)) => {
                 let source = ep.source();
                 remember(Some(ep.to_owned()));
-                return Ok((body, source));
+                return Ok((body, pooled, source));
             }
             Err(e) => last_err = e,
         }
@@ -452,21 +516,23 @@ pub(super) async fn get_typed_with_timeout<T: DeserializeOwned>(
     endpoint: &str,
     req_timeout: Duration,
 ) -> Result<(T, &'static str), String> {
-    let (body, source) = open_with_timeout(endpoint, req_timeout).await?;
+    let (body, pooled, source) = open_pooled_with_timeout(endpoint, req_timeout).await?;
     let data = tokio::time::timeout(
         req_timeout.max(CONNECT_TIMEOUT),
         http_body_util::Limited::new(body, 32 * 1024 * 1024).collect(),
     )
     .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e| e.to_string())?
+    .map_err(|_| "读取代理内核响应超时".to_string())?
+    .map_err(|_| "读取代理内核响应失败".to_string())?
     .to_bytes();
+    if let Some((ep, sender)) = pooled {
+        return_pooled(ep, sender);
+    }
     serde_json::from_slice(&data)
         .map(|v| (v, source))
-        .map_err(|e| {
-            // Something answered HTTP but is not a mihomo controller: rediscover next time.
+        .map_err(|_| {
             remember(None);
-            e.to_string()
+            "代理内核响应格式异常".to_string()
         })
 }
 
@@ -504,39 +570,69 @@ mod tests {
         );
     }
 
-    #[test]
-    fn managed_controller_carries_its_own_secret_and_source() {
+    #[tokio::test]
+    async fn managed_controller_is_isolated_and_fails_closed() {
         assert!(set_managed_controller(Some(("127.0.0.1:41000".into(), "s".into()))));
         assert!(!set_managed_controller(Some(("127.0.0.1:41000".into(), "s".into()))));
         assert!(is_managed_active());
         let (ep, secret) = managed().unwrap();
         assert_eq!((ep.source(), secret.as_str()), ("managed-core", "s"));
         assert_eq!(ep.token(Some("127.0.0.1:41000"), Some("verge")), None);
+
+        let sock = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = sock.local_addr().unwrap().to_string();
+        drop(sock);
+        set_managed_controller(Some((addr, "secret".into())));
+        let err = discover(hyper::Method::GET, "/configs", None, Duration::from_millis(300), true)
+            .await
+            .unwrap_err();
+        assert!(err.contains("代理内核"), "unexpected managed error: {err}");
+
         assert!(set_managed_controller(None));
         assert!(!is_managed_active());
         assert!(managed().is_none());
     }
 
     #[tokio::test]
-    async fn managed_controller_never_falls_back_to_external_clients() {
-        // Bind then drop an ephemeral port so connecting fails immediately.
-        let sock = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = sock.local_addr().unwrap().to_string();
-        drop(sock);
-        set_managed_controller(Some((addr, "secret".into())));
-        let res = discover(hyper::Method::GET, "/configs", None, Duration::from_millis(300)).await;
-        set_managed_controller(None);
-        assert!(res.is_err(), "managed core must fail closed instead of talking to external Clash");
+    async fn keep_alive_pool_reuses_single_tcp_connection() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let accepts = std::sync::Arc::new(AtomicUsize::new(0));
+        let acc = std::sync::Arc::clone(&accepts);
+        let srv = tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                acc.fetch_add(1, Ordering::SeqCst);
+                tokio::spawn(async move {
+                    let mut rd = BufReader::new(stream);
+                    loop {
+                        let mut line = String::new();
+                        if rd.read_line(&mut line).await.unwrap_or(0) == 0 { break; }
+                        while line != "\r\n" {
+                            line.clear();
+                            if rd.read_line(&mut line).await.unwrap_or(0) == 0 { return; }
+                        }
+                        if rd.get_mut().write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\n{\"ok\":1}").await.is_err() { break; }
+                    }
+                });
+            }
+        });
+        let ep = Endpoint::Tcp(addr);
+        for _ in 0..3 {
+            let (body, pooled) = connect(&ep, hyper::Method::GET, "/version", None, None, Duration::from_secs(2), true).await.unwrap();
+            assert_eq!(&body.collect().await.unwrap().to_bytes()[..], br#"{"ok":1}"#);
+            let (p_ep, p_sender) = pooled.unwrap();
+            return_pooled(p_ep, p_sender);
+        }
+        assert_eq!(accepts.load(Ordering::SeqCst), 1);
+        clear_pool();
+        srv.abort();
     }
 
     #[test]
     fn recognizes_known_client_ipc_names() {
-        for name in [
-            "verge-mihomo.sock",
-            "mihomo-party-501-4242.sock",
-            "sparkle-mihomo-api-1.sock",
-            "Mihomo",
-        ] {
+        for name in ["verge-mihomo.sock", "mihomo-party-501-4242.sock", "sparkle-mihomo-api-1.sock", "Mihomo"] {
             assert!(is_mihomo_ipc_name(name), "{name}");
         }
         assert!(!is_mihomo_ipc_name("com.apple.launchd.sock"));

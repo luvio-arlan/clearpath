@@ -52,8 +52,6 @@ pub(super) fn write_dns(out: &mut String, cfg: &CustomConfig, plan: &BypassPlan)
     out.push_str("\ndns:\n");
     out.push_str("  enable: true\n");
     out.push_str(&format!("  ipv6: {}\n", cfg.ipv6));
-    // Non-privileged loopback listener: TUN dns-hijack intercepts port 53 in-kernel, avoiding
-    // conflicts with local DNS / Docker / OrbStack on port 53 and never exposing LAN DNS.
     out.push_str("  listen: 127.0.0.1:1053\n");
     out.push_str(&format!("  enhanced-mode: {}\n", cfg.dns_enhanced_mode));
     if cfg.dns_enhanced_mode == "fake-ip" {
@@ -69,8 +67,6 @@ pub(super) fn write_dns(out: &mut String, cfg: &CustomConfig, plan: &BypassPlan)
     }
     out.push_str("  cache-algorithm: arc\n");
     out.push_str("  prefer-h3: false\n");
-    // In direct mode all outbound traffic bypasses proxies, so primary DNS must use direct_dns
-    // instead of overseas DoH upstreams that time out on unproxied networks.
     let is_direct = cfg.mode == "direct";
     out.push_str(&format!("  respect-rules: {}\n", !is_direct));
     out.push_str("  default-nameserver:\n");
@@ -80,7 +76,6 @@ pub(super) fn write_dns(out: &mut String, cfg: &CustomConfig, plan: &BypassPlan)
     push_list(out, "    ", &cfg.direct_dns);
     out.push_str("  direct-nameserver:\n");
     push_list(out, "    ", &cfg.direct_dns);
-    // Must follow nameserver-policy so intranet bypass entries resolve via their configured DNS.
     out.push_str("  direct-nameserver-follow-policy: true\n");
     out.push_str("  nameserver:\n");
     push_list(out, "    ", if is_direct { &cfg.direct_dns } else { &cfg.proxy_dns });

@@ -1,7 +1,4 @@
-//! Pure tray/popover layout math and fixed-width menu bar formatters (unit-tested, no Tauri runtime).
-
 const HUD_LOGICAL_WIDTH: f64 = 408.0;
-/// 468 + engine row (54) + one gap-2.5 (8.125 @ 13px root), rounded: chart keeps its 201px.
 const HUD_LOGICAL_HEIGHT: f64 = 530.0;
 const MENU_LOGICAL_WIDTH: f64 = 344.0;
 const MENU_LOGICAL_HEIGHT: f64 = 256.0;
@@ -23,7 +20,6 @@ pub struct MonitorRect {
     pub scale: f64,
 }
 
-/// Picks the monitor containing `(px, py)`, falling back to the nearest monitor on edge/notch rounding.
 pub fn pick_monitor_for_point(monitors: &[MonitorRect], px: f64, py: f64) -> Option<usize> {
     if monitors.is_empty() {
         return None;
@@ -47,8 +43,6 @@ pub fn pick_monitor_for_point(monitors: &[MonitorRect], px: f64, py: f64) -> Opt
         .map(|(i, _)| i)
 }
 
-/// Validates tray icon rects against the live click position and falls back to `click_pos`
-/// when macOS/Windows reports a stale `(0, 0)` or wrong-display rect.
 pub fn resolve_tray_anchor(
     tray_rect: Option<(f64, f64, f64, f64)>,
     event_rect: Option<(f64, f64, f64, f64)>,
@@ -70,8 +64,6 @@ pub fn resolve_tray_anchor(
         }
         let dx = if px < x { x - px } else if px > x + w { px - (x + w) } else { 0.0 };
         let dy = if py < y { y - py } else if py > y + h { py - (y + h) } else { 0.0 };
-        // Reject rects displaced more than 24pt from the live click so a stale NSStatusBarWindow
-        // frame can never yank the popover rightward across the menu bar.
         dx <= 24.0 * scale && dy <= 48.0 * scale
     };
 
@@ -136,7 +128,6 @@ impl PopoverMode {
         }
     }
 
-    /// Heights track the rendered TrayContextMenu (13px root rem); node chips cap at two rows and scroll.
     pub fn menu_logical_size(node_count: usize, supports_tray_title: bool) -> (f64, f64) {
         let base = if supports_tray_title { MENU_LOGICAL_HEIGHT } else { 222.0 };
         let rows = if node_count > 1 { node_count.div_ceil(3).min(2) as f64 } else { 0.0 };
@@ -210,11 +201,6 @@ pub(super) fn should_show_hover(is_open: bool, current_mode: PopoverMode, hover_
     hover_inside && (!is_open || current_mode == PopoverMode::Hover)
 }
 
-/// Pure toggle decision evaluated on `MouseButtonState::Down`:
-/// on macOS, clicking the menu bar icon blurs the popover on MouseDown, and a slow click
-/// (>280ms) used to outlast `was_just_blurred()` and re-open the popover on MouseUp.
-/// Remembering suppression on MouseDown guarantees that clicking the tray icon while
-/// the same popover mode is open (or just blurred by this press) always dismisses cleanly.
 pub(super) fn should_suppress_on_down(
     is_open: bool,
     just_blurred: bool,
@@ -224,8 +210,6 @@ pub(super) fn should_suppress_on_down(
     current_mode == clicked_mode && (is_open || just_blurred)
 }
 
-/// Fixed 4-character compact throughput string (`0.0K`, ` 48K`, `512K`, `6.4M`, ` 24M`)
-/// so the macOS menu bar title never shifts horizontally as speed fluctuates.
 pub fn format_compact_bps(bps: u64) -> String {
     let gb = bps as f64 / (1024.0 * 1024.0 * 1024.0);
     if gb >= 0.995 {
@@ -245,7 +229,6 @@ pub fn format_compact_bps(bps: u64) -> String {
     format!("{:.1}K", kb)
 }
 
-/// Fixed 5-character compact RTT string (` 45ms`, `213ms`, `1.2s `, `  OFF`).
 pub fn format_compact_rtt(rtt_ms: Option<f64>) -> String {
     match rtt_ms {
         Some(r) if r >= 999.5 => format!("{:.1}s ", (r / 1000.0).min(9.9)),
@@ -254,8 +237,7 @@ pub fn format_compact_rtt(rtt_ms: Option<f64>) -> String {
     }
 }
 
-/// Health dot colour for the Windows tray badge (`None` = plain icon: demo / unknown).
-#[cfg_attr(not(windows), allow(dead_code))] // Windows-only at runtime, unit-tested everywhere
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn health_badge_rgb(status: &str) -> Option<[u8; 3]> {
     match status {
         "optimal" => Some([0x34, 0xd3, 0x99]),
@@ -265,8 +247,6 @@ pub fn health_badge_rgb(status: &str) -> Option<[u8; 3]> {
     }
 }
 
-/// Paints a status dot with a dark separating ring into the bottom-right corner of an RGBA icon
-/// (Windows has no menu bar text, so the icon itself must carry the health state).
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn paint_health_badge(rgba: &[u8], width: u32, height: u32, rgb: [u8; 3]) -> Vec<u8> {
     let mut out = rgba.to_vec();
@@ -342,7 +322,6 @@ mod tests {
     #[test]
     fn computes_centered_and_edge_clamped_popover_geometry() {
         let (menu_w, menu_h) = PopoverMode::Menu.logical_size();
-        // Centered tray icon on a 3024px-wide Retina display (scale 2.0 -> pop_w = 688, gap = 12)
         let centered = compute_popover_geometry(
             1800.0,
             0.0,
@@ -358,7 +337,6 @@ mod tests {
         assert_eq!(centered.placement.as_str(), "top");
         assert!((centered.anchor_x - 50.0).abs() < 0.01);
 
-        // Near right edge: clamped within monitor width minus 8pt margin, anchor shifts right
         let right_edge = compute_popover_geometry(
             2920.0,
             0.0,
@@ -399,35 +377,30 @@ mod tests {
         assert!(!should_show_hover(true, PopoverMode::Hud, true));
         assert!(!should_show_hover(true, PopoverMode::Menu, true));
         assert!(!should_show_hover(false, PopoverMode::Hover, false));
-        // Clicking while Hover preview is open must never suppress opening Hud or Menu
         assert!(!should_suppress_on_down(true, false, PopoverMode::Hover, PopoverMode::Hud));
         assert!(!should_suppress_on_down(true, false, PopoverMode::Hover, PopoverMode::Menu));
     }
 
     #[test]
     fn tray_click_down_suppresses_bounce_back_reopen() {
-        // Clicking tray while same popover is open -> suppress reopen on Up
         assert!(should_suppress_on_down(
             true,
             false,
             PopoverMode::Hud,
             PopoverMode::Hud
         ));
-        // Clicking tray right after macOS Focus(false) fired on MouseDown -> suppress reopen on Up
         assert!(should_suppress_on_down(
             false,
             true,
             PopoverMode::Hud,
             PopoverMode::Hud
         ));
-        // Clicking tray when closed and not just blurred -> allow open on Up
         assert!(!should_suppress_on_down(
             false,
             false,
             PopoverMode::Hud,
             PopoverMode::Hud
         ));
-        // Switching modes (Right-click Menu -> Left-click Hud) -> allow switching on Up
         assert!(!should_suppress_on_down(
             true,
             true,
@@ -499,7 +472,6 @@ mod tests {
             super::resolve_tray_anchor(Some(live), Some(event), (2450.0, 20.0), Some(&mon)),
             live
         );
-        // Stale live rect at (0, 0) far from click falls back to valid event rect
         assert_eq!(
             super::resolve_tray_anchor(
                 Some((0.0, 0.0, 20.0, 20.0)),
@@ -509,7 +481,6 @@ mod tests {
             ),
             event
         );
-        // Both rects stale/missing -> synthesize clean anchor around click_pos
         let fallback = super::resolve_tray_anchor(
             Some((0.0, 0.0, 0.0, 0.0)),
             Some((200.0, 0.0, 40.0, 48.0)),
@@ -518,7 +489,6 @@ mod tests {
         );
         assert_eq!(fallback, (2450.0 - 28.0, 0.0, 56.0, 48.0));
 
-        // Rect shifted 120pt rightward from click (previously accepted by 240pt tolerance) is rejected
         let shifted = super::resolve_tray_anchor(
             Some((1880.0, 0.0, 168.0, 66.0)),
             Some((1880.0, 0.0, 168.0, 66.0)),

@@ -1,20 +1,13 @@
-//! Pre-flight conflict guards: prevents two TUN clients from fighting over public routes AND
-//! prevents split-brain when another proxy client (e.g. Clash Verge with TUN off) still holds
-//! Clearpath's mixed-port (like 127.0.0.1:7897).
-
 use std::time::Duration;
 
-/// Public addresses that any full-tunnel client routes; checking several avoids a single exclusion.
 #[cfg(target_os = "macos")]
 pub const PROBE_TARGETS: [&str; 2] = ["1.1.1.1", "8.8.8.8"];
 
-/// `interface:` line of `route -n get <dst>` output.
 #[cfg(any(target_os = "macos", test))]
 pub fn route_interface(output: &str) -> Option<&str> {
     output.lines().find_map(|l| l.trim().strip_prefix("interface:").map(str::trim))
 }
 
-/// A tunnel only counts as foreign when every probe goes through it.
 #[cfg(any(target_os = "macos", test))]
 pub fn foreign_tunnel(ifaces: &[Option<String>]) -> Option<String> {
     let first = ifaces.first()?.as_deref()?;
@@ -23,16 +16,20 @@ pub fn foreign_tunnel(ifaces: &[Option<String>]) -> Option<String> {
 }
 
 #[cfg(target_os = "macos")]
+async fn probe_route_iface(dst: &str) -> Option<String> {
+    let mut cmd = super::process::silent_command("/sbin/route");
+    cmd.args(["-n", "get", dst]).kill_on_drop(true);
+    let out = tokio::time::timeout(Duration::from_secs(2), cmd.output()).await.ok()?.ok()?;
+    route_interface(&String::from_utf8_lossy(&out.stdout)).map(str::to_string)
+}
+
+#[cfg(target_os = "macos")]
 pub async fn detect_foreign_tunnel() -> Option<String> {
-    let mut ifaces = Vec::with_capacity(PROBE_TARGETS.len());
-    for dst in PROBE_TARGETS {
-        let mut cmd = super::process::silent_command("/sbin/route");
-        cmd.args(["-n", "get", dst]).kill_on_drop(true);
-        let out = tokio::time::timeout(Duration::from_secs(2), cmd.output()).await.ok()?.ok()?;
-        let text = String::from_utf8_lossy(&out.stdout).into_owned();
-        ifaces.push(route_interface(&text).map(str::to_string));
-    }
-    foreign_tunnel(&ifaces)
+    let (a, b) = tokio::join!(
+        probe_route_iface(PROBE_TARGETS[0]),
+        probe_route_iface(PROBE_TARGETS[1]),
+    );
+    foreign_tunnel(&[a, b])
 }
 
 #[cfg(windows)]
@@ -50,7 +47,6 @@ pub fn conflict_message(iface: &str) -> String {
     format!("检测到其他客户端的 TUN（{iface}）正在接管流量。请先关闭它的 TUN / 增强模式，再开启接管。")
 }
 
-/// Parses `lsof -F cn` output (`c<command>`).
 #[cfg(any(target_os = "macos", test))]
 pub fn parse_lsof_command(output: &str) -> Option<String> {
     output
@@ -75,8 +71,6 @@ async fn listener_name(_port: u16) -> Option<String> {
     None
 }
 
-/// Detects whether another process already listens on `127.0.0.1:<port>`.
-/// Call only when Clearpath's own managed core is NOT currently running!
 pub async fn detect_port_conflict(port: u16) -> Option<String> {
     if port == 0 {
         return None;

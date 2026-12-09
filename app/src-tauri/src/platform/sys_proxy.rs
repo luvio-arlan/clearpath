@@ -1,6 +1,3 @@
-//! Cross-platform OS system proxy control (macOS `networksetup` / `scutil`, Windows Registry + WinINet).
-//! Lets users toggle HTTP/HTTPS/SOCKS system proxy independently of TUN, and cleans up on stop/exit.
-
 use serde::Serialize;
 
 const DEFAULT_BYPASS_MACOS: [&str; 11] = [
@@ -166,6 +163,12 @@ pub async fn current() -> SysProxyState {
 
 #[cfg(target_os = "macos")]
 pub async fn set(enable: bool, port: u16, extra_bypass: &[String]) -> Result<SysProxyState, String> {
+    if !enable {
+        let now = current().await;
+        if !now.enabled {
+            return Ok(now);
+        }
+    }
     let raw_services = run_tool("/usr/sbin/networksetup", &["-listallnetworkservices"]).await?;
     let services = parse_network_services(&raw_services);
     if services.is_empty() {
@@ -173,26 +176,45 @@ pub async fn set(enable: bool, port: u16, extra_bypass: &[String]) -> Result<Sys
     }
     let port_str = port.to_string();
     let bypass = build_bypass_list(extra_bypass, false);
+    let mut handles = Vec::with_capacity(services.len());
+    for svc in services {
+        let port_str = port_str.clone();
+        let bypass = bypass.clone();
+        handles.push(tokio::spawn(async move {
+            if enable {
+                let a1 = ["-setwebproxy", svc.as_str(), "127.0.0.1", port_str.as_str()];
+                let a2 = ["-setsecurewebproxy", svc.as_str(), "127.0.0.1", port_str.as_str()];
+                let a3 = ["-setsocksfirewallproxy", svc.as_str(), "127.0.0.1", port_str.as_str()];
+                let mut b_args = vec!["-setproxybypassdomains".to_string(), svc.clone()];
+                b_args.extend(bypass);
+                let b_refs: Vec<&str> = b_args.iter().map(String::as_str).collect();
+                let (r1, r2, r3, _) = tokio::join!(
+                    run_tool("/usr/sbin/networksetup", &a1),
+                    run_tool("/usr/sbin/networksetup", &a2),
+                    run_tool("/usr/sbin/networksetup", &a3),
+                    run_tool("/usr/sbin/networksetup", &b_refs),
+                );
+                r1.and(r2).and(r3)
+            } else {
+                let a1 = ["-setwebproxystate", svc.as_str(), "off"];
+                let a2 = ["-setsecurewebproxystate", svc.as_str(), "off"];
+                let a3 = ["-setsocksfirewallproxystate", svc.as_str(), "off"];
+                let (r1, r2, r3) = tokio::join!(
+                    run_tool("/usr/sbin/networksetup", &a1),
+                    run_tool("/usr/sbin/networksetup", &a2),
+                    run_tool("/usr/sbin/networksetup", &a3),
+                );
+                r1.and(r2).and(r3)
+            }
+        }));
+    }
     let mut applied = 0usize;
     let mut last_err = String::new();
-    for svc in &services {
-        let res = if enable {
-            let r1 = run_tool("/usr/sbin/networksetup", &["-setwebproxy", svc, "127.0.0.1", &port_str]).await;
-            let r2 = run_tool("/usr/sbin/networksetup", &["-setsecurewebproxy", svc, "127.0.0.1", &port_str]).await;
-            let r3 = run_tool("/usr/sbin/networksetup", &["-setsocksfirewallproxy", svc, "127.0.0.1", &port_str]).await;
-            let mut b_args = vec!["-setproxybypassdomains", svc.as_str()];
-            b_args.extend(bypass.iter().map(String::as_str));
-            let _ = run_tool("/usr/sbin/networksetup", &b_args).await;
-            r1.and(r2).and(r3)
-        } else {
-            let r1 = run_tool("/usr/sbin/networksetup", &["-setwebproxystate", svc, "off"]).await;
-            let r2 = run_tool("/usr/sbin/networksetup", &["-setsecurewebproxystate", svc, "off"]).await;
-            let r3 = run_tool("/usr/sbin/networksetup", &["-setsocksfirewallproxystate", svc, "off"]).await;
-            r1.and(r2).and(r3)
-        };
-        match res {
-            Ok(_) => applied += 1,
-            Err(e) => last_err = e,
+    for handle in handles {
+        match handle.await {
+            Ok(Ok(_)) => applied += 1,
+            Ok(Err(e)) => last_err = e,
+            Err(e) => last_err = e.to_string(),
         }
     }
     if applied == 0 {
@@ -223,7 +245,6 @@ mod win_impl {
         let mut val: u32 = 0;
         let mut size = std::mem::size_of::<u32>() as u32;
         let wname = wide(name);
-        // SAFETY: valid HKEY and stack buffer with exact byte size.
         let status = unsafe {
             RegQueryValueExW(key, wname.as_ptr(), null_mut(), null_mut(), (&mut val as *mut u32).cast(), &mut size)
         };
@@ -234,7 +255,6 @@ mod win_impl {
         let wname = wide(name);
         let mut buf = vec![0u16; 512];
         let mut size = (buf.len() * 2) as u32;
-        // SAFETY: valid HKEY and allocated UTF-16 buffer.
         let status = unsafe {
             RegQueryValueExW(key, wname.as_ptr(), null_mut(), null_mut(), buf.as_mut_ptr().cast(), &mut size)
         };
@@ -249,13 +269,11 @@ mod win_impl {
     pub fn current_sync() -> SysProxyState {
         let mut hkey: HKEY = null_mut();
         let sub = wide(SUBKEY);
-        // SAFETY: valid NUL-terminated path and out pointer.
         if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, sub.as_ptr(), 0, KEY_READ, &mut hkey) } != 0 {
             return SysProxyState::default();
         }
         let enabled = read_dword(hkey, "ProxyEnable") != 0;
         let server = read_sz(hkey, "ProxyServer");
-        // SAFETY: hkey was successfully opened above.
         unsafe { RegCloseKey(hkey) };
         if !enabled {
             return SysProxyState::default();
@@ -267,14 +285,12 @@ mod win_impl {
     pub fn set_sync(enable: bool, port: u16, extra_bypass: &[String]) -> Result<SysProxyState, String> {
         let mut hkey: HKEY = null_mut();
         let sub = wide(SUBKEY);
-        // SAFETY: valid NUL-terminated path and out pointer.
         let open = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, sub.as_ptr(), 0, KEY_WRITE, &mut hkey) };
         if open != 0 {
             return Err(format!("打开系统代理注册表失败（{open}）"));
         }
         let flag: u32 = u32::from(enable);
         let w_enable = wide("ProxyEnable");
-        // SAFETY: valid HKEY and u32 buffer.
         let r1 = unsafe {
             RegSetValueExW(hkey, w_enable.as_ptr(), 0, REG_DWORD, (&flag as *const u32).cast(), 4)
         };
@@ -284,7 +300,6 @@ mod win_impl {
             let w_server = wide("ProxyServer");
             let override_str = wide(&build_bypass_list(extra_bypass, true).join(";"));
             let w_override = wide("ProxyOverride");
-            // SAFETY: valid HKEY and NUL-terminated UTF-16 slices.
             unsafe {
                 r2 = RegSetValueExW(
                     hkey,
@@ -304,7 +319,6 @@ mod win_impl {
                 );
             }
         }
-        // SAFETY: hkey opened above; InternetSetOptionW takes null handle for global broadcast.
         unsafe {
             RegCloseKey(hkey);
             InternetSetOptionW(null_mut(), INTERNET_OPTION_SETTINGS_CHANGED, null_mut(), 0);

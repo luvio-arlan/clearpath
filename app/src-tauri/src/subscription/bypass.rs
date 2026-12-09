@@ -1,6 +1,3 @@
-//! Direct-bypass list: canonical validation and compilation into the four Mihomo touch points
-//! (fake-ip-filter, nameserver-policy, leading DIRECT rules, tun.route-exclude-address).
-
 use super::compose::valid_dns_entry;
 use super::models::{BypassEntry, CustomConfig, MAX_BYPASS_ENTRIES};
 use std::collections::HashSet;
@@ -113,8 +110,6 @@ fn cidr_rule(cidr: &str) -> String {
     format!("{kind},{cidr},DIRECT,no-resolve")
 }
 
-/// Entries whose `dns` is empty resolve through the local system resolver: intranet zones are
-/// usually only answerable by the DHCP-provided DNS, never by public DoH.
 pub fn compile(cfg: &CustomConfig) -> BypassPlan {
     let mut plan = BypassPlan::default();
     let add_cidr = |plan: &mut BypassPlan, cidr: &str| {

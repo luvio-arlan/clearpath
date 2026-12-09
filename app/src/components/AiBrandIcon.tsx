@@ -9,7 +9,6 @@ interface AiMarkProps {
   className?: string;
 }
 
-/** Refined typographic AI monogram used instead of cartoon robot icons. */
 export const AiMark: React.FC<AiMarkProps> = ({ className = "" }) => (
   <span
     aria-hidden="true"
@@ -19,7 +18,6 @@ export const AiMark: React.FC<AiMarkProps> = ({ className = "" }) => (
   </span>
 );
 
-/** Official brand marks for ChatGPT (OpenAI), Claude (Anthropic), and Gemini (Google). */
 export const AiBrandIcon: React.FC<AiBrandIconProps> = ({
   brand,
   className = "h-[18px] w-[18px] shrink-0",

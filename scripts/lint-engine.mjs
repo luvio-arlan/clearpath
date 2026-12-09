@@ -1,6 +1,3 @@
-// Engine guardrails used by lint-arch.mjs. Pure functions over { rel, text } so the negative
-// samples in lint-engine.test.mjs prove each rule actually fires.
-
 export const PROTOCOL_FILE = "app/helper/src/protocol.rs";
 export const KERNEL_FILE = "app/helper/src/kernel.rs";
 export const HELPER_COMMANDS = ["Start", "Stop", "Status", "Restore", "Version", "Uninstall"];

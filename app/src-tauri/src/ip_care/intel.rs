@@ -2,7 +2,7 @@ use crate::models::{IpCareDnsblItem, IpCareGeoCrossCheck};
 use serde_json::Value;
 use std::net::Ipv4Addr;
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(crate) struct IpapiData {
     pub asn: Option<String>,
     pub org: Option<String>,
@@ -152,7 +152,6 @@ pub(crate) fn parse_ipapi_json(v: &Value) -> IpapiData {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
     };
-    // Anonymous free-tier responses use flat ASN/company strings and omit abuse data.
     let flat_asn = v.get("asn").and_then(Value::as_str).and_then(|s| s.split_whitespace().next());
     let asn = asn.or_else(|| {
         let digits = flat_asn?.strip_prefix("AS")?;

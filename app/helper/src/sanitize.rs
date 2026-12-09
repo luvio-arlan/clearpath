@@ -1,9 +1,5 @@
-//! Fail-closed config sanitizer: the core runs as root, so a user-supplied YAML must not be able
-//! to open new control surfaces, bind privileged ports, or read/write outside the run directory.
-
 use serde_yaml::{Mapping, Value};
 
-/// Keys removed outright; the controller is re-added below with helper-owned values only.
 const STRIPPED_KEYS: [&str; 13] = [
     "external-controller",
     "external-controller-tls",
@@ -20,7 +16,6 @@ const STRIPPED_KEYS: [&str; 13] = [
     "experimental",
 ];
 const PORT_KEYS: [&str; 5] = ["port", "socks-port", "mixed-port", "redir-port", "tproxy-port"];
-/// File-bearing keys anywhere in the tree (proxy TLS material, ssh keys); inline PEM is allowed.
 const FILE_KEYS: [&str; 5] = ["private-key", "certificate", "ca", "private-key-path", "ech-key-path"];
 const PROVIDER_SECTIONS: [&str; 2] = ["proxy-providers", "rule-providers"];
 const MAX_LOG_LEVEL: [&str; 3] = ["warning", "error", "silent"];
@@ -34,7 +29,6 @@ pub struct Controller {
 #[derive(Debug)]
 pub struct Sanitized {
     pub yaml: String,
-    /// The `tun` section; a change here needs a core restart instead of a hot reload.
     pub tun: Value,
     pub tun_enabled: bool,
 }
@@ -43,7 +37,6 @@ fn key<'a>(m: &'a Mapping, k: &str) -> Option<&'a Value> {
     m.get(Value::String(k.to_string()))
 }
 
-/// Relative, `..`-free, non-rooted paths only: mihomo resolves them under `-d <run dir>`.
 pub fn is_contained_path(raw: &str) -> bool {
     let s = raw.trim();
     !s.is_empty()
@@ -154,7 +147,6 @@ pub fn sanitize(raw: &str, controller: &Controller) -> Result<Sanitized, String>
     }
     let level = key(&root, "log-level").and_then(Value::as_str).unwrap_or_default();
     if !MAX_LOG_LEVEL.contains(&level) {
-        // The core log file is root-owned and unrotated; per-connection info logs would grow unbounded.
         root.insert("log-level".into(), "warning".into());
     }
     root.insert("external-controller".into(), controller.addr.clone().into());

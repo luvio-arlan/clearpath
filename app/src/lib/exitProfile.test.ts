@@ -1,0 +1,97 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  buildRiskBadges,
+  describeAiStatus,
+  describeIpKind,
+  describePurity,
+  describeShieldTile,
+} from "./exitProfile.ts";
+import type { ExitIpDetail } from "../types/engine.ts";
+
+const sampleIp = (over: Partial<ExitIpDetail> = {}): ExitIpDetail => ({
+  ip: "203.0.113.88",
+  flag: "🇺🇸",
+  countryCode: "US",
+  regionLabel: "美国 · Los Angeles",
+  city: "Los Angeles",
+  asn: "AS174",
+  org: "Cogent",
+  ipKind: "dual_isp",
+  ipKindLabel: "原生双 ISP",
+  purityScore: 96,
+  purityLevel: "clean",
+  isProxy: false,
+  isVpn: false,
+  isTor: false,
+  isAbuser: false,
+  dnsblChecked: 5,
+  dnsblListed: 0,
+  riskScore: 0.02,
+  ...over,
+});
+
+test("purity, IP kind, and risk badges reflect clean ISP vs flagged datacenter", () => {
+  assert.deepEqual(describePurity(96, "clean"), { label: "极净", tone: "emerald" });
+  assert.deepEqual(describePurity(84, "clean"), { label: "纯净", tone: "emerald" });
+  assert.deepEqual(describePurity(68, "watch"), { label: "注意", tone: "amber" });
+  assert.deepEqual(describePurity(40, "high"), { label: "高危", tone: "rose" });
+  assert.deepEqual(describePurity(null, "unknown"), { label: "待核验", tone: "zinc" });
+
+  assert.equal(describeIpKind(sampleIp()).tone, "emerald");
+  assert.equal(describeIpKind(sampleIp({ ipKind: "datacenter", ipKindLabel: "机房 IP" })).tone, "amber");
+  assert.equal(describeAiStatus("challenge").tone, "amber");
+
+  const cleanBadges = buildRiskBadges(sampleIp(), false);
+  assert.deepEqual(
+    cleanBadges.map((b) => b.label),
+    ["DNSBL 0/5", "无风控标记", "IPv6 零泄露"]
+  );
+
+  const riskyBadges = buildRiskBadges(
+    sampleIp({ dnsblListed: 1, isProxy: true, isTor: true }),
+    true
+  );
+  assert.equal(riskyBadges[0].tone, "rose");
+  assert.equal(riskyBadges[1].tone, "rose");
+  assert.equal(riskyBadges[2].label, "IPv6 泄露");
+});
+
+test("shield tile shows active TUN protection instead of misleading standby copy", () => {
+  const active = describeShieldTile({
+    connected: true,
+    isDirect: false,
+    tunEnabled: true,
+    tunStack: "mixed",
+    systemProxy: false,
+    mixedPort: 7897,
+    ipv6Leak: null,
+    fakeIpEnabled: true,
+  });
+  assert.equal(active.title, "TUN 守护");
+  assert.equal(active.tone, "emerald");
+
+  const verified = describeShieldTile({
+    connected: true,
+    isDirect: false,
+    tunEnabled: true,
+    tunStack: "mixed",
+    systemProxy: false,
+    mixedPort: 7897,
+    ipv6Leak: false,
+    fakeIpEnabled: true,
+  });
+  assert.equal(verified.title, "零泄露");
+
+  const leaked = describeShieldTile({
+    connected: true,
+    isDirect: false,
+    tunEnabled: true,
+    tunStack: "mixed",
+    systemProxy: false,
+    mixedPort: 7897,
+    ipv6Leak: true,
+    fakeIpEnabled: true,
+  });
+  assert.equal(leaked.tone, "rose");
+});

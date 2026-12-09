@@ -9,7 +9,6 @@ export interface SubscriptionUserInfo {
   expire?: number | null;
 }
 
-/** Live line state for hostless use (rides on TelemetrySnapshot.subscription). */
 export interface SubscriptionLive {
   profileId: string;
   profileName: string;
@@ -61,7 +60,6 @@ export interface CustomConfig {
   clientFingerprint: "chrome" | "firefox" | "safari" | "ios" | "random" | string;
   tunEnable: boolean;
   tunStack: "mixed" | "system" | "gvisor" | string;
-  /** 0 = platform default (9000, Windows 1500). */
   tunMtu: number;
   tunStrictRoute: boolean;
   snifferEnable: boolean;
@@ -87,7 +85,6 @@ export type BypassKind = "domain" | "suffix" | "keyword" | "cidr";
 export interface BypassEntry {
   kind: BypassKind | string;
   value: string;
-  /** Empty = local system resolver (needed for intranet zones). */
   dns: string[];
   enabled: boolean;
   note: string;

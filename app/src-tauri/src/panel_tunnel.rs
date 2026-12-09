@@ -31,7 +31,6 @@ impl PanelTransport {
 }
 
 pub struct PanelRoute {
-    /// Base URL to prefix API paths with (empty when `Paused`).
     pub base: String,
     pub transport: PanelTransport,
     pub error: Option<String>,
@@ -39,7 +38,6 @@ pub struct PanelRoute {
 
 struct Tunnel {
     child: Child,
-    /// Held open for the tunnel's lifetime; dropping it delivers EOF to the remote `cat`.
     _stdin: Option<ChildStdin>,
     local_port: u16,
     fingerprint: String,
@@ -47,10 +45,8 @@ struct Tunnel {
 
 #[derive(Default)]
 enum ActiveScope {
-    /// Before the first explicit activation (startup / standalone tests): any node may resolve.
     #[default]
     Any,
-    /// After activation / demo toggle: only this node may own a resident tunnel.
     Only(Option<String>),
 }
 
@@ -59,7 +55,6 @@ struct Registry {
     tunnels: HashMap<String, Tunnel>,
     retry_after: HashMap<String, (Instant, Option<String>)>,
     proven: HashSet<String>,
-    /// Per-node spawn serialization so the registry lock is never held across `spawn_tunnel`.
     spawn_locks: HashMap<String, Arc<Mutex<()>>>,
     active: ActiveScope,
 }
@@ -91,6 +86,11 @@ impl Registry {
     fn reset(&mut self, node_id: &str) {
         self.tunnels.remove(node_id);
         self.retry_after.remove(node_id);
+    }
+
+    fn reset_all(&mut self) {
+        self.tunnels.clear();
+        self.retry_after.clear();
     }
 
     fn forget(&mut self, node_id: &str) {
@@ -203,8 +203,6 @@ pub async fn resolve(node: &NodeConfig) -> PanelRoute {
 
     let mut reg = registry().lock().await;
     if reg.should_discard_spawn(&node.id, &spawn_lock) {
-        // The node was forgotten (settings changed/deleted) or switched away mid-spawn: drop the
-        // child (`kill_on_drop`) and stay fail-closed.
         return paused();
     }
     match spawned {
@@ -239,15 +237,14 @@ fn paused() -> PanelRoute {
 }
 
 fn pick_free_port() -> Result<u16, String> {
-    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|e| e.to_string())?;
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .map_err(|_| "无法分配本地隧道端口".to_string())?;
     listener
         .local_addr()
         .map(|addr| addr.port())
-        .map_err(|e| e.to_string())
+        .map_err(|_| "无法分配本地隧道端口".to_string())
 }
 
-/// End-to-end readiness: the panel must answer an HTTP `HEAD` through the forward. A bare local
-/// accept is not enough (e.g. `AllowTcpForwarding no` refuses every channel after the bind).
 async fn panel_answers(mut stream: tokio::net::TcpStream, path: &str) -> bool {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let request = format!("HEAD {path}/ HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
@@ -277,7 +274,10 @@ async fn spawn_tunnel(node: &NodeConfig, panel_port: u16, path: &str) -> Result<
     let deadline = Instant::now() + READY_TIMEOUT;
     loop {
         if let Ok(Some(status)) = child.try_wait() {
-            return Err(format!("ssh 隧道提前退出: {status}"));
+            return Err(match status.code() {
+                Some(code) => format!("SSH 隧道连接断开（退出码 {code}），等待自动重连"),
+                None => "SSH 隧道异常中止，等待自动重连".to_string(),
+            });
         }
         let probe = tokio::time::timeout(
             Duration::from_millis(300),
@@ -297,7 +297,7 @@ async fn spawn_tunnel(node: &NodeConfig, panel_port: u16, path: &str) -> Result<
             };
         }
         if Instant::now() >= deadline {
-            return Err("ssh 隧道握手超时".to_string());
+            return Err("SSH 隧道握手超时，等待自动重连".to_string());
         }
         tokio::time::sleep(Duration::from_millis(150)).await;
     }
@@ -307,18 +307,18 @@ pub async fn forget(node_id: &str) {
     registry().lock().await.forget(node_id);
 }
 
-/// Switches tunnel ownership to `node_id` (or `None` in demo mode): reaps non-active `ssh -L`
-/// children while keeping fail-closed `proven` flags, and clears backoff on the newly active node.
 pub async fn set_active(node_id: Option<&str>) {
     registry().lock().await.set_active(node_id);
 }
 
-/// Drops a potentially stale pre-sleep `ssh -L` child and backoff while keeping `proven`.
 pub async fn reset(node_id: &str) {
     registry().lock().await.reset(node_id);
 }
 
-/// Best-effort synchronous teardown for `RunEvent::Exit` (stdin EOF covers the crash path).
+pub async fn reset_all() {
+    registry().lock().await.reset_all();
+}
+
 pub fn shutdown_all() {
     let Some(lock) = REGISTRY.get() else {
         return;
@@ -376,24 +376,20 @@ mod tests {
         );
 
         let lock = Arc::clone(reg.spawn_locks.entry("a".into()).or_default());
-        // Switching A -> B discards A's in-flight spawn and clears B's stale backoff.
         reg.set_active(Some("b"));
         assert!(reg.should_discard_spawn("a", &lock));
         assert!(reg.is_active("b"));
         assert!(!reg.retry_after.contains_key("b"));
         assert!(reg.proven.contains("a"));
 
-        // Rapidly switching back B -> A before spawn completes keeps A's valid tunnel (no fake Paused).
         reg.set_active(Some("a"));
         assert!(!reg.should_discard_spawn("a", &lock));
 
-        // Credential/config update (`forget`) invalidates the in-flight spawn even when A is active.
         reg.forget("a");
         assert!(reg.should_discard_spawn("a", &lock));
         assert!(reg.spawn_locks.is_empty());
         assert!(!reg.proven.contains("a"));
 
-        // Wake-from-sleep reset clears backoff but keeps fail-closed `proven` intact.
         reg.proven.insert("a".into());
         reg.retry_after.insert(
             "a".into(),
@@ -402,5 +398,13 @@ mod tests {
         reg.reset("a");
         assert!(reg.proven.contains("a"));
         assert!(!reg.retry_after.contains_key("a"));
+
+        reg.retry_after.insert(
+            "a".into(),
+            (Instant::now() + Duration::from_secs(10), Some("err".into())),
+        );
+        reg.reset_all();
+        assert!(reg.proven.contains("a"));
+        assert!(reg.retry_after.is_empty());
     }
 }

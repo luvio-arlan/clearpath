@@ -36,8 +36,6 @@ pub(crate) fn spawn(app: AppHandle, state: Arc<CockpitState>) {
     });
 }
 
-/// Lightweight 60s TCP-only stability sweep for non-active nodes (no 3x-ui HTTP, no SSH tunnel,
-/// no poll_lock contention) so every configured node keeps a continuous stability timeline.
 async fn poll_standby_nodes_once(app: &AppHandle, state: &CockpitState) {
     if state.settings.read().await.demo_mode {
         return;

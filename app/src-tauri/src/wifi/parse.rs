@@ -1,5 +1,3 @@
-//! Pure parsers, 5GHz channel congestion analyzer, P0/P1/P2 finding engine, and local-vs-VPS attribution.
-
 use crate::models::{
     BufferbloatStats, ChannelBandCongestion, PingHopStats, WifiFinding, WifiRadioInfo,
 };
@@ -164,7 +162,6 @@ pub(crate) fn analyze_findings_and_score(
 
     if let Some(gw) = gw_hop {
         if gw.received == 0 && cn_ok {
-            // Internet works via router, so LAN probe was blocked by macOS Local Network privacy
             findings.push(WifiFinding {
                 severity: "P2".to_string(),
                 code: "LAN_PRIVACY_BLOCKED".to_string(),

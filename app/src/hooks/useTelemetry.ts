@@ -392,7 +392,7 @@ export function useTelemetry(options?: UseTelemetryOptions) {
     try {
       const buckets = await api.getHistory24h(activeNode.id);
       storeHistory(activeNode.id, buckets);
-    } catch { /* Keep the last successful history sample. */ }
+    } catch {  }
   }, [activeNode.id, storeHistory]);
 
   const runFullProbe = useCallback(async () => {

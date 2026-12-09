@@ -59,6 +59,12 @@ export function formatSubscriptionFormat(fmt: string): string {
   }
 }
 
+export function formatAutoRefresh(profile: Pick<SubscriptionProfile, "hasUrl" | "updateIntervalHours">): string | null {
+  if (!profile.hasUrl) return null;
+  const h = profile.updateIntervalHours && profile.updateIntervalHours > 0 ? profile.updateIntervalHours : 24;
+  return h % 24 === 0 ? `每 ${h / 24} 天自动更新` : `每 ${h} 小时自动更新`;
+}
+
 export function summarizeUserInfo(
   info?: SubscriptionUserInfo | null,
   nowMs: number = Date.now()

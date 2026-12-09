@@ -88,7 +88,6 @@ test("summarizeQuota falls back to NIC traffic on Route B landing nodes when 3x-
 test("summarizeQuota prefers vnstat monthly total and prevents cross-cycle NIC overcount", () => {
   const idleClient = makeClient({ email: "Shared", upBytes: 0, downBytes: 0, totalBytes: 200 * GIB, resetDay: 12 });
   const node = { ...BASE_NODE, monthlyTotalGb: 600, resetDay: 4 };
-  // Dec 6 (2 days into cycle) while VPS uptime is 45 days: must trust vnstat, not 45-day boot NIC total
   const crossCycle = summarizeQuota(
     node,
     [idleClient],
@@ -106,7 +105,6 @@ test("summarizeQuota prefers vnstat monthly total and prevents cross-cycle NIC o
   assert.equal(crossCycle.resetDay, 4);
   assert.equal(crossCycle.canForecast, true);
 
-  // Same-cycle fresh vnstat install (uptime 10h < 12h elapsed): keeps higher boot NIC total so traffic isn't undercounted
   const freshInstall = summarizeQuota(
     node,
     [idleClient],

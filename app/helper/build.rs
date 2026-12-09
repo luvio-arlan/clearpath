@@ -1,5 +1,3 @@
-//! Bakes the SHA-256 of the bundled mihomo (`src-tauri/binaries/mihomo-<target>`) into the helper;
-//! the helper refuses to install or start any other kernel binary.
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 

@@ -1,4 +1,3 @@
-//! Client side of the helper protocol: one request per connection, OS-authenticated transport.
 use super::protocol::{
     read_frame, write_frame, Command, Request, Response, ERR_PROTOCOL_MISMATCH, MAX_FRAME, PROTOCOL_VERSION,
 };
@@ -6,7 +5,6 @@ use std::time::Duration;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClientError {
-    /// No service listening (not installed, or stopped by the OS).
     Unavailable,
     ProtocolMismatch,
     Failed(String),
@@ -22,7 +20,6 @@ impl std::fmt::Display for ClientError {
     }
 }
 
-/// `Start` runs `mihomo -t` (which may fetch geodata on first use) before launching.
 fn timeout_for(cmd: &Command) -> Duration {
     match cmd {
         Command::Start(_) => Duration::from_secs(90),

@@ -29,7 +29,7 @@ fn sub_http_client() -> Result<&'static Client, String> {
             .connect_timeout(Duration::from_secs(8))
             .user_agent("clash-verge/v2.2.3")
             .build()
-            .map_err(|e| format!("初始化订阅 HTTP 客户端失败: {e}"))?;
+            .map_err(|_| "初始化订阅 HTTP 客户端失败".to_string())?;
         let _ = SUB_HTTP_CLIENT.set(client);
     }
     SUB_HTTP_CLIENT
@@ -64,9 +64,14 @@ async fn fetch_subscription_url(
         .get(&valid_url)
         .send()
         .await
-        .map_err(|e| format!("拉取订阅失败（请检查网络或链接有效性）: {e}"))?;
+        .map_err(|e| {
+            format!(
+                "拉取订阅失败（{}），请检查网络或订阅链接",
+                crate::local_probe::describe_http_error(&e)
+            )
+        })?;
     if !resp.status().is_success() {
-        return Err(format!("订阅服务器返回 HTTP {}", resp.status()));
+        return Err(format!("订阅服务器返回 HTTP {}", resp.status().as_u16()));
     }
     if resp
         .content_length()
@@ -90,7 +95,7 @@ async fn fetch_subscription_url(
     while let Some(chunk) = resp
         .chunk()
         .await
-        .map_err(|e| format!("读取订阅响应体失败: {e}"))?
+        .map_err(|e| format!("读取订阅响应体失败（{}）", crate::local_probe::describe_http_error(&e)))?
     {
         if buf.len().saturating_add(chunk.len()) > MAX_SUB_BODY_BYTES {
             return Err("订阅内容超过 4 MiB 安全上限".to_string());
@@ -135,6 +140,17 @@ fn build_profile_dto(
         last_error: meta.last_error,
         nodes,
     }
+}
+
+const DEFAULT_REFRESH_HOURS: i64 = 24;
+
+fn is_refresh_due(meta: &StoredSubscriptionMeta, now: chrono::DateTime<Utc>) -> bool {
+    if meta.url.as_deref().is_none_or(|u| u.trim().is_empty()) {
+        return false;
+    }
+    let hours = meta.update_interval_hours.map_or(DEFAULT_REFRESH_HOURS, i64::from);
+    chrono::DateTime::parse_from_rfc3339(&meta.updated_at)
+        .map_or(true, |t| now.signed_duration_since(t) >= chrono::Duration::hours(hours))
 }
 
 pub mod commands {
@@ -246,6 +262,71 @@ pub mod commands {
             .map_err(|e| format!("构建订阅预览失败: {e}"))
     }
 
+    async fn record_error(pid: &str, err: &str) {
+        let (pid, err) = (pid.to_string(), err.to_string());
+        let _ = tokio::task::spawn_blocking(move || storage::update_subscription_error(&pid, err)).await;
+    }
+
+    async fn refresh_profile(
+        app: &AppHandle,
+        state: &Arc<CockpitState>,
+        pid: &str,
+    ) -> Result<StoredSubscriptionMeta, String> {
+        let existing = tokio::task::spawn_blocking({
+            let pid = pid.to_string();
+            move || storage::load_subscriptions_meta().into_iter().find(|m| m.id == pid)
+        })
+        .await
+        .map_err(|e| format!("读取订阅失败: {e}"))?
+        .ok_or_else(|| "未找到目标订阅".to_string())?;
+        let Some(url) = existing.url.clone().filter(|u| !u.trim().is_empty()) else {
+            return Err("本地导入的配置不包含远程订阅链接，请重新粘贴或导入文件更新".to_string());
+        };
+        let fetched = fetch_subscription_url(&url)
+            .await
+            .and_then(|(raw, info, hours)| parse_subscription_content(&raw).map(|p| (raw, info, hours, p)));
+        let (raw_text, user_info, update_interval_hours, parsed) = match fetched {
+            Ok(ok) => ok,
+            Err(err) => {
+                record_error(pid, &err).await;
+                return Err(err);
+            }
+        };
+        let meta = StoredSubscriptionMeta {
+            format: parsed.format,
+            node_count: parsed.proxies.len(),
+            rule_count: parsed.rule_count,
+            group_count: parsed.group_count,
+            user_info: user_info.or(existing.user_info.clone()),
+            updated_at: Utc::now().to_rfc3339(),
+            update_interval_hours: update_interval_hours.or(existing.update_interval_hours),
+            last_error: None,
+            ..existing
+        };
+        let to_store = meta.clone();
+        tokio::task::spawn_blocking(move || storage::upsert_subscription_record(to_store, &raw_text))
+            .await
+            .map_err(|e| format!("更新订阅失败: {e}"))??;
+        if state.engine.snapshot().await.profile_id.as_deref() == Some(pid) {
+            if let Err(err) = crate::engine::commands::reload_if_running(app, state).await {
+                storage::log::record("warn", &format!("hot-reload after subscription refresh failed: {err}"));
+            }
+        }
+        Ok(meta)
+    }
+
+    pub async fn refresh_due_subscriptions(app: &AppHandle, state: &Arc<CockpitState>) {
+        let metas = tokio::task::spawn_blocking(storage::load_subscriptions_meta)
+            .await
+            .unwrap_or_default();
+        let now = Utc::now();
+        for meta in metas.into_iter().filter(|m| is_refresh_due(m, now)) {
+            if let Err(err) = refresh_profile(app, state, &meta.id).await {
+                storage::log::record("warn", &format!("subscription auto-refresh failed: {err}"));
+            }
+        }
+    }
+
     #[tauri::command]
     pub async fn refresh_subscription(
         profile_id: String,
@@ -253,76 +334,9 @@ pub mod commands {
         state: State<'_, Arc<CockpitState>>,
     ) -> Result<SubscriptionProfile, String> {
         let pid = storage::validate_profile_id(&profile_id)?.to_string();
-        let existing = tokio::task::spawn_blocking({
-            let pid = pid.clone();
-            move || {
-                storage::load_subscriptions_meta()
-                    .into_iter()
-                    .find(|item| item.id == pid)
-            }
-        })
-        .await
-        .map_err(|e| format!("读取订阅失败: {e}"))?
-        .ok_or_else(|| "未找到目标订阅".to_string())?;
-
-        let Some(url) = existing.url.clone().filter(|u| !u.trim().is_empty()) else {
-            return Err("本地导入的配置不包含远程订阅链接，请重新粘贴或导入文件更新".to_string());
-        };
-
-        let fetched = fetch_subscription_url(&url).await;
-        let (raw_text, user_info, update_interval_hours) = match fetched {
-            Ok(ok) => ok,
-            Err(err) => {
-                let err_copy = err.clone();
-                let pid_copy = pid.clone();
-                let _ = tokio::task::spawn_blocking(move || {
-                    storage::update_subscription_error(&pid_copy, err_copy)
-                })
-                .await;
-                return Err(err);
-            }
-        };
-
-        let parsed = match parse_subscription_content(&raw_text) {
-            Ok(p) => p,
-            Err(err) => {
-                let err_copy = err.clone();
-                let pid_copy = pid.clone();
-                let _ = tokio::task::spawn_blocking(move || {
-                    storage::update_subscription_error(&pid_copy, err_copy)
-                })
-                .await;
-                return Err(err);
-            }
-        };
-
-        let updated_meta = StoredSubscriptionMeta {
-            id: existing.id,
-            name: existing.name,
-            source_type: existing.source_type,
-            url: existing.url,
-            format: parsed.format,
-            node_count: parsed.proxies.len(),
-            rule_count: parsed.rule_count,
-            group_count: parsed.group_count,
-            user_info: user_info.or(existing.user_info),
-            updated_at: Utc::now().to_rfc3339(),
-            update_interval_hours: update_interval_hours.or(existing.update_interval_hours),
-            last_error: None,
-        };
-        let meta_clone = updated_meta.clone();
-        tokio::task::spawn_blocking(move || storage::upsert_subscription_record(meta_clone, &raw_text))
-            .await
-            .map_err(|e| format!("更新订阅失败: {e}"))??;
-
-        if state.engine.snapshot().await.profile_id.as_deref() == Some(pid.as_str()) {
-            if let Err(err) = crate::engine::commands::reload_if_running(&app, state.inner()).await {
-                storage::log::record("warn", &format!("hot-reload after subscription refresh failed: {err}"));
-            }
-        }
-
+        let meta = refresh_profile(&app, state.inner(), &pid).await?;
         let hosts = fleet_hosts(&state).await;
-        tokio::task::spawn_blocking(move || build_profile_dto(updated_meta, &hosts))
+        tokio::task::spawn_blocking(move || build_profile_dto(meta, &hosts))
             .await
             .map_err(|e| format!("构建订阅预览失败: {e}"))
     }
@@ -481,7 +495,6 @@ pub mod commands {
         })
         .await
         .map_err(|e| format!("保存自定义配置失败: {e}"))??;
-        // Hot-reload Clearpath's running core so bypass/chains/DNS/rules take effect immediately.
         crate::engine::commands::reload_if_running(&app, state.inner()).await?;
         Ok(config)
     }
@@ -613,6 +626,34 @@ pub mod commands {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn meta(url: Option<&str>, updated_at: &str, hours: Option<u32>) -> StoredSubscriptionMeta {
+        StoredSubscriptionMeta {
+            id: "p".into(),
+            name: "p".into(),
+            source_type: "url".into(),
+            url: url.map(str::to_string),
+            format: "clash".into(),
+            node_count: 0,
+            rule_count: 0,
+            group_count: 0,
+            user_info: None,
+            updated_at: updated_at.into(),
+            update_interval_hours: hours,
+            last_error: None,
+        }
+    }
+
+    #[test]
+    fn refresh_due_follows_interval_and_skips_local_profiles() {
+        let now = chrono::DateTime::parse_from_rfc3339("2026-12-09T12:00:00Z").unwrap().with_timezone(&Utc);
+        let url = Some("https://sub.example.com/s");
+        assert!(!is_refresh_due(&meta(None, "2020-01-01T00:00:00Z", None), now));
+        assert!(!is_refresh_due(&meta(url, "2026-12-09T00:00:00Z", None), now));
+        assert!(is_refresh_due(&meta(url, "2026-12-08T11:00:00Z", None), now));
+        assert!(is_refresh_due(&meta(url, "2026-12-09T05:00:00Z", Some(6)), now));
+        assert!(is_refresh_due(&meta(url, "garbage", None), now));
+    }
 
     #[test]
     fn mask_url_redacts_secret_path_and_query() {

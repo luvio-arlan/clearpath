@@ -4,7 +4,6 @@ import { describeQuota, expireLabel } from "../../lib/lines";
 import type { SubscriptionLive } from "../../types/subscription";
 import type { LocalShieldStatus } from "../../types/telemetry";
 
-/** Hostless quota: provider-reported traffic and expiry, else this session's local totals. */
 export const SubscriptionQuota: React.FC<{ live: SubscriptionLive; shield?: LocalShieldStatus }> = ({ live, shield }) => {
   const q = describeQuota(live.userInfo, Date.now());
   const low = q != null && q.remaining < q.total * 0.1;

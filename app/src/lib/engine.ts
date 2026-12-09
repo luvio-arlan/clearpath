@@ -5,11 +5,8 @@ export type EngineStep = "install" | "start" | "stop";
 
 export interface EngineView {
   tone: EngineTone;
-  /** Switch position (optimistic while an operation is in flight). */
   checked: boolean;
-  /** An operation is running on its own; the orb animates. */
   busy: boolean;
-  /** The switch cannot be operated right now. */
   locked: boolean;
   detail: string;
   hint: string;
@@ -41,7 +38,6 @@ export function formatUptime(startedAtMs: number | null, now: number): string {
   return `${Math.floor(hours / 24)} 天`;
 }
 
-/** What a switch flip has to do from the current phase, in order. */
 export function engineToggleSteps(
   phase: EnginePhase,
   on: boolean,
@@ -56,13 +52,12 @@ export function engineToggleSteps(
   return [];
 }
 
-/** Errors the user fixes elsewhere get a direct way there instead of a dead end. */
 export function errorAction(message: string | null | undefined): "profiles" | null {
   return message && /订阅|节点|自定义配置/.test(message) ? "profiles" : null;
 }
 
 export function shortError(message: string): string {
-  const first = message.split(/[\n：:]/)[0]?.trim() ?? "";
+  const first = message.split(/\n|：|:\s+/)[0]?.trim() ?? "";
   if (!first) return "启动失败";
   return first.length <= 44 ? first : `${first.slice(0, 43)}…`;
 }
@@ -77,9 +72,7 @@ export function terminalProxyCommand(mixedPort: number, os: string): string {
 
 interface DescribeOptions {
   now: number;
-  /** Local error from the last user action (cleared on the next action). */
   error?: string | null;
-  /** A user-initiated operation is pending and its target state is known. */
   pending?: EngineStep | null;
   verifying?: boolean;
 }
@@ -103,9 +96,11 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
       ? "TUN+代理"
       : !status.tunEnabled && status.systemProxy
         ? `系统代理 :${status.mixedPort}`
-        : uptime && uptime !== "刚刚"
-          ? `已接管 ${uptime}`
-          : "已接管";
+        : !status.tunEnabled && !status.systemProxy
+          ? `仅代理端口 :${status.mixedPort}`
+          : uptime && uptime !== "刚刚"
+            ? `已接管 ${uptime}`
+            : "已接管";
   let view: EngineView;
   switch (status.phase) {
     case "unsupported":
@@ -132,6 +127,16 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
           showMode: true,
           detail: "直连模式 · 全部流量不经代理",
           hint: `当前已切为全局直连，本机流量直接出站（线路：${profile}）`,
+          action: status.updateAvailable ? "update" : null,
+        };
+      } else if (!status.tunEnabled && !status.systemProxy) {
+        view = {
+          ...base,
+          tone: "warn",
+          checked: true,
+          showMode: true,
+          detail: `未接管系统流量 · 仅监听 :${status.mixedPort}`,
+          hint: `TUN 与系统代理均已关闭，浏览器流量不会经过澄径；请开启「TUN 虚拟网卡」或「系统代理」（线路：${profile}）`,
           action: status.updateAvailable ? "update" : null,
         };
       } else {

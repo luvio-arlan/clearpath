@@ -33,8 +33,6 @@ import pkg from "../../package.json";
 const AppUpdateView = lazy(() => import("../components/AppUpdateView").then((m) => ({ default: m.AppUpdateView })));
 const LiquidTooltipLayer = lazy(() => import("../components/LiquidTooltipLayer").then((m) => ({ default: m.LiquidTooltipLayer })));
 
-// Secondary tabs are split into their own chunks and prefetched once the cockpit is idle,
-// so first paint only parses the overview while tab switches stay instant.
 const loadNetworkTab = () => import("./NetworkTab");
 const loadUsersTab = () => import("./UsersTab");
 const loadAuditTab = () => import("./AuditTab");
@@ -99,7 +97,6 @@ const NAV_GROUPS_NO_USERS: Array<{ title: string; items: NavItem[] }> = [
 ];
 
 const ALL_NAV_IDS: NavKey[] = NAV_GROUPS.flatMap((g) => g.items.map((i) => i.id));
-/** Tabs that need a host of the user's own; hidden when a subscription alone drives the line. */
 const HOST_ONLY: ReadonlySet<NavKey> = new Set(["proxy", "network", "users", "audit", "ipcare"]);
 const NAV_GROUPS_LINE = NAV_GROUPS.map((g) => ({
   title: g.title,
@@ -418,22 +415,16 @@ export const CockpitApp: React.FC = () => {
               <LineOverviewTab
                 snapshot={snapshot}
                 live={live}
-                os={platformInfo.os}
                 isProbing={isProbing}
                 onProbe={runFullProbe}
-                onOpenProfiles={() => setNav("profiles")}
-                onToast={showToast}
               />
             )}
             {nav === "proxy" && snapshot && (
               <LineOverviewTab
                 snapshot={snapshot}
                 live={live}
-                os={platformInfo.os}
                 isProbing={isProbing}
                 onProbe={runFullProbe}
-                onOpenProfiles={() => setNav("profiles")}
-                onToast={showToast}
               />
             )}
             {nav === "overview" && !hostless && nodes.length === 0 && (

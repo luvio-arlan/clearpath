@@ -1,61 +1,85 @@
-import React, { Suspense, lazy, useMemo, useState } from "react";
-import { Activity, Check, Copy, Globe2, ShieldAlert, ShieldCheck, SlidersHorizontal, Terminal, Zap } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import { RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
 import { EngineToggleRow } from "../components/engine/EngineToggleRow";
+import { ExitProfilePanel } from "../components/engine/ExitProfilePanel";
 import { LinePicker } from "../components/engine/LinePicker";
 import { SubscriptionQuota } from "../components/engine/SubscriptionQuota";
 import { SparklineChart } from "../components/SparklineChart";
-import { SegmentedControl, Switch } from "../components/ui/Controls";
+import { SegmentedControl } from "../components/ui/Controls";
 import { useElementHeight } from "../hooks/useElementHeight";
 import { useEngine } from "../hooks/useEngine";
-import { useTransientFlag } from "../hooks/useTransientFlag";
-import { copyText } from "../lib/clipboard";
-import { normalizeMode, terminalProxyCommand } from "../lib/engine";
-import { formatSpeed, formatSpeedInline } from "../lib/format";
+import { useExitProfile } from "../hooks/useExitProfile";
+import { normalizeMode } from "../lib/engine";
+import { describeShieldTile } from "../lib/exitProfile";
+import { formatBytes, formatSpeed, formatSpeedInline } from "../lib/format";
 import { lineHeadline } from "../lib/lines";
 import type { SubscriptionLive } from "../types/subscription";
 import type { TelemetrySnapshot } from "../types/telemetry";
 
-const ConnectionsPanel = lazy(() =>
-  import("../components/engine/ConnectionsPanel").then((m) => ({ default: m.ConnectionsPanel }))
-);
-
 const RIGHT_VIEWS = [
+  { id: "exit", label: "出口画像" },
   { id: "telemetry", label: "实时流量" },
-  { id: "connections", label: "活跃连接" },
 ] as const;
 
-const Tile: React.FC<{ label: string; value: React.ReactNode; detail: string }> = ({ label, value, detail }) => (
-  <div className="glass-card min-w-0 rounded-2xl px-3.5 py-3">
-    <div className="text-[11px] text-zinc-500">{label}</div>
-    <div className="mt-1 flex h-5 items-center gap-1 font-mono-num text-[16px] font-semibold leading-none text-zinc-100">{value}</div>
-    <div className="mt-1 truncate font-mono-num text-[11px] text-zinc-400">{detail}</div>
-  </div>
-);
+const SHIELD_TEXT: Record<string, string> = {
+  emerald: "text-emerald-300",
+  sky: "text-sky-300",
+  amber: "text-amber-300",
+  rose: "text-rose-300",
+  zinc: "text-zinc-300",
+};
+
+const Tile: React.FC<{
+  label: string;
+  value: React.ReactNode;
+  detail: string;
+  onClick?: () => void;
+  title?: string;
+}> = ({ label, value, detail, onClick, title }) => {
+  const cls =
+    "glass-card min-w-0 rounded-2xl px-3.5 py-3 text-left" +
+    (onClick ? " glass-card-hover cursor-pointer" : "");
+  if (onClick) {
+    return (
+      <button type="button" onClick={onClick} title={title} className={cls}>
+        <div className="text-[11px] text-zinc-500">{label}</div>
+        <div className="mt-1 flex h-5 items-center gap-1 font-mono-num text-[15.5px] font-semibold leading-none text-zinc-100">
+          {value}
+        </div>
+        <div className="mt-1 truncate font-mono-num text-[11px] text-zinc-400">{detail}</div>
+      </button>
+    );
+  }
+  return (
+    <div title={title} className={cls}>
+      <div className="text-[11px] text-zinc-500">{label}</div>
+      <div className="mt-1 flex h-5 items-center gap-1 font-mono-num text-[15.5px] font-semibold leading-none text-zinc-100">
+        {value}
+      </div>
+      <div className="mt-1 truncate font-mono-num text-[11px] text-zinc-400">{detail}</div>
+    </div>
+  );
+};
 
 interface LineOverviewTabProps {
   snapshot: TelemetrySnapshot;
   live: SubscriptionLive | null;
-  os: string;
   isProbing: boolean;
   onProbe: () => void;
-  onOpenProfiles?: () => void;
-  onToast?: (msg: string) => void;
 }
 
-/** Standalone Clash proxy hub: engine controls (TUN + System Proxy + mode), multi-group picker, live telemetry & connections. */
 export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({
   snapshot,
   live,
-  os,
   isProbing,
   onProbe,
-  onOpenProfiles,
-  onToast,
 }) => {
-  const [chartRef, chartHeight] = useElementHeight<HTMLDivElement>(150);
-  const [rightView, setRightView] = useState<"telemetry" | "connections">("telemetry");
-  const [copiedCmd, flashCopiedCmd] = useTransientFlag(1800);
+  const [chartRef, chartHeight] = useElementHeight<HTMLDivElement>(188);
+  const [rightView, setRightView] = useState<"exit" | "telemetry">("exit");
   const engine = useEngine(onProbe);
+
+  const triggerKey = `${engine.status.phase}|${normalizeMode(engine.status.mode)}|${live?.proxyName ?? ""}`;
+  const exitProfile = useExitProfile(triggerKey);
 
   const head = live ? lineHeadline(live) : null;
   const shield = snapshot.localShield;
@@ -66,89 +90,38 @@ export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({
     [snapshot.history]
   );
   const isDirect = engine.status.phase === "running" && normalizeMode(engine.status.mode) === "direct";
-  const shieldOk = !isDirect && shield.ipv6Leak === false && shield.tunEnabled === true;
-  const shieldAlert =
-    shield.ipv6Leak === true || (shield.ipv6Leak === false && shield.tunEnabled === false);
+  const effectiveIpv6Leak = exitProfile.profile?.ipv6Leak ?? shield.ipv6Leak;
+  const shieldView = describeShieldTile({
+    connected: shield.mihomoConnected,
+    isDirect,
+    tunEnabled: shield.tunEnabled,
+    tunStack: shield.tunStack,
+    systemProxy: engine.status.systemProxy,
+    mixedPort: engine.status.mixedPort,
+    ipv6Leak: effectiveIpv6Leak,
+    fakeIpEnabled: shield.fakeIpEnabled,
+  });
 
-  const handleCopyTerminalCmd = async () => {
-    const cmd = terminalProxyCommand(engine.status.mixedPort, os);
-    if (await copyText(cmd)) {
-      flashCopiedCmd();
-      onToast?.("已复制终端代理环境变量命令");
-    }
+  const busy = isProbing || exitProfile.loading;
+  const handleRefresh = () => {
+    void exitProfile.refresh();
+    if (shield.mihomoConnected) onProbe();
   };
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-col gap-2">
-        <EngineToggleRow engine={engine} verifying={isProbing && engine.status.phase === "running"} />
+      <EngineToggleRow engine={engine} verifying={busy && engine.status.phase === "running"} />
 
-        <div className="glass-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5">
-          <div className="flex flex-wrap items-center gap-4">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-              <span className="whitespace-nowrap text-[12px] font-medium text-zinc-200">TUN 虚拟网卡</span>
-              <Switch
-                checked={engine.status.tunEnabled}
-                onChange={(on) => void engine.setTun(on)}
-                label="TUN 虚拟网卡"
-              />
-            </div>
-            <span aria-hidden className="h-4 w-px bg-hairline" />
-            <div className="flex items-center gap-2">
-              <Globe2 className="h-3.5 w-3.5 shrink-0 text-sky-400" />
-              <span className="whitespace-nowrap text-[12px] font-medium text-zinc-200">系统代理</span>
-              <Switch
-                checked={engine.status.systemProxy}
-                onChange={(on) => void engine.setSystemProxy(on)}
-                label="系统代理"
-              />
-            </div>
-            <span aria-hidden className="hidden h-4 w-px bg-hairline sm:inline-block" />
-            <span className="shrink-0 whitespace-nowrap rounded-full border border-hairline bg-fill px-2.5 py-0.5 font-mono-num text-[11px] text-zinc-300">
-              混合端口 :{engine.status.mixedPort} · {engine.status.composeMode === "managed" ? "托管模式" : "合并模式"}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleCopyTerminalCmd()}
-              title="复制终端代理环境变量命令（HTTP / SOCKS5）"
-              className="lg-glass-pill inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[11.5px] font-medium text-zinc-200"
-            >
-              {copiedCmd ? (
-                <Check className="h-3.5 w-3.5 text-emerald-400" />
-              ) : (
-                <Terminal className="h-3.5 w-3.5 text-sky-300" />
-              )}
-              {copiedCmd ? "已复制命令" : "终端代理"}
-              {!copiedCmd && <Copy className="h-3 w-3 text-zinc-500" />}
-            </button>
-            {onOpenProfiles && (
-              <button
-                type="button"
-                onClick={onOpenProfiles}
-                className="lg-glass-pill inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[11.5px] font-medium text-zinc-200"
-              >
-                <SlidersHorizontal className="h-3.5 w-3.5 text-emerald-400" />
-                管理订阅
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-
-      <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1.12fr)]">
-        <section className="glass-card relative h-[460px] rounded-2xl md:min-h-[460px] md:h-auto">
+      <div className="grid gap-3 md:grid-cols-[minmax(0,0.92fr)_minmax(0,1.28fr)]">
+        <section className="glass-card relative h-[508px] rounded-2xl md:min-h-[508px] md:h-auto">
           <div className="absolute inset-3">
             <LinePicker />
           </div>
         </section>
 
         <div className="flex min-w-0 flex-col gap-3">
-          <section className="glass-card flex h-[300px] flex-col rounded-2xl px-4 pb-3 pt-3">
-            <div className="mb-2 flex shrink-0 items-center justify-between gap-2">
+          <section className="glass-card flex min-h-[346px] flex-col rounded-2xl px-4 pb-3.5 pt-3">
+            <div className="mb-2.5 flex shrink-0 items-center justify-between gap-2">
               <SegmentedControl
                 label="视图切换"
                 size="sm"
@@ -156,26 +129,27 @@ export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({
                 options={RIGHT_VIEWS}
                 onChange={setRightView}
               />
-              {rightView === "telemetry" && (
-                <button
-                  type="button"
-                  onClick={onProbe}
-                  disabled={isProbing || !shield.mihomoConnected}
-                  title="AI 连通性与防泄露端到端验真"
-                  className="lg-glass-pill inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[11.5px] font-medium text-zinc-200 disabled:opacity-50"
-                >
-                  {isProbing ? (
-                    <Activity className="h-3.5 w-3.5 animate-spin text-emerald-400" />
-                  ) : (
-                    <Zap className="h-3.5 w-3.5 text-emerald-400" />
-                  )}
-                  验真测速
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={handleRefresh}
+                disabled={busy}
+                title="刷新出口 IP、AI 分流、纯净度与防泄露验真"
+                className="lg-glass-pill inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[11.5px] font-medium text-zinc-200 disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 text-emerald-400 ${busy ? "animate-spin" : ""}`} />
+                {busy ? "探测中" : "刷新验真"}
+              </button>
             </div>
 
-            {rightView === "telemetry" ? (
-              <>
+            {rightView === "exit" ? (
+              <ExitProfilePanel
+                profile={exitProfile.profile}
+                loading={exitProfile.loading}
+                error={exitProfile.error}
+                onRefresh={handleRefresh}
+              />
+            ) : (
+              <div className="flex min-h-0 flex-1 flex-col">
                 <div className="flex items-baseline gap-3 font-mono-num">
                   <span className="flex items-baseline gap-1">
                     <span className="text-[12px] text-emerald-400">↓</span>
@@ -188,18 +162,16 @@ export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({
                     <span className="text-[11px] text-zinc-500">{up.unit}</span>
                   </span>
                   <span className="ml-auto truncate font-sans text-[11.5px] text-zinc-500">
-                    {head ? head.subtitle : "本机实时流量"}
+                    {shield.localDownTotal > 0
+                      ? `本次 ↓${formatBytes(shield.localDownTotal)} · ↑${formatBytes(shield.localUpTotal)}`
+                      : head
+                        ? head.subtitle
+                        : "本机实时流量"}
                   </span>
                 </div>
-                <div ref={chartRef} className="mt-2 min-h-0 flex-1">
+                <div ref={chartRef} className="mt-2 h-[220px] min-h-0 flex-1">
                   <SparklineChart data={chart} height={chartHeight} compact formatValue={formatSpeedInline} />
                 </div>
-              </>
-            ) : (
-              <div className="min-h-0 flex-1">
-                <Suspense fallback={<div className="py-8 text-center text-[12px] text-zinc-500">加载连接面板...</div>}>
-                  <ConnectionsPanel />
-                </Suspense>
               </div>
             )}
           </section>
@@ -212,46 +184,40 @@ export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({
                 isDirect
                   ? "未经过代理线路"
                   : shield.mihomoConnected
-                    ? `±${snapshot.jitterMs}ms · 丢包 ${snapshot.packetLossPct}%`
+                    ? `±${Math.round(snapshot.jitterMs)}ms · 丢包 ${snapshot.packetLossPct}%`
                     : "未接管"
               }
             />
             <Tile
-              label="连接"
-              value={`${shield.activeConnections}`}
-              detail={`代理 ${shield.proxyConnections} · 直连 ${shield.directConnections}`}
+              label="实时速率"
+              onClick={() => setRightView((v) => (v === "telemetry" ? "exit" : "telemetry"))}
+              title="点击切换实时流量曲线"
+              value={
+                <span className="flex items-baseline gap-1 truncate">
+                  <span className="text-[11px] text-emerald-400">↓</span>
+                  <span>{down.value}</span>
+                  <span className="text-[11px] font-normal text-zinc-400">{down.unit}</span>
+                </span>
+              }
+              detail={`上传 ${up.value} ${up.unit}`}
             />
             <Tile
               label="防泄露盾"
               value={
-                isDirect ? (
-                  <>
-                    <ShieldAlert className="h-4 w-4 text-amber-400" />
-                    <span className="font-sans text-[14px] text-amber-300">直连中</span>
-                  </>
-                ) : shieldOk ? (
-                  <>
-                    <ShieldCheck className="h-4 w-4 text-emerald-400" />
-                    <span className="font-sans text-[14px] text-emerald-300">安全</span>
-                  </>
-                ) : shieldAlert ? (
-                  <>
-                    <ShieldAlert className="h-4 w-4 text-rose-400" />
-                    <span className="font-sans text-[14px] text-rose-300">告警</span>
-                  </>
-                ) : (
-                  <span className="font-sans text-[14px] text-zinc-300">待机</span>
-                )
+                <>
+                  {shieldView.tone === "emerald" ? (
+                    <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-400" />
+                  ) : shieldView.tone === "rose" ? (
+                    <ShieldAlert className="h-4 w-4 shrink-0 text-rose-400" />
+                  ) : shieldView.tone === "amber" ? (
+                    <ShieldAlert className="h-4 w-4 shrink-0 text-amber-400" />
+                  ) : null}
+                  <span className={`truncate font-sans text-[14px] ${SHIELD_TEXT[shieldView.tone] ?? "text-zinc-300"}`}>
+                    {shieldView.title}
+                  </span>
+                </>
               }
-              detail={
-                isDirect
-                  ? "全部流量直接出站"
-                  : shield.mihomoConnected
-                    ? shield.tunEnabled
-                      ? `TUN · ${shield.tunStack ?? "mixed"}`
-                      : `系统代理 :${engine.status.mixedPort}`
-                    : "内核未连接"
-              }
+              detail={shieldView.detail}
             />
           </div>
 

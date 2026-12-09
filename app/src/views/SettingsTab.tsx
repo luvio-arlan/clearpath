@@ -294,7 +294,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         </FormRow>
       </FormSection>
 
-      <EngineServiceSection settings={settings} onSaveSettings={onSaveSettings} />
+      <EngineServiceSection os={platformInfo.os} settings={settings} onSaveSettings={onSaveSettings} />
 
       <FormSection
         title="IP 养护与情报源"

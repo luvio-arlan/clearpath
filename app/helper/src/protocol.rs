@@ -1,12 +1,9 @@
-//! Wire protocol shared verbatim by clearpath-helper and the app (`#[path]` include, so each
-//! crate compiles only the subset it uses). The command allowlist lives here and nowhere else.
 #![allow(dead_code)]
 
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 pub const PROTOCOL_VERSION: u32 = 1;
-/// Control frames stay tiny; only `Start` carries a composed config (hundreds of nodes ≈ 100 KB+).
 pub const MAX_FRAME: usize = 64 * 1024;
 pub const MAX_START_FRAME: usize = 2 * 1024 * 1024;
 
@@ -54,7 +51,6 @@ pub enum CorePhase {
 pub struct CoreStatus {
     pub phase: CorePhase,
     pub pid: Option<u32>,
-    /// Loopback `host:port` of the core controller; paired with `secret`.
     pub controller: Option<String>,
     pub secret: Option<String>,
     pub restarts: u32,
@@ -92,7 +88,6 @@ impl Response {
 
 pub const ERR_PROTOCOL_MISMATCH: &str = "PROTOCOL_MISMATCH";
 
-/// Parses a request frame; oversized non-`Start` frames and foreign protocol versions are refused.
 pub fn decode_request(bytes: &[u8]) -> Result<Request, String> {
     if bytes.len() > MAX_START_FRAME {
         return Err("frame too large".into());

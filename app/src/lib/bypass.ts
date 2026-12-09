@@ -4,7 +4,6 @@ export interface BypassParseResult {
   raw: string;
   entry?: BypassEntry;
   error?: string;
-  /** e.g. `oa.corp.com` → offer the whole `corp.com` zone. */
   suggestion?: BypassEntry;
 }
 
@@ -60,7 +59,6 @@ function formatIpv6(v: bigint): string {
   return `${hex.slice(0, best.start).join(":")}::${hex.slice(best.start + best.len).join(":")}`;
 }
 
-/** Mirrors Rust `bypass::canonical_cidr`: host bits are masked off. */
 export function canonicalCidr(raw: string): string | null {
   const [ip, lenRaw, extra] = raw.trim().split("/");
   if (extra !== undefined) return null;
@@ -157,7 +155,6 @@ export function describeBypass(e: BypassEntry): string {
 const RELAY_HINT = /中转|线路|入口|前置|relay|transit|ingress|bridge/i;
 const LANDING_HINT = /落地|出口|家宽|原生|landing|egress|exit|residential/i;
 
-/** Suggests relay → landing pairs from node naming, e.g. a two-node "线路机 + 落地机" subscription. */
 export function suggestChains(nodes: Pick<ParsedProxyPreview, "name">[]): ProxyChain[] {
   const relays = nodes.filter((n) => RELAY_HINT.test(n.name) && !LANDING_HINT.test(n.name));
   const landings = nodes.filter((n) => LANDING_HINT.test(n.name) && !RELAY_HINT.test(n.name));

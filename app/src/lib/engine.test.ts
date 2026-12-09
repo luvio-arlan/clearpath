@@ -73,6 +73,10 @@ test("running shows uptime, takeover mode, and amber direct-mode warning", () =>
   const sysOnly = describeEngine(status({ phase: "running", tunEnabled: false, systemProxy: true }), { now: NOW });
   assert.equal(sysOnly.detail, "系统代理 :7897 · 家宽");
 
+  const portOnly = describeEngine(status({ phase: "running", tunEnabled: false, systemProxy: false }), { now: NOW });
+  assert.equal(portOnly.tone, "warn");
+  assert.equal(portOnly.detail, "未接管系统流量 · 仅监听 :7897");
+
   const runningOutdated = describeEngine(status({ phase: "running", updateAvailable: true }), { now: NOW });
   assert.equal(runningOutdated.tone, "ok");
   assert.equal(runningOutdated.action, "update");
@@ -115,6 +119,10 @@ test("helpers normalize inputs, keep actionable conflict messages, and build she
   assert.equal(errorAction(null), null);
   assert.equal(shortError("内核拒绝了该配置：line 3 ..."), "内核拒绝了该配置");
   assert.equal(shortError("本地端口 7897 已被 Clash Verge 占用"), "本地端口 7897 已被 Clash Verge 占用");
+  assert.equal(
+    shortError("本地混合端口 127.0.0.1:7897 已被「verge-mihomo」占用"),
+    "本地混合端口 127.0.0.1:7897 已被「verge-mihomo」占用"
+  );
   assert.equal(shortError("x".repeat(60)), `${"x".repeat(43)}…`);
   assert.match(terminalProxyCommand(7897, "macos"), /^export https_proxy=http:\/\/127\.0\.0\.1:7897/);
   assert.match(terminalProxyCommand(7898, "windows"), /^\$env:HTTPS_PROXY="http:\/\/127\.0\.0\.1:7898"/);

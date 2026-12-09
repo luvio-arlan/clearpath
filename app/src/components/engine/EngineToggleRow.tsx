@@ -23,8 +23,9 @@ export const EngineToggleRow: React.FC<EngineToggleRowProps> = ({ engine, verify
   const view = describeEngine(status, { now, error, pending, verifying });
   const tone = TONES[view.tone];
   const isDirectRunning = status.phase === "running" && normalizeMode(status.mode) === "direct";
+  const isPortOnly = status.phase === "running" && !isDirectRunning && !status.tunEnabled && !status.systemProxy;
   const Icon =
-    view.tone === "error" || isDirectRunning
+    view.tone === "error" || isDirectRunning || isPortOnly
       ? AlertTriangle
       : status.phase === "needsUpdate"
         ? ArrowUpCircle
@@ -33,7 +34,7 @@ export const EngineToggleRow: React.FC<EngineToggleRowProps> = ({ engine, verify
   return (
     <section
       className={`glass-card flex h-[54px] shrink-0 items-center gap-3 rounded-2xl px-3 ${
-        isDirectRunning ? "ring-1 ring-inset ring-amber-500/40" : ""
+        isDirectRunning || isPortOnly ? "ring-1 ring-inset ring-amber-500/40" : ""
       }`}
     >
       <span
@@ -47,7 +48,13 @@ export const EngineToggleRow: React.FC<EngineToggleRowProps> = ({ engine, verify
 
       <div className="min-w-0 flex-1" aria-live="polite">
         <div className="truncate text-[13px] font-semibold tracking-tight text-zinc-100">
-          {isDirectRunning ? "澄径内核 · 直连中" : "接管全部流量"}
+          {isDirectRunning
+            ? "澄径内核 · 直连中"
+            : status.phase === "running" && !status.tunEnabled
+              ? status.systemProxy
+                ? "澄径内核 · 系统代理"
+                : "澄径内核 · 仅代理端口"
+              : "接管全部流量"}
         </div>
         <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11.5px] leading-tight">
           <span key={view.detail} title={view.hint || undefined} className={`engine-detail-enter truncate ${tone.text}`}>

@@ -1,4 +1,3 @@
-//! Live `/traffic` stream (1 Hz up/down) feeding the menu bar title and local speed readouts.
 use super::ipc;
 use http_body_util::BodyExt;
 use serde::Deserialize;

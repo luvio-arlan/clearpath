@@ -17,7 +17,6 @@ where
     let total_steps: u8 = if include_speed_test { 5 } else { 4 };
     let mode = if include_speed_test { "deep" } else { "quick" };
 
-    // Stage 1: RF + 5GHz neighbor scan
     emit_step(
         &on_progress,
         mode,
@@ -33,7 +32,6 @@ where
     let (radio, neighbors) = parse_macos_airport_output(&airport_out);
     let neighbor_5g = neighbors.iter().filter(|n| n.band == "5GHz").count();
 
-    // Stage 2: Default gateway + router brand + service priority + TUN check
     emit_step(
         &on_progress,
         mode,
@@ -71,7 +69,6 @@ where
     let (service_order, wifi_service_rank) = parse_macos_service_order(&order_out);
     let tun_active = check_tun_active(mihomo_tun_hint).await;
 
-    // Stage 3: Strictly serial gateway ping
     emit_step(
         &on_progress,
         mode,
@@ -117,7 +114,6 @@ where
         }
     }
 
-    // Stage 4: Strictly serial domestic + overseas reference probes
     let gw_summary = hops
         .first()
         .map(|h| {
@@ -160,7 +156,6 @@ where
         hops.push(h);
     }
 
-    // Pure-TCP VLESS/Reality TUN drops ICMP to 1.1.1.1, so prefer TCP/443 when TUN is active
     let intl_hop = if tun_active {
         serial_tcp_probe("intl_dns", "海外基准", "1.1.1.1", &[443], 6).await
     } else {
@@ -183,7 +178,6 @@ where
         hops.push(h);
     }
 
-    // Stage 5: Optional serial Bufferbloat / RPM test via Apple native `networkQuality -c`
     let bufferbloat = if include_speed_test {
         emit_step(
             &on_progress,

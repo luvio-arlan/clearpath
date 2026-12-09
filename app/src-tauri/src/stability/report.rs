@@ -15,7 +15,6 @@ fn bucket_from_minute(b: &HistoryBucket) -> StabilityRollupBucket {
     } else if b.xui_connected == Some(false) && total >= 2 {
         (0, total, 0)
     } else {
-        // Legacy partial loss or single-probe cold switch with valid RTT is not an outage/degraded incident.
         (total, 0, 0)
     };
     let sum_n = (online_n + degraded_n + offline_n).max(1);
@@ -43,7 +42,6 @@ fn bucket_from_minute(b: &HistoryBucket) -> StabilityRollupBucket {
     }
 }
 
-/// Converts legacy 1-minute `history.json` buckets into hourly stability rollups for v1->v2 migration.
 pub fn rollup_from_history_buckets(
     history: &HashMap<String, VecDeque<HistoryBucket>>,
 ) -> PersistedStabilityMap {
@@ -118,7 +116,6 @@ fn aggregate_slots(
         return Vec::new();
     }
     let count = ((window_end - window_start + step_ms - 1) / step_ms).clamp(1, 96) as usize;
-    // Snap slot boundaries to clean clock steps so bars never jitter or split minutes on refresh.
     let aligned_end = if window_end.rem_euclid(step_ms) == 0 {
         window_end
     } else {
@@ -184,8 +181,6 @@ fn aggregate_curve(
             grouped.push(next);
         }
     }
-    // Insert unobserved markers only across sustained multi-step gaps so normal overnight sleep
-    // does not shred 7d/30d trends into disconnected islands.
     let mut out = Vec::with_capacity(grouped.len());
     let mut prev_ts: Option<i64> = None;
     for b in grouped {
@@ -497,7 +492,6 @@ mod tests {
         let r7 = build_report("n1", "7d", now, Some(&p), &[]);
         assert_eq!(r7.summary.outage_count, 1);
         assert_eq!(r7.summary.total_offline_ms, 600_000);
-        // 10200 online out of 10800 observed = 94.44%
         assert_eq!(r7.summary.uptime_pct, Some(94.44));
         assert!(r7.curve.iter().any(|pt| !pt.observed), "multi-day gap must emit curve break");
         assert!(r7.status_bars.iter().any(|s| s.state == Some(NodeState::Offline)));
@@ -548,7 +542,6 @@ mod tests {
         let now = 1_700_000_000_000_i64.div_euclid(HOUR_MS) * HOUR_MS + 2 * HOUR_MS;
         let base = now - HOUR_MS;
         let minutes = vec![
-            // Legacy 50% partial loss with valid RTT (e.g. single transient miss): must stay online
             HistoryBucket {
                 ts: base,
                 avg_rtt_ms: Some(1.3),
@@ -557,7 +550,6 @@ mod tests {
                 samples: 2,
                 ..Default::default()
             },
-            // Contiguous 3-minute full outage without incident log: counts as 1 outage (not 0 or 3)
             HistoryBucket { ts: base + 10 * MIN_MS, loss_pct: 100.0, xui_connected: Some(false), samples: 2, ..Default::default() },
             HistoryBucket { ts: base + 11 * MIN_MS, loss_pct: 100.0, xui_connected: Some(false), samples: 2, ..Default::default() },
             HistoryBucket { ts: base + 12 * MIN_MS, loss_pct: 100.0, xui_connected: Some(false), samples: 2, ..Default::default() },
@@ -583,9 +575,7 @@ mod tests {
         let p = PersistedNodeStability {
             hourly: vec![
                 StabilityRollupBucket { ts: now - 20 * HOUR_MS, online_secs: 1800, samples: 60, rtt_sum_ms: 11_400.0, rtt_count: 60, p95_rtt_ms: Some(210.0), ..Default::default() },
-                // 9-hour overnight laptop sleep gap (<= 18h) -> 7d curve stays continuous
                 StabilityRollupBucket { ts: now - 11 * HOUR_MS, online_secs: 1800, samples: 60, rtt_sum_ms: 11_700.0, rtt_count: 60, p95_rtt_ms: Some(220.0), ..Default::default() },
-                // 2s degraded blip out of 602s observed (<30s and <10%) -> stays Online, not Degraded
                 StabilityRollupBucket { ts: now - HOUR_MS, online_secs: 600, degraded_secs: 2, samples: 60, rtt_sum_ms: 11_500.0, rtt_count: 60, p95_rtt_ms: Some(205.0), ..Default::default() },
             ],
             last_state: Some(NodeState::Online),

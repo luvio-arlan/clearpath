@@ -24,7 +24,7 @@ export default defineConfig({
   },
   build: {
     target: ["es2021", "chrome105", "safari15"],
-    manifest: true, // read by scripts/check-budget.mjs for per-window entry budgets
+    manifest: true,
     minify: !process.env.TAURI_ENV_DEBUG ? "esbuild" : false,
     sourcemap: !!process.env.TAURI_ENV_DEBUG,
   },

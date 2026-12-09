@@ -6,7 +6,6 @@ import { fileURLToPath } from "node:url";
 import { checkCoreSpawn, checkHelperAllowlist, KERNEL_FILE, PROTOCOL_FILE } from "./lint-engine.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-// Windows checkouts use CRLF; the mutations below match LF.
 const protocolText = fs.readFileSync(path.join(ROOT, PROTOCOL_FILE), "utf8").replace(/\r\n/g, "\n");
 
 test("the real protocol passes the allowlist", () => {

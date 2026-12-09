@@ -2,6 +2,7 @@ use super::*;
 use crate::models::{CustomConfig, StoredSubscriptionMeta};
 
 static SUBSCRIPTIONS_LOCK: Mutex<()> = Mutex::new(());
+static SUBSCRIPTIONS_CACHE: Mutex<Option<(PathBuf, Vec<StoredSubscriptionMeta>)>> = Mutex::new(None);
 pub static CUSTOM_CONFIG_SAVE: SaveGate = SaveGate::new();
 
 pub fn validate_profile_id(id: &str) -> Result<&str, String> {
@@ -41,13 +42,25 @@ fn profile_raw_path(id: &str) -> Result<PathBuf, String> {
 
 pub fn load_subscriptions_meta() -> Vec<StoredSubscriptionMeta> {
     let path = subscriptions_file();
-    if !path.exists() {
-        return Vec::new();
+    if let Ok(guard) = SUBSCRIPTIONS_CACHE.lock() {
+        if let Some((cached_path, cached)) = guard.as_ref() {
+            if cached_path == &path {
+                return cached.clone();
+            }
+        }
     }
-    match fs::read_to_string(&path) {
-        Ok(raw) => serde_json::from_str(&raw).unwrap_or_default(),
-        Err(_) => Vec::new(),
+    let list = if !path.exists() {
+        Vec::new()
+    } else {
+        match fs::read_to_string(&path) {
+            Ok(raw) => serde_json::from_str(&raw).unwrap_or_default(),
+            Err(_) => Vec::new(),
+        }
+    };
+    if let Ok(mut guard) = SUBSCRIPTIONS_CACHE.lock() {
+        *guard = Some((path, list.clone()));
     }
+    list
 }
 
 pub fn upsert_subscription_record(
@@ -67,7 +80,11 @@ pub fn upsert_subscription_record(
         list.insert(0, meta);
     }
     let json = serde_json::to_vec_pretty(&list).map_err(|e| e.to_string())?;
-    write_atomic_file(&subscriptions_file(), &json, true)?;
+    let path = subscriptions_file();
+    write_atomic_file(&path, &json, true)?;
+    if let Ok(mut cache) = SUBSCRIPTIONS_CACHE.lock() {
+        *cache = Some((path, list.clone()));
+    }
     Ok(list)
 }
 
@@ -75,12 +92,16 @@ pub fn update_subscription_error(id: &str, err_msg: String) -> Result<(), String
     let _guard = lock_ignoring_poison(&SUBSCRIPTIONS_LOCK);
     let clean = validate_profile_id(id)?;
     ensure_dirs()?;
+    let path = subscriptions_file();
     let mut list: Vec<StoredSubscriptionMeta> =
-        load_json_for_write(&subscriptions_file())?.unwrap_or_default();
+        load_json_for_write(&path)?.unwrap_or_default();
     if let Some(item) = list.iter_mut().find(|item| item.id == clean) {
         item.last_error = Some(err_msg);
         let json = serde_json::to_vec_pretty(&list).map_err(|e| e.to_string())?;
-        write_atomic_file(&subscriptions_file(), &json, true)?;
+        write_atomic_file(&path, &json, true)?;
+        if let Ok(mut cache) = SUBSCRIPTIONS_CACHE.lock() {
+            *cache = Some((path, list));
+        }
     }
     Ok(())
 }
@@ -90,11 +111,15 @@ pub fn remove_subscription_record(id: &str) -> Result<Vec<StoredSubscriptionMeta
     let clean = validate_profile_id(id)?;
     let raw_path = profile_raw_path(clean)?;
     ensure_dirs()?;
+    let path = subscriptions_file();
     let mut list: Vec<StoredSubscriptionMeta> =
-        load_json_for_write(&subscriptions_file())?.unwrap_or_default();
+        load_json_for_write(&path)?.unwrap_or_default();
     list.retain(|item| item.id != clean);
     let json = serde_json::to_vec_pretty(&list).map_err(|e| e.to_string())?;
-    write_atomic_file(&subscriptions_file(), &json, true)?;
+    write_atomic_file(&path, &json, true)?;
+    if let Ok(mut cache) = SUBSCRIPTIONS_CACHE.lock() {
+        *cache = Some((path, list.clone()));
+    }
     if raw_path.exists() {
         let _ = fs::remove_file(&raw_path);
     }

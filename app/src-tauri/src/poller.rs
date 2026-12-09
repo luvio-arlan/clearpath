@@ -120,8 +120,6 @@ pub async fn activate_node_state(app: &AppHandle, state: &Arc<CockpitState>, nod
         let bg_app = app.clone();
         let bg_state = Arc::clone(state);
         tauri::async_runtime::spawn(async move {
-            // Waits for an in-flight probe of the previous node instead of skipping, so the new
-            // node gets real data right after it instead of up to 60s / 300s later.
             let _ = poll_carriers_once(&bg_app, &bg_state, false).await;
         });
     }
@@ -133,7 +131,6 @@ pub async fn activate_node_state(app: &AppHandle, state: &Arc<CockpitState>, nod
     }
 }
 
-/// Runs a forced slow poll in the background so IPC calls return immediately.
 pub fn spawn_forced_poll(app: &AppHandle, state: &Arc<CockpitState>) {
     let bg_app = app.clone();
     let bg_state = Arc::clone(state);
@@ -142,7 +139,6 @@ pub fn spawn_forced_poll(app: &AppHandle, state: &Arc<CockpitState>) {
     });
 }
 
-/// Latest snapshot when it is younger than `max_age_ms` and belongs to the current target node.
 pub async fn recent_snapshot(state: &CockpitState, max_age_ms: i64) -> Option<TelemetrySnapshot> {
     let demo = state.settings.read().await.demo_mode;
     let active = state.active_node_id.read().await.clone();
@@ -255,8 +251,6 @@ pub async fn poll_once(
         let xui_monitored = xui::panel_is_monitored(&xui_status);
         let now_ms = Utc::now().timestamp_millis();
 
-        // Verify physical uplink BEFORE mutating history/stability so local Wi-Fi/WAN drops
-        // never pollute 24h minute buckets or health scores as VPS outages.
         let local_offline = if rtt_ms.is_none() && !(xui_monitored && xui_status.connected) {
             crate::platform::uplink::local_uplink_reachable().await == Some(false)
         } else {
@@ -468,6 +462,18 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
         }
     });
 
+    let sub_app = app_handle.clone();
+    let sub_state = Arc::clone(&state);
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(90)).await;
+        let mut interval = tokio::time::interval(Duration::from_secs(15 * 60));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            interval.tick().await;
+            crate::subscription::commands::refresh_due_subscriptions(&sub_app, &sub_state).await;
+        }
+    });
+
     let carrier_app = app_handle.clone();
     let carrier_state = Arc::clone(&state);
     tauri::async_runtime::spawn(async move {
@@ -538,11 +544,16 @@ pub(crate) fn resumed_from_sleep(last_wall_ms: i64, now_wall_ms: i64, interval_s
 
 async fn on_system_resume(state: &CockpitState, sleep_start_ms: i64, wake_ms: i64) {
     local_probe::reset_network_state();
+    mihomo::invalidate_slow_shield();
+    mihomo::reconnect_traffic_stream();
+    crate::subscription::live::invalidate_delay_cache();
+    *state.latest_exit_profile.write().await = None;
     state.stability.write().await.on_system_resume(sleep_start_ms, wake_ms);
     if let Some(id) = state.active_node_id.read().await.clone() {
         state.history.write().await.mark_rtt_epoch(&id, wake_ms);
         panel_tunnel::reset(&id).await;
     }
+    state.engine.wake.notify_one();
     tokio::time::sleep(RESUME_SETTLE).await;
 }
 
@@ -585,8 +596,8 @@ mod tests {
     fn wall_clock_gap_beyond_interval_means_resume() {
         let t = 1_700_000_000_000;
         assert!(!resumed_from_sleep(t, t + 2_000, 2));
-        assert!(!resumed_from_sleep(t, t + 15_000 + 29_000, 15)); // late timer, not sleep
+        assert!(!resumed_from_sleep(t, t + 15_000 + 29_000, 15));
         assert!(resumed_from_sleep(t, t + 15_000 + 31_000, 15));
-        assert!(resumed_from_sleep(t, t + 3_600_000, 2)); // lid closed for an hour
+        assert!(resumed_from_sleep(t, t + 3_600_000, 2));
     }
 }

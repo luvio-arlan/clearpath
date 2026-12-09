@@ -61,7 +61,6 @@ export function resolveActiveGroup(
   return groups.find((g) => g.name === selectedGroup) ?? groups[0];
 }
 
-/** Auto/direct groups first, then nodes bucketed by region in first-seen order ("其他地区" last). */
 export function buildSections(nodes: ProxyNode[], query: string, sort: LineSort) {
   const q = query.trim().toLowerCase();
   const match = (n: ProxyNode) => !q || n.name.toLowerCase().includes(q) || n.region.includes(q);
@@ -109,7 +108,6 @@ export function expireLabel(days: number | null): string {
   return days === 1 ? "明天到期" : `${days} 天后到期`;
 }
 
-/** HUD header for hostless use: the real exit node, and how it was chosen. */
 export function lineHeadline(live: SubscriptionLive): { flag: string; title: string; subtitle: string } {
   if (!live.mihomoConnected || !live.proxyName) {
     return { flag: "🌐", title: live.profileName || "我的订阅", subtitle: `${live.nodeCount} 条线路 · 开启接管后生效` };

@@ -1,4 +1,3 @@
-
 use std::net::IpAddr;
 
 const MAX_LABEL_CHARS: usize = 64;
@@ -27,7 +26,6 @@ pub fn intel_key(raw: &str, provider: IntelProvider) -> Result<Option<&str>, &'s
     }
 }
 
-/// Accepts an IPv4/IPv6 literal or an RFC 1123 hostname (never starting with `-`).
 pub fn host(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     let unbracketed = trimmed
@@ -55,7 +53,6 @@ pub fn host(raw: &str) -> Result<String, String> {
     }
 }
 
-/// POSIX-portable login name: `[A-Za-z_][A-Za-z0-9_.-]{0,31}` (blocks `-oProxyCommand=` injection).
 pub fn ssh_user(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     let mut chars = trimmed.chars();
@@ -69,7 +66,6 @@ pub fn ssh_user(raw: &str) -> Result<String, String> {
     }
 }
 
-/// Absolute `http(s)://` URL without whitespace/control characters; trailing `/` is stripped.
 pub fn http_url(raw: &str, field: &str) -> Result<String, String> {
     let trimmed = raw.trim().trim_end_matches('/');
     if trimmed.len() > MAX_URL_LEN || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
@@ -97,7 +93,6 @@ pub fn file_path(raw: &str) -> Result<String, String> {
     Ok(trimmed.to_string())
 }
 
-/// Display label (name / city / flag / ISP tag): control characters removed, length capped.
 pub fn label(raw: &str) -> String {
     raw.chars()
         .filter(|c| !c.is_control())

@@ -1,7 +1,3 @@
-//! Kernel supervisor (single actor). The ONLY place allowed to spawn mihomo: verify SHA-256,
-//! `-t` the staged config, then hot-reload or (re)start; on crash restore the network first and
-//! back off 1s/2s/4s… before retrying, giving up after `MAX_RESTARTS`.
-
 use crate::protocol::{CorePhase, CoreStatus};
 use crate::sanitize::{sanitize, Controller};
 use crate::{netrestore, paths, sys};
@@ -14,6 +10,9 @@ const MAX_RESTARTS: u32 = 5;
 const STABLE_AFTER: Duration = Duration::from_secs(60);
 const READY_TIMEOUT: Duration = Duration::from_secs(8);
 const CHECK_TIMEOUT: Duration = Duration::from_secs(60);
+const HEALTH_INTERVAL: Duration = Duration::from_secs(30);
+const HEALTH_FAIL_LIMIT: u32 = 3;
+const LOG_TAIL_BYTES: usize = 32 * 1024;
 
 pub fn backoff(attempt: u32) -> Duration {
     Duration::from_secs(1u64 << attempt.saturating_sub(1).min(5))
@@ -73,6 +72,7 @@ struct Actor {
     snapshot: Option<netrestore::Snapshot>,
     restarts: u32,
     restart_at: Option<tokio::time::Instant>,
+    health_fails: u32,
 }
 
 pub fn spawn(controller: Controller) -> CoreHandle {
@@ -92,9 +92,13 @@ pub fn spawn(controller: Controller) -> CoreHandle {
         snapshot: None,
         restarts: 0,
         restart_at: None,
+        health_fails: 0,
     };
     tokio::spawn(async move {
         actor.recover_from_previous_run().await;
+        let mut health_tick = tokio::time::interval(HEALTH_INTERVAL);
+        health_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        health_tick.tick().await;
         loop {
             let deadline = actor.restart_at;
             let timer = async move {
@@ -103,6 +107,7 @@ pub fn spawn(controller: Controller) -> CoreHandle {
                     None => std::future::pending().await,
                 }
             };
+            let is_running = actor.running.is_some();
             tokio::select! {
                 msg = rx.recv() => match msg {
                     Some(msg) => actor.handle(msg).await,
@@ -111,6 +116,9 @@ pub fn spawn(controller: Controller) -> CoreHandle {
                 () = timer => {
                     actor.restart_at = None;
                     actor.respawn().await;
+                }
+                _ = health_tick.tick(), if is_running => {
+                    actor.check_health().await;
                 }
             }
         }
@@ -187,9 +195,11 @@ impl Actor {
         check_config(&paths::staged_config_file()).await?;
         std::fs::rename(paths::staged_config_file(), paths::config_file()).map_err(|e| e.to_string())?;
         let _ = sys::write_private(&paths::autostart_flag(), b"1");
+        let (phase, prev_tun_enabled) = {
+            let s = self.status.borrow();
+            (s.phase, s.tun)
+        };
         self.set(|s| s.tun = clean.tun_enabled);
-
-        let phase = self.status.borrow().phase;
         let same_tun = self.applied_tun.as_ref() == Some(&clean.tun);
         if self.running.is_some() && phase == CorePhase::Running && same_tun && reload(&self.controller).await.is_ok() {
             if clean.tun_enabled {
@@ -202,9 +212,10 @@ impl Actor {
         self.applied_tun = Some(clean.tun);
         self.begin_session().await;
         self.restarts = 0;
+        self.health_fails = 0;
         self.restart_at = None;
         let res = self.respawn_now().await;
-        if res.is_ok() && clean.tun_enabled {
+        if res.is_ok() && (clean.tun_enabled || prev_tun_enabled) {
             netrestore::flush_resolver().await;
         }
         if res.is_err() {
@@ -231,6 +242,7 @@ impl Actor {
         self.running = Some(running);
         match ready {
             Ok(()) => {
+                self.health_fails = 0;
                 self.set(|s| {
                     s.phase = CorePhase::Running;
                     s.pid = pid;
@@ -252,10 +264,49 @@ impl Actor {
         }
     }
 
+    async fn check_health(&mut self) {
+        if self.running.is_none() || self.status.borrow().phase != CorePhase::Running {
+            self.health_fails = 0;
+            return;
+        }
+        if matches!(http(&self.controller, "GET", "/version", None).await, Ok((200, _))) {
+            self.health_fails = 0;
+            return;
+        }
+        self.health_fails = self.health_fails.saturating_add(1);
+        if self.health_fails >= HEALTH_FAIL_LIMIT {
+            self.health_fails = 0;
+            let gen = self.gen;
+            self.stop_core().await;
+            netrestore::restore(self.snapshot.as_ref()).await;
+            self.restarts += 1;
+            let restarts = self.restarts;
+            let reason = "内核控制端口连续无响应，正在自动拉起恢复".to_string();
+            if restarts > MAX_RESTARTS {
+                self.restart_at = None;
+                self.set(|s| {
+                    s.phase = CorePhase::Failed;
+                    s.pid = None;
+                    s.restarts = restarts;
+                    s.last_error = Some(format!("连续 {MAX_RESTARTS} 次自动恢复失败，已停止并恢复网络。{reason}"));
+                });
+            } else {
+                self.restart_at = Some(tokio::time::Instant::now() + backoff(restarts));
+                self.set(|s| {
+                    s.phase = CorePhase::Recovering;
+                    s.pid = None;
+                    s.restarts = restarts;
+                    s.last_error = Some(format!("{reason} (gen {gen})"));
+                });
+            }
+        }
+    }
+
     async fn on_exit(&mut self, gen: u64, code: Option<i32>) {
         if self.running.as_ref().is_none_or(|r| r.gen != gen) {
             return;
         }
+        self.health_fails = 0;
         let ran = self.running.take().map_or(Duration::ZERO, |r| r.since.elapsed());
         netrestore::restore(self.snapshot.as_ref()).await;
         if ran >= STABLE_AFTER {
@@ -263,8 +314,12 @@ impl Actor {
         }
         self.restarts += 1;
         let restarts = self.restarts;
-        let tail = sys::tail(&std::fs::read_to_string(paths::core_log()).unwrap_or_default(), 400);
-        let reason = format!("内核异常退出（{}）{}", code.map_or("signal".into(), |c| format!("code {c}")), if tail.is_empty() { String::new() } else { format!("：{tail}") });
+        let tail = clean_core_error(&read_file_tail(&paths::core_log(), LOG_TAIL_BYTES), 300);
+        let reason = format!(
+            "内核异常退出（{}）{}",
+            code.map_or("信号终止".into(), |c| format!("退出码 {c}")),
+            if tail.is_empty() { String::new() } else { format!("：{tail}") }
+        );
         if restarts > MAX_RESTARTS {
             self.restart_at = None;
             self.set(|s| {
@@ -294,7 +349,6 @@ impl Actor {
         let _ = std::fs::remove_file(paths::core_pid_file());
     }
 
-    /// Intentional stop: no restarts, network back to the snapshot, autostart cleared.
     async fn shutdown(&mut self) {
         self.restart_at = None;
         self.stop_core().await;
@@ -340,7 +394,23 @@ async fn check_config(path: &std::path::Path) -> Result<(), String> {
     }
     let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
     text.push_str(&String::from_utf8_lossy(&out.stderr));
-    Err(format!("内核拒绝了该配置：{}", sys::tail(&text, 600)))
+    Err(format!("内核拒绝了该配置：{}", clean_core_error(&text, 300)))
+}
+
+fn clean_core_error(raw: &str, max_chars: usize) -> String {
+    let picked = raw
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|l| !l.is_empty() && (l.contains("level=fatal") || l.contains("level=error")))
+        .or_else(|| raw.lines().rev().map(str::trim).find(|l| !l.is_empty()))
+        .unwrap_or("");
+    let body = picked
+        .split_once("msg=\"")
+        .map(|(_, rest)| rest.trim_end_matches('"'))
+        .or_else(|| picked.split_once("msg=").map(|(_, rest)| rest))
+        .unwrap_or(picked);
+    sys::tail(body, max_chars)
 }
 
 fn spawn_core(gen: u64, tx: mpsc::Sender<Msg>) -> Result<Running, String> {
@@ -374,11 +444,9 @@ fn spawn_core(gen: u64, tx: mpsc::Sender<Msg>) -> Result<Running, String> {
     Ok(Running { gen, kill: Some(kill_tx), done: done_rx, since: Instant::now() })
 }
 
-/// SIGTERM first so mihomo tears down its routes, then SIGKILL after a grace period.
 async fn terminate(child: &mut tokio::process::Child) {
     #[cfg(unix)]
     if let Some(pid) = child.id().and_then(|p| i32::try_from(p).ok()) {
-        // SAFETY: plain signal delivery to our own child pid; no memory is shared.
         unsafe {
             libc::kill(pid, libc::SIGTERM);
         }
@@ -393,7 +461,7 @@ async fn wait_ready(ctl: &Controller, done: &mut oneshot::Receiver<()>) -> Resul
     let deadline = Instant::now() + READY_TIMEOUT;
     while Instant::now() < deadline {
         if !matches!(done.try_recv(), Err(oneshot::error::TryRecvError::Empty)) {
-            let tail = sys::tail(&std::fs::read_to_string(paths::core_log()).unwrap_or_default(), 600);
+            let tail = clean_core_error(&read_file_tail(&paths::core_log(), LOG_TAIL_BYTES), 300);
             return Err(format!("内核启动后立即退出：{tail}"));
         }
         if matches!(http(ctl, "GET", "/version", None).await, Ok((200, _))) {
@@ -404,8 +472,6 @@ async fn wait_ready(ctl: &Controller, done: &mut oneshot::Receiver<()>) -> Resul
     Err("内核在 8 秒内未就绪".into())
 }
 
-/// Copies any pre-bundled geodata files from the root install directory into the core workdir
-/// so first-time `-t` checks work offline without hanging on GitHub downloads.
 fn stage_geodata() {
     let src_dir = paths::install_dir();
     let dst_dir = paths::state_dir();
@@ -421,20 +487,36 @@ fn stage_geodata() {
     }
 }
 
+fn read_file_tail(path: &std::path::Path, max_bytes: usize) -> String {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return String::new();
+    };
+    let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    let start = len.saturating_sub(max_bytes as u64);
+    if start > 0 && file.seek(SeekFrom::Start(start)).is_err() {
+        return String::new();
+    }
+    let mut buf = Vec::with_capacity((len - start).min(max_bytes as u64) as usize);
+    let _ = file.take(max_bytes as u64).read_to_end(&mut buf);
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
 async fn reload(ctl: &Controller) -> Result<(), String> {
     let body = serde_json::json!({ "path": paths::config_file() }).to_string();
     match http(ctl, "PUT", "/configs?force=true", Some(&body)).await? {
         (204 | 200, _) => {
             let _ = http(ctl, "DELETE", "/connections", None).await;
-            let _ = http(ctl, "POST", "/cache/fakeip/flush", None).await;
-            let _ = http(ctl, "POST", "/cache/dns/flush", None).await;
+            let _ = tokio::join!(
+                http(ctl, "POST", "/cache/fakeip/flush", None),
+                http(ctl, "POST", "/cache/dns/flush", None),
+            );
             Ok(())
         }
         (code, text) => Err(format!("热加载失败 HTTP {code}: {}", sys::tail(&text, 200))),
     }
 }
 
-/// Minimal HTTP/1.1 over loopback to the core's controller (no client stack in the helper).
 async fn http(ctl: &Controller, method: &str, path: &str, body: Option<&str>) -> Result<(u16, String), String> {
     let io = async {
         let stream = tokio::net::TcpStream::connect(&ctl.addr).await.map_err(|e| e.to_string())?;
@@ -469,6 +551,13 @@ mod tests {
         let secs: Vec<u64> = (1..=7).map(|n| backoff(n).as_secs()).collect();
         assert_eq!(secs, [1, 2, 4, 8, 16, 32, 32]);
         assert_eq!(backoff(0).as_secs(), 1);
+        assert_eq!(
+            clean_core_error(
+                "time=\"2026-12-09T18:00:00+08:00\" level=info msg=\"Start\"\ntime=\"2026-12-09T18:00:00+08:00\" level=fatal msg=\"Parse config error: invalid proxy\"\n",
+                200
+            ),
+            "Parse config error: invalid proxy"
+        );
     }
 
     #[tokio::test]
@@ -486,5 +575,15 @@ mod tests {
         let req = peer.await.unwrap();
         assert!(req.starts_with("PUT /configs?force=true HTTP/1.1\r\n"));
         assert!(req.contains("Authorization: Bearer abc\r\n") && req.ends_with("config.yaml\"}"));
+    }
+
+    #[test]
+    fn read_file_tail_bounds_memory_on_large_logs() {
+        let tmp = std::env::temp_dir().join(format!("clearpath-tail-{}.log", std::process::id()));
+        std::fs::write(&tmp, format!("{}TAIL-END", "x".repeat(2048))).unwrap();
+        let tail = read_file_tail(&tmp, 32);
+        let _ = std::fs::remove_file(&tmp);
+        assert_eq!(tail.len(), 32);
+        assert!(tail.ends_with("TAIL-END"));
     }
 }

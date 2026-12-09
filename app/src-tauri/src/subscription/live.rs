@@ -1,5 +1,3 @@
-//! Real telemetry for subscription-based routing: the line comes from the user's subscription
-//! through the local core, so latency is cached on the active proxy and no host metrics are invented.
 use super::models::{StoredSubscriptionMeta, SubscriptionLive};
 use super::parser;
 use crate::demo::DEMO_NODE_ID;
@@ -11,12 +9,19 @@ use crate::storage;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-/// History key; the snapshot itself keeps the hostless slot id so every view follows it.
 const HISTORY_KEY: &str = "subscription-live";
 const DELAY_CACHE_TTL: Duration = Duration::from_secs(15);
 
 type DelayCacheEntry = (String, Instant, Option<f64>);
 static DELAY_CACHE: OnceLock<Mutex<Option<DelayCacheEntry>>> = OnceLock::new();
+
+pub fn invalidate_delay_cache() {
+    if let Some(slot) = DELAY_CACHE.get() {
+        if let Ok(mut guard) = slot.lock() {
+            *guard = None;
+        }
+    }
+}
 
 async fn cached_leaf_delay(leaf: &str) -> Option<f64> {
     let slot = DELAY_CACHE.get_or_init(|| Mutex::new(None));
@@ -34,7 +39,6 @@ async fn cached_leaf_delay(leaf: &str) -> Option<f64> {
     val
 }
 
-/// Running profile, else the remembered one, else the first with nodes (or Clash providers).
 pub fn pick_profile<'a>(
     metas: &'a [StoredSubscriptionMeta],
     running: Option<&str>,
@@ -67,7 +71,6 @@ pub fn live_from(meta: &StoredSubscriptionMeta, catalog: &ProxyCatalog) -> Subsc
     }
 }
 
-/// Attaches live subscription / Mihomo line summary even when VPS nodes are also configured.
 pub async fn peek_live(
     state: &CockpitState,
     shield: &LocalShieldStatus,

@@ -34,7 +34,7 @@ import type {
   MihomoApplyResult,
   SubscriptionProfile,
 } from "../types/subscription";
-import type { ConnectionsSnapshot, EngineMode, EngineStatus, ProxyCatalog } from "../types/engine";
+import type { EngineMode, EngineStatus, ExitProfileSnapshot, ProxyCatalog } from "../types/engine";
 
 export const isTauriRuntime = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -59,6 +59,8 @@ export const api = {
   probeCarrierQuality: (): Promise<CarrierQualitySnapshot | null> =>
     invoke("probe_carrier_quality_cmd"),
   runLeakCheck: (): Promise<LeakCheckResult> => invoke("run_leak_check_cmd"),
+  probeExitProfile: (force = false): Promise<ExitProfileSnapshot> =>
+    invoke("probe_exit_profile_cmd", { force }),
   runSshAudit: (nodeId?: string): Promise<AuditReport> =>
     invoke("run_ssh_audit_cmd", { nodeId: nodeId ?? null }),
   runIpCare: (nodeId?: string): Promise<IpCareNodeState> =>
@@ -116,9 +118,6 @@ export const api = {
   proxyCatalog: (): Promise<ProxyCatalog> => invoke("proxy_catalog"),
   proxySelect: (group: string, name: string): Promise<ProxyCatalog> => invoke("proxy_select", { group, name }),
   proxyTest: (group: string): Promise<ProxyCatalog> => invoke("proxy_test", { group }),
-  listConnections: (): Promise<ConnectionsSnapshot> => invoke("list_connections"),
-  closeConnection: (id: string): Promise<void> => invoke("close_connection", { id }),
-  closeAllConnections: (): Promise<void> => invoke("close_all_connections"),
 };
 
 export async function subscribeEvent<T>(

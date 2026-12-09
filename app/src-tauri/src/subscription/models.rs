@@ -49,7 +49,6 @@ pub struct SubscriptionUserInfo {
     pub expire: Option<i64>,
 }
 
-/// Live line state for hostless (subscription-only) use, carried on the telemetry snapshot.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct SubscriptionLive {
@@ -58,7 +57,6 @@ pub struct SubscriptionLive {
     pub node_count: usize,
     pub user_info: Option<SubscriptionUserInfo>,
     pub mihomo_connected: bool,
-    /// The selector's direct choice (an auto group or a node) and the node traffic actually uses.
     pub selected: Option<String>,
     pub proxy_name: Option<String>,
     pub proxy_flag: String,
@@ -133,7 +131,6 @@ pub struct CustomConfig {
     pub client_fingerprint: String,
     pub tun_enable: bool,
     pub tun_stack: String,
-    /// 0 = platform default (see `compose::default_mtu`).
     pub tun_mtu: u16,
     pub tun_strict_route: bool,
     pub sniffer_enable: bool,
@@ -149,12 +146,8 @@ pub struct CustomConfig {
     pub bypass_captive: bool,
     pub bypass: Vec<BypassEntry>,
     pub chains: Vec<ProxyChain>,
-    /// Independent OS HTTP/HTTPS/SOCKS system proxy switch (usable with or without TUN).
     pub system_proxy: bool,
-    /// `merge` keeps original Clash proxy-groups & rules and overlays Clearpath settings;
-    /// `managed` generates Clearpath's streamlined groups & rules.
     pub compose_mode: String,
-    /// `strict` enables process attribution in live connections; `off` disables process lookup.
     pub find_process_mode: String,
 }
 

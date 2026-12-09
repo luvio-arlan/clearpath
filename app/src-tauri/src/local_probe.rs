@@ -9,17 +9,11 @@ use tokio::net::TcpStream;
 const RTT_STRATEGY_TTL: Duration = Duration::from_secs(300);
 const CONFIRM_RETRY_DELAY: Duration = Duration::from_millis(800);
 
-/// How an RTT sample was measured. Methods are not comparable with each other (HEAD includes
-/// server processing, the SSH banner is halved), so jitter/smoothing restart on a switch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RttMethod {
-    /// TCP handshake bound to the physical uplink (bypasses TUN).
     UplinkTcp,
-    /// Plain TCP handshake (may be answered by a local TUN stack when too fast).
     Tcp,
-    /// Keep-alive HTTP HEAD to the panel (TUN-proof, includes server time).
     HttpHead,
-    /// SSH banner arrival / 2 (last resort for hardened landing nodes).
     SshBanner,
 }
 
@@ -160,9 +154,6 @@ async fn probe_panel_head_rtt(node_id: &str, trimmed_panel: &str) -> Option<f64>
     }
     let first_ms = (start.elapsed().as_secs_f64() * 1000.0 * 10.0).round() / 10.0;
 
-    // After idle intervals (>=8s), on initial cold connect, or when a single probe jumps
-    // >=20% & >=25ms above the running baseline (e.g. server closed keep-alive or 3x-ui
-    // panel contention), fire one immediate keep-alive follow-up HEAD and keep the faster RTT.
     let likely_cold = match prev {
         None => first_ms > 150.0,
         Some((last_at, baseline_ms)) => {
@@ -186,7 +177,6 @@ async fn probe_panel_head_rtt(node_id: &str, trimmed_panel: &str) -> Option<f64>
     let next_baseline = match prev {
         None => measured,
         Some((_, prev_base)) => {
-            // Pull baseline down faster than up so occasional congestion cannot ratchet it upward
             if measured < prev_base {
                 prev_base * 0.55 + measured * 0.45
             } else {
@@ -205,7 +195,6 @@ async fn probe_panel_head_rtt(node_id: &str, trimmed_panel: &str) -> Option<f64>
     Some(measured)
 }
 
-/// Prefer a physical-uplink handshake before the TUN-aware fallback.
 pub async fn probe_real_rtt(node: &NodeConfig) -> ProbeOutcome {
     let mut physical_failed = false;
     #[cfg(any(target_os = "macos", windows))]
@@ -226,7 +215,6 @@ pub async fn probe_real_rtt(node: &NodeConfig) -> ProbeOutcome {
     probe_rtt_adaptive(node, physical_failed).await
 }
 
-/// `probe_real_rtt` with one confirming retry: only two consecutive failures count as loss.
 pub async fn probe_real_rtt_confirmed(node: &NodeConfig) -> ProbeOutcome {
     let first = probe_real_rtt(node).await;
     if first.sample.is_some() {
@@ -236,8 +224,6 @@ pub async fn probe_real_rtt_confirmed(node: &NodeConfig) -> ProbeOutcome {
     probe_real_rtt(node).await
 }
 
-/// Forget per-network probe state after the system resumes or the network changes: the uplink
-/// interface, the remembered good port and the HEAD-vs-TCP strategy were learned on another link.
 pub fn reset_network_state() {
     if let Some(Ok(mut m)) = RTT_PREFER_HEAD.get().map(Mutex::lock) {
         m.clear();
@@ -249,9 +235,6 @@ pub fn reset_network_state() {
     crate::platform::uplink::reset_cache();
 }
 
-/// Candidate ports for the uplink-bound handshake: panel HTTP, subscription HTTP, Reality,
-/// then SSH as last-resort fallback for hardened Route B landing nodes whose public HTTP/443
-/// ports are closed in UFW (steady-state polling caches the first reachable port in `uplink.rs`).
 fn uplink_probe_ports(node: &NodeConfig) -> Vec<u16> {
     let http_ports = [Some(node.panel_url.as_str()), node.sub_url.as_deref()]
         .into_iter()
@@ -388,14 +371,27 @@ pub fn evict_node(node_id: &str, host: &str) {
     let _ = host;
 }
 
+pub(crate) fn describe_http_error(e: &reqwest::Error) -> &'static str {
+    if e.is_timeout() { "请求超时" }
+    else if e.is_connect() { "连接失败或被拒绝" }
+    else if e.is_redirect() { "重定向次数过多" }
+    else if e.is_decode() { "响应内容解码失败" }
+    else if e.is_body() { "读取响应中断" }
+    else { "网络连接异常" }
+}
+
 pub(crate) async fn bounded_body(
     mut response: reqwest::Response,
     limit: usize,
 ) -> Result<Vec<u8>, String> {
     let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|e| format!("读取响应失败（{}）", describe_http_error(&e)))?
+    {
         if chunk.len() > limit - body.len() {
-            return Err("HTTP response exceeds size limit".into());
+            return Err("响应体积超出安全上限".into());
         }
         body.extend_from_slice(&chunk);
     }
@@ -446,9 +442,21 @@ async fn matches_vps(exit: Option<&str>, host: Option<&str>) -> Option<bool> {
     Some(addresses.any(|addr| addr.ip() == std::net::IpAddr::V4(exit)))
 }
 
+pub(crate) async fn probe_ipv6_leak() -> Option<bool> {
+    let c = leak_v6_client()?;
+    match c.get("https://api6.ipify.org").send().await {
+        Ok(resp) if resp.status().is_success() => bounded_body(resp, 4096)
+            .await
+            .ok()
+            .as_deref()
+            .and_then(ipv6_answer),
+        Err(_) => Some(false),
+        Ok(_) => None,
+    }
+}
+
 pub async fn run_leak_check(node_id: Option<&str>, vps_host: Option<&str>) -> LeakCheckResult {
     let client_v4 = leak_v4_client();
-    let client_v6 = leak_v6_client();
 
     let (exit_ipv4, ipv6_leak) = tokio::join!(
         async {
@@ -457,21 +465,7 @@ pub async fn run_leak_check(node_id: Option<&str>, vps_host: Option<&str>) -> Le
                 None => None,
             }
         },
-        async {
-            if let Some(c) = client_v6 {
-                match c.get("https://api6.ipify.org").send().await {
-                    Ok(resp) if resp.status().is_success() => bounded_body(resp, 4096)
-                        .await
-                        .ok()
-                        .as_deref()
-                        .and_then(ipv6_answer),
-                    Err(_) => Some(false),
-                    Ok(_) => None,
-                }
-            } else {
-                None
-            }
-        }
+        probe_ipv6_leak(),
     );
 
     let matches_vps_ip = matches_vps(exit_ipv4.as_deref(), vps_host).await;
@@ -518,8 +512,6 @@ pub async fn probe_ai_endpoints() -> Vec<AiProbeResult> {
     for (name, host, url) in targets {
         let c = client;
         handles.push(tokio::spawn(async move {
-            // 1) Warmup HEAD opens TCP + proxy tunnel + TLS 1.3 + HTTP/2 connection
-            //    so cold handshake overhead does not inflate interactive 1-RTT latency.
             let t_cold = Instant::now();
             match c.head(url).send().await {
                 Ok(resp) => {
@@ -527,8 +519,6 @@ pub async fn probe_ai_endpoints() -> Vec<AiProbeResult> {
                     let cold_ms = (t_cold.elapsed().as_secs_f64() * 1000.0).round().max(1.0);
                     drop(resp);
 
-                    // 2) Two back-to-back warmed HEAD probes over the live keep-alive/H2 stream;
-                    //    take the best (min) to suppress single-packet proxy micro-stutters.
                     let mut best_warm_ms: Option<f64> = None;
                     for _ in 0..2 {
                         let t = Instant::now();
@@ -564,7 +554,7 @@ pub async fn probe_ai_endpoints() -> Vec<AiProbeResult> {
                     status_code: None,
                     latency_ms: None,
                     cold_latency_ms: None,
-                    error: Some(e.to_string()),
+                    error: Some(describe_http_error(&e).to_string()),
                 },
             }
         }));

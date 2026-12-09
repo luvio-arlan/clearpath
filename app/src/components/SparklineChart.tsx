@@ -39,7 +39,6 @@ export const SparklineChart: React.FC<SparklineChartProps> = React.memo(({
   })), [rawData]);
   const uid = useId().replace(/:/g, "");
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
-  // Draw in real CSS pixels: a fixed viewBox would letterbox on wide cards and shrink text on narrow ones.
   const wrapRef = useRef<HTMLDivElement>(null);
   const [measuredWidth, setMeasuredWidth] = useState<number | null>(null);
   useEffect(() => {
@@ -62,8 +61,6 @@ export const SparklineChart: React.FC<SparklineChartProps> = React.memo(({
   const innerH = height - padTop - padBottom;
   const bottomY = padTop + innerH;
 
-  // Memoize both coordinates AND SVG Bézier path strings so hover mousemove at 60fps
-  // never recomputes curve geometry.
   const computed = useMemo(() => {
     if (data.length === 0) {
       return {

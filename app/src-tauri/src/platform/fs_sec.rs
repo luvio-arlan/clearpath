@@ -142,7 +142,7 @@ mod acl {
             let mut entry: EXPLICIT_ACCESS_W = std::mem::zeroed();
             BuildTrusteeWithSidW(&mut entry.Trustee, owner);
             entry.grfAccessMode = SET_ACCESS;
-            entry.grfAccessPermissions = 0x001f01ff; // FILE_ALL_ACCESS
+            entry.grfAccessPermissions = 0x001f01ff;
             entry.grfInheritance = if directory {
                 SUB_CONTAINERS_AND_OBJECTS_INHERIT
             } else {
@@ -242,7 +242,7 @@ mod atomic_tests {
             let mut ace = null_mut();
             assert_ne!(GetAce(dacl, 0, &mut ace), 0);
             let ace = &*ace.cast::<ACCESS_ALLOWED_ACE>();
-            assert_eq!(ace.Header.AceType, 0); // ACCESS_ALLOWED_ACE_TYPE
+            assert_eq!(ace.Header.AceType, 0);
             assert_ne!(
                 EqualSid(owner, std::ptr::addr_of!(ace.SidStart).cast_mut().cast()),
                 0

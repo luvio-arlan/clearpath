@@ -25,7 +25,6 @@ pub struct EngineStatus {
     pub mixed_port: u16,
     pub compose_mode: String,
     pub helper_version: Option<String>,
-    /// Soft hint: the installed service predates this app build but still speaks its protocol.
     pub update_available: bool,
     pub restarts: u32,
     pub last_error: Option<String>,
@@ -55,11 +54,9 @@ impl Default for EngineStatus {
 }
 
 impl EnginePhase {
-    /// Phases worth polling fast: something is about to change without user input.
     pub fn is_transient(self) -> bool {
         matches!(self, Self::Installing | Self::Starting | Self::Recovering)
     }
-    /// The managed core owns a live controller the dashboard should prefer.
     pub fn has_core(self) -> bool {
         matches!(self, Self::Starting | Self::Running | Self::Recovering)
     }
@@ -73,8 +70,6 @@ pub enum Observation {
     Core { version: VersionInfo, core: CoreStatus },
 }
 
-/// Pure state derivation: helper observation + app-side in-flight operation → visible status.
-/// Profile/mode are app-owned and always carried over from `prev`.
 pub fn derive(prev: &EngineStatus, obs: &Observation, in_flight: Option<EnginePhase>, app_version: &str) -> EngineStatus {
     let mut next = EngineStatus {
         mode: prev.mode.clone(),
@@ -101,6 +96,9 @@ pub fn derive(prev: &EngineStatus, obs: &Observation, in_flight: Option<EnginePh
             next.helper_version = Some(version.helper.clone());
             next.update_available = version.helper != app_version;
             next.restarts = core.restarts;
+            if next.phase == EnginePhase::Running {
+                next.tun_enabled = core.tun;
+            }
             next.last_error = core.last_error.clone().filter(|_| next.phase != EnginePhase::Running);
             next.started_at_ms = core.started_at_ms.filter(|_| next.phase == EnginePhase::Running);
         }
@@ -114,7 +112,6 @@ pub fn derive(prev: &EngineStatus, obs: &Observation, in_flight: Option<EnginePh
     next
 }
 
-/// One app-log line per phase change, so "it broke at 14:02" can be matched to a core restart.
 pub fn transition_note(prev: &EngineStatus, next: &EngineStatus) -> Option<String> {
     if prev.phase == next.phase && prev.restarts == next.restarts {
         return None;
@@ -137,6 +134,7 @@ mod tests {
             core: CoreStatus {
                 phase,
                 restarts: 2,
+                tun: true,
                 last_error: Some("boom".into()),
                 started_at_ms: Some(42),
                 ..CoreStatus::default()

@@ -100,8 +100,6 @@ pub fn uninstall() -> Result<(), String> {
     Ok(())
 }
 
-/// A running service cannot delete its own image: unregister now, drop data and the kernel,
-/// and leave the helper exe for the next elevated install/uninstall (or reboot) to replace.
 pub fn remove_self() {
     sc(&["delete", SERVICE_NAME]);
     let _ = std::fs::remove_dir_all(paths::state_dir());
@@ -123,7 +121,6 @@ fn report(state: SERVICE_STATUS_CURRENT_STATE) {
         dwCheckPoint: 0,
         dwWaitHint: if state == SERVICE_STOP_PENDING { 8000 } else { 0 },
     };
-    // SAFETY: handle came from RegisterServiceCtrlHandlerExW and stays valid for the process.
     unsafe { SetServiceStatus(handle as _, &status) };
 }
 
@@ -143,7 +140,6 @@ unsafe extern "system" fn handler(control: u32, _: u32, _: *mut std::ffi::c_void
 
 unsafe extern "system" fn service_main(_argc: u32, _argv: *mut windows_sys::core::PWSTR) {
     let name = wide(SERVICE_NAME);
-    // SAFETY: `name` is NUL-terminated; `handler` is a 'static extern fn.
     let handle = unsafe { RegisterServiceCtrlHandlerExW(name.as_ptr(), Some(handler), std::ptr::null()) };
     STATUS_HANDLE.store(handle as usize, Ordering::SeqCst);
     report(SERVICE_RUNNING);
@@ -160,7 +156,6 @@ pub fn run_service() -> Result<(), String> {
         SERVICE_TABLE_ENTRYW { lpServiceName: name.as_mut_ptr(), lpServiceProc: Some(service_main) },
         SERVICE_TABLE_ENTRYW { lpServiceName: std::ptr::null_mut(), lpServiceProc: None },
     ];
-    // SAFETY: the table is NUL-entry terminated and outlives the blocking dispatcher call.
     if unsafe { StartServiceCtrlDispatcherW(table.as_ptr()) } == 0 {
         return Err(std::io::Error::last_os_error().to_string());
     }

@@ -1,6 +1,3 @@
-/* Apple system palette. Tailwind hue utilities resolve to theme-aware vars so
-   both skins share one class vocabulary; text tones (200-400) meet 4.5:1 on Titanium. */
-
 @theme {
   --color-zinc-50: var(--c-label-0);
   --color-zinc-100: var(--c-label-0);

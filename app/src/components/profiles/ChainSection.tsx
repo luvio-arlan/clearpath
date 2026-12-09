@@ -26,12 +26,16 @@ export const ChainSection: React.FC<ChainSectionProps> = ({ chains, nodeNames, s
 
   return (
     <FormSection
-      title="链式中转（线路机 → 落地机）"
-      footer="落地节点会复制一份经线路机拨号（dialer-proxy），设为默认出口并参与自动测速；原节点保留可单独选择。同一落地机只能挂一条链。"
+      title="链式落地"
+      accessory={
+        <span className="text-[11.5px] text-zinc-500">
+          {chains.length > 0 ? `${chains.filter((c) => c.enabled).length} 条已启用` : "中转机 → 落地机"}
+        </span>
+      }
     >
       {pending.length > 0 && (
         <FormRow
-          title={`检测到 ${pending.length} 组线路机与落地机`}
+          title={`发现 ${pending.length} 组可串联线路`}
           subtitle={pending.map((s) => `${s.relay} → ${s.landing}`).join("、")}
           icon={<IconTile tone="bg-emerald-500"><Sparkles className="h-[15px] w-[15px]" /></IconTile>}
         >
@@ -45,43 +49,46 @@ export const ChainSection: React.FC<ChainSectionProps> = ({ chains, nodeNames, s
         </FormRow>
       )}
 
-      {chains.map((c) => (
-        <FormRow
-          key={c.landing}
-          title={
-            <span className="flex min-w-0 items-center gap-1.5">
-              <span className="truncate">{c.relay}</span>
-              <span className="shrink-0 text-zinc-500">→</span>
-              <span className="truncate">{c.landing}</span>
-            </span>
-          }
-          subtitle={nodeNames.includes(c.relay) && nodeNames.includes(c.landing) ? "出口为落地机" : "当前订阅中未找到对应节点，合成时将跳过"}
-          icon={<IconTile tone="bg-indigo-500"><Link2 className="h-[15px] w-[15px]" /></IconTile>}
-        >
-          <Switch
-            label={`启用 ${c.relay} → ${c.landing}`}
-            checked={c.enabled}
-            onChange={(enabled) => onChange(chains.map((x) => (sameLanding(x, c) ? { ...x, enabled } : x)))}
-          />
-          <button
-            type="button"
-            aria-label="删除链路"
-            onClick={() => onChange(chains.filter((x) => !sameLanding(x, c)))}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-zinc-500 transition hover:bg-fill hover:text-zinc-200"
+      {chains.map((c) => {
+        const missing = !nodeNames.includes(c.relay) || !nodeNames.includes(c.landing);
+        return (
+          <FormRow
+            key={c.landing}
+            title={
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="truncate">{c.relay}</span>
+                <span className="shrink-0 text-zinc-500">→</span>
+                <span className="truncate">{c.landing}</span>
+              </span>
+            }
+            subtitle={missing ? "当前订阅缺少对应节点，已自动跳过" : "出口保持落地机 IP"}
+            icon={<IconTile tone="bg-indigo-500"><Link2 className="h-[15px] w-[15px]" /></IconTile>}
           >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </FormRow>
-      ))}
+            <Switch
+              label={`启用 ${c.relay} → ${c.landing}`}
+              checked={c.enabled}
+              onChange={(enabled) => onChange(chains.map((x) => (sameLanding(x, c) ? { ...x, enabled } : x)))}
+            />
+            <button
+              type="button"
+              aria-label="删除链路"
+              onClick={() => onChange(chains.filter((x) => !sameLanding(x, c)))}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-zinc-500 transition hover:bg-fill hover:text-zinc-200"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </FormRow>
+        );
+      })}
 
-      <div className="ui-row grid grid-cols-[1fr_auto_1fr_auto] items-center gap-2 px-3.5 py-2.5">
+      <div className="ui-row grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto] items-center gap-2 px-3.5 py-2.5">
         <select
           aria-label="线路机（中转）"
           value={relay}
           onChange={(e) => setRelay(e.target.value)}
-          className="ui-field min-w-0 truncate text-[12px]"
+          className="ui-field h-8 min-w-0 truncate text-[12px]"
         >
-          <option value="">选择线路机（中转）</option>
+          <option value="">选择中转线路</option>
           {nodeNames.map((n) => (
             <option key={n} value={n}>{n}</option>
           ))}
@@ -91,9 +98,9 @@ export const ChainSection: React.FC<ChainSectionProps> = ({ chains, nodeNames, s
           aria-label="落地机（出口）"
           value={landing}
           onChange={(e) => setLanding(e.target.value)}
-          className="ui-field min-w-0 truncate text-[12px]"
+          className="ui-field h-8 min-w-0 truncate text-[12px]"
         >
-          <option value="">选择落地机（出口）</option>
+          <option value="">选择落地出口</option>
           {nodeNames.filter((n) => n !== relay).map((n) => (
             <option key={n} value={n}>{n}</option>
           ))}

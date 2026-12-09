@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-// Fetches the pinned mihomo release (SHA-256 verified against scripts/engine-lock.json), builds
-// clearpath-helper with that digest baked in, and stages both as Tauri sidecars in
-// app/src-tauri/binaries/. `--dev` also places them next to the debug app for `tauri dev`.
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
@@ -16,7 +13,6 @@ export const BIN_DIR = path.join(TAURI_DIR, "binaries");
 export const LOCK = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts/engine-lock.json"), "utf8"));
 
 export const exeSuffix = (triple) => (triple.includes("windows") ? ".exe" : "");
-/** Tauri resolves `externalBin` entries as `<name>-<target triple>[.exe]`. */
 export const sidecarName = (name, triple) => `${name}-${triple}${exeSuffix(triple)}`;
 export const sha256 = (buf) => createHash("sha256").update(buf).digest("hex");
 export const assetUrl = (lock, asset) => `${lock.source}/releases/download/${lock.version}/${asset}`;

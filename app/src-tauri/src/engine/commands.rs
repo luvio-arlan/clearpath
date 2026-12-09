@@ -2,10 +2,9 @@ use super::helper_client::{self, ClientError};
 use super::install;
 use super::models::{EnginePhase, EngineStatus};
 use super::protocol::{Command, StartArgs};
-use crate::mihomo::connections::{self, ConnectionsSnapshot};
 use crate::mihomo::proxies::{self, ProxyCatalog};
 use crate::platform::{sys_proxy, tun_guard};
-use crate::state::CockpitState;
+use crate::state::{self, CockpitState};
 use crate::storage;
 use crate::subscription::{
     compose,
@@ -40,6 +39,7 @@ struct Composed {
 fn compose_for_engine(
     requested: Option<String>,
     remembered: Option<String>,
+    ensure_takeover: bool,
 ) -> Result<Composed, String> {
     let metas = storage::load_subscriptions_meta();
     let known = |id: &String| metas.iter().any(|m| &m.id == id);
@@ -66,8 +66,10 @@ fn compose_for_engine(
     }
     let mut cfg = storage::load_custom_config();
     cfg.dns_enable = true;
-    if !cfg.tun_enable && !cfg.system_proxy {
+    if ensure_takeover && !cfg.tun_enable && !cfg.system_proxy {
         cfg.tun_enable = true;
+        let gen = storage::CUSTOM_CONFIG_SAVE.bump();
+        let _ = storage::CUSTOM_CONFIG_SAVE.save_if_latest(gen, || storage::save_custom_config(&cfg));
     }
     let composed =
         compose::compose_for_profile(&cfg, Some(&raw), Some(&parsed.format), &parsed.proxies);
@@ -90,11 +92,22 @@ fn helper_error(e: ClientError) -> String {
 }
 
 async fn clear_cached_leak(app: &AppHandle, state: &CockpitState) {
-    let mut guard = state.latest_leak.write().await;
-    if guard.take().is_some() {
-        let _ = app.emit(
-            "cockpit://leak-updated",
-            Option::<crate::models::LeakCheckResult>::None,
+    crate::subscription::live::invalidate_delay_cache();
+    {
+        let mut guard = state.latest_leak.write().await;
+        if guard.take().is_some() {
+            let _ = app.emit(
+                "cockpit://leak-updated",
+                Option::<crate::models::LeakCheckResult>::None,
+            );
+        }
+    }
+    let mut exit_guard = state.latest_exit_profile.write().await;
+    if exit_guard.take().is_some() {
+        state::emit_to_visible_windows(
+            app,
+            "cockpit://exit-profile-updated",
+            &Option::<crate::exit_profile::ExitProfileSnapshot>::None,
         );
     }
 }
@@ -103,7 +116,7 @@ async fn reload_running_locked(app: &AppHandle, state: &CockpitState) -> Result<
     let cur = state.engine.snapshot().await;
     let remembered = state.settings.read().await.engine_profile_id.clone();
     let req_id = cur.profile_id.clone();
-    let composed = tokio::task::spawn_blocking(move || compose_for_engine(req_id, remembered))
+    let composed = tokio::task::spawn_blocking(move || compose_for_engine(req_id, remembered, false))
         .await
         .map_err(|e| e.to_string())??;
     let resp = helper_client::request(Command::Start(StartArgs {
@@ -128,13 +141,15 @@ async fn reload_running_locked(app: &AppHandle, state: &CockpitState) -> Result<
         .set_profile(app, Some(composed.profile_id), Some(composed.profile_name))
         .await;
     state.engine.sync_config(app, &composed.cfg).await;
+    if composed.cfg.mode == "global" {
+        proxies::sync_global_to_primary().await;
+    }
+    crate::panel_tunnel::reset_all().await;
     clear_cached_leak(app, state).await;
     state.poll_wake.notify_one();
     Ok(())
 }
 
-/// Re-composes and hot-reloads the running Clearpath core through the privileged helper.
-/// Returns `Ok(true)` if reloaded, `Ok(false)` if the engine is not currently running.
 pub async fn reload_if_running(app: &AppHandle, state: &Arc<CockpitState>) -> Result<bool, String> {
     if state.engine.snapshot().await.phase != EnginePhase::Running {
         let cfg = tokio::task::spawn_blocking(storage::load_custom_config)
@@ -143,7 +158,13 @@ pub async fn reload_if_running(app: &AppHandle, state: &Arc<CockpitState>) -> Re
         state.engine.sync_config(app, &cfg).await;
         return Ok(false);
     }
-    let _op = state.engine.op_lock.try_lock().map_err(|_| BUSY)?;
+    let my_gen = state.engine.bump_reload_gen();
+    let _op = tokio::time::timeout(Duration::from_secs(15), state.engine.op_lock.lock())
+        .await
+        .map_err(|_| BUSY)?;
+    if state.engine.current_reload_gen() != my_gen {
+        return Ok(true);
+    }
     if state.engine.snapshot().await.phase != EnginePhase::Running {
         return Ok(false);
     }
@@ -206,29 +227,45 @@ pub async fn engine_start(
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<EngineStatus, String> {
     let _op = state.engine.op_lock.try_lock().map_err(|_| BUSY)?;
+    let already_running = state.engine.refresh(&app).await.phase == EnginePhase::Running;
     let remembered = state.settings.read().await.engine_profile_id.clone();
-    let composed = tokio::task::spawn_blocking(move || compose_for_engine(profile_id, remembered))
+    let ensure_takeover = !already_running;
+    let composed = tokio::task::spawn_blocking(move || compose_for_engine(profile_id, remembered, ensure_takeover))
         .await
         .map_err(|e| e.to_string())??;
 
-    let already_running = state.engine.refresh(&app).await.phase == EnginePhase::Running;
     if !already_running {
-        if composed.cfg.tun_enable {
-            if let Some(iface) = tun_guard::detect_foreign_tunnel().await {
-                storage::log::record("warn", &format!("engine start refused: foreign tunnel {iface}"));
-                return Err(tun_guard::conflict_message(&iface));
+        let check_tun = composed.cfg.tun_enable;
+        let check_port = composed.cfg.mixed_port;
+        let check_proxy = !composed.cfg.system_proxy;
+        let (foreign_tun, port_conflict, proxy_conflict) = tokio::join!(
+            async {
+                if check_tun {
+                    tun_guard::detect_foreign_tunnel().await
+                } else {
+                    None
+                }
+            },
+            tun_guard::detect_port_conflict(check_port),
+            async {
+                if check_proxy {
+                    sys_proxy::foreign_proxy_conflict(check_port).await
+                } else {
+                    None
+                }
             }
+        );
+        if let Some(iface) = foreign_tun {
+            storage::log::record("warn", &format!("engine start refused: foreign tunnel {iface}"));
+            return Err(tun_guard::conflict_message(&iface));
         }
-        if let Some(port_msg) = tun_guard::detect_port_conflict(composed.cfg.mixed_port).await {
+        if let Some(port_msg) = port_conflict {
             storage::log::record("warn", &format!("engine start refused: {port_msg}"));
             return Err(port_msg);
         }
-        if !composed.cfg.system_proxy {
-            if let Some(proxy_msg) = sys_proxy::foreign_proxy_conflict(composed.cfg.mixed_port).await
-            {
-                storage::log::record("warn", &format!("engine start refused: {proxy_msg}"));
-                return Err(proxy_msg);
-            }
+        if let Some(proxy_msg) = proxy_conflict {
+            storage::log::record("warn", &format!("engine start refused: {proxy_msg}"));
+            return Err(proxy_msg);
         }
     }
 
@@ -271,8 +308,13 @@ pub async fn engine_start(
     })
     .await;
     clear_cached_leak(&app, &state).await;
+    let status = state.engine.refresh(&app).await;
+    if composed.cfg.mode == "global" {
+        proxies::sync_global_to_primary().await;
+    }
+    crate::panel_tunnel::reset_all().await;
     state.poll_wake.notify_one();
-    Ok(state.engine.refresh(&app).await)
+    Ok(status)
 }
 
 #[tauri::command]
@@ -291,6 +333,7 @@ pub async fn engine_stop(
     if !resp.ok {
         return Err(resp.error.unwrap_or_else(|| "停止失败".into()));
     }
+    crate::panel_tunnel::reset_all().await;
     clear_cached_leak(&app, &state).await;
     state.poll_wake.notify_one();
     Ok(state.engine.refresh(&app).await)
@@ -319,10 +362,10 @@ pub async fn engine_set_mode(
     state.engine.set_mode(&app, &mode).await;
     if prev.phase == EnginePhase::Running {
         crate::mihomo::set_mode(&mode).await?;
-        // Switching to/from direct changes DNS nameservers + respect-rules and flushes OS DNS cache.
         if prev.mode == "direct" || mode == "direct" {
             reload_running_locked(&app, &state).await?;
         } else {
+            crate::panel_tunnel::reset_all().await;
             clear_cached_leak(&app, &state).await;
             state.poll_wake.notify_one();
         }
@@ -410,22 +453,6 @@ pub async fn proxy_test(group: String) -> Result<ProxyCatalog, String> {
     Ok(proxies::test_group(&group).await)
 }
 
-#[tauri::command]
-pub async fn list_connections() -> Result<ConnectionsSnapshot, String> {
-    Ok(connections::list().await)
-}
-
-#[tauri::command]
-pub async fn close_connection(id: String) -> Result<(), String> {
-    connections::close(&id).await
-}
-
-#[tauri::command]
-pub async fn close_all_connections() -> Result<(), String> {
-    connections::close_all().await
-}
-
-/// Exit hook for the opt-in "stop TUN on quit" setting; bounded so quitting never hangs.
 pub fn stop_on_exit() {
     tauri::async_runtime::block_on(async {
         let _ = tokio::time::timeout(Duration::from_secs(2), sys_proxy::set(false, 7897, &[])).await;

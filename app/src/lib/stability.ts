@@ -85,7 +85,6 @@ export interface CurveSegments {
   degradedIndices: number[];
 }
 
-/** Splits curve points into continuous segments; bridges unobserved sleep gaps cleanly without bridging outages. */
 export function buildCurveSegments(points: readonly StabilityCurvePoint[]): CurveSegments {
   const primarySegments: number[][] = [];
   const secondarySegments: number[][] = [];

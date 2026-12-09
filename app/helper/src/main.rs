@@ -1,5 +1,3 @@
-//! clearpath-helper: privileged service that runs the bundled mihomo for TUN mode.
-//! Accepts only the allowlisted commands in `protocol.rs`; never executes caller-supplied paths.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 mod kernel;

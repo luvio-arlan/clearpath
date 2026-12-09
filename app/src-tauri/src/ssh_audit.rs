@@ -4,10 +4,6 @@ use chrono::Utc;
 use std::collections::HashMap;
 use std::time::Duration;
 
-/// Read-only POSIX shell audit executed over the shared SSH ControlMaster (zero VPS agents).
-/// The DNS block probes every `/etc/resolv.conf` upstream: a single unreachable server combined
-/// with `rotate` stalls ~1/3 of lookups by the resolver timeout, and Xray REALITY resolves its
-/// camouflage target on every new connection, so that stall lands on proxied handshakes.
 const AUDIT_SCRIPT: &str = r#"
 export LC_ALL=C
 set -f
@@ -102,7 +98,6 @@ fn item(
     }
 }
 
-/// DNS upstream health from the audit's `DNS_*` keys: `(passed, actual)`.
 fn dns_health(kv: &HashMap<String, String>) -> (Option<bool>, String) {
     let total: u32 = kv.get("DNS_TOTAL").and_then(|s| s.parse().ok()).unwrap_or(0);
     let bad = kv.get("DNS_BAD").map(|s| s.trim()).unwrap_or_default();
@@ -395,6 +390,6 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["dns", "bt_block"]
         );
-        assert_eq!(audit_score(&items), 11); // One pass out of nine checked.
+        assert_eq!(audit_score(&items), 11);
     }
 }

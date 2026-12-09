@@ -88,7 +88,6 @@ const Empty: React.FC<{ icon: React.ReactNode; title: string; hint: string }> = 
 
 interface LinePickerProps {
   closing?: boolean;
-  /** Omitted when embedded as a panel (cockpit): no back button, picks do not dismiss. */
   onRequestClose?: () => void;
 }
 
@@ -266,7 +265,7 @@ export const LinePicker: React.FC<LinePickerProps> = ({ closing = false, onReque
         </div>
       )}
 
-      {ready && (
+      {ready && (lineCount > 5 || query.trim().length > 0) && (
         <div className="flex shrink-0 items-center gap-2">
           <label className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />

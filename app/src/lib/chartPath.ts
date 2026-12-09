@@ -5,8 +5,6 @@ export interface ChartPoint {
 
 const clamp = (v: number, a: number, b: number) => Math.min(Math.max(v, Math.min(a, b)), Math.max(a, b));
 
-// Catmull-Rom with control points clamped to each segment's y-range: smooth, but never overshoots
-// below the baseline or above a peak next to sharp spikes.
 export function buildSmoothPath(points: ChartPoint[]): string {
   if (points.length === 0) return "";
   if (points.length === 1) return `M ${points[0].x} ${points[0].y}`;

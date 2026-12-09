@@ -13,7 +13,6 @@ pub struct CarrierTarget {
     pub host: &'static str,
 }
 
-/// Verified direct China 3-carrier backbone endpoints (no overseas CDN).
 pub const DEFAULT_CARRIERS: [CarrierTarget; 3] = [
     CarrierTarget {
         key: "ct",
@@ -32,9 +31,6 @@ pub const DEFAULT_CARRIERS: [CarrierTarget; 3] = [
     },
 ];
 
-/// Shared POSIX helper of the zero-dependency carrier probe executed over multiplexed SSH.
-/// Sends 5 lightweight 64-byte ICMP probes per carrier in parallel (~960 bytes total, ~1s wall time),
-/// refining single-packet loss granularity from 33.3% to 20% while leaving zero resident processes or open ports on the VPS.
 const CARRIER_PROBE_FN: &str = r#"
 export LC_ALL=C
 probe_one() {
@@ -48,7 +44,6 @@ probe_one() {
 }
 "#;
 
-/// Builds the probe script from `DEFAULT_CARRIERS` so target IPs live in exactly one place.
 fn carrier_probe_script(targets: &[CarrierTarget]) -> String {
     let mut script = String::from(CARRIER_PROBE_FN);
     for t in targets {
@@ -326,7 +321,6 @@ CARRIER=cm|LOSS=100|RTT=NA
         assert_eq!(snap.carriers.len(), 3);
         assert_eq!(snap.carriers[0].samples.len(), MAX_CARRIER_SAMPLES);
         assert_eq!(snap.carriers[0].loss_pct, 0.0);
-        // 33.3 / 24 = 1.3875 -> 1.4%
         assert_eq!(snap.carriers[2].loss_pct, 1.4);
         assert!(store.take_persist_snapshot().is_some());
         assert!(store.take_persist_snapshot().is_none());

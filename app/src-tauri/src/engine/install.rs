@@ -1,4 +1,3 @@
-//! One-time elevation to install / remove the bundled helper (macOS admin prompt, Windows UAC).
 use crate::platform::process::silent_command;
 use std::path::PathBuf;
 
@@ -7,7 +6,6 @@ const CORE_NAME: &str = if cfg!(windows) { "mihomo.exe" } else { "mihomo" };
 #[cfg(target_os = "macos")]
 const AUTH_PROMPT: &str = "澄径需要安装或更新网络服务来接管系统流量。之后开关 TUN 不再需要密码。";
 
-/// Tauri places `externalBin` sidecars next to the app executable (dev builds share target/).
 fn bundled() -> Result<(PathBuf, PathBuf), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let dir = exe.parent().ok_or("无法定位应用目录")?;
@@ -95,7 +93,6 @@ fn install_args(app_exe: &std::path::Path) -> String {
     if cfg!(windows) {
         format!("install --sid __SID__ --app-exe \"{exe}\"")
     } else {
-        // SAFETY: getuid has no preconditions and cannot fail.
         #[cfg(unix)]
         let uid = unsafe { libc::getuid() };
         #[cfg(not(unix))]

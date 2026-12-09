@@ -4,12 +4,20 @@ import {
   buildPreviewSubscriptions,
   filterProxyNodes,
   fixGeoipNoResolve,
+  formatAutoRefresh,
   formatSubscriptionFormat,
   parseMultilineText,
   summarizeUserInfo,
 } from "./subscription.ts";
 
 describe("subscription helpers", () => {
+  it("describes the auto-refresh cadence only for remote subscriptions", () => {
+    assert.equal(formatAutoRefresh({ hasUrl: false, updateIntervalHours: 6 }), null);
+    assert.equal(formatAutoRefresh({ hasUrl: true, updateIntervalHours: null }), "每 1 天自动更新");
+    assert.equal(formatAutoRefresh({ hasUrl: true, updateIntervalHours: 12 }), "每 12 小时自动更新");
+    assert.equal(formatAutoRefresh({ hasUrl: true, updateIntervalHours: 72 }), "每 3 天自动更新");
+  });
+
   it("formats mainstream subscription formats", () => {
     assert.equal(formatSubscriptionFormat("clash"), "Clash / Mihomo");
     assert.equal(formatSubscriptionFormat("singbox"), "Sing-box JSON");

@@ -170,8 +170,6 @@ pub async fn check_github_release() -> GitHubReleaseInfo {
     default_release_info(current)
 }
 
-/// Periodic silent background check (every 6h wall-clock so sleep/wake doesn't miss checks).
-/// Emits `cockpit://update-available` to WebViews and notifies once per version when collapsed.
 pub fn spawn_periodic_check(app: AppHandle, state: Arc<CockpitState>) {
     tauri::async_runtime::spawn(async move {
         let mut delay_secs = 45;

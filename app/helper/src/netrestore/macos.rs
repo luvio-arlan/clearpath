@@ -5,7 +5,6 @@ const NETWORKSETUP: &str = "/usr/sbin/networksetup";
 const ROUTE: &str = "/sbin/route";
 const IFCONFIG: &str = "/sbin/ifconfig";
 const NETSTAT: &str = "/usr/sbin/netstat";
-/// Split routes Mihomo TUN installs on macOS when auto-route is active.
 const TUN_SPLIT_NETS: [&str; 3] = ["0/1", "128.0/1", "198.18/15"];
 
 fn parse_services(out: &str) -> Vec<String> {
@@ -38,7 +37,6 @@ fn parse_route(out: &str) -> (Option<String>, Option<String>) {
     (field("gateway:"), field("interface:"))
 }
 
-/// Extracts `(destination, interface)` pairs from `netstat -rn -f inet` for TUN split routes.
 fn parse_tun_split_routes(out: &str) -> Vec<(String, String)> {
     let mut found = Vec::new();
     for line in out.lines() {
@@ -135,7 +133,6 @@ pub async fn restore(snap: Option<&Snapshot>) -> Vec<String> {
             }
         }
     }
-    // Remove leftover split/fake-ip routes left behind when mihomo is SIGKILLed.
     let (ok, table) = run(NETSTAT, &["-rn", "-f", "inet"]).await;
     if ok {
         for (dest, iface) in parse_tun_split_routes(&table) {
@@ -154,8 +151,10 @@ pub async fn restore(snap: Option<&Snapshot>) -> Vec<String> {
 }
 
 pub async fn flush_resolver() -> bool {
-    let (a, _) = run("/usr/bin/dscacheutil", &["-flushcache"]).await;
-    let (b, _) = run("/usr/bin/killall", &["-HUP", "mDNSResponder"]).await;
+    let ((a, _), (b, _)) = tokio::join!(
+        run("/usr/bin/dscacheutil", &["-flushcache"]),
+        run("/usr/bin/killall", &["-HUP", "mDNSResponder"]),
+    );
     a && b
 }
 

@@ -20,8 +20,6 @@ fn appearance_key(theme: &str) -> u8 {
     u8::from(theme == "obsidian")
 }
 
-// Always Regular glass: the Clear variant barely blurs, so text behind the window
-// bleeds through dense UI. Transparency is expressed by the CSS tint only.
 fn apply_glass_surface(window: &WebviewWindow, theme: &str, radius: Option<f64>) {
     let _ = window.set_background_color(Some(Color(0, 0, 0, 0)));
     let _ = window.set_theme(Some(if theme == "obsidian" {
@@ -130,9 +128,6 @@ pub fn invalidate_window_shadow(window: &WebviewWindow) {
     }
 }
 
-/// Atomically sets the macOS popover frame in AppKit logical points (bypassing `setContentSize`
-/// bottom-left anchoring and stale `backingScaleFactor`), pins `NSStatusWindowLevel`, and re-locks
-/// the frame after activation so WindowServer/Tahoe never drifts it rightward.
 #[cfg(target_os = "macos")]
 pub fn present_popover_macos(
     window: &WebviewWindow,

@@ -70,7 +70,6 @@ pub struct SampleOutcome {
     pub update_event: Option<StabilityUpdateEvent>,
 }
 
-/// Classifies one telemetry poll into Online / Degraded / Offline plus structured root cause.
 pub fn classify_sample(
     rtt_ms: Option<f64>,
     probe_failure: Option<ProbeFailure>,
@@ -217,8 +216,6 @@ impl StabilityStore {
         store
     }
 
-    /// Settles unclosed incidents from a previous app session: if the app was down for > 2 min,
-    /// close them at `last_heartbeat_ms` so app downtime is never billed as server outage.
     pub fn reconcile_after_restart(&mut self, now_ms: i64) {
         for (node_id, node) in &mut self.by_node {
             compact_node_buckets(node, now_ms);
@@ -249,7 +246,6 @@ impl StabilityStore {
         }
     }
 
-    /// Excludes system sleep `[sleep_start_ms, wake_ms]` from all nodes' uptime and outage durations.
     pub fn on_system_resume(&mut self, sleep_start_ms: i64, wake_ms: i64) {
         let gap_ms = wake_ms.saturating_sub(sleep_start_ms).max(0) as u64;
         for (node_id, node) in &mut self.by_node {
@@ -341,7 +337,6 @@ impl StabilityStore {
 
         match sample.state {
             NodeState::Online => {
-                // Single transient misses that recovered stay online observed time, never offline_secs.
                 for (p_hour, p_secs) in rt.pending_bucket_secs.drain(..) {
                     let b = upsert_bucket(&mut node.hourly, p_hour);
                     b.online_secs = b.online_secs.saturating_add(p_secs);
@@ -576,7 +571,6 @@ mod tests {
         let mut store = StabilityStore::empty();
         let t0 = 1_700_000_000_000_i64;
         store.record_sample("n1", sample(t0, NodeState::Online, Some(120.0)));
-        // Single transient miss -> ignored, never bills offline_secs or paints status bars red
         let g1 = store.record_sample("n1", sample(t0 + 2_000, NodeState::Offline, None));
         assert_eq!(g1.effective_state, NodeState::Online);
         assert_eq!(store.by_node["n1"].hourly[0].offline_secs, 0);
@@ -585,7 +579,6 @@ mod tests {
         assert!(store.by_node["n1"].incidents.is_empty());
         assert_eq!(store.by_node["n1"].hourly[0].offline_secs, 0);
 
-        // Real outage: 2 consecutive offline polls -> opens incident backdated to first failure
         store.record_sample("n1", sample(t0 + 10_000, NodeState::Offline, None));
         let o2 = store.record_sample("n1", sample(t0 + 12_000, NodeState::Offline, None));
         assert_eq!(o2.effective_state, NodeState::Offline);
@@ -593,21 +586,18 @@ mod tests {
         assert_eq!(store.by_node["n1"].open_incident.as_ref().unwrap().started_at, t0 + 10_000);
         assert!(store.by_node["n1"].open_incident.as_ref().unwrap().log_snippets[0].contains("203.x.x.x"));
 
-        // Recovery: 2 consecutive online polls closes incident
         store.record_sample("n1", sample(t0 + 20_000, NodeState::Online, Some(118.0)));
         store.record_sample("n1", sample(t0 + 22_000, NodeState::Online, Some(119.0)));
         assert!(store.by_node["n1"].open_incident.is_none());
         assert_eq!(store.by_node["n1"].incidents.len(), 1);
         assert_eq!(store.by_node["n1"].incidents[0].status, IncidentStatus::Resolved);
 
-        // Flap again within 90s -> re-opens and coalesces into same incident
         store.record_sample("n1", sample(t0 + 50_000, NodeState::Offline, None));
         store.record_sample("n1", sample(t0 + 52_000, NodeState::Offline, None));
         assert!(store.by_node["n1"].open_incident.is_some());
         assert!(store.by_node["n1"].incidents.is_empty());
         assert_eq!(store.by_node["n1"].open_incident.as_ref().unwrap().started_at, t0 + 10_000);
 
-        // Final recovery
         store.record_sample("n1", sample(t0 + 60_000, NodeState::Online, Some(120.0)));
         store.record_sample("n1", sample(t0 + 62_000, NodeState::Online, Some(120.0)));
         assert_eq!(store.by_node["n1"].incidents.len(), 1);
@@ -619,7 +609,6 @@ mod tests {
         let mut store = StabilityStore::empty();
         let t0 = 1_700_000_000_000_i64;
         store.record_sample("n1", sample(t0, NodeState::Online, Some(100.0)));
-        // Lid closes for 4 hours while a single pre-sleep miss occurred
         store.record_sample("n1", sample(t0 + 2_000, NodeState::Offline, None));
         store.on_system_resume(t0 + 2_000, t0 + 4 * HOUR_MS);
         store.record_sample("n1", sample(t0 + 4 * HOUR_MS + 3_000, NodeState::Online, Some(102.0)));
@@ -628,7 +617,6 @@ mod tests {
         let total_obs: u32 = store.by_node["n1"].hourly.iter().map(|b| b.observed_secs()).sum();
         assert!(total_obs < 30, "4h sleep must not be counted as observed time, got {total_obs}s");
 
-        // Ongoing outage before sleep -> freeze duration across 3h sleep
         let t1 = t0 + 5 * HOUR_MS;
         store.record_sample("n1", sample(t1, NodeState::Offline, None));
         store.record_sample("n1", sample(t1 + 2_000, NodeState::Offline, None));
@@ -639,7 +627,6 @@ mod tests {
         assert!(inc.duration_ms < 10_000, "3h sleep must be excluded from outage duration");
         assert!(inc.sleep_excluded_ms >= 3 * HOUR_MS as u64 - 5_000);
 
-        // Local Wi-Fi offline must not open a VPS outage
         let mut local_down = sample(t1 + 3 * HOUR_MS + 10_000, NodeState::Offline, None);
         local_down.local_offline = true;
         store.record_sample("n1", local_down.clone());

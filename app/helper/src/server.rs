@@ -1,6 +1,3 @@
-//! Local control endpoint. Every connection carries exactly one request frame; callers are
-//! authenticated by the OS (peer uid on unix, pipe DACL + client image path on Windows).
-
 use crate::kernel::CoreHandle;
 use crate::protocol::{
     decode_request, read_frame, write_frame, Command, Request, Response, VersionInfo, MAX_START_FRAME,
@@ -18,7 +15,6 @@ const MAX_CONNECTIONS: usize = 8;
 pub struct Ctx {
     pub core: CoreHandle,
     pub record: InstallRecord,
-    /// Fired once an Uninstall reply has been written; the service layer then removes itself.
     pub uninstall: Notify,
 }
 
@@ -80,10 +76,8 @@ pub async fn serve(ctx: Arc<Ctx>) -> std::io::Result<()> {
     std::fs::create_dir_all(&dir)?;
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755))?;
     let _ = std::fs::remove_file(SOCKET_PATH);
-    // SAFETY: umask only changes this process's file-creation mask; restored right after bind.
     let old = unsafe { libc::umask(0o177) };
     let bound = tokio::net::UnixListener::bind(SOCKET_PATH);
-    // SAFETY: see above.
     unsafe { libc::umask(old) };
     let listener = bound?;
     std::os::unix::fs::chown(SOCKET_PATH, Some(ctx.record.uid), None)?;
@@ -114,7 +108,6 @@ pub async fn serve(ctx: Arc<Ctx>) -> std::io::Result<()> {
     let create = |first: bool| {
         let mut opts = ServerOptions::new();
         opts.first_pipe_instance(first).reject_remote_clients(true);
-        // SAFETY: `sa` outlives every pipe instance created in this function.
         unsafe { opts.create_with_security_attributes_raw(PIPE_NAME, sa.as_ptr()) }
     };
     let mut server = create(true)?;
@@ -154,14 +147,12 @@ mod win {
     }
 
     impl SecurityAttributes {
-        /// SYSTEM + Administrators full control, the installing user read/write; nobody else.
         pub fn for_user(sid: &str) -> std::io::Result<Self> {
             if !valid_sid(sid) {
                 return Err(std::io::Error::other("invalid user SID in install record"));
             }
             let sddl: Vec<u16> = format!("D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;{sid})\0").encode_utf16().collect();
             let mut descriptor = std::ptr::null_mut();
-            // SAFETY: `sddl` is NUL-terminated; the descriptor is released in Drop via LocalFree.
             let ok = unsafe {
                 ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.as_ptr(), 1, &mut descriptor, std::ptr::null_mut())
             };
@@ -183,22 +174,18 @@ mod win {
 
     impl Drop for SecurityAttributes {
         fn drop(&mut self) {
-            // SAFETY: allocated by ConvertStringSecurityDescriptorToSecurityDescriptorW.
             unsafe { LocalFree(self.sa.lpSecurityDescriptor) };
         }
     }
 
-    /// Defense in depth on top of the DACL: the peer must be the registered Clearpath executable.
     pub fn client_is(pipe: &tokio::net::windows::named_pipe::NamedPipeServer, app_exe: &str) -> bool {
         if app_exe.is_empty() {
             return true;
         }
         let mut pid = 0u32;
-        // SAFETY: the pipe handle is live for the duration of the call; `pid` is a valid out ptr.
         if unsafe { GetNamedPipeClientProcessId(pipe.as_raw_handle(), &mut pid) } == 0 {
             return false;
         }
-        // SAFETY: handle checked for null and closed below; buffer outlives the call.
         unsafe {
             let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
             if h.is_null() {

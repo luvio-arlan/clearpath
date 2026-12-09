@@ -53,8 +53,6 @@ export const NetworkTab: React.FC<NetworkTabProps> = React.memo(({
     return () => window.clearInterval(timer);
   }, [windowRange, node.id, onLoadHistory24h]);
 
-  // Timeouts are dropped rather than plotted as 0ms (which would read as "excellent latency");
-  // they are surfaced through the loss statistic instead.
   const rttSeries = useMemo(() => {
     if (windowRange === "24h") {
       return history24h.flatMap((b) =>

@@ -1,5 +1,3 @@
-//! Install / uninstall / daemon entry per platform. `install` and `uninstall` run elevated once
-//! (admin prompt / UAC); afterwards the app talks to the running service without a password.
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(windows)]
@@ -96,7 +94,6 @@ fn pick_controller() -> Result<Controller, String> {
     Ok(Controller { addr: format!("127.0.0.1:{port}"), secret: crate::sys::random_hex(24)? })
 }
 
-/// Serves until `stop` fires (signal / SCM stop) or an Uninstall request was answered.
 async fn daemon(stop: Arc<Notify>) -> Result<(), String> {
     let record = crate::sys::load_install_record().ok_or("缺少安装记录，请重新安装网络服务")?;
     let core = kernel::spawn(pick_controller()?);

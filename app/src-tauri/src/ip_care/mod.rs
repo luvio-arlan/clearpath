@@ -1,5 +1,5 @@
-mod eval;
-mod exit;
+pub(crate) mod eval;
+pub(crate) mod exit;
 pub mod intel;
 pub mod models;
 
@@ -49,7 +49,7 @@ fn http_client() -> Option<&'static Client> {
 
 const MAX_HTTP_BODY_BYTES: usize = 512 * 1024;
 
-async fn read_bounded_json(mut resp: reqwest::Response) -> Option<Value> {
+pub(crate) async fn read_bounded_json(mut resp: reqwest::Response) -> Option<Value> {
     if resp.content_length().is_some_and(|len| len > MAX_HTTP_BODY_BYTES as u64) {
         return None;
     }
@@ -243,7 +243,7 @@ async fn resolve_target_ipv4(host: &str) -> Option<Ipv4Addr> {
     })
 }
 
-fn merge_ip_intel(primary: IpapiData, supplemental: IpapiData) -> IpapiData {
+pub(crate) fn merge_ip_intel(primary: IpapiData, supplemental: IpapiData) -> IpapiData {
     IpapiData {
         asn: primary.asn.or(supplemental.asn),
         org: primary.org.or(supplemental.org),
@@ -262,7 +262,7 @@ fn merge_ip_intel(primary: IpapiData, supplemental: IpapiData) -> IpapiData {
     }
 }
 
-async fn fetch_ipquery(ip: &str) -> IpapiData {
+pub(crate) async fn fetch_ipquery(ip: &str) -> IpapiData {
     let mut fallback = IpapiData::default();
     fallback.geo.provider = "ipquery.io".into();
     let Some(client) = http_client() else { return fallback };
@@ -275,7 +275,7 @@ async fn fetch_ipquery(ip: &str) -> IpapiData {
     read_bounded_json(resp).await.map(|v| parse_ipquery_json(&v)).unwrap_or(fallback)
 }
 
-async fn fetch_ipapi(ip: &str) -> IpapiData {
+pub(crate) async fn fetch_ipapi(ip: &str) -> IpapiData {
     let mut fallback = IpapiData::default();
     fallback.geo.provider = "ipapi.is".into();
     let Some(client) = http_client() else { return fallback };
@@ -467,7 +467,7 @@ async fn query_dnsbl_zone(ip: Ipv4Addr, zone: &str, label: &str) -> IpCareDnsblI
     }
 }
 
-async fn query_all_dnsbl(ip: Ipv4Addr) -> Vec<IpCareDnsblItem> {
+pub(crate) async fn query_all_dnsbl(ip: Ipv4Addr) -> Vec<IpCareDnsblItem> {
     let mut handles = Vec::with_capacity(DNSBL_ZONES.len());
     for (zone, label) in DNSBL_ZONES {
         handles.push(tokio::spawn(query_dnsbl_zone(ip, zone, label)));
