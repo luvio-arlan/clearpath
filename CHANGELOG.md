@@ -3,6 +3,16 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v1.6.1 — 2026-12-08
+
+### 🪟 状态栏浮窗排版重构
+- **浮窗紧凑排版**（`HudPanel.tsx` / `TrayContextMenu.tsx`）：左键 HUD 与右键菜单此前将内容两端撑开，卡片之间出现大片空白；现改为统一间距的紧凑布局，HUD 吞吐曲线填满剩余高度，指标卡与操作按钮等宽对齐，移除与「完整看板」重复的展开按钮。
+- **窗口尺寸贴合内容**（`tray/layout.rs` / `tauri.conf.json`）：右键菜单高度按实际内容与节点数量计算（节点芯片最多两行，超出可滚动），HUD 高度 488 → 468pt。
+- **统一控件**：流量来源、状态栏显示与主题切换统一使用滑块式 `SegmentedControl`，副文本统一不小于 11px。
+
+### 🧹 代码库精简
+- 抽出 `hooks/usePopoverMotion.ts` 收口浮窗显隐动画与模式路由；移除 48 处装饰性 JSX 分节注释；更新 `AGENTS.md` 模块地图（`stability/`、`storage/` 子模块与样式文件）。
+
 ## v1.6.0 — 2026-12-08
 
 ### 🧩 自定义配置与主流订阅自由导入

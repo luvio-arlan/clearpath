@@ -245,7 +245,6 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
 
   return (
     <div className="space-y-3.5">
-      {/* Row 1: Hero Card */}
       <div className="glass-card flex flex-wrap items-center justify-between gap-4 rounded-2xl p-5">
         <div className="flex min-w-0 items-center gap-4">
           <GaugeRing value={score} label="IP 纯净分" size={84} invertColor />
@@ -311,7 +310,6 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
         </div>
       </div>
 
-      {/* Drift / High-Risk Alert Banner */}
       {showAlertBanner && report && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-[12px]">
           <div className="flex min-w-0 items-start gap-2.5">
@@ -350,7 +348,6 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
         </div>
       )}
 
-      {/* Row 2: 3 Symmetric Core Metric Cards */}
       <div className="grid grid-cols-3 gap-3.5">
         <div className="glass-card glass-card-hover flex flex-col justify-between rounded-2xl p-4">
           <div className="flex items-center justify-between gap-2">
@@ -532,7 +529,6 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
         </div>
       </div>
 
-      {/* Row 3: AI Risk Matrix (6) + 30-Day Trend (6) */}
       <div className="grid grid-cols-12 gap-3.5">
         <div className="glass-card glass-card-hover col-span-6 flex flex-col justify-between rounded-2xl p-4">
           <div className="mb-3 flex items-center justify-between">
@@ -608,7 +604,6 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
         </div>
       </div>
 
-      {/* Row 4: Findings & Official Compliance Appeal Links */}
       <div ref={appealSectionRef} className="glass-card rounded-2xl p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <span className="flex items-center gap-2 text-[13px] font-semibold text-zinc-100">

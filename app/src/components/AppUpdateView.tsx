@@ -168,14 +168,12 @@ export const AppUpdateView: React.FC<AppUpdateViewProps> = ({
       className="update-condense-in fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden px-6 py-8 backdrop-blur-2xl"
       style={{ background: "var(--update-canvas-bg)" }}
     >
-      {/* Ambient breathing radial glow */}
       <div
         aria-hidden="true"
         className={`pointer-events-none absolute inset-0 ${isBusy ? "update-ambient-glow" : ""}`}
         style={{ background: ambientBg }}
       />
 
-      {/* Top safe drag bar & restrained dismiss / background action */}
       <div
         data-tauri-drag-region
         onMouseDown={onDragMouseDown}
@@ -222,7 +220,6 @@ export const AppUpdateView: React.FC<AppUpdateViewProps> = ({
         </div>
       </div>
 
-      {/* Centered minimalist vertical composition */}
       <div className="relative flex w-full max-w-[420px] flex-col items-center text-center">
         <UpdateOrbitalSpinner size={56} status={orbitalStatus} />
 
@@ -248,7 +245,6 @@ export const AppUpdateView: React.FC<AppUpdateViewProps> = ({
           </div>
         )}
 
-        {/* Shimmer meter bar for active / checking / up-to-date states */}
         {(stage === "checking" ||
           stage === "downloading" ||
           stage === "installing" ||
@@ -278,7 +274,6 @@ export const AppUpdateView: React.FC<AppUpdateViewProps> = ({
           </div>
         )}
 
-        {/* Direct auto-update CTA when opened in available state */}
         {stage === "available" && (
           <div className="mt-7">
             <button
@@ -292,7 +287,6 @@ export const AppUpdateView: React.FC<AppUpdateViewProps> = ({
           </div>
         )}
 
-        {/* Retry + dismiss actions on failure */}
         {stage === "error" && (
           <div className="mt-7 flex items-center gap-2.5">
             <button
@@ -313,7 +307,6 @@ export const AppUpdateView: React.FC<AppUpdateViewProps> = ({
           </div>
         )}
 
-        {/* Restrained manual fallback link */}
         <button
           type="button"
           onClick={handleOpenReleasePage}

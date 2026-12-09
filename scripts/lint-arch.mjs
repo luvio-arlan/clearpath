@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MAX_LINES = 680;
-const SMALL_TEXT_MAX = 47;
+const SMALL_TEXT_MAX = 17;
 const failures = [];
 
 function walk(dir, exts) {

@@ -242,7 +242,6 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
         </button>
       </div>
 
-      {/* Mode Switcher */}
       <div className="mb-3 grid grid-cols-3 gap-1.5 rounded-xl bg-well p-1">
         {[
           { id: "auto", label: "自动识别", icon: Radar },

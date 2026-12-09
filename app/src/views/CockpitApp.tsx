@@ -218,7 +218,6 @@ export const CockpitApp: React.FC = () => {
 
   return (
     <div className="cockpit-shell flex h-screen w-screen overflow-hidden">
-      {/* Left Fleet & Navigation Rail */}
       <aside className="cockpit-rail flex w-[var(--rail-w)] shrink-0 flex-col overflow-hidden">
         <div
           data-tauri-drag-region
@@ -237,7 +236,6 @@ export const CockpitApp: React.FC = () => {
           </span>
         </div>
 
-        {/* Fleet Nodes Section */}
         <NodeRailList
           nodes={nodes}
           activeNode={activeNode}
@@ -248,7 +246,6 @@ export const CockpitApp: React.FC = () => {
           onRequestDelete={setPendingDeleteNode}
         />
 
-        {/* Grouped Navigation Links */}
         <nav className="rail-scroll mt-[var(--rail-gap)] min-h-0 flex-1 space-y-[var(--rail-gap)] overflow-y-auto px-3 pb-3">
           {visibleNavGroups.map((group) => (
             <div key={group.title} className="space-y-0.5">
@@ -321,7 +318,6 @@ export const CockpitApp: React.FC = () => {
           ))}
         </nav>
 
-        {/* Bottom Collapse Button */}
         <div className="shrink-0 px-3 pb-3.5 pt-1">
           <button
             onClick={() => api.collapseToTray().catch(() => {})}
@@ -334,9 +330,7 @@ export const CockpitApp: React.FC = () => {
         </div>
       </aside>
 
-      {/* Main Telemetry Workspace */}
       <main className="relative flex min-w-0 flex-1 flex-col">
-        {/* Top Draggable Header Bar */}
         <header
           data-tauri-drag-region
           onMouseDown={handleDragMouseDown}
@@ -387,7 +381,6 @@ export const CockpitApp: React.FC = () => {
           </div>
         </header>
 
-        {/* Active View Stage */}
         <div className="cockpit-scroll flex-1 overflow-y-auto px-6 pb-6 pt-2">
           <Suspense fallback={null}>
             {nav === "overview" && (
@@ -493,7 +486,6 @@ export const CockpitApp: React.FC = () => {
             )}
           </Suspense>
         </div>
-        {/* Centered Workspace Toast Notification */}
         {toastPresence.mounted && (
           <div className="pointer-events-none absolute inset-x-0 bottom-6 z-40 flex justify-center px-6">
             <div
@@ -508,7 +500,6 @@ export const CockpitApp: React.FC = () => {
         )}
       </main>
 
-      {/* Modals */}
       <AddNodeModal
         open={addModalOpen}
         inboxDir={settings?.inboxDir ?? "~/.local/share/clearpath/inbox"}

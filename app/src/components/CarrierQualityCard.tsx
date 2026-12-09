@@ -99,7 +99,6 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
           </button>
         </div>
 
-        {/* Single clean column header strip */}
         <div className="mb-1.5 hidden grid-cols-2 gap-5 text-[10px] font-medium tracking-wide text-zinc-500 sm:grid">
           <div className="flex items-center justify-between">
             <span>运营商 · 回程延迟</span>
@@ -129,7 +128,6 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
                   lineIdx > 0 ? "border-t border-hairline pt-2" : ""
                 }`}
               >
-                {/* Left: Latency Capsule Bar */}
                 <div>
                   <div className="mb-1.5 flex items-baseline justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2">
@@ -177,7 +175,6 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
                   </div>
                 </div>
 
-                {/* Right: Loss Rate Capsule Bar */}
                 <div className="border-hairline sm:border-l sm:pl-5">
                   <div className="mb-1.5 flex items-baseline justify-between gap-2">
                     <span className="shrink-0 whitespace-nowrap text-[10.5px] text-zinc-500">

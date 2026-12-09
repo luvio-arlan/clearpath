@@ -123,7 +123,6 @@ export const StabilityMonitorCard: React.FC<StabilityMonitorCardProps> = React.m
 
   return (
     <div className="glass-card rounded-2xl p-5">
-      {/* Header + Range Switch */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <div className="flex items-center gap-2 text-[13px] font-semibold text-zinc-100">
@@ -155,7 +154,6 @@ export const StabilityMonitorCard: React.FC<StabilityMonitorCardProps> = React.m
         </div>
       </div>
 
-      {/* 4-Card KPI Strip */}
       <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         <div className="rounded-xl border border-hairline bg-well px-3.5 py-2.5">
           <div className="text-[11px] text-zinc-400">可用率 (Uptime)</div>
@@ -207,7 +205,6 @@ export const StabilityMonitorCard: React.FC<StabilityMonitorCardProps> = React.m
         </div>
       </div>
 
-      {/* Statuspage Segmented Bar */}
       <div className="mt-4">
         <div className="mb-1.5 flex items-center justify-between text-[11px] text-zinc-400">
           <span>状态分段条</span>
@@ -246,12 +243,10 @@ export const StabilityMonitorCard: React.FC<StabilityMonitorCardProps> = React.m
         </div>
       </div>
 
-      {/* Historical Latency & Outage Curve */}
       <div className="mt-4">
         <StabilityChart data={report?.curve ?? []} range={range} height={142} />
       </div>
 
-      {/* Collapsible Incident Timeline Log */}
       <div className="mt-4 border-t border-hairline pt-3">
         <button
           onClick={() => setLogsExpanded((prev) => !prev)}

@@ -38,7 +38,6 @@ export const TrayHoverCard: React.FC<TrayHoverCardProps> = ({
 
   return (
     <div className="flex h-full w-full flex-col justify-between p-3 text-zinc-100">
-      {/* Node Title & Health Score */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <span className="shrink-0 text-[15px] leading-none">{activeNode.flag}</span>
@@ -63,7 +62,6 @@ export const TrayHoverCard: React.FC<TrayHoverCardProps> = ({
         </span>
       </div>
 
-      {/* 3-Tile Optical Glass Telemetry Strip */}
       <div className="grid grid-cols-[0.86fr_1.26fr_0.96fr] gap-1.5">
         <div className="lg-hover-tile rounded-xl px-2.5 py-2">
           <div className="text-[11px] text-zinc-400">延迟</div>
@@ -115,7 +113,6 @@ export const TrayHoverCard: React.FC<TrayHoverCardProps> = ({
         </div>
       </div>
 
-      {/* Subtle Affordance Strip */}
       <div className="flex items-center justify-between border-t border-hairline pt-1.5 text-[11px] text-zinc-400">
         <span className="truncate font-medium text-zinc-300">Clearpath</span>
         <span className="shrink-0 whitespace-nowrap font-mono-num">左键面板 · 右键菜单</span>

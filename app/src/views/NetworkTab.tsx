@@ -109,10 +109,8 @@ export const NetworkTab: React.FC<NetworkTabProps> = React.memo(({
 
   return (
     <div className="space-y-4">
-      {/* Node Stability Overview, Status Bar, History Curve & Incident Log */}
       <StabilityMonitorCard node={node} snapshot={snapshot} />
 
-      {/* RTT Timeline */}
       <div className="glass-card rounded-2xl p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -184,7 +182,6 @@ export const NetworkTab: React.FC<NetworkTabProps> = React.memo(({
         </div>
       </div>
 
-      {/* 3-Carrier Return Latency & Loss Matrix */}
       <CarrierQualityCard
         activeNodeId={node.id}
         quality={carrierQuality}
@@ -192,7 +189,6 @@ export const NetworkTab: React.FC<NetworkTabProps> = React.memo(({
         onProbe={onProbeCarriers}
       />
 
-      {/* AI Endpoint Matrix */}
       <div className="glass-card rounded-2xl p-5">
         <div className="mb-4 flex items-center justify-between">
           <h3 className="text-[13px] font-semibold text-zinc-100">AI 服务连通性</h3>

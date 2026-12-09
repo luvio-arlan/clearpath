@@ -1,9 +1,9 @@
 //! Pure tray/popover layout math and fixed-width menu bar formatters (unit-tested, no Tauri runtime).
 
 const HUD_LOGICAL_WIDTH: f64 = 408.0;
-const HUD_LOGICAL_HEIGHT: f64 = 488.0;
+const HUD_LOGICAL_HEIGHT: f64 = 468.0;
 const MENU_LOGICAL_WIDTH: f64 = 344.0;
-const MENU_LOGICAL_HEIGHT: f64 = 368.0;
+const MENU_LOGICAL_HEIGHT: f64 = 256.0;
 const HOVER_LOGICAL_WIDTH: f64 = 344.0;
 const HOVER_LOGICAL_HEIGHT: f64 = 150.0;
 const POPOVER_TRAY_GAP_LOGICAL: f64 = 6.0;
@@ -130,10 +130,12 @@ impl PopoverMode {
         }
     }
 
-    pub fn menu_logical_size(multi_node: bool, supports_tray_title: bool) -> (f64, f64) {
-        let base = if supports_tray_title { 324.0 } else { 292.0 };
-        let extra = if multi_node { 60.0 } else { 0.0 };
-        (MENU_LOGICAL_WIDTH, base + extra)
+    /// Heights track the rendered TrayContextMenu (13px root rem); node chips cap at two rows and scroll.
+    pub fn menu_logical_size(node_count: usize, supports_tray_title: bool) -> (f64, f64) {
+        let base = if supports_tray_title { MENU_LOGICAL_HEIGHT } else { 222.0 };
+        let rows = if node_count > 1 { node_count.div_ceil(3).min(2) as f64 } else { 0.0 };
+        let chips = if rows > 0.0 { 18.0 + rows * 20.0 + (rows - 1.0) * 5.0 } else { 0.0 };
+        (MENU_LOGICAL_WIDTH, base + chips)
     }
 }
 
@@ -322,12 +324,13 @@ mod tests {
         assert_eq!(PopoverMode::Hud.as_str(), "hud");
         assert_eq!(PopoverMode::Menu.as_str(), "menu");
         assert_eq!(PopoverMode::Hover.as_str(), "hover");
-        assert_eq!(PopoverMode::Hud.logical_size(), (408.0, 488.0));
-        assert_eq!(PopoverMode::Menu.logical_size(), (344.0, 368.0));
+        assert_eq!(PopoverMode::Hud.logical_size(), (408.0, 468.0));
+        assert_eq!(PopoverMode::Menu.logical_size(), (344.0, 256.0));
         assert_eq!(PopoverMode::Hover.logical_size(), (344.0, 150.0));
-        assert_eq!(PopoverMode::menu_logical_size(false, true), (344.0, 324.0));
-        assert_eq!(PopoverMode::menu_logical_size(true, true), (344.0, 384.0));
-        assert_eq!(PopoverMode::menu_logical_size(false, false), (344.0, 292.0));
+        assert_eq!(PopoverMode::menu_logical_size(1, true), (344.0, 256.0));
+        assert_eq!(PopoverMode::menu_logical_size(2, true), (344.0, 294.0));
+        assert_eq!(PopoverMode::menu_logical_size(9, true), (344.0, 319.0));
+        assert_eq!(PopoverMode::menu_logical_size(1, false), (344.0, 222.0));
     }
 
     #[test]

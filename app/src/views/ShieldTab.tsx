@@ -80,7 +80,6 @@ export const ShieldTab: React.FC<ShieldTabProps> = ({ shield, leakResult, nodeHo
         </div>
       </div>
 
-      {/* Exit IP & IPv6 Leak Guard */}
       <div className="grid grid-cols-2 gap-3.5">
         <div className="glass-card rounded-xl p-4" title="经代理访问公网时对端看到的出口 IPv4">
           <div className="flex items-center gap-2 text-[12px] text-zinc-400">
@@ -113,7 +112,6 @@ export const ShieldTab: React.FC<ShieldTabProps> = ({ shield, leakResult, nodeHo
         </div>
       </div>
 
-      {/* Live Routing Split */}
       <div className="glass-card rounded-2xl p-5">
         <div className="mb-2.5 flex items-center justify-between text-[12px]">
           <span className="flex items-center gap-2 font-medium text-zinc-200">
@@ -136,7 +134,6 @@ export const ShieldTab: React.FC<ShieldTabProps> = ({ shield, leakResult, nodeHo
         </div>
       </div>
 
-      {/* 6-Point Checklist */}
       <div className="grid grid-cols-3 gap-3.5">
         {checks.map((item) => (
           <div key={item.title} className="glass-card rounded-xl p-4">

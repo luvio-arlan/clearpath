@@ -112,7 +112,6 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
 
   return (
     <div className="space-y-3.5">
-      {/* Row 1: Compact Hero + Live Progress */}
       <div className="glass-card rounded-2xl p-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex min-w-0 items-center gap-3.5">
@@ -187,7 +186,6 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
           )}
         </div>
 
-        {/* Live Serial Progress Bar */}
         {showProgressBar && (
           <div className="mt-3.5 rounded-xl border border-emerald-500/25 bg-well p-3">
             <div className="flex items-center justify-between gap-3">
@@ -249,7 +247,6 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
         <WifiEmptyState busy={busy} isRunningDiag={isRunningDiag} onRunDiag={onRunDiag} />
       ) : (
         <>
-          {/* Row 2: 4 Clean KPI Cards */}
           <div className="grid grid-cols-4 gap-3.5">
             <div className="glass-card glass-card-hover rounded-2xl p-3.5">
               <div className="flex items-center justify-between text-[11.5px] text-zinc-400">
@@ -330,9 +327,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
             </div>
           </div>
 
-          {/* Row 3: Balanced 6:6 Grid — Latency Ladder & 5GHz Channels + RPM */}
           <div className="grid grid-cols-12 items-stretch gap-3.5">
-            {/* Latency Ladder */}
             <div className="glass-card col-span-6 flex flex-col justify-between rounded-2xl p-4">
               <div className="mb-3 flex items-center justify-between">
                 <div className="flex items-center gap-2 text-[13px] font-semibold text-zinc-100">
@@ -398,7 +393,6 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
               </div>
             </div>
 
-            {/* 5GHz Channels + Integrated Bufferbloat RPM */}
             <div className="glass-card col-span-6 flex flex-col justify-between rounded-2xl p-4">
               <div>
                 <div className="mb-3 flex items-center justify-between gap-2">
@@ -455,7 +449,6 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
                 </div>
               </div>
 
-              {/* Clean Integrated Bufferbloat / RPM Footer */}
               <div className="mt-3 border-t border-hairline pt-3">
                 <div className="flex items-center justify-between gap-3 rounded-xl border border-hairline bg-well px-3.5 py-2.5">
                   <div className="flex min-w-0 items-center gap-2">
@@ -487,7 +480,6 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
             </div>
           </div>
 
-          {/* Row 4: Clean Findings & Local-Only Executable Fixes */}
           <div className="glass-card rounded-2xl p-4">
             <div className="mb-3 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-[13px] font-semibold text-zinc-100">

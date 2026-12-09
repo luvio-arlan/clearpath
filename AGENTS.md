@@ -35,11 +35,12 @@
 | `local_probe.rs` / `exit_detect.rs` / `metrics.rs` | 物理网卡 RTT、AI 端点、三态防泄露验真 / 出口识别 / 平滑健康分与 24h 历史 |
 | `ip_care/` (`mod`/`eval`/`exit`/`intel`/`models`) | 云主机 IP 信誉、多源 GeoIP、DoH DNSBL 与漂移评估 |
 | `wifi/` / `mihomo/` / `tray/` / `updater/` / `demo/` | 本机 Wi-Fi 串行体检与调优 / Mihomo IPC 与流量流 / 托盘与角标 / Release 巡检 / 演示快照 |
-| `subscription/` (`mod`/`parser`/`uri`/`compose`/`models`) | Clash/Sing-box/V2Ray/Surge 订阅解析、自定义覆写校验、Clash YAML 合成导出与 Mihomo 热加载 |
+| `subscription/` (`mod`/`parser`/`formats`/`uri`/`compose`/`models`) | Clash/Sing-box/V2Ray/Surge 订阅解析、自定义覆写校验、Clash YAML 合成导出与 Mihomo 热加载 |
 | `carrier_probe.rs` / `ssh_audit.rs` | 零 Agent 三网回程探测 / Linux 内核与 DNS 只读体检 |
-| `storage/` (`mod`/`nodes`/`secrets`/`schema`/`log`) | 唯一允许阻塞 `std::fs` 层：`0600` 原子写入、`SaveGate` 世代防乱序、`schema.json` 降级只读保护、有界脱敏日志 |
+| `stability/` (`mod`/`models`/`report`/`standby`) | 节点稳定性采样分级、断流事件、可用率汇总与休眠识别 |
+| `storage/` (`mod`/`nodes`/`secrets`/`schema`/`log`/`stability`/`subscriptions`) | 唯一允许阻塞 `std::fs` 层：`0600` 原子写入、`SaveGate` 世代防乱序、`schema.json` 降级只读保护、有界脱敏日志 |
 
-**前端（`app/src/`）**：`lib/tauri.ts` 为唯一 IPC 门面；主视图在 `views/`；样式拆分为 `index.css` + `styles/{tokens,titanium,motion}.css`；纯领域逻辑与 `*.test.ts` 在 `lib/`；体积预算在 `app/budget.json`。
+**前端（`app/src/`）**：`lib/tauri.ts` 为唯一 IPC 门面；主视图在 `views/`（托盘弹窗：`PopoverHud` 路由 → `HudPanel` / `TrayContextMenu` / `TrayHoverCard`，窗口尺寸常量在 `tray/layout.rs` 须与渲染高度同步）；样式在 `styles/{tokens,palette,liquid-glass,titanium,motion}.css`；纯领域逻辑与 `*.test.ts` 在 `lib/`；体积预算在 `app/budget.json`。
 
 ## 机械化质量门禁（AI-Native Garden）
 

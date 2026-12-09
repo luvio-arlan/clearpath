@@ -331,8 +331,8 @@ fn open_popover_window(
         .unwrap_or(if cfg!(target_os = "macos") { 2.0 } else { 1.0 });
     let (logical_w, logical_h) = match mode {
         PopoverMode::Menu => {
-            let multi_node = state.nodes.try_read().is_ok_and(|n| n.len() > 1);
-            PopoverMode::menu_logical_size(multi_node, cfg!(target_os = "macos"))
+            let node_count = state.nodes.try_read().map_or(1, |n| n.len());
+            PopoverMode::menu_logical_size(node_count, cfg!(target_os = "macos"))
         }
         other => other.logical_size(),
     };
