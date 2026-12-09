@@ -17,6 +17,7 @@ use crate::updater;
 use crate::wifi;
 use tauri_plugin_autostart::ManagerExt;
 
+pub use crate::engine::commands::*;
 pub use crate::subscription::commands::*;
 use crate::xui;
 use chrono::Utc;

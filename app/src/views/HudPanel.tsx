@@ -1,9 +1,11 @@
 import React, { useMemo, useState } from "react";
 import { Activity, Check, Copy, LayoutDashboard, ShieldAlert, ShieldCheck, Zap } from "lucide-react";
+import { EngineToggleRow } from "../components/engine/EngineToggleRow";
 import { SparklineChart } from "../components/SparklineChart";
 import { StatusBadge } from "../components/StatusBadge";
 import { SegmentedControl } from "../components/ui/Controls";
 import { useElementHeight } from "../hooks/useElementHeight";
+import { useEngine } from "../hooks/useEngine";
 import { useTransientFlag } from "../hooks/useTransientFlag";
 import { copyText } from "../lib/clipboard";
 import { daysUntilReset, formatBytes, formatSpeed, formatSpeedInline } from "../lib/format";
@@ -64,6 +66,7 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
   const [channel, setChannel] = useState<Channel>("local");
   const [copied, flashCopied] = useTransientFlag(1800, activeNode.id);
   const [chartRef, chartHeight] = useElementHeight<HTMLDivElement>(120);
+  const engine = useEngine(onProbe);
 
   const xui = snapshot?.xui;
   const shield = snapshot?.localShield;
@@ -137,6 +140,8 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
           label={isDemo ? `演示 · ${score}分` : `${score}分`}
         />
       </header>
+
+      <EngineToggleRow engine={engine} verifying={isProbing && engine.status.phase === "running"} />
 
       <section className="glass-card flex min-h-0 flex-1 flex-col rounded-2xl px-3.5 pb-2 pt-3">
         <div className="flex items-start justify-between gap-2">

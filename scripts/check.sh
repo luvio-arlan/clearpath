@@ -31,8 +31,8 @@ pnpm --dir app run typecheck
 echo "==> [fast 3/4] Frontend unit tests"
 pnpm --dir app run test
 
-echo "==> [fast 4/4] Release manifest tests"
-node --test scripts/release-manifest.test.mjs
+echo "==> [fast 4/4] Release manifest & engine script tests"
+node --test scripts/release-manifest.test.mjs scripts/lint-engine.test.mjs scripts/prepare-engine.test.mjs
 
 if [ "$FAST" -eq 0 ]; then
   echo "==> [full 5/8] Frontend production build"

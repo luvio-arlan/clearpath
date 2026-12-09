@@ -48,6 +48,9 @@ export interface CustomConfig {
   clientFingerprint: "chrome" | "firefox" | "safari" | "ios" | "random" | string;
   tunEnable: boolean;
   tunStack: "mixed" | "system" | "gvisor" | string;
+  /** 0 = platform default (9000, Windows 1500). */
+  tunMtu: number;
+  tunStrictRoute: boolean;
   snifferEnable: boolean;
   dnsEnable: boolean;
   dnsEnhancedMode: "fake-ip" | "redir-host" | string;
@@ -57,6 +60,27 @@ export interface CustomConfig {
   proxyDns: string[];
   customRules: string[];
   extraYaml: string;
+  bypassLan: boolean;
+  bypassCaptive: boolean;
+  bypass: BypassEntry[];
+  chains: ProxyChain[];
+}
+
+export type BypassKind = "domain" | "suffix" | "keyword" | "cidr";
+
+export interface BypassEntry {
+  kind: BypassKind | string;
+  value: string;
+  /** Empty = local system resolver (needed for intranet zones). */
+  dns: string[];
+  enabled: boolean;
+  note: string;
+}
+
+export interface ProxyChain {
+  relay: string;
+  landing: string;
+  enabled: boolean;
 }
 
 export interface ConfigValidationIssue {

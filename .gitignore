@@ -22,3 +22,6 @@ app/src-tauri/gen/
 *.env
 .env.*
 tauri-signing.key
+
+# Engine sidecars (fetched + verified by scripts/prepare-engine.mjs; GPL core is never committed)
+app/src-tauri/binaries/

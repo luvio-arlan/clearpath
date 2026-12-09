@@ -212,10 +212,12 @@ export interface AppSettings {
   inboxDir: string;
   theme: "titanium" | "obsidian" | string;
   glassTransparency?: number;
+  engineProfileId?: string | null;
+  engineStopOnQuit?: boolean;
 }
 
 /** Partial settings update; the backend merges only the present fields (`inboxDir` is fixed). */
-export type AppSettingsPatch = Partial<Omit<AppSettings, "inboxDir">>;
+export type AppSettingsPatch = Partial<Omit<AppSettings, "inboxDir" | "engineProfileId">>;
 
 export interface GitHubReleaseInfo {
   currentVersion: string;

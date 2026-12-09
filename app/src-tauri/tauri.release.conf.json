@@ -1,5 +1,10 @@
 {
   "bundle": {
-    "createUpdaterArtifacts": true
+    "createUpdaterArtifacts": true,
+    "externalBin": ["binaries/clearpath-helper", "binaries/mihomo"],
+    "resources": {
+      "binaries/LICENSE-mihomo": "licenses/mihomo-LICENSE",
+      "../../THIRD_PARTY_NOTICES.md": "licenses/THIRD_PARTY_NOTICES.md"
+    }
   }
 }

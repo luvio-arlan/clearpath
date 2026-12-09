@@ -23,6 +23,7 @@ import {
 } from "../lib/updater";
 import { UpdateMeterBar } from "../components/UpdatePrimitives";
 import { GlassTransparencyControl } from "../components/GlassTransparencyControl";
+import { EngineServiceSection } from "../components/engine/EngineServiceSection";
 import { FormRow, FormSection, IconTile, SegmentedControl, Switch } from "../components/ui/Controls";
 import type {
   AppSettings,
@@ -292,6 +293,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           <Switch label="演示模式" checked={settings.demoMode} onChange={(demoMode) => onSaveSettings({ demoMode })} />
         </FormRow>
       </FormSection>
+
+      <EngineServiceSection settings={settings} onSaveSettings={onSaveSettings} />
 
       <FormSection
         title="IP 养护与情报源"

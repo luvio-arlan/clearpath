@@ -20,6 +20,7 @@ import { SegmentedControl } from "../components/ui/Controls";
 import { ConfirmModal } from "../components/AnimatedModal";
 import { ImportSubscriptionModal } from "../components/profiles/ImportSubscriptionModal";
 import { CustomConfigEditor } from "../components/profiles/CustomConfigEditor";
+import { RoutingEditor } from "../components/profiles/RoutingEditor";
 import { SubscriptionListPanel } from "../components/profiles/SubscriptionListPanel";
 import { ComposePreviewPanel } from "../components/profiles/ComposePreviewPanel";
 
@@ -28,7 +29,7 @@ interface ProfilesTabProps {
   onToast: (msg: string) => void;
 }
 
-type SubView = "subs" | "config" | "compose";
+type SubView = "subs" | "routing" | "config" | "compose";
 
 export const ProfilesTab: React.FC<ProfilesTabProps> = ({ mihomoConnected, onToast }) => {
   const [subView, setSubView] = useState<SubView>("subs");
@@ -347,6 +348,7 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({ mihomoConnected, onToa
             value={subView}
             options={[
               { id: "subs", label: "订阅管理" },
+              { id: "routing", label: "中转与直连" },
               { id: "config", label: "自定义配置" },
               { id: "compose", label: "合成导出" },
             ]}
@@ -399,6 +401,17 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({ mihomoConnected, onToa
           onToggleNode={toggleNode}
           onToggleSelectAll={toggleSelectAll}
           onBatchImportNodes={() => void handleBatchImportNodes()}
+        />
+      )}
+
+      {subView === "routing" && (
+        <RoutingEditor
+          config={config}
+          profiles={profiles}
+          saving={savingConfig}
+          dirty={dirty}
+          onChange={setConfig}
+          onSave={() => handleSaveConfig(false)}
         />
       )}
 

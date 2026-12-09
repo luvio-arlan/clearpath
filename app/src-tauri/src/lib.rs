@@ -6,6 +6,7 @@
 mod carrier_probe;
 mod commands;
 mod demo;
+mod engine;
 mod exit_detect;
 mod inbox;
 pub mod ip_care;
@@ -101,6 +102,7 @@ pub fn run() {
             let initial_theme = state.settings.try_read()?.theme.clone();
             platform::window::configure_main_window(app, &initial_theme);
             tray::setup_tray_and_windows(app, Arc::clone(&state))?;
+            engine::spawn(app.handle().clone(), Arc::clone(&state));
             poller::spawn_background_loops(app.handle().clone(), state);
             Ok(())
         })
@@ -145,7 +147,13 @@ pub fn run() {
             commands::get_custom_config,
             commands::save_custom_config,
             commands::compose_clash_config,
-            commands::export_clash_config
+            commands::export_clash_config,
+            commands::engine_status,
+            commands::engine_install_helper,
+            commands::engine_uninstall_helper,
+            commands::engine_start,
+            commands::engine_stop,
+            commands::engine_set_mode
         ])
         .build(tauri::generate_context!());
     let app = match app {
@@ -166,6 +174,9 @@ pub fn run() {
             tauri::RunEvent::Exit => {
                 if let Some(state) = _app_handle.try_state::<Arc<CockpitState>>() {
                     persist_on_exit(&state);
+                    if state.settings.try_read().is_ok_and(|s| s.engine_stop_on_quit) {
+                        engine::commands::stop_on_exit();
+                    }
                 }
             }
             _ => {}

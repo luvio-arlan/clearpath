@@ -1,7 +1,8 @@
 //! Pure tray/popover layout math and fixed-width menu bar formatters (unit-tested, no Tauri runtime).
 
 const HUD_LOGICAL_WIDTH: f64 = 408.0;
-const HUD_LOGICAL_HEIGHT: f64 = 468.0;
+/// 468 + engine row (54) + one gap-2.5 (8.125 @ 13px root), rounded: chart keeps its 201px.
+const HUD_LOGICAL_HEIGHT: f64 = 530.0;
 const MENU_LOGICAL_WIDTH: f64 = 344.0;
 const MENU_LOGICAL_HEIGHT: f64 = 256.0;
 const HOVER_LOGICAL_WIDTH: f64 = 344.0;
@@ -324,7 +325,7 @@ mod tests {
         assert_eq!(PopoverMode::Hud.as_str(), "hud");
         assert_eq!(PopoverMode::Menu.as_str(), "menu");
         assert_eq!(PopoverMode::Hover.as_str(), "hover");
-        assert_eq!(PopoverMode::Hud.logical_size(), (408.0, 468.0));
+        assert_eq!(PopoverMode::Hud.logical_size(), (408.0, 530.0));
         assert_eq!(PopoverMode::Menu.logical_size(), (344.0, 256.0));
         assert_eq!(PopoverMode::Hover.logical_size(), (344.0, 150.0));
         assert_eq!(PopoverMode::menu_logical_size(1, true), (344.0, 256.0));

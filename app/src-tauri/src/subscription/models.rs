@@ -7,6 +7,36 @@ pub const ALLOWED_FINGERPRINTS: [&str; 5] = ["chrome", "firefox", "safari", "ios
 pub const MAX_CUSTOM_RULES: usize = 200;
 pub const MAX_DNS_SERVERS: usize = 12;
 pub const MAX_EXTRA_YAML_BYTES: usize = 32 * 1024;
+pub const MAX_BYPASS_ENTRIES: usize = 500;
+pub const MAX_CHAINS: usize = 32;
+pub const MIN_TUN_MTU: u16 = 1280;
+pub const MAX_TUN_MTU: u16 = 9000;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BypassEntry {
+    pub kind: String,
+    pub value: String,
+    #[serde(default)]
+    pub dns: Vec<String>,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProxyChain {
+    pub relay: String,
+    pub landing: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -83,6 +113,9 @@ pub struct CustomConfig {
     pub client_fingerprint: String,
     pub tun_enable: bool,
     pub tun_stack: String,
+    /// 0 = platform default (see `compose::default_mtu`).
+    pub tun_mtu: u16,
+    pub tun_strict_route: bool,
     pub sniffer_enable: bool,
     pub dns_enable: bool,
     pub dns_enhanced_mode: String,
@@ -92,6 +125,10 @@ pub struct CustomConfig {
     pub proxy_dns: Vec<String>,
     pub custom_rules: Vec<String>,
     pub extra_yaml: String,
+    pub bypass_lan: bool,
+    pub bypass_captive: bool,
+    pub bypass: Vec<BypassEntry>,
+    pub chains: Vec<ProxyChain>,
 }
 
 impl Default for CustomConfig {
@@ -107,6 +144,8 @@ impl Default for CustomConfig {
             client_fingerprint: "chrome".to_string(),
             tun_enable: true,
             tun_stack: "mixed".to_string(),
+            tun_mtu: 0,
+            tun_strict_route: true,
             sniffer_enable: true,
             dns_enable: true,
             dns_enhanced_mode: "fake-ip".to_string(),
@@ -122,6 +161,10 @@ impl Default for CustomConfig {
             ],
             custom_rules: Vec::new(),
             extra_yaml: String::new(),
+            bypass_lan: true,
+            bypass_captive: true,
+            bypass: Vec::new(),
+            chains: Vec::new(),
         }
     }
 }
@@ -141,6 +184,9 @@ impl CustomConfig {
         }
         if !ALLOWED_TUN_STACKS.contains(&self.tun_stack.as_str()) {
             self.tun_stack = "mixed".to_string();
+        }
+        if self.tun_mtu != 0 {
+            self.tun_mtu = self.tun_mtu.clamp(MIN_TUN_MTU, MAX_TUN_MTU);
         }
         if !ALLOWED_DNS_MODES.contains(&self.dns_enhanced_mode.as_str()) {
             self.dns_enhanced_mode = "fake-ip".to_string();
@@ -162,6 +208,20 @@ impl CustomConfig {
             self.extra_yaml.truncate(end);
         }
         self.extra_yaml = self.extra_yaml.replace("\r\n", "\n");
+        self.bypass = super::bypass::normalize_entries(&self.bypass);
+        let mut seen = std::collections::HashSet::new();
+        self.chains = self
+            .chains
+            .iter()
+            .map(|c| ProxyChain {
+                relay: crate::validate::label(&c.relay),
+                landing: crate::validate::label(&c.landing),
+                enabled: c.enabled,
+            })
+            .filter(|c| !c.relay.is_empty() && !c.landing.is_empty() && c.relay != c.landing)
+            .filter(|c| seen.insert(c.landing.clone()))
+            .take(MAX_CHAINS)
+            .collect();
     }
 }
 

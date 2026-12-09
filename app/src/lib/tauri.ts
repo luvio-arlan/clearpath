@@ -34,6 +34,7 @@ import type {
   MihomoApplyResult,
   SubscriptionProfile,
 } from "../types/subscription";
+import type { EngineMode, EngineStatus } from "../types/engine";
 
 export const isTauriRuntime = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -102,6 +103,13 @@ export const api = {
     }),
   exportClashConfig: (request: ExportClashConfigRequest): Promise<MihomoApplyResult> =>
     invoke("export_clash_config", { request }),
+  engineStatus: (): Promise<EngineStatus> => invoke("engine_status"),
+  engineInstallHelper: (): Promise<EngineStatus> => invoke("engine_install_helper"),
+  engineUninstallHelper: (): Promise<EngineStatus> => invoke("engine_uninstall_helper"),
+  engineStart: (profileId?: string | null): Promise<EngineStatus> =>
+    invoke("engine_start", { profileId: profileId ?? null }),
+  engineStop: (): Promise<EngineStatus> => invoke("engine_stop"),
+  engineSetMode: (mode: EngineMode): Promise<EngineStatus> => invoke("engine_set_mode", { mode }),
 };
 
 export async function subscribeEvent<T>(

@@ -1,0 +1,48 @@
+[package]
+name = "clearpath-helper"
+version.workspace = true
+description = "Clearpath privileged network service: supervises the bundled mihomo core for TUN mode"
+authors = ["luvio-arlan"]
+license = "MIT"
+edition = "2021"
+rust-version = "1.90"
+workspace = "../src-tauri"
+build = "build.rs"
+
+[[bin]]
+name = "clearpath-helper"
+path = "src/main.rs"
+
+[build-dependencies]
+sha2 = "0.10"
+hex = "0.4"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+sha2 = "0.10"
+hex = "0.4"
+getrandom = "0.3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "net", "io-util", "sync", "process", "signal"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_System_Pipes",
+  "Win32_System_Services",
+  "Win32_System_Threading",
+] }
+
+[lints.rust]
+warnings = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"

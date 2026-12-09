@@ -1,0 +1,68 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { canonicalCidr, mergeBypass, parseBypassInput, parseBypassLine, suggestChains } from "./bypass.ts";
+
+const kv = (text: string) => {
+  const r = parseBypassLine(text);
+  return r?.entry ? `${r.entry.kind}:${r.entry.value}` : `err:${r?.error}`;
+};
+
+describe("bypass input parser", () => {
+  it("extracts host from pasted URLs and suggests the parent zone", () => {
+    const r = parseBypassLine("https://user@OA.Corp.com:8443/login?x=1");
+    assert.equal(r?.entry?.value, "oa.corp.com");
+    assert.equal(r?.entry?.kind, "domain");
+    assert.equal(r?.suggestion?.value, "corp.com");
+    assert.equal(r?.suggestion?.kind, "suffix");
+  });
+
+  it("classifies wildcards, CIDRs, bare IPs, IPv6, keywords and Clash rule lines", () => {
+    assert.equal(kv("*.corp.local"), "suffix:corp.local");
+    assert.equal(kv(".corp.local"), "suffix:corp.local");
+    assert.equal(kv("10.8.3.7/16"), "cidr:10.8.0.0/16");
+    assert.equal(kv("192.168.1.10"), "cidr:192.168.1.10/32");
+    assert.equal(kv("2001:db8::1/32"), "cidr:2001:db8::/32");
+    assert.equal(kv("http://[fe80::1]:8080/"), "cidr:fe80::1/128");
+    assert.equal(kv("jira"), "domain:jira");
+    assert.equal(kv("DOMAIN-KEYWORD,jira"), "keyword:jira");
+    assert.equal(kv("DOMAIN-SUFFIX,Corp.com,DIRECT"), "suffix:corp.com");
+    assert.equal(kv("IP-CIDR,172.16.5.0/12,DIRECT,no-resolve"), "cidr:172.16.0.0/12");
+  });
+
+  it("rejects malformed input without throwing", () => {
+    assert.match(kv("10.0.0.0/33"), /^err:/);
+    assert.match(kv("300.1.1.1"), /^err:/);
+    assert.match(kv("例子.中国"), /Punycode/);
+    assert.match(kv("a b"), /^err:/);
+    assert.equal(canonicalCidr("1.2.3.4/x"), null);
+  });
+
+  it("splits multi-line and comma separated pastes, skipping comments", () => {
+    const res = parseBypassInput("# 公司\noa.corp.com，10.0.0.0/8\n\n*.lan");
+    assert.deepEqual(res.map((r) => r.entry?.value), ["oa.corp.com", "10.0.0.0/8", "lan"]);
+  });
+
+  it("merges without duplicates", () => {
+    const a = parseBypassInput("corp.com\n10.0.0.0/8").map((r) => r.entry!);
+    const b = parseBypassInput("10.0.0.0/8\nx.com\nx.com").map((r) => r.entry!);
+    assert.deepEqual(mergeBypass(a, b).map((e) => e.value), ["corp.com", "10.0.0.0/8", "x.com"]);
+  });
+});
+
+describe("relay → landing chain suggestion", () => {
+  it("pairs a two-node relay/landing subscription even when only one is labelled", () => {
+    assert.deepEqual(suggestChains([{ name: "HK 中转" }, { name: "US-LA 01" }]), [
+      { relay: "HK 中转", landing: "US-LA 01", enabled: true },
+    ]);
+    assert.deepEqual(suggestChains([{ name: "SJC" }, { name: "美西落地" }]), [
+      { relay: "SJC", landing: "美西落地", enabled: true },
+    ]);
+  });
+
+  it("fans out one relay to all landings and stays silent when ambiguous", () => {
+    const nodes = [{ name: "广港线路" }, { name: "美国落地" }, { name: "日本落地" }, { name: "SG" }];
+    assert.equal(suggestChains(nodes).length, 2);
+    assert.deepEqual(suggestChains([{ name: "A 中转" }, { name: "B 中转" }, { name: "C 落地" }]), []);
+    assert.deepEqual(suggestChains([{ name: "A" }, { name: "B" }]), []);
+  });
+});

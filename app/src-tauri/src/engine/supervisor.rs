@@ -1,0 +1,152 @@
+//! App-side engine state: observes the helper, folds in in-flight operations, publishes
+//! `engine://state`, and points the Mihomo client at the managed controller while it lives.
+use super::helper_client::{self, ClientError};
+use super::models::{derive, EnginePhase, EngineStatus, Observation};
+use super::protocol::{Command, VersionInfo};
+use crate::state::{self, CockpitState};
+use std::sync::Arc;
+use std::time::Duration;
+use tauri::AppHandle;
+use tokio::sync::{Mutex, Notify, RwLock};
+
+pub const STATE_EVENT: &str = "engine://state";
+const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub struct Engine {
+    status: RwLock<EngineStatus>,
+    last_obs: RwLock<Option<Observation>>,
+    in_flight: RwLock<Option<EnginePhase>>,
+    version: RwLock<Option<VersionInfo>>,
+    pub op_lock: Mutex<()>,
+    pub wake: Notify,
+}
+
+impl Engine {
+    pub fn new(mode: &str, profile_id: Option<String>) -> Self {
+        Self {
+            status: RwLock::new(EngineStatus { mode: mode.to_string(), profile_id, ..EngineStatus::default() }),
+            last_obs: RwLock::new(None),
+            in_flight: RwLock::new(None),
+            version: RwLock::new(None),
+            op_lock: Mutex::new(()),
+            wake: Notify::new(),
+        }
+    }
+
+    pub async fn snapshot(&self) -> EngineStatus {
+        self.status.read().await.clone()
+    }
+
+    async fn observe(&self) -> Option<Observation> {
+        if !cfg!(any(target_os = "macos", windows)) {
+            return Some(Observation::Unsupported);
+        }
+        let cached = self.version.read().await.clone();
+        let version = match cached {
+            Some(v) => v,
+            None => match helper_client::request(Command::Version).await {
+                Ok(resp) => {
+                    let v = resp.version.unwrap_or_default();
+                    *self.version.write().await = Some(v.clone());
+                    v
+                }
+                Err(e) => return self.on_error(e).await,
+            },
+        };
+        match helper_client::request(Command::Status).await {
+            Ok(resp) => Some(Observation::Core { version, core: resp.status.unwrap_or_default() }),
+            Err(e) => self.on_error(e).await,
+        }
+    }
+
+    async fn on_error(&self, e: ClientError) -> Option<Observation> {
+        *self.version.write().await = None;
+        match e {
+            ClientError::Unavailable => Some(Observation::HelperMissing),
+            ClientError::ProtocolMismatch => Some(Observation::ProtocolMismatch),
+            // Transient I/O hiccup: keep the last known state rather than flapping the UI.
+            ClientError::Failed(_) => None,
+        }
+    }
+
+    async fn publish(&self, app: &AppHandle) -> EngineStatus {
+        let obs = self.last_obs.read().await.clone();
+        let in_flight = *self.in_flight.read().await;
+        let mut guard = self.status.write().await;
+        let next = match &obs {
+            Some(o) => derive(&guard, o, in_flight, APP_VERSION),
+            None => guard.clone(),
+        };
+        let managed = match &obs {
+            Some(Observation::Core { core, .. }) if next.phase.has_core() => core.controller.clone().zip(core.secret.clone()),
+            _ => None,
+        };
+        crate::mihomo::set_managed_controller(managed);
+        if *guard != next {
+            *guard = next.clone();
+            drop(guard);
+            state::emit_to_visible_windows(app, STATE_EVENT, &next);
+        }
+        next
+    }
+
+    pub async fn refresh(&self, app: &AppHandle) -> EngineStatus {
+        if let Some(obs) = self.observe().await {
+            *self.last_obs.write().await = Some(obs);
+        }
+        self.publish(app).await
+    }
+
+    /// Marks an app-side operation (install / start) so the UI reflects it before the helper does.
+    pub async fn set_in_flight(&self, app: &AppHandle, phase: Option<EnginePhase>) {
+        *self.in_flight.write().await = phase;
+        if phase.is_none() {
+            *self.version.write().await = None;
+        }
+        self.publish(app).await;
+    }
+
+    pub async fn set_profile(&self, id: Option<String>, name: Option<String>) {
+        let mut s = self.status.write().await;
+        s.profile_id = id;
+        s.profile_name = name;
+    }
+
+    pub async fn set_mode(&self, mode: &str) {
+        self.status.write().await.mode = mode.to_string();
+    }
+}
+
+/// Polls fast only while something is changing on its own; otherwise stays near-idle.
+pub fn spawn(app: AppHandle, cockpit: Arc<CockpitState>) {
+    tauri::async_runtime::spawn(async move {
+        let remembered = cockpit.engine.snapshot().await.profile_id;
+        if let Some(id) = remembered {
+            let name = tokio::task::spawn_blocking(move || {
+                crate::storage::load_subscriptions_meta().into_iter().find(|m| m.id == id).map(|m| (m.id, m.name))
+            })
+            .await
+            .ok()
+            .flatten();
+            let (id, name) = name.map_or((None, None), |(i, n)| (Some(i), Some(n)));
+            cockpit.engine.set_profile(id, name).await;
+        }
+        loop {
+            let status = cockpit.engine.refresh(&app).await;
+            if status.phase == EnginePhase::Unsupported {
+                break;
+            }
+            let secs = if status.phase.is_transient() {
+                1
+            } else if state::any_window_visible(&app) {
+                5
+            } else {
+                30
+            };
+            tokio::select! {
+                () = tokio::time::sleep(Duration::from_secs(secs)) => {}
+                () = cockpit.engine.wake.notified() => {}
+            }
+        }
+    });
+}

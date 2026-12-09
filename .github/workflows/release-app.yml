@@ -63,14 +63,17 @@ jobs:
           - name: darwin-aarch64
             os: macos-latest
             rust_target: aarch64-apple-darwin
+            engine_target: aarch64-apple-darwin
             build_args: "--target aarch64-apple-darwin"
           - name: darwin-x86_64
             os: macos-latest
             rust_target: x86_64-apple-darwin
+            engine_target: x86_64-apple-darwin
             build_args: "--target x86_64-apple-darwin"
           - name: windows-x86_64
             os: windows-latest
             rust_target: ""
+            engine_target: x86_64-pc-windows-msvc
             build_args: "--bundles nsis"
     runs-on: ${{ matrix.os }}
     steps:
@@ -91,6 +94,7 @@ jobs:
           workspaces: app/src-tauri -> target
           key: ${{ matrix.name }}
       - run: pnpm --dir app install --frozen-lockfile
+      - run: node scripts/prepare-engine.mjs --target ${{ matrix.engine_target }}
       - run: pnpm --dir app tauri build --config src-tauri/tauri.release.conf.json ${{ matrix.build_args }}
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}

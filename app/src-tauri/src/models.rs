@@ -313,6 +313,9 @@ pub struct AppSettings {
     pub theme: String,
     #[serde(default = "default_glass_transparency")]
     pub glass_transparency: u8,
+    /// Last subscription the TUN engine started from; TUN outlives the app unless opted out.
+    pub engine_profile_id: Option<String>,
+    pub engine_stop_on_quit: bool,
 }
 
 fn default_true() -> bool {
@@ -344,6 +347,8 @@ impl Default for AppSettings {
             inbox_dir: inbox,
             theme: default_theme(),
             glass_transparency: DEFAULT_GLASS_TRANSPARENCY,
+            engine_profile_id: None,
+            engine_stop_on_quit: false,
         }
     }
 }
@@ -381,6 +386,7 @@ pub struct AppSettingsPatch {
     pub ip_care_daily_check: Option<bool>,
     pub theme: Option<String>,
     pub glass_transparency: Option<u8>,
+    pub engine_stop_on_quit: Option<bool>,
 }
 
 impl AppSettingsPatch {
@@ -417,6 +423,7 @@ impl AppSettingsPatch {
         if let Some(transparency) = self.glass_transparency {
             settings.glass_transparency = transparency.min(MAX_GLASS_TRANSPARENCY);
         }
+        settings.engine_stop_on_quit = self.engine_stop_on_quit.unwrap_or(settings.engine_stop_on_quit);
     }
 }
 
@@ -624,6 +631,9 @@ mod tests {
         assert!(parsed.ip_care_daily_check);
         assert_eq!(parsed.theme, "titanium");
         assert_eq!(parsed.glass_transparency, DEFAULT_GLASS_TRANSPARENCY);
+        let mut patched = parsed.clone();
+        AppSettingsPatch { engine_stop_on_quit: Some(true), ..AppSettingsPatch::default() }.apply_to(&mut patched);
+        assert!(!parsed.engine_stop_on_quit && parsed.engine_profile_id.is_none() && patched.engine_stop_on_quit);
         let empty: AppSettings = serde_json::from_str("{}").unwrap();
         assert_eq!(empty.tray_display, "speed-rtt");
         assert!(empty.ip_care_daily_check);

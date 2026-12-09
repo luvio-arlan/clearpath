@@ -34,7 +34,7 @@
         "title": "Clearpath HUD",
         "url": "index.html?view=popover",
         "width": 408,
-        "height": 468,
+        "height": 530,
         "resizable": false,
         "decorations": false,
         "transparent": true,

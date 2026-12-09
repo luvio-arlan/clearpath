@@ -1,3 +1,4 @@
+pub mod bypass;
 pub mod compose;
 mod formats;
 pub mod models;

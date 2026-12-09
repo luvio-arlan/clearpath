@@ -18,6 +18,8 @@ export const DEFAULT_CUSTOM_CONFIG: CustomConfig = {
   clientFingerprint: "chrome",
   tunEnable: true,
   tunStack: "mixed",
+  tunMtu: 0,
+  tunStrictRoute: true,
   snifferEnable: true,
   dnsEnable: true,
   dnsEnhancedMode: "fake-ip",
@@ -33,6 +35,10 @@ export const DEFAULT_CUSTOM_CONFIG: CustomConfig = {
   ],
   customRules: [],
   extraYaml: "",
+  bypassLan: true,
+  bypassCaptive: true,
+  bypass: [],
+  chains: [],
 };
 
 export function formatSubscriptionFormat(fmt: string): string {

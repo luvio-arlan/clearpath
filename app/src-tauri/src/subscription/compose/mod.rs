@@ -1,0 +1,495 @@
+mod dns;
+mod rules;
+mod tun;
+
+use super::bypass;
+use super::models::{ComposedConfigResult, ConfigValidationIssue, CustomConfig};
+use super::parser::InternalProxy;
+use rules::validate_rule_line;
+use std::collections::HashSet;
+
+pub use dns::valid_dns_entry;
+pub use tun::default_mtu;
+
+const SELECT_GROUP: &str = "🚀 节点选择";
+const AUTO_GROUP: &str = "⚡ 自动测速";
+const FALLBACK_GROUP: &str = "♻️ 故障转移";
+
+pub(super) fn yaml_str(s: &str) -> String {
+    serde_json::to_string(s).unwrap_or_else(|_| "\"\"".to_string())
+}
+
+pub fn validate_custom_config(cfg: &CustomConfig, proxy_count: usize) -> Vec<ConfigValidationIssue> {
+    let mut issues = Vec::new();
+    let fake_ip = cfg.dns_enable && cfg.dns_enhanced_mode == "fake-ip";
+
+    for (idx, raw) in cfg.custom_rules.iter().enumerate() {
+        let rule = raw.trim();
+        if rule.is_empty() || rule.starts_with('#') {
+            continue;
+        }
+        let line = Some(idx + 1);
+        if !validate_rule_line(rule) {
+            issues.push(ConfigValidationIssue {
+                severity: "error".into(),
+                code: "INVALID_RULE_SYNTAX".into(),
+                line,
+                message: format!("第 {} 行规则格式不完整（需为 TYPE,PAYLOAD,TARGET）", idx + 1),
+            });
+            continue;
+        }
+        let upper = rule.to_ascii_uppercase();
+        if fake_ip
+            && upper.starts_with("GEOIP,")
+            && !upper.ends_with(",NO-RESOLVE")
+        {
+            issues.push(ConfigValidationIssue {
+                severity: "error".into(),
+                code: "GEOIP_NO_RESOLVE".into(),
+                line,
+                message: format!(
+                    "第 {} 行 GEOIP 规则在 Fake-IP 模式下缺少 ,no-resolve，可能触发 DNS 泄露",
+                    idx + 1
+                ),
+            });
+        }
+    }
+
+    for (label, list) in [("国内 DNS", &cfg.direct_dns), ("海外 DNS", &cfg.proxy_dns)] {
+        for entry in list {
+            if !valid_dns_entry(entry) {
+                issues.push(ConfigValidationIssue {
+                    severity: "warn".into(),
+                    code: "INVALID_DNS_URL".into(),
+                    line: None,
+                    message: format!("{label} 上游格式无效：{entry}"),
+                });
+            }
+        }
+    }
+
+    for (idx, line) in cfg.extra_yaml.lines().enumerate() {
+        if line.starts_with('\t') {
+            issues.push(ConfigValidationIssue {
+                severity: "error".into(),
+                code: "EXTRA_YAML_TAB".into(),
+                line: Some(idx + 1),
+                message: format!("附加 YAML 第 {} 行使用 Tab 缩进，请改为空格", idx + 1),
+            });
+        }
+    }
+
+    if proxy_count == 0 {
+        issues.push(ConfigValidationIssue {
+            severity: "warn".into(),
+            code: "NO_PROXIES".into(),
+            line: None,
+            message: "当前未选择包含节点的订阅，将生成纯自定义覆写模板".into(),
+        });
+    }
+    issues
+}
+
+fn split_flow_segments(body: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let (mut depth_brace, mut depth_bracket) = (0usize, 0usize);
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    let mut start = 0usize;
+    for (idx, ch) in body.char_indices() {
+        if let Some(q) = quote {
+            if escaped {
+                escaped = false;
+            } else if q == '"' && ch == '\\' {
+                escaped = true;
+            } else if ch == q {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' => quote = Some(ch),
+            '{' => depth_brace += 1,
+            '}' => depth_brace = depth_brace.saturating_sub(1),
+            '[' => depth_bracket += 1,
+            ']' => depth_bracket = depth_bracket.saturating_sub(1),
+            ',' if depth_brace == 0 && depth_bracket == 0 => {
+                out.push(&body[start..idx]);
+                start = idx + 1;
+            }
+            _ => {}
+        }
+    }
+    if start < body.len() {
+        out.push(&body[start..]);
+    }
+    out
+}
+
+fn field_key(seg: &str) -> Option<String> {
+    let (k, _) = seg.split_once(':')?;
+    Some(k.trim().trim_matches('"').trim_matches('\'').to_ascii_lowercase())
+}
+
+/// Sets a top-level key on a normalized proxy snippet (flow `  - {..}` or block `  - k: v` / `    k: v`).
+/// Missing keys are appended only when `append` is set, so renames never invent fields.
+pub(super) fn set_proxy_field(clash_yaml: &str, key: &str, value: &str, append: bool) -> String {
+    let entry = format!("{key}: {}", yaml_str(value));
+    let trimmed = clash_yaml.trim();
+    if let Some(body) = trimmed
+        .strip_prefix("- ")
+        .filter(|_| !clash_yaml.contains('\n'))
+        .and_then(|a| a.strip_prefix('{'))
+        .and_then(|a| a.strip_suffix('}'))
+    {
+        let mut replaced = false;
+        let mut segs: Vec<String> = split_flow_segments(body)
+            .into_iter()
+            .map(|seg| {
+                if !replaced && field_key(seg).as_deref() == Some(key) {
+                    replaced = true;
+                    entry.clone()
+                } else {
+                    seg.trim().to_string()
+                }
+            })
+            .filter(|seg| !seg.is_empty())
+            .collect();
+        if !replaced && !append {
+            return clash_yaml.to_string();
+        }
+        if !replaced {
+            segs.push(entry);
+        }
+        return format!("  - {{{}}}", segs.join(", "));
+    }
+    let mut replaced = false;
+    let mut lines: Vec<String> = clash_yaml
+        .lines()
+        .map(|line| {
+            if replaced {
+                return line.to_string();
+            }
+            let prefix = if line.starts_with("  - ") {
+                "  - "
+            } else if line.starts_with("    ") && !line[4..].starts_with(' ') {
+                "    "
+            } else {
+                return line.to_string();
+            };
+            if field_key(&line[prefix.len()..]).as_deref() == Some(key) {
+                replaced = true;
+                return format!("{prefix}{entry}");
+            }
+            line.to_string()
+        })
+        .collect();
+    if !replaced && append {
+        lines.push(format!("    {entry}"));
+    }
+    lines.join("\n")
+}
+
+/// Mihomo 1.19.x removed `global-client-fingerprint`; uTLS fingerprints must sit on each TLS proxy.
+const FINGERPRINT_PROTOCOLS: [&str; 3] = ["vless", "vmess", "trojan"];
+
+fn has_proxy_field(clash_yaml: &str, key: &str) -> bool {
+    let trimmed = clash_yaml.trim();
+    if let Some(body) = trimmed
+        .strip_prefix("- {")
+        .filter(|_| !clash_yaml.contains('\n'))
+        .and_then(|b| b.strip_suffix('}'))
+    {
+        return split_flow_segments(body).into_iter().any(|seg| field_key(seg).as_deref() == Some(key));
+    }
+    clash_yaml.lines().any(|line| {
+        line.strip_prefix("  - ")
+            .or_else(|| line.strip_prefix("    ").filter(|r| !r.starts_with(' ')))
+            .and_then(field_key)
+            .as_deref()
+            == Some(key)
+    })
+}
+
+fn deduplicate_proxies(proxies: &[InternalProxy], fingerprint: &str) -> Vec<(String, String)> {
+    let mut seen: HashSet<String> = HashSet::with_capacity(proxies.len());
+    let mut out = Vec::with_capacity(proxies.len());
+    for proxy in proxies {
+        let mut candidate = proxy.name.clone();
+        let mut seq = 2usize;
+        while !seen.insert(candidate.clone()) {
+            candidate = format!("{} #{seq}", proxy.name);
+            seq += 1;
+        }
+        let mut yaml = if candidate == proxy.name {
+            proxy.clash_yaml.clone()
+        } else {
+            set_proxy_field(&proxy.clash_yaml, "name", &candidate, false)
+        };
+        if FINGERPRINT_PROTOCOLS.contains(&proxy.protocol.as_str()) && !has_proxy_field(&yaml, "client-fingerprint") {
+            yaml = set_proxy_field(&yaml, "client-fingerprint", fingerprint, true);
+        }
+        out.push((candidate, yaml));
+    }
+    out
+}
+
+/// Each enabled chain becomes a copy of the landing proxy dialed through the relay (`dialer-proxy`).
+fn build_chains(
+    cfg: &CustomConfig,
+    deduped: &[(String, String)],
+    issues: &mut Vec<ConfigValidationIssue>,
+) -> Vec<(String, String)> {
+    let mut taken: HashSet<String> = deduped.iter().map(|(n, _)| n.clone()).collect();
+    let mut out = Vec::new();
+    for chain in cfg.chains.iter().filter(|c| c.enabled) {
+        let relay_ok = deduped.iter().any(|(n, _)| n == &chain.relay);
+        let Some((_, landing_yaml)) = deduped.iter().find(|(n, _)| n == &chain.landing).filter(|_| relay_ok) else {
+            if !deduped.is_empty() {
+                issues.push(ConfigValidationIssue {
+                    severity: "warn".into(),
+                    code: "CHAIN_NODE_MISSING".into(),
+                    line: None,
+                    message: format!("链式中转 {} → {} 引用的节点不在当前订阅中，已跳过", chain.relay, chain.landing),
+                });
+            }
+            continue;
+        };
+        let base = format!("⛓ {} → {}", chain.relay, chain.landing);
+        let mut name = base.clone();
+        let mut seq = 2usize;
+        while !taken.insert(name.clone()) {
+            name = format!("{base} #{seq}");
+            seq += 1;
+        }
+        let renamed = set_proxy_field(landing_yaml, "name", &name, false);
+        out.push((name, set_proxy_field(&renamed, "dialer-proxy", &chain.relay, true)));
+    }
+    out
+}
+
+pub fn compose_clash_yaml(
+    cfg_input: &CustomConfig,
+    proxies: &[InternalProxy],
+) -> ComposedConfigResult {
+    let mut cfg = cfg_input.clone();
+    cfg.normalize();
+    let mut issues = validate_custom_config(&cfg, proxies.len());
+    let deduped = deduplicate_proxies(proxies, &cfg.client_fingerprint);
+    let chained = build_chains(&cfg, &deduped, &mut issues);
+    let plan = bypass::compile(&cfg);
+    let chain_parts: HashSet<&str> = cfg
+        .chains
+        .iter()
+        .filter(|c| c.enabled && !chained.is_empty())
+        .flat_map(|c| [c.relay.as_str(), c.landing.as_str()])
+        .collect();
+    let auto_members: Vec<&str> = chained
+        .iter()
+        .map(|(n, _)| n.as_str())
+        .chain(deduped.iter().map(|(n, _)| n.as_str()).filter(|n| !chain_parts.contains(n)))
+        .collect();
+
+    let mut out = String::with_capacity(4096 + deduped.len() * 180);
+    out.push_str("# Generated by Clearpath Custom Config Studio (Mihomo v1.19+ compatible)\n");
+    out.push_str(&format!("mixed-port: {}\n", cfg.mixed_port));
+    out.push_str(&format!("allow-lan: {}\n", cfg.allow_lan));
+    out.push_str(&format!("mode: {}\n", cfg.mode));
+    out.push_str("log-level: info\n");
+    out.push_str(&format!("ipv6: {}\n", cfg.ipv6));
+    out.push_str(&format!("tcp-concurrent: {}\n", cfg.tcp_concurrent));
+    out.push_str(&format!("keep-alive-idle: {}\n", cfg.keep_alive_idle));
+    out.push_str(&format!("keep-alive-interval: {}\n", cfg.keep_alive_interval));
+    out.push_str("find-process-mode: off\n");
+    out.push_str("profile:\n  store-selected: true\n  store-fake-ip: true\n");
+
+    tun::write_tun(&mut out, &cfg, &plan);
+
+    if cfg.sniffer_enable {
+        out.push_str("\nsniffer:\n");
+        out.push_str("  enable: true\n");
+        out.push_str("  force-dns-mapping: true\n");
+        out.push_str("  parse-pure-ip: true\n");
+        out.push_str("  override-destination: false\n");
+        out.push_str("  sniff:\n");
+        out.push_str("    HTTP:\n");
+        out.push_str("      ports: [80, 8080-8880]\n");
+        out.push_str("      override-destination: true\n");
+        out.push_str("    TLS:\n");
+        out.push_str("      ports: [443, 8443]\n");
+        out.push_str("    QUIC:\n");
+        out.push_str("      ports: [443, 8443]\n");
+        out.push_str("  skip-domain:\n");
+        out.push_str("    - Mijia Cloud\n");
+        out.push_str("    - +.push.apple.com\n");
+    }
+
+    dns::write_dns(&mut out, &cfg, &plan);
+
+    if !deduped.is_empty() {
+        out.push_str("\nproxies:\n");
+        for (_, yaml) in deduped.iter().chain(&chained) {
+            out.push_str(yaml);
+            out.push('\n');
+        }
+
+        out.push_str("\nproxy-groups:\n");
+        out.push_str(&format!("  - name: {}\n", yaml_str(SELECT_GROUP)));
+        out.push_str("    type: select\n");
+        out.push_str("    proxies:\n");
+        for (name, _) in &chained {
+            out.push_str(&format!("      - {}\n", yaml_str(name)));
+        }
+        out.push_str(&format!("      - {}\n", yaml_str(AUTO_GROUP)));
+        out.push_str(&format!("      - {}\n", yaml_str(FALLBACK_GROUP)));
+        out.push_str("      - DIRECT\n");
+        for (name, _) in &deduped {
+            out.push_str(&format!("      - {}\n", yaml_str(name)));
+        }
+
+        out.push_str(&format!("  - name: {}\n", yaml_str(AUTO_GROUP)));
+        out.push_str("    type: url-test\n");
+        out.push_str("    url: https://www.gstatic.com/generate_204\n");
+        out.push_str("    interval: 300\n");
+        out.push_str("    tolerance: 50\n");
+        out.push_str("    proxies:\n");
+        for name in &auto_members {
+            out.push_str(&format!("      - {}\n", yaml_str(name)));
+        }
+
+        out.push_str(&format!("  - name: {}\n", yaml_str(FALLBACK_GROUP)));
+        out.push_str("    type: fallback\n");
+        out.push_str("    url: https://www.gstatic.com/generate_204\n");
+        out.push_str("    interval: 300\n");
+        out.push_str("    proxies:\n");
+        for name in &auto_members {
+            out.push_str(&format!("      - {}\n", yaml_str(name)));
+        }
+    }
+
+    let rules = rules::build_rules(&cfg, &plan, if deduped.is_empty() { "DIRECT" } else { SELECT_GROUP });
+    out.push_str("\nrules:\n");
+    for rule in &rules {
+        out.push_str(&format!("  - {}\n", yaml_str(rule)));
+    }
+
+    let extra = cfg.extra_yaml.trim();
+    if !extra.is_empty() {
+        out.push_str("\n# Custom extra YAML\n");
+        out.push_str(extra);
+        out.push('\n');
+    }
+
+    ComposedConfigResult {
+        yaml: out,
+        proxy_count: deduped.len() + chained.len(),
+        rule_count: rules.len(),
+        issues,
+        saved_path: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::subscription::parser::parse_subscription_content;
+
+    #[test]
+    fn flags_geoip_without_no_resolve_under_fake_ip_and_tab_indent() {
+        let cfg = CustomConfig {
+            custom_rules: vec![
+                "GEOIP,CN,DIRECT".into(),
+                "GEOIP,US,PROXY,no-resolve".into(),
+                "BROKEN_RULE".into(),
+            ],
+            extra_yaml: "\tbad: indent".into(),
+            ..CustomConfig::default()
+        };
+        let issues = validate_custom_config(&cfg, 1);
+        assert!(issues.iter().any(|i| i.code == "GEOIP_NO_RESOLVE" && i.line == Some(1)));
+        assert!(issues.iter().any(|i| i.code == "INVALID_RULE_SYNTAX" && i.line == Some(3)));
+        assert!(issues.iter().any(|i| i.code == "EXTRA_YAML_TAB" && i.line == Some(1)));
+    }
+
+    #[test]
+    fn deduplicates_proxy_names_and_composes_valid_clash_config() {
+        let parsed = parse_subscription_content(
+            "proxies:\n  - {name: \"US-1\", type: vless, server: 203.0.113.1, port: 443, uuid: u1}\n  - {name: \"US-1\", type: vless, server: 203.0.113.2, port: 443, uuid: u2}\n",
+        )
+        .unwrap();
+        let cfg = CustomConfig::default();
+        let res = compose_clash_yaml(&cfg, &parsed.proxies);
+        assert_eq!(res.proxy_count, 2);
+        assert!(res.issues.is_empty());
+        assert!(res.yaml.contains("name: \"US-1 #2\""));
+        assert!(res.yaml.contains("- \"US-1 #2\""));
+        assert!(res.yaml.contains("GEOIP,CN,DIRECT,no-resolve"));
+        assert!(res.yaml.contains("AND,((NETWORK,UDP),(DST-PORT,443)),REJECT"));
+    }
+
+    #[test]
+    fn chains_landing_through_relay_for_flow_and_block_snippets() {
+        let parsed = parse_subscription_content(
+            "proxies:\n  - {name: \"HK-中转\", type: ss, server: 203.0.113.1, port: 443, cipher: aes-128-gcm, password: p}\n  - name: \"US-落地\"\n    type: vless\n    server: 198.51.100.9\n    port: 443\n    uuid: u1\n    dialer-proxy: stale\n  - {name: \"JP\", type: vless, server: 198.51.100.7, port: 443, uuid: u2}\n",
+        )
+        .unwrap();
+        let cfg = CustomConfig {
+            chains: vec![
+                super::super::models::ProxyChain { relay: "HK-中转".into(), landing: "US-落地".into(), enabled: true },
+                super::super::models::ProxyChain { relay: "HK-中转".into(), landing: "gone".into(), enabled: true },
+            ],
+            ..CustomConfig::default()
+        };
+        let res = compose_clash_yaml(&cfg, &parsed.proxies);
+        assert_eq!(res.proxy_count, 4);
+        assert!(res.yaml.contains("  - name: \"⛓ HK-中转 → US-落地\"\n    type: vless"));
+        assert!(res.yaml.contains("    dialer-proxy: \"HK-中转\"\n"));
+        assert!(!res.yaml.contains("dialer-proxy: stale\n    dialer"));
+        assert!(res.issues.iter().any(|i| i.code == "CHAIN_NODE_MISSING"));
+        let select = res.yaml.split("type: select\n    proxies:\n").nth(1).unwrap();
+        assert!(select.starts_with("      - \"⛓ HK-中转 → US-落地\"\n"));
+        let auto = res.yaml.split("type: url-test").nth(1).unwrap().split("  - name:").next().unwrap();
+        assert!(auto.contains("\"JP\"") && !auto.contains("- \"US-落地\"") && !auto.contains("- \"HK-中转\""));
+
+        let flow = set_proxy_field("  - {\"name\":\"A\",\"type\":\"ss\"}", "dialer-proxy", "R", true);
+        assert_eq!(flow, "  - {\"name\":\"A\", \"type\":\"ss\", dialer-proxy: \"R\"}");
+    }
+
+    #[test]
+    fn bypass_plan_lands_before_quic_block_and_in_dns_and_tun() {
+        let cfg = CustomConfig {
+            bypass: vec![super::super::models::BypassEntry {
+                kind: "suffix".into(),
+                value: "corp.com".into(),
+                dns: vec!["10.0.0.53".into()],
+                enabled: true,
+                note: String::new(),
+            }],
+            ..CustomConfig::default()
+        };
+        let res = compose_clash_yaml(&cfg, &[]);
+        assert!(res.yaml.contains("  route-exclude-address:\n    - 10.0.0.0/8\n"));
+        assert!(res.yaml.contains("    - \"+.corp.com\"\n"));
+        assert!(res.yaml.contains("    \"+.corp.com\":\n      - \"10.0.0.53\"\n"));
+        let rules = res.yaml.split("\nrules:\n").nth(1).unwrap();
+        let corp = rules.find("DOMAIN-SUFFIX,corp.com,DIRECT").unwrap();
+        assert!(corp < rules.find("DST-PORT,443").unwrap());
+        assert_eq!(res.yaml.matches("\"*.msftconnecttest.com\"").count(), 1);
+    }
+
+    #[test]
+    fn writes_client_fingerprint_per_tls_proxy_instead_of_removed_global_key() {
+        let parsed = parse_subscription_content(
+            "proxies:\n  - {name: A, type: vless, server: 203.0.113.1, port: 443, uuid: u1}\n  - {name: B, type: ss, server: 203.0.113.2, port: 443, cipher: aes-128-gcm, password: p}\n  - name: C\n    type: trojan\n    server: 203.0.113.3\n    port: 443\n    password: p\n    client-fingerprint: firefox\n  - name: D\n    type: vmess\n    server: 203.0.113.4\n    port: 443\n    uuid: u4\n",
+        )
+        .unwrap();
+        let cfg = CustomConfig { client_fingerprint: "safari".into(), ..CustomConfig::default() };
+        let yaml = compose_clash_yaml(&cfg, &parsed.proxies).yaml;
+        assert!(!yaml.contains("global-client-fingerprint"));
+        assert!(yaml.contains("uuid: u1, client-fingerprint: \"safari\"}"));
+        assert!(!yaml.contains("password: p, client-fingerprint"));
+        assert!(yaml.contains("    client-fingerprint: firefox\n"));
+        assert_eq!(yaml.matches("client-fingerprint").count(), 3);
+        assert!(yaml.contains("    uuid: u4\n    client-fingerprint: \"safari\"\n"));
+    }
+}

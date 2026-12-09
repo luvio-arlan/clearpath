@@ -1,0 +1,94 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  describeEngine,
+  engineToggleSteps,
+  errorAction,
+  formatUptime,
+  isEngineOn,
+  normalizeMode,
+  shortError,
+} from "./engine.ts";
+import type { EngineStatus } from "../types/engine.ts";
+
+const NOW = Date.UTC(2026, 11, 8, 12, 0, 0);
+const status = (patch: Partial<EngineStatus>): EngineStatus => ({
+  phase: "stopped",
+  mode: "rule",
+  helperVersion: "1.6.3",
+  updateAvailable: false,
+  restarts: 0,
+  lastError: null,
+  startedAtMs: null,
+  profileId: "home",
+  profileName: "家宽",
+  ...patch,
+});
+
+test("toggle plans install before the first start and never re-runs busy phases", () => {
+  assert.deepEqual(engineToggleSteps("notInstalled", true), ["install", "start"]);
+  assert.deepEqual(engineToggleSteps("needsUpdate", true), ["install", "start"]);
+  assert.deepEqual(engineToggleSteps("stopped", true), ["start"]);
+  assert.deepEqual(engineToggleSteps("failed", true), ["start"]);
+  assert.deepEqual(engineToggleSteps("running", true), []);
+  assert.deepEqual(engineToggleSteps("running", false), ["stop"]);
+  assert.deepEqual(engineToggleSteps("recovering", false), ["stop"]);
+  assert.deepEqual(engineToggleSteps("failed", false), ["stop"]);
+  assert.deepEqual(engineToggleSteps("stopped", false), []);
+  assert.deepEqual(engineToggleSteps("installing", true), []);
+  assert.deepEqual(engineToggleSteps("unsupported", true), []);
+  assert.ok(isEngineOn("recovering") && !isEngineOn("failed"));
+});
+
+test("uptime reads naturally at every scale", () => {
+  assert.equal(formatUptime(null, NOW), "");
+  assert.equal(formatUptime(NOW - 20_000, NOW), "刚刚");
+  assert.equal(formatUptime(NOW - 12 * 60_000, NOW), "12 分钟");
+  assert.equal(formatUptime(NOW - 125 * 60_000, NOW), "2 小时 5 分");
+  assert.equal(formatUptime(NOW - 180 * 60_000, NOW), "3 小时");
+  assert.equal(formatUptime(NOW - 50 * 3_600_000, NOW), "2 天");
+});
+
+test("running shows uptime + profile and exposes the mode control", () => {
+  const v = describeEngine(status({ phase: "running", startedAtMs: NOW - 12 * 60_000 }), { now: NOW });
+  assert.equal(v.tone, "ok");
+  assert.ok(v.checked && v.showMode && !v.locked);
+  assert.equal(v.detail, "已接管 12 分钟 · 家宽");
+  assert.equal(describeEngine(status({ phase: "running" }), { now: NOW, verifying: true }).detail, "已接管 · 正在验真出口…");
+  assert.equal(describeEngine(status({ phase: "running", startedAtMs: NOW - 5_000 }), { now: NOW }).detail, "已接管 · 家宽");
+});
+
+test("pending operations are optimistic and lock the switch", () => {
+  const install = describeEngine(status({ phase: "notInstalled" }), { now: NOW, pending: "install" });
+  assert.ok(install.checked && install.busy && install.locked);
+  assert.equal(install.detail, "等待系统授权…");
+  const stop = describeEngine(status({ phase: "running" }), { now: NOW, pending: "stop" });
+  assert.ok(!stop.checked && stop.locked && !stop.showMode);
+  const start = describeEngine(status({ phase: "stopped" }), { now: NOW, pending: "start" });
+  assert.equal(start.detail, "正在启动内核…");
+});
+
+test("recovery stays operable and failures point to the fix", () => {
+  const rec = describeEngine(status({ phase: "recovering", restarts: 2, lastError: "内核异常退出（code 1）" }), { now: NOW });
+  assert.ok(rec.checked && rec.busy && !rec.locked && rec.showMode);
+  assert.equal(rec.tone, "warn");
+  assert.match(rec.detail, /第 2 次/);
+
+  const failed = describeEngine(status({ phase: "failed", lastError: "还没有可用的订阅：请先在「配置」中导入订阅" }), { now: NOW });
+  assert.equal(failed.tone, "error");
+  assert.equal(failed.action, "profiles");
+  assert.equal(failed.detail, "还没有可用的订阅 · 点开关重试");
+
+  const local = describeEngine(status({ phase: "stopped" }), { now: NOW, error: "已取消授权" });
+  assert.equal(local.detail, "已取消授权");
+  assert.equal(local.action, null);
+});
+
+test("helpers normalize inputs defensively", () => {
+  assert.equal(normalizeMode("global"), "global");
+  assert.equal(normalizeMode("script"), "rule");
+  assert.equal(errorAction("订阅「x」中没有可用节点"), "profiles");
+  assert.equal(errorAction(null), null);
+  assert.equal(shortError("内核拒绝了该配置：line 3 ..."), "内核拒绝了该配置");
+  assert.equal(shortError("x".repeat(40)), "启动失败");
+});

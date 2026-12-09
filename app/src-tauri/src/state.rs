@@ -49,6 +49,7 @@ pub struct CockpitState {
     pub poll_wake: Arc<Notify>,
     pub carrier_wake: Arc<Notify>,
     pub last_rtt_method: RwLock<HashMap<String, crate::local_probe::RttMethod>>,
+    pub engine: crate::engine::Engine,
 }
 
 impl CockpitState {
@@ -79,6 +80,7 @@ impl CockpitState {
         } else {
             active.as_deref().and_then(|id| ip_care_store.get(id).cloned())
         };
+        let engine = crate::engine::Engine::new(&storage::load_custom_config().mode, settings.engine_profile_id.clone());
         Self {
             nodes: RwLock::new(nodes),
             node_change_lock: AsyncMutex::new(()),
@@ -106,6 +108,7 @@ impl CockpitState {
             poll_wake: Arc::new(Notify::new()),
             carrier_wake: Arc::new(Notify::new()),
             last_rtt_method: RwLock::new(HashMap::new()),
+            engine,
         }
     }
 

@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkCoreSpawn, checkHelperAllowlist } from "./lint-engine.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MAX_LINES = 680;
@@ -73,7 +74,7 @@ for (const file of feFiles) {
     );
   }
 
-  for (const m of text.matchAll(/subscribeEvent(?:<[^()]*>)?\(\s*"(cockpit:\/\/[a-z0-9-]+)"/g)) {
+  for (const m of text.matchAll(/subscribeEvent(?:<[^()]*>)?\(\s*"((?:cockpit|engine):\/\/[a-z0-9-]+)"/g)) {
     subscribedEvents.set(m[1], r);
   }
 
@@ -155,7 +156,7 @@ for (const file of rsFiles) {
     const trimmed = line.trim();
     if (trimmed.startsWith("//")) return;
 
-    for (const m of line.matchAll(/"(cockpit:\/\/[a-z0-9-]+)"/g)) {
+    for (const m of line.matchAll(/"((?:cockpit|engine):\/\/[a-z0-9-]+)"/g)) {
       emittedEvents.set(m[1], `${r}:${idx + 1}`);
     }
 
@@ -234,6 +235,19 @@ for (const file of rsFiles) {
     }
   });
 }
+
+const helperRsFiles = walk(path.join(ROOT, "app/helper/src"), [".rs"]);
+for (const file of helperRsFiles) {
+  const count = fs.readFileSync(file, "utf8").split("\n").length;
+  if (count > MAX_LINES) {
+    failures.push(
+      `[FILE_SIZE] ${rel(file)}: ${count} lines exceeds max ${MAX_LINES}.\n` +
+        `  Fix: Extract cohesive responsibilities into a dedicated module under app/helper/src/.`
+    );
+  }
+}
+const engineRsSources = [...rsFiles, ...helperRsFiles].map((f) => ({ rel: rel(f), text: fs.readFileSync(f, "utf8") }));
+failures.push(...checkHelperAllowlist(engineRsSources), ...checkCoreSpawn(engineRsSources));
 
 const tauriTsPath = path.join(ROOT, "app/src/lib/tauri.ts");
 const rustLibPath = path.join(ROOT, "app/src-tauri/src/lib.rs");
@@ -337,6 +351,13 @@ const pkgVer = JSON.parse(pkgJson).version;
 const tauriVer = tauriConf.version;
 const cargoToml = fs.readFileSync(path.join(ROOT, "app/src-tauri/Cargo.toml"), "utf8");
 const cargoVer = cargoToml.match(/^version\s*=\s*"([^"]+)"/m)?.[1];
+const helperToml = path.join(ROOT, "app/helper/Cargo.toml");
+if (fs.existsSync(helperToml) && !/^version\.workspace\s*=\s*true/m.test(fs.readFileSync(helperToml, "utf8"))) {
+  failures.push(
+    `[VERSION_PARITY] app/helper/Cargo.toml must inherit 'version.workspace = true' from app/src-tauri/Cargo.toml.\n` +
+      `  Why: The app compares the installed helper version with its own to offer a service update.`
+  );
+}
 if (!(pkgVer && tauriVer && cargoVer && pkgVer === tauriVer && tauriVer === cargoVer)) {
   failures.push(
     `[VERSION_PARITY] Version mismatch: package.json=${pkgVer}, Cargo.toml=${cargoVer}, tauri.conf.json=${tauriVer}.\n` +
@@ -417,5 +438,5 @@ if (failures.length > 0) {
 }
 
 console.log(
-  `lint-arch PASS (${feFiles.length} TS/TSX, ${cssFiles.length} CSS, ${rsFiles.length} Rust, ${smallTextCount}/${SMALL_TEXT_MAX} sub-11px, v${pkgVer}, 0 violations)`
+  `lint-arch PASS (${feFiles.length} TS/TSX, ${cssFiles.length} CSS, ${rsFiles.length + helperRsFiles.length} Rust, ${smallTextCount}/${SMALL_TEXT_MAX} sub-11px, v${pkgVer}, 0 violations)`
 );

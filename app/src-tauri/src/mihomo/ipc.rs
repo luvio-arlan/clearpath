@@ -17,6 +17,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Endpoint {
+    /// Clearpath's own helper-supervised core (loopback + per-boot secret); always tried first.
+    Managed(String),
     #[cfg(unix)]
     Unix(std::path::PathBuf),
     #[cfg(windows)]
@@ -30,6 +32,7 @@ impl Endpoint {
     }
     fn source(&self) -> &'static str {
         match self {
+            Self::Managed(_) => "managed-core",
             #[cfg(unix)]
             Self::Unix(_) => "unix-socket",
             #[cfg(windows)]
@@ -42,6 +45,21 @@ impl Endpoint {
 /// Last controller that answered; kept until it fails so the choice is stable when several
 /// clients are installed, and discovery (directory scans) only runs after a failure.
 static LAST_GOOD: Mutex<Option<Endpoint>> = Mutex::new(None);
+/// `(host:port, secret)` of the managed core while the engine reports it alive.
+static MANAGED: Mutex<Option<(String, String)>> = Mutex::new(None);
+
+pub fn set_managed_controller(controller: Option<(String, String)>) {
+    if let Ok(mut g) = MANAGED.lock() {
+        if *g != controller {
+            *g = controller;
+            remember(None);
+        }
+    }
+}
+
+fn managed() -> Option<(Endpoint, String)> {
+    MANAGED.lock().ok()?.clone().map(|(host, secret)| (Endpoint::Managed(host), secret))
+}
 
 fn remember(ep: Option<Endpoint>) {
     if let Ok(mut g) = LAST_GOOD.lock() {
@@ -304,7 +322,7 @@ async fn connect(
             )
             .await
         }
-        Endpoint::Tcp(host) => {
+        Endpoint::Managed(host) | Endpoint::Tcp(host) => {
             let stream = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(host.as_str()))
                 .await
                 .map_err(|e| e.to_string())?
@@ -344,10 +362,14 @@ pub(super) async fn open(endpoint: &str) -> Result<(hyper::body::Incoming, &'sta
     .map_err(|_| "controller discovery timed out")?
 }
 
-pub(super) async fn put_json(endpoint: &str, payload: bytes::Bytes) -> Result<&'static str, String> {
+pub(super) async fn send_json(
+    method: hyper::Method,
+    endpoint: &str,
+    payload: bytes::Bytes,
+) -> Result<&'static str, String> {
     let (body, source) = tokio::time::timeout(
         Duration::from_secs(8),
-        discover(hyper::Method::PUT, endpoint, Some(payload)),
+        discover(method, endpoint, Some(payload)),
     )
     .await
     .map_err(|_| "controller discovery timed out")??;
@@ -364,6 +386,11 @@ async fn discover(
     endpoint: &str,
     json_body: Option<bytes::Bytes>,
 ) -> Result<(hyper::body::Incoming, &'static str), String> {
+    if let Some((ep, secret)) = managed() {
+        if let Ok(body) = connect(&ep, method.clone(), endpoint, Some(&secret), json_body.clone()).await {
+            return Ok((body, ep.source()));
+        }
+    }
     let (configured, secret) = controller().await;
     let token = |ep: &Endpoint| ep.token(configured.as_deref(), secret.as_deref());
     let mut tried = std::collections::HashSet::new();
@@ -448,6 +475,16 @@ mod tests {
             parse_clash_controller_yaml("secret: ''\nsecret-x: y").1,
             None
         );
+    }
+
+    #[test]
+    fn managed_controller_carries_its_own_secret_and_source() {
+        set_managed_controller(Some(("127.0.0.1:41000".into(), "s".into())));
+        let (ep, secret) = managed().unwrap();
+        assert_eq!((ep.source(), secret.as_str()), ("managed-core", "s"));
+        assert_eq!(ep.token(Some("127.0.0.1:41000"), Some("verge")), None);
+        set_managed_controller(None);
+        assert!(managed().is_none());
     }
 
     #[test]

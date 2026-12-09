@@ -1,0 +1,172 @@
+import type { BypassEntry, BypassKind, ParsedProxyPreview, ProxyChain } from "../types/subscription.ts";
+
+export interface BypassParseResult {
+  raw: string;
+  entry?: BypassEntry;
+  error?: string;
+  /** e.g. `oa.corp.com` → offer the whole `corp.com` zone. */
+  suggestion?: BypassEntry;
+}
+
+const RULE_PREFIX: Record<string, BypassKind> = {
+  DOMAIN: "domain",
+  "DOMAIN-SUFFIX": "suffix",
+  "DOMAIN-KEYWORD": "keyword",
+  "IP-CIDR": "cidr",
+  "IP-CIDR6": "cidr",
+};
+
+const RULE_LINE = /^\s*(DOMAIN|DOMAIN-SUFFIX|DOMAIN-KEYWORD|IP-CIDR6?)\s*,/i;
+const LABEL = /^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?$/;
+
+function canonicalDomain(raw: string): string | null {
+  const s = raw.trim().replace(/\.$/, "").toLowerCase();
+  return s.length > 0 && s.length <= 253 && s.split(".").every((l) => LABEL.test(l)) ? s : null;
+}
+
+function parseIpv4(s: string): number | null {
+  const parts = s.split(".");
+  if (parts.length !== 4 || !parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255)) return null;
+  return parts.reduce((acc, p) => acc * 256 + Number(p), 0);
+}
+
+function expandIpv6(s: string): bigint | null {
+  if (!/^[0-9a-f:]+$/i.test(s) || s.split("::").length > 2) return null;
+  const [head, tail] = s.includes("::") ? s.split("::") : [s, null];
+  const h = head ? head.split(":") : [];
+  const t = tail ? tail.split(":") : [];
+  const fill = tail === null ? 0 : 8 - h.length - t.length;
+  const groups = [...h, ...Array<string>(Math.max(fill, 0)).fill("0"), ...t];
+  if (groups.length !== 8 || fill < 0 || (tail === null && h.length !== 8)) return null;
+  if (!groups.every((g) => /^[0-9a-f]{1,4}$/i.test(g))) return null;
+  return groups.reduce((acc, g) => (acc << 16n) + BigInt(parseInt(g, 16)), 0n);
+}
+
+function formatIpv6(v: bigint): string {
+  const groups = Array.from({ length: 8 }, (_, i) => Number((v >> BigInt(112 - i * 16)) & 0xffffn));
+  let best = { start: -1, len: 0 };
+  for (let i = 0; i < 8; ) {
+    if (groups[i] !== 0) {
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j < 8 && groups[j] === 0) j++;
+    if (j - i > best.len && j - i > 1) best = { start: i, len: j - i };
+    i = j;
+  }
+  const hex = groups.map((g) => g.toString(16));
+  if (best.start < 0) return hex.join(":");
+  return `${hex.slice(0, best.start).join(":")}::${hex.slice(best.start + best.len).join(":")}`;
+}
+
+/** Mirrors Rust `bypass::canonical_cidr`: host bits are masked off. */
+export function canonicalCidr(raw: string): string | null {
+  const [ip, lenRaw, extra] = raw.trim().split("/");
+  if (extra !== undefined) return null;
+  const len = lenRaw === undefined ? null : /^\d{1,3}$/.test(lenRaw) ? Number(lenRaw) : NaN;
+  const v4 = parseIpv4(ip);
+  if (v4 !== null) {
+    const bits = len ?? 32;
+    if (!(bits >= 0 && bits <= 32)) return null;
+    const masked = bits === 0 ? 0 : (v4 & (0xffffffff << (32 - bits))) >>> 0;
+    return `${[24, 16, 8, 0].map((s) => (masked >>> s) & 255).join(".")}/${bits}`;
+  }
+  const v6 = expandIpv6(ip.replace(/^\[|\]$/g, ""));
+  if (v6 === null) return null;
+  const bits = len ?? 128;
+  if (!(bits >= 0 && bits <= 128)) return null;
+  const mask = bits === 0 ? 0n : ((1n << 128n) - 1n) ^ ((1n << BigInt(128 - bits)) - 1n);
+  return `${formatIpv6(v6 & mask)}/${bits}`;
+}
+
+function make(kind: BypassKind, value: string): BypassEntry {
+  return { kind, value, dns: [], enabled: true, note: "" };
+}
+
+function hostOf(raw: string): string {
+  let s = raw.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "");
+  s = s.split(/[/?#]/)[0];
+  s = s.slice(s.lastIndexOf("@") + 1);
+  if (s.startsWith("[")) return s.slice(1, s.indexOf("]") > 0 ? s.indexOf("]") : undefined);
+  return (s.match(/:/g) ?? []).length === 1 ? s.split(":")[0] : s;
+}
+
+export function parseBypassLine(line: string): BypassParseResult | null {
+  const raw = line.trim();
+  if (!raw || raw.startsWith("#")) return null;
+  const rule = raw.split(",").map((p) => p.trim());
+  const ruleKind = rule.length >= 2 ? RULE_PREFIX[rule[0].toUpperCase()] : undefined;
+  if (ruleKind) {
+    const value = ruleKind === "cidr" ? canonicalCidr(rule[1]) : ruleKind === "keyword" ? keyword(rule[1]) : canonicalDomain(rule[1]);
+    return value ? { raw, entry: make(ruleKind, value) } : { raw, error: "规则内容无效" };
+  }
+  if (/^[\d.]+(\/\d+)?$/.test(raw) || (raw.includes(":") && /^[0-9a-f:[\]]+(\/\d+)?$/i.test(raw))) {
+    const cidr = canonicalCidr(raw);
+    return cidr ? { raw, entry: make("cidr", cidr) } : { raw, error: "IP 或网段格式无效" };
+  }
+  if (/^(\*\.|\+\.|\.)/.test(raw)) {
+    const value = canonicalDomain(raw.replace(/^(\*\.|\+\.|\.)/, ""));
+    return value ? { raw, entry: make("suffix", value) } : { raw, error: "域名格式无效" };
+  }
+  const host = hostOf(raw);
+  const asIp = canonicalCidr(host);
+  if (asIp) return { raw, entry: make("cidr", asIp) };
+  if (/[^\x00-\x7f]/.test(host)) return { raw, error: "请使用 Punycode（xn--）形式的域名" };
+  const domain = canonicalDomain(host);
+  if (!domain) return { raw, error: "无法识别为网址、域名或 IP 段" };
+  const labels = domain.split(".");
+  const suggestion = labels.length >= 3 ? make("suffix", labels.slice(-2).join(".")) : undefined;
+  return { raw, entry: make("domain", domain), suggestion };
+}
+
+function keyword(raw: string): string | null {
+  const s = raw.trim().toLowerCase();
+  return s && s.length <= 64 && /^[a-z0-9._-]+$/.test(s) ? s : null;
+}
+
+export function parseBypassInput(text: string): BypassParseResult[] {
+  return text
+    .split(/\r?\n/)
+    .filter((line) => !line.trim().startsWith("#"))
+    .flatMap((line) => (RULE_LINE.test(line) ? [line] : line.split(/[，,;；\s]+/)))
+    .map(parseBypassLine)
+    .filter((r): r is BypassParseResult => r !== null);
+}
+
+export const bypassKey = (e: Pick<BypassEntry, "kind" | "value">) => `${e.kind}:${e.value}`;
+
+export function mergeBypass(existing: BypassEntry[], added: BypassEntry[]): BypassEntry[] {
+  const seen = new Set(existing.map(bypassKey));
+  return [...existing, ...added.filter((e) => !seen.has(bypassKey(e)) && seen.add(bypassKey(e)))];
+}
+
+export function describeBypass(e: BypassEntry): string {
+  switch (e.kind) {
+    case "domain":
+      return "仅此域名";
+    case "suffix":
+      return "域名及所有子域名";
+    case "keyword":
+      return "域名包含关键词（范围较大）";
+    default:
+      return "网段不经过 TUN";
+  }
+}
+
+const RELAY_HINT = /中转|线路|入口|前置|relay|transit|ingress|bridge/i;
+const LANDING_HINT = /落地|出口|家宽|原生|landing|egress|exit|residential/i;
+
+/** Suggests relay → landing pairs from node naming, e.g. a two-node "线路机 + 落地机" subscription. */
+export function suggestChains(nodes: Pick<ParsedProxyPreview, "name">[]): ProxyChain[] {
+  const relays = nodes.filter((n) => RELAY_HINT.test(n.name) && !LANDING_HINT.test(n.name));
+  const landings = nodes.filter((n) => LANDING_HINT.test(n.name) && !RELAY_HINT.test(n.name));
+  if (nodes.length === 2 && relays.length + landings.length === 1) {
+    const [a, b] = nodes;
+    const relay = relays.length ? relays[0] : a === landings[0] ? b : a;
+    const landing = relay === a ? b : a;
+    return [{ relay: relay.name, landing: landing.name, enabled: true }];
+  }
+  if (relays.length !== 1) return [];
+  return landings.map((l) => ({ relay: relays[0].name, landing: l.name, enabled: true }));
+}

@@ -1,0 +1,454 @@
+//! Kernel supervisor (single actor). The ONLY place allowed to spawn mihomo: verify SHA-256,
+//! `-t` the staged config, then hot-reload or (re)start; on crash restore the network first and
+//! back off 1s/2s/4s… before retrying, giving up after `MAX_RESTARTS`.
+
+use crate::protocol::{CorePhase, CoreStatus};
+use crate::sanitize::{sanitize, Controller};
+use crate::{netrestore, paths, sys};
+use serde_yaml::Value;
+use std::time::{Duration, Instant};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::{mpsc, oneshot, watch};
+
+const MAX_RESTARTS: u32 = 5;
+const STABLE_AFTER: Duration = Duration::from_secs(60);
+const READY_TIMEOUT: Duration = Duration::from_secs(8);
+const CHECK_TIMEOUT: Duration = Duration::from_secs(60);
+
+pub fn backoff(attempt: u32) -> Duration {
+    Duration::from_secs(1u64 << attempt.saturating_sub(1).min(5))
+}
+
+enum Msg {
+    Start(String, oneshot::Sender<Result<(), String>>),
+    Stop(oneshot::Sender<()>),
+    Restore(oneshot::Sender<Vec<String>>),
+    Exited { gen: u64, code: Option<i32> },
+}
+
+struct Running {
+    gen: u64,
+    kill: Option<oneshot::Sender<()>>,
+    done: oneshot::Receiver<()>,
+    since: Instant,
+}
+
+#[derive(Clone)]
+pub struct CoreHandle {
+    tx: mpsc::Sender<Msg>,
+    status: watch::Receiver<CoreStatus>,
+}
+
+impl CoreHandle {
+    pub fn status(&self) -> CoreStatus {
+        self.status.borrow().clone()
+    }
+    pub async fn start(&self, config: String) -> Result<(), String> {
+        let (tx, rx) = oneshot::channel();
+        self.tx.send(Msg::Start(config, tx)).await.map_err(|_| "supervisor gone")?;
+        rx.await.map_err(|_| "supervisor gone")?
+    }
+    pub async fn stop(&self) {
+        let (tx, rx) = oneshot::channel();
+        if self.tx.send(Msg::Stop(tx)).await.is_ok() {
+            let _ = rx.await;
+        }
+    }
+    pub async fn restore(&self) -> Vec<String> {
+        let (tx, rx) = oneshot::channel();
+        if self.tx.send(Msg::Restore(tx)).await.is_err() {
+            return Vec::new();
+        }
+        rx.await.unwrap_or_default()
+    }
+}
+
+struct Actor {
+    tx: mpsc::Sender<Msg>,
+    status: watch::Sender<CoreStatus>,
+    controller: Controller,
+    running: Option<Running>,
+    gen: u64,
+    applied_tun: Option<Value>,
+    snapshot: Option<netrestore::Snapshot>,
+    restarts: u32,
+    restart_at: Option<tokio::time::Instant>,
+}
+
+pub fn spawn(controller: Controller) -> CoreHandle {
+    let (tx, mut rx) = mpsc::channel(16);
+    let (status_tx, status_rx) = watch::channel(CoreStatus {
+        controller: Some(controller.addr.clone()),
+        secret: Some(controller.secret.clone()),
+        ..CoreStatus::default()
+    });
+    let mut actor = Actor {
+        tx: tx.clone(),
+        status: status_tx,
+        controller,
+        running: None,
+        gen: 0,
+        applied_tun: None,
+        snapshot: None,
+        restarts: 0,
+        restart_at: None,
+    };
+    tokio::spawn(async move {
+        actor.recover_from_previous_run().await;
+        loop {
+            let deadline = actor.restart_at;
+            let timer = async move {
+                match deadline {
+                    Some(t) => tokio::time::sleep_until(t).await,
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                msg = rx.recv() => match msg {
+                    Some(msg) => actor.handle(msg).await,
+                    None => break,
+                },
+                () = timer => {
+                    actor.restart_at = None;
+                    actor.respawn().await;
+                }
+            }
+        }
+        actor.stop_core().await;
+    });
+    CoreHandle { tx, status: status_rx }
+}
+
+#[cfg(test)]
+pub fn spawn_detached_for_test(controller: Controller) -> CoreHandle {
+    let (tx, _rx) = mpsc::channel(1);
+    let (_status, rx) = watch::channel(CoreStatus { controller: Some(controller.addr), ..CoreStatus::default() });
+    CoreHandle { tx, status: rx }
+}
+
+impl Actor {
+    fn set(&self, f: impl FnOnce(&mut CoreStatus)) {
+        self.status.send_modify(f);
+    }
+
+    async fn handle(&mut self, msg: Msg) {
+        match msg {
+            Msg::Start(config, reply) => {
+                let res = self.start(config).await;
+                if let Err(e) = &res {
+                    self.set(|s| s.last_error = Some(e.clone()));
+                }
+                let _ = reply.send(res);
+            }
+            Msg::Stop(reply) => {
+                self.shutdown().await;
+                let _ = reply.send(());
+            }
+            Msg::Restore(reply) => {
+                self.shutdown().await;
+                let _ = reply.send(netrestore::restore(None).await);
+            }
+            Msg::Exited { gen, code } => self.on_exit(gen, code).await,
+        }
+    }
+
+    async fn recover_from_previous_run(&mut self) {
+        if let Ok(pid) = std::fs::read_to_string(paths::core_pid_file()) {
+            if let Ok(pid) = pid.trim().parse::<u32>() {
+                sys::kill_if_core(pid, &paths::core_bin());
+            }
+            let _ = std::fs::remove_file(paths::core_pid_file());
+        }
+        if let Some(snap) = netrestore::load() {
+            netrestore::restore(Some(&snap)).await;
+            netrestore::discard();
+        }
+        if paths::autostart_flag().exists() && paths::config_file().exists() {
+            self.begin_session().await;
+            if let Err(e) = self.respawn_now().await {
+                self.set(|s| s.last_error = Some(e));
+            }
+        }
+    }
+
+    async fn start(&mut self, raw: String) -> Result<(), String> {
+        let clean = sanitize(&raw, &self.controller)?;
+        sys::ensure_private_dir(&paths::state_dir()).map_err(|e| e.to_string())?;
+        sys::write_private(&paths::staged_config_file(), clean.yaml.as_bytes()).map_err(|e| e.to_string())?;
+        sys::verify_core(&paths::core_bin())?;
+        check_config(&paths::staged_config_file()).await?;
+        std::fs::rename(paths::staged_config_file(), paths::config_file()).map_err(|e| e.to_string())?;
+        let _ = sys::write_private(&paths::autostart_flag(), b"1");
+        self.set(|s| s.tun = clean.tun_enabled);
+
+        let phase = self.status.borrow().phase;
+        let same_tun = self.applied_tun.as_ref() == Some(&clean.tun);
+        if self.running.is_some() && phase == CorePhase::Running && same_tun && reload(&self.controller).await.is_ok() {
+            self.set(|s| s.last_error = None);
+            return Ok(());
+        }
+        self.stop_core().await;
+        self.applied_tun = Some(clean.tun);
+        self.begin_session().await;
+        self.restarts = 0;
+        self.restart_at = None;
+        let res = self.respawn_now().await;
+        if res.is_err() {
+            self.shutdown().await;
+            self.set(|s| s.phase = CorePhase::Failed);
+        }
+        res
+    }
+
+    async fn begin_session(&mut self) {
+        if self.snapshot.is_none() {
+            let snap = netrestore::capture().await;
+            netrestore::persist(&snap);
+            self.snapshot = Some(snap);
+        }
+    }
+
+    async fn respawn_now(&mut self) -> Result<(), String> {
+        self.set(|s| s.phase = CorePhase::Starting);
+        self.gen += 1;
+        let mut running = spawn_core(self.gen, self.tx.clone())?;
+        let pid = std::fs::read_to_string(paths::core_pid_file()).ok().and_then(|p| p.trim().parse().ok());
+        let ready = wait_ready(&self.controller, &mut running.done).await;
+        self.running = Some(running);
+        match ready {
+            Ok(()) => {
+                self.set(|s| {
+                    s.phase = CorePhase::Running;
+                    s.pid = pid;
+                    s.started_at_ms = Some(sys::now_ms());
+                    s.restarts = self.restarts;
+                    s.last_error = None;
+                });
+                Ok(())
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    async fn respawn(&mut self) {
+        if let Err(e) = self.respawn_now().await {
+            self.set(|s| s.last_error = Some(e));
+            let gen = self.gen;
+            self.on_exit(gen, None).await;
+        }
+    }
+
+    async fn on_exit(&mut self, gen: u64, code: Option<i32>) {
+        if self.running.as_ref().is_none_or(|r| r.gen != gen) {
+            return;
+        }
+        let ran = self.running.take().map_or(Duration::ZERO, |r| r.since.elapsed());
+        netrestore::restore(self.snapshot.as_ref()).await;
+        if ran >= STABLE_AFTER {
+            self.restarts = 0;
+        }
+        self.restarts += 1;
+        let restarts = self.restarts;
+        let tail = sys::tail(&std::fs::read_to_string(paths::core_log()).unwrap_or_default(), 400);
+        let reason = format!("内核异常退出（{}）{}", code.map_or("signal".into(), |c| format!("code {c}")), if tail.is_empty() { String::new() } else { format!("：{tail}") });
+        if restarts > MAX_RESTARTS {
+            self.restart_at = None;
+            self.set(|s| {
+                s.phase = CorePhase::Failed;
+                s.pid = None;
+                s.restarts = restarts;
+                s.last_error = Some(format!("连续 {MAX_RESTARTS} 次自动恢复失败，已停止并恢复网络。{reason}"));
+            });
+            return;
+        }
+        self.restart_at = Some(tokio::time::Instant::now() + backoff(restarts));
+        self.set(|s| {
+            s.phase = CorePhase::Recovering;
+            s.pid = None;
+            s.restarts = restarts;
+            s.last_error = Some(reason);
+        });
+    }
+
+    async fn stop_core(&mut self) {
+        if let Some(mut r) = self.running.take() {
+            if let Some(kill) = r.kill.take() {
+                let _ = kill.send(());
+            }
+            let _ = tokio::time::timeout(Duration::from_secs(6), &mut r.done).await;
+        }
+        let _ = std::fs::remove_file(paths::core_pid_file());
+    }
+
+    /// Intentional stop: no restarts, network back to the snapshot, autostart cleared.
+    async fn shutdown(&mut self) {
+        self.restart_at = None;
+        self.stop_core().await;
+        netrestore::restore(self.snapshot.as_ref()).await;
+        self.snapshot = None;
+        self.applied_tun = None;
+        netrestore::discard();
+        let _ = std::fs::remove_file(paths::autostart_flag());
+        self.set(|s| {
+            s.phase = CorePhase::Stopped;
+            s.pid = None;
+            s.started_at_ms = None;
+            s.restarts = 0;
+        });
+    }
+}
+
+fn core_command() -> tokio::process::Command {
+    let mut cmd = tokio::process::Command::new(paths::core_bin());
+    cmd.env_clear().stdin(std::process::Stdio::null()).kill_on_drop(true);
+    #[cfg(windows)]
+    {
+        for k in ["SystemRoot", "windir"] {
+            if let Ok(v) = std::env::var(k) {
+                cmd.env(k, v);
+            }
+        }
+        cmd.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
+async fn check_config(path: &std::path::Path) -> Result<(), String> {
+    let out = tokio::time::timeout(
+        CHECK_TIMEOUT,
+        core_command().arg("-t").arg("-d").arg(paths::state_dir()).arg("-f").arg(path).output(),
+    )
+    .await
+    .map_err(|_| "内核校验配置超时".to_string())?
+    .map_err(|e| format!("无法运行内核：{e}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+    text.push_str(&String::from_utf8_lossy(&out.stderr));
+    Err(format!("内核拒绝了该配置：{}", sys::tail(&text, 600)))
+}
+
+fn spawn_core(gen: u64, tx: mpsc::Sender<Msg>) -> Result<Running, String> {
+    sys::verify_core(&paths::core_bin())?;
+    let log = std::fs::File::create(paths::core_log()).map_err(|e| e.to_string())?;
+    let log_err = log.try_clone().map_err(|e| e.to_string())?;
+    let mut child = core_command()
+        .arg("-d")
+        .arg(paths::state_dir())
+        .arg("-f")
+        .arg(paths::config_file())
+        .stdout(log)
+        .stderr(log_err)
+        .spawn()
+        .map_err(|e| format!("无法启动内核：{e}"))?;
+    if let Some(pid) = child.id() {
+        let _ = sys::write_private(&paths::core_pid_file(), pid.to_string().as_bytes());
+    }
+    let (kill_tx, kill_rx) = oneshot::channel::<()>();
+    let (done_tx, done_rx) = oneshot::channel();
+    tokio::spawn(async move {
+        tokio::select! {
+            status = child.wait() => {
+                let code = status.ok().and_then(|s| s.code());
+                let _ = tx.send(Msg::Exited { gen, code }).await;
+            }
+            _ = kill_rx => terminate(&mut child).await,
+        }
+        let _ = done_tx.send(());
+    });
+    Ok(Running { gen, kill: Some(kill_tx), done: done_rx, since: Instant::now() })
+}
+
+/// SIGTERM first so mihomo tears down its routes, then SIGKILL after a grace period.
+async fn terminate(child: &mut tokio::process::Child) {
+    #[cfg(unix)]
+    if let Some(pid) = child.id().and_then(|p| i32::try_from(p).ok()) {
+        // SAFETY: plain signal delivery to our own child pid; no memory is shared.
+        unsafe {
+            libc::kill(pid, libc::SIGTERM);
+        }
+        if tokio::time::timeout(Duration::from_secs(3), child.wait()).await.is_ok() {
+            return;
+        }
+    }
+    let _ = child.kill().await;
+}
+
+async fn wait_ready(ctl: &Controller, done: &mut oneshot::Receiver<()>) -> Result<(), String> {
+    let deadline = Instant::now() + READY_TIMEOUT;
+    while Instant::now() < deadline {
+        if !matches!(done.try_recv(), Err(oneshot::error::TryRecvError::Empty)) {
+            let tail = sys::tail(&std::fs::read_to_string(paths::core_log()).unwrap_or_default(), 600);
+            return Err(format!("内核启动后立即退出：{tail}"));
+        }
+        if matches!(http(ctl, "GET", "/version", None).await, Ok((200, _))) {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(80)).await;
+    }
+    Err("内核在 8 秒内未就绪".into())
+}
+
+async fn reload(ctl: &Controller) -> Result<(), String> {
+    let body = serde_json::json!({ "path": paths::config_file() }).to_string();
+    match http(ctl, "PUT", "/configs?force=true", Some(&body)).await? {
+        (204 | 200, _) => Ok(()),
+        (code, text) => Err(format!("热加载失败 HTTP {code}: {}", sys::tail(&text, 200))),
+    }
+}
+
+/// Minimal HTTP/1.1 over loopback to the core's controller (no client stack in the helper).
+async fn http(ctl: &Controller, method: &str, path: &str, body: Option<&str>) -> Result<(u16, String), String> {
+    let io = async {
+        let stream = tokio::net::TcpStream::connect(&ctl.addr).await.map_err(|e| e.to_string())?;
+        http_over(stream, &ctl.secret, method, path, body.unwrap_or_default()).await
+    };
+    tokio::time::timeout(Duration::from_secs(5), io).await.map_err(|_| "controller timeout".to_string())?
+}
+
+async fn http_over<S>(mut s: S, secret: &str, method: &str, path: &str, body: &str) -> Result<(u16, String), String>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    let req = format!(
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {secret}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    s.write_all(req.as_bytes()).await.map_err(|e| e.to_string())?;
+    let mut buf = Vec::with_capacity(1024);
+    (&mut s).take(64 * 1024).read_to_end(&mut buf).await.map_err(|e| e.to_string())?;
+    let text = String::from_utf8_lossy(&buf).into_owned();
+    let code = text.split_whitespace().nth(1).and_then(|c| c.parse().ok()).ok_or("bad controller response")?;
+    let body = text.split_once("\r\n\r\n").map(|(_, b)| b.to_string()).unwrap_or_default();
+    Ok((code, body))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backoff_doubles_from_one_second_and_caps() {
+        let secs: Vec<u64> = (1..=7).map(|n| backoff(n).as_secs()).collect();
+        assert_eq!(secs, [1, 2, 4, 8, 16, 32, 32]);
+        assert_eq!(backoff(0).as_secs(), 1);
+    }
+
+    #[tokio::test]
+    async fn speaks_http_to_controller_with_bearer_secret() {
+        let (client, mut server) = tokio::io::duplex(4096);
+        let peer = tokio::spawn(async move {
+            let mut buf = vec![0u8; 1024];
+            let n = server.read(&mut buf).await.unwrap();
+            server.write_all(b"HTTP/1.1 204 No Content\r\n\r\n").await.unwrap();
+            drop(server);
+            String::from_utf8_lossy(&buf[..n]).into_owned()
+        });
+        let res = http_over(client, "abc", "PUT", "/configs?force=true", r#"{"path":"/var/db/clearpath/config.yaml"}"#).await;
+        assert_eq!(res, Ok((204, String::new())));
+        let req = peer.await.unwrap();
+        assert!(req.starts_with("PUT /configs?force=true HTTP/1.1\r\n"));
+        assert!(req.contains("Authorization: Bearer abc\r\n") && req.ends_with("config.yaml\"}"));
+    }
+}

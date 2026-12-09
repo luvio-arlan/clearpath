@@ -7,6 +7,7 @@ use crate::platform::clash_verge_config_dir;
 use serde::Deserialize;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
+pub use ipc::set_managed_controller;
 pub use traffic::{ensure_traffic_stream, latest_live_traffic, subscribe_live_traffic};
 
 const SLOW_SHIELD_TTL: Duration = Duration::from_secs(30);
@@ -375,11 +376,23 @@ pub async fn detect_active_proxy() -> ActiveProxyInfo {
 /// Requests the running local Mihomo controller to load a generated YAML profile via PUT /configs.
 pub async fn reload_config_path(path: &std::path::Path) -> Result<&'static str, String> {
     let body = serde_json::json!({ "path": path.to_string_lossy() }).to_string();
-    let source = ipc::put_json("/configs?force=true", bytes::Bytes::from(body)).await?;
+    let source = ipc::send_json(hyper::Method::PUT, "/configs?force=true", bytes::Bytes::from(body)).await?;
+    invalidate_slow_shield();
+    Ok(source)
+}
+
+/// Switches rule / global / direct on the live controller (PATCH /configs).
+pub async fn set_mode(mode: &str) -> Result<&'static str, String> {
+    let body = serde_json::json!({ "mode": mode }).to_string();
+    let source = ipc::send_json(hyper::Method::PATCH, "/configs", bytes::Bytes::from(body)).await?;
+    invalidate_slow_shield();
+    Ok(source)
+}
+
+fn invalidate_slow_shield() {
     if let Ok(mut guard) = SLOW_SHIELD_CACHE.get_or_init(|| Mutex::new(None)).lock() {
         *guard = None;
     }
-    Ok(source)
 }
 
 #[cfg(test)]
