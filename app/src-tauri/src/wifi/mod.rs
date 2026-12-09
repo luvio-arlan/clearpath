@@ -286,7 +286,7 @@ where
             bufferbloat: None,
             score: 0,
             attribution:
-                "当前平台暂未内置本地 Wi-Fi 采集器，请参考 references/wifi-doctor-commands.md。"
+                "当前平台暂未内置本地 Wi-Fi 采集器，请参考 references/wifi-router-guide.md。"
                     .to_string(),
             attribution_source: "unknown".to_string(),
             findings: Vec::new(),

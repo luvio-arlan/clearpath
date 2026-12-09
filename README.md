@@ -61,7 +61,7 @@ ssh <host> 'sudo sh -s' < scripts/vps-watchdog-harden.sh   # 假死自愈 + 6h �
 | :--- | :--- |
 | [SKILL.md](./SKILL.md) | AI 运维手册：基线 → 内核调优 → 加固 → 看板接入 → Wi-Fi → IP 信誉 |
 | [AGENTS.md](./AGENTS.md) | 工程规范、模块地图与门禁（`bash scripts/check.sh` 为唯一提交门禁） |
-| [references/](./references/) | 主机基线、1C1G 踩坑、Wi-Fi 诊断命令与路由器调优 |
+| [references/](./references/) | [Linux 主机基线与调优排障](./references/linux-host-guide.md)、[Wi-Fi 诊断与路由器调优](./references/wifi-router-guide.md)、Mihomo 覆写与规则模板 |
 | [CHANGELOG.md](./CHANGELOG.md) · [docs/release.md](./docs/release.md) | 版本记录 · 签名与发版 |
 
 ## 开源定位与法律合规声明

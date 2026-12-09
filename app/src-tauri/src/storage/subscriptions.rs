@@ -87,11 +87,12 @@ pub fn update_subscription_error(id: &str, err_msg: String) -> Result<(), String
 
 pub fn remove_subscription_record(id: &str) -> Result<Vec<StoredSubscriptionMeta>, String> {
     let _guard = lock_ignoring_poison(&SUBSCRIPTIONS_LOCK);
-    let raw_path = profile_raw_path(id)?;
+    let clean = validate_profile_id(id)?;
+    let raw_path = profile_raw_path(clean)?;
     ensure_dirs()?;
     let mut list: Vec<StoredSubscriptionMeta> =
         load_json_for_write(&subscriptions_file())?.unwrap_or_default();
-    list.retain(|item| item.id != id);
+    list.retain(|item| item.id != clean);
     let json = serde_json::to_vec_pretty(&list).map_err(|e| e.to_string())?;
     write_atomic_file(&subscriptions_file(), &json, true)?;
     if raw_path.exists() {

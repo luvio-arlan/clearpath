@@ -1,6 +1,6 @@
 [package]
 name = "native-isp-cockpit"
-version = "1.6.2"
+version = "1.6.3"
 description = "Clearpath — Open-source cross-platform network observability cockpit, menu bar HUD, Wi-Fi diagnostics, and Linux server telemetry tool"
 authors = ["luvio-arlan"]
 license = "MIT"

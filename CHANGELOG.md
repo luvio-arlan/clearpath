@@ -3,6 +3,18 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v1.6.3 — 2026-12-08
+
+### 🐛 订阅导入修复
+- **分享链接密码不再被篡改**（`subscription/uri.rs`）：Trojan / SS / Hysteria2 / TUIC / SOCKS 链接中用户信息里的 `+` 此前被当作空格解码，含 `+` 的密码导入后无法连接；现仅做百分号解码。
+- **SIP002 明文 SS 凭据**：`method:password` 形式的用户信息若恰好能被 Base64 解码，此前会解成乱码并丢弃节点；现仅在解码结果含 `:` 时采用。
+- **Base64 包裹的 Sing-box JSON** 现可识别。
+- **同批导入同主机节点**（`storage/nodes.rs`）：同一服务器的多个协议条目此前在一次批量导入中互相覆盖并被计为「更新」；现保留首条，其余计为跳过。
+- 删除订阅时统一使用校验后的 ID。
+
+### 📚 文档整理
+- 合并 `references/`：`vps-guide.md` + `server-routing-pitfalls.md` → [`linux-host-guide.md`](./references/linux-host-guide.md)；`wifi-doctor-commands.md` + `router-tuning-guide.md` → [`wifi-router-guide.md`](./references/wifi-router-guide.md)，同步更新 `SKILL.md` / `README.md` / `llms.txt` 与应用内提示路径。
+
 ## v1.6.2 — 2026-12-08
 
 ### 📐 侧栏与排版规范

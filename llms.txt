@@ -22,8 +22,6 @@
 - [references/clash-verge-merge.yaml](references/clash-verge-merge.yaml): Mihomo v1.19+ merge template (concurrent TCP, keepalive, sniffer)
 - [references/clash-verge-dns.yaml](references/clash-verge-dns.yaml): Mihomo DNS override template
 - [references/mihomo-rules.yaml](references/mihomo-rules.yaml): Mihomo routing rules reference (`GEOIP` with `,no-resolve`)
-- [references/server-routing-pitfalls.md](references/server-routing-pitfalls.md): 1C1G host tuning and troubleshooting
-- [references/wifi-doctor-commands.md](references/wifi-doctor-commands.md): cross-platform Wi-Fi diagnostic commands
-- [references/router-tuning-guide.md](references/router-tuning-guide.md): 5 GHz channel / width / DFS decisions
-- [references/vps-guide.md](references/vps-guide.md): host baseline evaluation
+- [references/linux-host-guide.md](references/linux-host-guide.md): host baseline evaluation, 1C1G tuning and troubleshooting
+- [references/wifi-router-guide.md](references/wifi-router-guide.md): cross-platform Wi-Fi diagnostic commands and 5 GHz channel / width / DFS decisions
 - [docs/release.md](docs/release.md): signing keys and tag-driven release

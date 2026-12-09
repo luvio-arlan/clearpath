@@ -60,7 +60,7 @@ pub fn percent_decode(input: &str) -> String {
                 continue;
             }
         }
-        out.push(if bytes[i] == b'+' { b' ' } else { bytes[i] });
+        out.push(bytes[i]);
         i += 1;
     }
     String::from_utf8_lossy(&out).into_owned()
@@ -297,7 +297,9 @@ fn parse_ss(line: &str) -> Option<ParsedUriProxy> {
     let main_no_query = main_part.split('?').next().unwrap_or(main_part);
     let (cipher, password, host_port) = if let Some((user_info, hp)) = main_no_query.rsplit_once('@')
     {
-        let decoded = decode_base64_lossy(user_info).unwrap_or_else(|| percent_decode(user_info));
+        let decoded = decode_base64_lossy(user_info)
+            .filter(|d| d.contains(':'))
+            .unwrap_or_else(|| percent_decode(user_info));
         let (c, p) = decoded.split_once(':')?;
         (c.to_string(), p.to_string(), hp.to_string())
     } else {
@@ -473,6 +475,16 @@ mod tests {
         assert_eq!(decode_base64_lossy("aGVsbG8td29ybGQ=").as_deref(), Some("hello-world"));
         assert_eq!(decode_base64_lossy("aGVsbG8td29ybGQ").as_deref(), Some("hello-world"));
         assert!(decode_base64_lossy("not valid!@#").is_none());
+    }
+
+    #[test]
+    fn userinfo_plus_and_sip002_plain_credentials_survive() {
+        let trojan = parse_proxy_uri("trojan://ab+cd%2Bef@jp.example.com:443#a+b").unwrap();
+        assert!(trojan.clash_yaml.contains("\"password\":\"ab+cd+ef\""));
+        assert_eq!(trojan.name, "a+b");
+        let ss = parse_proxy_uri("ss://2022-blake3-aes-128-gcm:YWJjZA%3D%3D@sg.example.com:8388#SG").unwrap();
+        assert!(ss.clash_yaml.contains("\"cipher\":\"2022-blake3-aes-128-gcm\""));
+        assert!(ss.clash_yaml.contains("\"password\":\"YWJjZA==\""));
     }
 
     #[test]

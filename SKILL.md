@@ -13,17 +13,17 @@ description: >-
 
 | 用户意图 | 阶段 | 权威参考 |
 | :--- | :--- | :--- |
-| 新机验收 / 先归因再升级 | [Stage 0](#stage-0--本机归因与主机基线) | [vps-guide.md](./references/vps-guide.md) |
+| 新机验收 / 先归因再升级 | [Stage 0](#stage-0--本机归因与主机基线) | [linux-host-guide.md](./references/linux-host-guide.md) |
 | 内核 TCP 调优、可达 DNS、Swap | [Stage 1](#stage-1--内核调优与可达-dns) | [sysctl-bbr-tuning.conf](./references/sysctl-bbr-tuning.conf) |
-| 1C1G 瘦身与安全加固 | [Stage 2](#stage-2--轻量主机加固) | [server-routing-pitfalls.md](./references/server-routing-pitfalls.md) |
+| 1C1G 瘦身与安全加固 | [Stage 2](#stage-2--轻量主机加固) | [linux-host-guide.md](./references/linux-host-guide.md#二1c1g-调优与排障踩坑) |
 | 看板接入 / 自定义配置与主流订阅导入 / 诊断包 | [Stage 3](#stage-3--看板接入自定义配置与诊断包) | [cockpit-handoff.sh](./scripts/cockpit-handoff.sh) · [clash-verge-merge.yaml](./references/clash-verge-merge.yaml) · [clash-verge-dns.yaml](./references/clash-verge-dns.yaml) · [mihomo-rules.yaml](./references/mihomo-rules.yaml) |
-| Wi-Fi 慢、抖动、路由器调优 | [Stage 4](#stage-4--本机-wi-fi-与路由器) | [wifi-doctor-commands.md](./references/wifi-doctor-commands.md) · [router-tuning-guide.md](./references/router-tuning-guide.md) |
+| Wi-Fi 慢、抖动、路由器调优 | [Stage 4](#stage-4--本机-wi-fi-与路由器) | [wifi-router-guide.md](./references/wifi-router-guide.md) |
 | IP 信誉 / DNSBL / 地域一致性 | [Stage 5](#stage-5--ip-信誉只读巡检) | Clearpath「IP 养护」 |
 
 ## Stage 0 · 本机归因与主机基线
 
 1. 若存在 `~/.config/clearpath/`，先只读 `audit_reports.json`、`carrier_history.json`、`history.json` 量化远端基线、丢包与真实 RTT。
-2. 先排除本机 Wi-Fi 与配置漂移，再判断公网链路瓶颈（见 [vps-guide.md](./references/vps-guide.md)）。基线：`Debian 12` / `Ubuntu 24.04`、独立 IPv4、`>= 1GB` 内存、`>= 10GB` SSD。
+2. 先排除本机 Wi-Fi 与配置漂移，再判断公网链路瓶颈（见 [linux-host-guide.md](./references/linux-host-guide.md)）。基线：`Debian 12` / `Ubuntu 24.04`、独立 IPv4、`>= 1GB` 内存、`>= 10GB` SSD。
 
 ## Stage 1 · 内核调优与可达 DNS
 
@@ -41,7 +41,7 @@ ssh <host> 'sudo sh -s' < scripts/vps-dns-harden.sh   # 3/3 可达才保留，�
 
 ## Stage 2 · 轻量主机加固
 
-细节见 [server-routing-pitfalls.md](./references/server-routing-pitfalls.md)。
+细节见 [linux-host-guide.md](./references/linux-host-guide.md#二1c1g-调优与排障踩坑)。
 
 1. **瘦身与自愈**：按需卸载 `snapd`；`journald` 限 `SystemMaxUse=200M`；装 `vnstat`；部署 [vps-watchdog-harden.sh](./scripts/vps-watchdog-harden.sh)。
 2. **UFW（严禁远程 `ufw reset`）**：先放行 `<SSH_PORT>/tcp` 与业务端口，再 `default deny incoming` → `--force enable` → `status numbered` 复核。

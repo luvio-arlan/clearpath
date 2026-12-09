@@ -525,6 +525,13 @@ pub fn parse_subscription_content(raw: &str) -> Result<ParsedSubscription, Strin
     }
     if let Some(decoded) = decode_base64_lossy(cleaned) {
         let trimmed_dec = decoded.trim_start_matches('\u{feff}').trim();
+        if trimmed_dec.starts_with('{') {
+            if let Some(parsed) = parse_singbox_json(trimmed_dec) {
+                if !parsed.proxies.is_empty() {
+                    return Ok(parsed);
+                }
+            }
+        }
         if let Some(parsed) = parse_clash_yaml(trimmed_dec) {
             if !parsed.proxies.is_empty() {
                 return Ok(parsed);
