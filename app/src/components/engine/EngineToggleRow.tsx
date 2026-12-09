@@ -62,6 +62,16 @@ export const EngineToggleRow: React.FC<EngineToggleRowProps> = ({ engine, verify
               去导入
             </button>
           )}
+          {view.action === "update" && (
+            <button
+              type="button"
+              onClick={() => void engine.reinstall()}
+              title="一次授权同步更新网络服务并自动恢复接管"
+              className="shrink-0 whitespace-nowrap font-medium text-sky-300 underline-offset-2 hover:underline"
+            >
+              同步更新
+            </button>
+          )}
         </div>
       </div>
 

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 const HELPER_NAME: &str = if cfg!(windows) { "clearpath-helper.exe" } else { "clearpath-helper" };
 const CORE_NAME: &str = if cfg!(windows) { "mihomo.exe" } else { "mihomo" };
 #[cfg(target_os = "macos")]
-const AUTH_PROMPT: &str = "澄径需要安装一个网络服务来接管系统流量。之后开关 TUN 不再需要密码。";
+const AUTH_PROMPT: &str = "澄径需要安装或更新网络服务来接管系统流量。之后开关 TUN 不再需要密码。";
 
 /// Tauri places `externalBin` sidecars next to the app executable (dev builds share target/).
 fn bundled() -> Result<(PathBuf, PathBuf), String> {

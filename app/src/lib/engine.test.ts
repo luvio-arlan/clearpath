@@ -34,9 +34,13 @@ test("toggle plans install before the first start and never re-runs busy phases"
   assert.deepEqual(engineToggleSteps("notInstalled", true), ["install", "start"]);
   assert.deepEqual(engineToggleSteps("needsUpdate", true), ["install", "start"]);
   assert.deepEqual(engineToggleSteps("stopped", true), ["start"]);
+  assert.deepEqual(engineToggleSteps("stopped", true, true), ["install", "start"]);
   assert.deepEqual(engineToggleSteps("failed", true), ["start"]);
+  assert.deepEqual(engineToggleSteps("failed", true, true), ["install", "start"]);
   assert.deepEqual(engineToggleSteps("running", true), []);
+  assert.deepEqual(engineToggleSteps("running", true, true), []);
   assert.deepEqual(engineToggleSteps("running", false), ["stop"]);
+  assert.deepEqual(engineToggleSteps("running", false, true), ["stop"]);
   assert.deepEqual(engineToggleSteps("recovering", false), ["stop"]);
   assert.deepEqual(engineToggleSteps("failed", false), ["stop"]);
   assert.deepEqual(engineToggleSteps("stopped", false), []);
@@ -68,6 +72,14 @@ test("running shows uptime, takeover mode, and amber direct-mode warning", () =>
 
   const sysOnly = describeEngine(status({ phase: "running", tunEnabled: false, systemProxy: true }), { now: NOW });
   assert.equal(sysOnly.detail, "系统代理 :7897 · 家宽");
+
+  const runningOutdated = describeEngine(status({ phase: "running", updateAvailable: true }), { now: NOW });
+  assert.equal(runningOutdated.tone, "ok");
+  assert.equal(runningOutdated.action, "update");
+  assert.match(runningOutdated.detail, /同步更新/);
+
+  const stoppedOutdated = describeEngine(status({ phase: "stopped", updateAvailable: true }), { now: NOW });
+  assert.match(stoppedOutdated.detail, /自动同步/);
 });
 
 test("pending operations are optimistic and lock the switch", () => {

@@ -5,9 +5,10 @@ import { isWindowsPlatform } from "../lib/platform";
 import { subscribeEvent } from "../lib/tauri";
 import { formatTagVersion } from "../lib/updater";
 import type { GitHubReleaseInfo } from "../types/telemetry";
-import { HudPanel } from "./HudPanel";
 import { TrayHoverCard } from "./TrayHoverCard";
 
+const loadHudPanel = () => import("./HudPanel");
+const HudPanel = lazy(() => loadHudPanel().then((m) => ({ default: m.HudPanel })));
 const LiquidTooltipLayer = lazy(() =>
   import("../components/LiquidTooltipLayer").then((m) => ({ default: m.LiquidTooltipLayer }))
 );
@@ -41,6 +42,9 @@ export const PopoverHud: React.FC = () => {
   );
   const updateTag = useUpdateTag();
   const hover = mode === "hover";
+  useEffect(() => {
+    void loadHudPanel().catch(() => {});
+  }, []);
 
   return (
     <div className="h-screen w-screen overflow-hidden rounded-[20px] bg-transparent">
@@ -71,13 +75,15 @@ export const PopoverHud: React.FC = () => {
             />
           </Suspense>
         ) : (
-          <HudPanel
-            activeNode={t.activeNode}
-            isDemo={t.isDemo}
-            snapshot={t.snapshot}
-            isProbing={t.isProbing}
-            onProbe={t.runFullProbe}
-          />
+          <Suspense fallback={null}>
+            <HudPanel
+              activeNode={t.activeNode}
+              isDemo={t.isDemo}
+              snapshot={t.snapshot}
+              isProbing={t.isProbing}
+              onProbe={t.runFullProbe}
+            />
+          </Suspense>
         )}
       </div>
       {!hover && (

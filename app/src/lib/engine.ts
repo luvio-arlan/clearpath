@@ -14,7 +14,7 @@ export interface EngineView {
   detail: string;
   hint: string;
   showMode: boolean;
-  action: "profiles" | null;
+  action: "profiles" | "update" | null;
 }
 
 export const ENGINE_MODE_OPTIONS = [
@@ -42,11 +42,18 @@ export function formatUptime(startedAtMs: number | null, now: number): string {
 }
 
 /** What a switch flip has to do from the current phase, in order. */
-export function engineToggleSteps(phase: EnginePhase, on: boolean): EngineStep[] {
+export function engineToggleSteps(
+  phase: EnginePhase,
+  on: boolean,
+  updateAvailable = false
+): EngineStep[] {
   if (phase === "unsupported" || phase === "installing") return [];
   if (!on) return isEngineOn(phase) || phase === "failed" ? ["stop"] : [];
   if (phase === "notInstalled" || phase === "needsUpdate") return ["install", "start"];
-  return phase === "stopped" || phase === "failed" ? ["start"] : [];
+  if (phase === "stopped" || phase === "failed") {
+    return updateAvailable ? ["install", "start"] : ["start"];
+  }
+  return [];
 }
 
 /** Errors the user fixes elsewhere get a direct way there instead of a dead end. */
@@ -125,6 +132,7 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
           showMode: true,
           detail: "直连模式 · 全部流量不经代理",
           hint: `当前已切为全局直连，本机流量直接出站（线路：${profile}）`,
+          action: status.updateAvailable ? "update" : null,
         };
       } else {
         view = {
@@ -132,8 +140,15 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
           tone: "ok",
           checked: true,
           showMode: true,
-          detail: opts.verifying ? "已接管 · 正在验真出口…" : `${channel} · ${profile}`,
-          hint: `线路：${profile} · 端口 :${status.mixedPort}`,
+          detail: opts.verifying
+            ? "已接管 · 正在验真出口…"
+            : status.updateAvailable
+              ? "已接管 · 服务可同步更新"
+              : `${channel} · ${profile}`,
+          hint: status.updateAvailable
+            ? `新版本包含网络服务更新（当前 v${status.helperVersion ?? "?"}），点击同步即可一键升级并自动恢复`
+            : `线路：${profile} · 端口 :${status.mixedPort}`,
+          action: status.updateAvailable ? "update" : null,
         };
       }
       break;
@@ -158,7 +173,15 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
       };
       break;
     default:
-      view = { ...base, detail: "未接管 · 流量走系统默认线路", hint: `线路：${profile}` };
+      view = {
+        ...base,
+        detail: status.updateAvailable
+          ? "有新版服务 · 打开开关自动同步"
+          : "未接管 · 流量走系统默认线路",
+        hint: status.updateAvailable
+          ? "开启接管时将顺带升级网络服务（需授权一次）并立即启动"
+          : `线路：${profile}`,
+      };
   }
 
   if (opts.pending === "install" && !view.busy) {

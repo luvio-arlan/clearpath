@@ -71,6 +71,11 @@ pub fn install(args: &InstallArgs) -> Result<(), String> {
     sys::verify_core(&src_core)?;
 
     launchctl(&["bootout", &format!("system/{LAUNCHD_LABEL}")]);
+    // Give the outgoing daemon time to stop mihomo and release its port/utun before bootstrapping.
+    let stop_deadline = Instant::now() + Duration::from_secs(2);
+    while Path::new(crate::protocol::SOCKET_PATH).exists() && Instant::now() < stop_deadline {
+        std::thread::sleep(Duration::from_millis(100));
+    }
     let dir = paths::install_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
@@ -116,6 +121,10 @@ fn remove_files() {
 pub fn uninstall() -> Result<(), String> {
     require_root()?;
     launchctl(&["bootout", &format!("system/{LAUNCHD_LABEL}")]);
+    let stop_deadline = Instant::now() + Duration::from_secs(2);
+    while Path::new(crate::protocol::SOCKET_PATH).exists() && Instant::now() < stop_deadline {
+        std::thread::sleep(Duration::from_millis(100));
+    }
     remove_files();
     Ok(())
 }

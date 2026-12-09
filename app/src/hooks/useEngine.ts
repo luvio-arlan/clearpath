@@ -123,15 +123,21 @@ export function useEngine(onEngaged?: () => void) {
   );
 
   const toggle = useCallback(
-    (on: boolean) => runSteps(engineToggleSteps(statusRef.current.phase, on), on),
+    (on: boolean) =>
+      runSteps(
+        engineToggleSteps(statusRef.current.phase, on, statusRef.current.updateAvailable),
+        on
+      ),
     [runSteps]
   );
 
   const startProfile = useCallback(
     (profileId: string) => {
-      const phase = statusRef.current.phase;
+      const { phase, updateAvailable } = statusRef.current;
       const steps: EngineStep[] =
-        phase === "notInstalled" || phase === "needsUpdate" ? ["install", "start"] : ["start"];
+        phase === "notInstalled" || phase === "needsUpdate" || updateAvailable
+          ? ["install", "start"]
+          : ["start"];
       return runSteps(steps, true, profileId);
     },
     [runSteps]

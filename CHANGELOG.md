@@ -3,6 +3,12 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v1.8.1 — 2026-12-09
+
+### ⚡ 网络服务自动顺带更新
+- **开机/开启或切订阅自动同步升级特权服务**（`lib/engine.ts` / `hooks/useEngine.ts` / `EngineToggleRow.tsx`）：App 升级后若检测到 `clearpath-helper` 版本落后，开启「接管全部流量」或点击「启用」切换订阅时会自动连贯执行一次授权升级并启动内核；若升级期间内核已在运行，状态栏浮窗与「代理线路」顶栏直接显示「同步更新」一键入口，无需再进入「系统设置」手动查找。
+- **macOS 服务升级平滑交接**（`helper/src/service/macos.rs`）：卸载旧 `LaunchDaemon` 后等待旧套接字与内核优雅释放端口与虚拟网卡，再拉起新版服务，避免升级后立即启动触发端口瞬时冲突。
+
 ## v1.8.0 — 2026-12-09
 
 ### 🔧 独立代理引擎稳定性与直连模式彻底修复
