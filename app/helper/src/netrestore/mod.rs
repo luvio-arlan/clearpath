@@ -49,6 +49,14 @@ pub async fn restore(snap: Option<&Snapshot>) -> Vec<String> {
     actions
 }
 
+pub async fn takeover_dns() -> Vec<String> {
+    #[cfg(target_os = "macos")]
+    let actions = macos::takeover_dns().await;
+    #[cfg(not(target_os = "macos"))]
+    let actions = Vec::new();
+    actions
+}
+
 pub async fn flush_resolver() -> bool {
     #[cfg(target_os = "macos")]
     let ok = macos::flush_resolver().await;

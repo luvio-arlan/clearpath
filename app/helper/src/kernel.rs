@@ -179,6 +179,8 @@ impl Actor {
                 });
                 return;
             }
+            let tun = config_tun_enabled(&std::fs::read_to_string(paths::config_file()).unwrap_or_default());
+            self.set(|s| s.tun = tun);
             self.begin_session().await;
             if let Err(e) = self.respawn_now().await {
                 self.set(|s| s.last_error = Some(e));
@@ -215,6 +217,9 @@ impl Actor {
         self.health_fails = 0;
         self.restart_at = None;
         let res = self.respawn_now().await;
+        if res.is_ok() && !clean.tun_enabled && prev_tun_enabled {
+            netrestore::restore(self.snapshot.as_ref()).await;
+        }
         if res.is_ok() && (clean.tun_enabled || prev_tun_enabled) {
             netrestore::flush_resolver().await;
         }
@@ -242,6 +247,9 @@ impl Actor {
         self.running = Some(running);
         match ready {
             Ok(()) => {
+                if self.status.borrow().tun {
+                    netrestore::takeover_dns().await;
+                }
                 self.health_fails = 0;
                 self.set(|s| {
                     s.phase = CorePhase::Running;
@@ -364,6 +372,13 @@ impl Actor {
             s.restarts = 0;
         });
     }
+}
+
+fn config_tun_enabled(yaml: &str) -> bool {
+    serde_yaml::from_str::<Value>(yaml)
+        .ok()
+        .and_then(|v| v.get("tun")?.get("enable")?.as_bool())
+        .unwrap_or(false)
 }
 
 fn core_command() -> tokio::process::Command {
@@ -545,6 +560,14 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn autostart_reads_tun_flag_from_applied_config() {
+        assert!(config_tun_enabled("tun:\n  enable: true\n  stack: mixed\n"));
+        assert!(!config_tun_enabled("tun:\n  enable: false\n"));
+        assert!(!config_tun_enabled("mixed-port: 7897\n"));
+        assert!(!config_tun_enabled(""));
+    }
 
     #[test]
     fn backoff_doubles_from_one_second_and_caps() {

@@ -3,6 +3,13 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v1.9.1 — 2026-12-09
+
+### 🛡 macOS 开启 TUN 自动接管系统 DNS（防泄露、退出自动还原）
+- **自动接管**（`helper/src/netrestore/macos.rs` / `helper/src/kernel.rs`）：内核以 TUN 模式就绪后，把所有网络服务的系统 DNS 指向 TUN 内地址 `198.18.0.2`，由 `dns-hijack` 统一交给内核解析。此前系统 DNS 仍是路由器下发的局域网地址（如 `192.168.1.1`），局域网路由比 TUN 的 `0/1`、`128.0/1` 更精确，查询会绕过 TUN 直达运营商，造成 DNS 泄露。
+- **自动还原**：停止内核、关闭 TUN、内核崩溃、网络服务重启或开机自恢复时，按启动前快照还原每个网络服务的原 DNS（原为 DHCP 的还原为自动获取）；快照中残留的 `198.18.0.2` 一律视为 DHCP，避免把接管地址误存为原值。
+- **开机自启修复**：开机自恢复时从已应用的配置读取 TUN 状态，接管与状态显示不再缺失。
+
 ## v1.9.0 — 2026-12-09
 
 ### 🔄 订阅自动更新（超越 Clash 的零心智体验）

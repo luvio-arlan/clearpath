@@ -6,6 +6,11 @@ const ROUTE: &str = "/sbin/route";
 const IFCONFIG: &str = "/sbin/ifconfig";
 const NETSTAT: &str = "/usr/sbin/netstat";
 const TUN_SPLIT_NETS: [&str; 3] = ["0/1", "128.0/1", "198.18/15"];
+pub const TUN_DNS: &str = "198.18.0.2";
+
+fn original_dns(servers: Vec<String>) -> Vec<String> {
+    if servers == [TUN_DNS] { Vec::new() } else { servers }
+}
 
 fn parse_services(out: &str) -> Vec<String> {
     out.lines()
@@ -94,11 +99,23 @@ async fn default_route() -> (Option<String>, Option<String>) {
 pub async fn capture() -> Snapshot {
     let mut dns = Vec::new();
     for svc in services().await {
-        let servers = dns_of(&svc).await;
+        let servers = original_dns(dns_of(&svc).await);
         dns.push((svc, servers));
     }
     let (gateway, interface) = default_route().await;
     Snapshot { dns, gateway, interface }
+}
+
+pub async fn takeover_dns() -> Vec<String> {
+    let mut actions = Vec::new();
+    for svc in services().await {
+        if dns_of(&svc).await == [TUN_DNS] {
+            continue;
+        }
+        let (ok, _) = run(NETWORKSETUP, &["-setdnsservers", &svc, TUN_DNS]).await;
+        actions.push(format!("dns {svc} -> {TUN_DNS} ok={ok}"));
+    }
+    actions
 }
 
 pub async fn restore(snap: Option<&Snapshot>) -> Vec<String> {
@@ -168,6 +185,9 @@ mod tests {
         assert_eq!(parse_services(services), ["Wi-Fi", "Thunderbolt Bridge"]);
         assert!(parse_dns("There aren't any DNS Servers set on Wi-Fi.\n").is_empty());
         assert_eq!(parse_dns("10.0.0.53\nfe80::1\n"), ["10.0.0.53", "fe80::1"]);
+        assert!(original_dns(vec![TUN_DNS.into()]).is_empty());
+        assert_eq!(original_dns(vec![TUN_DNS.into(), "1.1.1.1".into()]), [TUN_DNS, "1.1.1.1"]);
+        assert_eq!(original_dns(vec!["192.168.1.1".into()]), ["192.168.1.1"]);
         let route = "   route to: default\ndestination: default\n    gateway: 192.168.1.1\n  interface: en0\n";
         assert_eq!(parse_route(route), (Some("192.168.1.1".into()), Some("en0".into())));
         assert_eq!(parse_route("route: writing to routing socket: not in table"), (None, None));
