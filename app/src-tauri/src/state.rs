@@ -80,7 +80,8 @@ impl CockpitState {
         } else {
             active.as_deref().and_then(|id| ip_care_store.get(id).cloned())
         };
-        let engine = crate::engine::Engine::new(&storage::load_custom_config().mode, settings.engine_profile_id.clone());
+        let custom_cfg = storage::load_custom_config();
+        let engine = crate::engine::Engine::new(&custom_cfg, settings.engine_profile_id.clone());
         Self {
             nodes: RwLock::new(nodes),
             node_change_lock: AsyncMutex::new(()),

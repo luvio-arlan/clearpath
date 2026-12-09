@@ -8,6 +8,7 @@ import {
   isEngineOn,
   normalizeMode,
   shortError,
+  terminalProxyCommand,
 } from "./engine.ts";
 import type { EngineStatus } from "../types/engine.ts";
 
@@ -15,7 +16,11 @@ const NOW = Date.UTC(2026, 11, 8, 12, 0, 0);
 const status = (patch: Partial<EngineStatus>): EngineStatus => ({
   phase: "stopped",
   mode: "rule",
-  helperVersion: "1.6.3",
+  tunEnabled: true,
+  systemProxy: false,
+  mixedPort: 7897,
+  composeMode: "merge",
+  helperVersion: "1.7.0",
   updateAvailable: false,
   restarts: 0,
   lastError: null,
@@ -49,13 +54,20 @@ test("uptime reads naturally at every scale", () => {
   assert.equal(formatUptime(NOW - 50 * 3_600_000, NOW), "2 天");
 });
 
-test("running shows uptime + profile and exposes the mode control", () => {
+test("running shows uptime, takeover mode, and amber direct-mode warning", () => {
   const v = describeEngine(status({ phase: "running", startedAtMs: NOW - 12 * 60_000 }), { now: NOW });
   assert.equal(v.tone, "ok");
   assert.ok(v.checked && v.showMode && !v.locked);
   assert.equal(v.detail, "已接管 12 分钟 · 家宽");
   assert.equal(describeEngine(status({ phase: "running" }), { now: NOW, verifying: true }).detail, "已接管 · 正在验真出口…");
   assert.equal(describeEngine(status({ phase: "running", startedAtMs: NOW - 5_000 }), { now: NOW }).detail, "已接管 · 家宽");
+
+  const direct = describeEngine(status({ phase: "running", mode: "direct" }), { now: NOW });
+  assert.equal(direct.tone, "warn");
+  assert.match(direct.detail, /直连模式/);
+
+  const sysOnly = describeEngine(status({ phase: "running", tunEnabled: false, systemProxy: true }), { now: NOW });
+  assert.equal(sysOnly.detail, "系统代理 :7897 · 家宽");
 });
 
 test("pending operations are optimistic and lock the switch", () => {
@@ -84,11 +96,14 @@ test("recovery stays operable and failures point to the fix", () => {
   assert.equal(local.action, null);
 });
 
-test("helpers normalize inputs defensively", () => {
+test("helpers normalize inputs, keep actionable conflict messages, and build shell proxy cmds", () => {
   assert.equal(normalizeMode("global"), "global");
   assert.equal(normalizeMode("script"), "rule");
   assert.equal(errorAction("订阅「x」中没有可用节点"), "profiles");
   assert.equal(errorAction(null), null);
   assert.equal(shortError("内核拒绝了该配置：line 3 ..."), "内核拒绝了该配置");
-  assert.equal(shortError("x".repeat(40)), "启动失败");
+  assert.equal(shortError("本地端口 7897 已被 Clash Verge 占用"), "本地端口 7897 已被 Clash Verge 占用");
+  assert.equal(shortError("x".repeat(60)), `${"x".repeat(43)}…`);
+  assert.match(terminalProxyCommand(7897, "macos"), /^export https_proxy=http:\/\/127\.0\.0\.1:7897/);
+  assert.match(terminalProxyCommand(7898, "windows"), /^\$env:HTTPS_PROXY="http:\/\/127\.0\.0\.1:7898"/);
 });

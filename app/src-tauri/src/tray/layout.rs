@@ -70,7 +70,9 @@ pub fn resolve_tray_anchor(
         }
         let dx = if px < x { x - px } else if px > x + w { px - (x + w) } else { 0.0 };
         let dy = if py < y { y - py } else if py > y + h { py - (y + h) } else { 0.0 };
-        dx <= 240.0 * scale && dy <= 120.0 * scale
+        // Reject rects displaced more than 24pt from the live click so a stale NSStatusBarWindow
+        // frame can never yank the popover rightward across the menu bar.
+        dx <= 24.0 * scale && dy <= 48.0 * scale
     };
 
     if let Some(r) = tray_rect.filter(|&r| is_valid(r)) {
@@ -81,7 +83,10 @@ pub fn resolve_tray_anchor(
     }
 
     let w = 28.0 * scale;
-    let h = 24.0 * scale;
+    let h = monitor
+        .map(|m| m.work_y - m.y)
+        .filter(|&bar| bar > 0.0)
+        .map_or(24.0 * scale, |bar| bar.clamp(24.0 * scale, 48.0 * scale));
     let x = if px.is_finite() { px - w / 2.0 } else { 0.0 };
     let y = match monitor {
         Some(m) if py.is_finite() && py <= m.y + m.height / 2.0 => m.y,
@@ -512,5 +517,14 @@ mod tests {
             Some(&mon),
         );
         assert_eq!(fallback, (2450.0 - 28.0, 0.0, 56.0, 48.0));
+
+        // Rect shifted 120pt rightward from click (previously accepted by 240pt tolerance) is rejected
+        let shifted = super::resolve_tray_anchor(
+            Some((1880.0, 0.0, 168.0, 66.0)),
+            Some((1880.0, 0.0, 168.0, 66.0)),
+            (1640.0, 20.0),
+            Some(&mon),
+        );
+        assert_eq!(shifted, (1640.0 - 28.0, 0.0, 56.0, 48.0));
     }
 }

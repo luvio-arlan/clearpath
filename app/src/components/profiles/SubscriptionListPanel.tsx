@@ -2,6 +2,8 @@ import React from "react";
 import {
   FileCode2,
   Layers,
+  Loader2,
+  Play,
   Plus,
   RefreshCw,
   Search,
@@ -22,10 +24,14 @@ interface SubscriptionListPanelProps {
   protoFilter: string;
   selectedIndices: Set<number>;
   refreshingId: string | null;
+  activatingId: string | null;
+  activeEngineProfileId: string | null;
+  engineRunning: boolean;
   importingNodes: boolean;
   onOpenImport: () => void;
   onOpenConfig: () => void;
   onSelectProfile: (profileId: string) => void;
+  onActivateProfile: (profile: SubscriptionProfile) => void;
   onRefreshProfile: (profile: SubscriptionProfile) => void;
   onComposeProfile: (profileId: string) => void;
   onRequestDelete: (profile: SubscriptionProfile) => void;
@@ -46,10 +52,14 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
   protoFilter,
   selectedIndices,
   refreshingId,
+  activatingId,
+  activeEngineProfileId,
+  engineRunning,
   importingNodes,
   onOpenImport,
   onOpenConfig,
   onSelectProfile,
+  onActivateProfile,
   onRefreshProfile,
   onComposeProfile,
   onRequestDelete,
@@ -105,6 +115,8 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {profiles.map((profile) => {
           const selected = activeProfile?.id === profile.id;
+          const isActiveInEngine = activeEngineProfileId === profile.id && engineRunning;
+          const isActivating = activatingId === profile.id;
           const info = summarizeUserInfo(profile.userInfo);
           return (
             <div
@@ -120,6 +132,11 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
                     <span className="truncate text-[14px] font-semibold text-zinc-100">
                       {profile.name}
                     </span>
+                    {isActiveInEngine && (
+                      <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-500/20 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
+                        使用中
+                      </span>
+                    )}
                     <span className="shrink-0 whitespace-nowrap rounded-full border border-emerald-500/25 bg-emerald-500/12 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
                       {formatSubscriptionFormat(profile.format)}
                     </span>
@@ -128,6 +145,9 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
                     <span>{profile.nodeCount} 节点</span>
                     {profile.groupCount > 0 && <span>· {profile.groupCount} 策略组</span>}
                     {profile.ruleCount > 0 && <span>· {profile.ruleCount} 规则</span>}
+                    {profile.updateIntervalHours ? (
+                      <span>· 每 {profile.updateIntervalHours}h 更新</span>
+                    ) : null}
                     {(() => {
                       const updated = formatCheckedAt(profile.updatedAt);
                       return updated ? (
@@ -146,6 +166,24 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
                   className="flex shrink-0 items-center gap-1"
                   onClick={(e) => e.stopPropagation()}
                 >
+                  <button
+                    type="button"
+                    onClick={() => onActivateProfile(profile)}
+                    disabled={isActivating || isActiveInEngine}
+                    title={isActiveInEngine ? "澄径内核正在使用此订阅" : "使用此订阅启动 / 切换澄径内置内核"}
+                    className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[11px] font-medium transition disabled:opacity-50 ${
+                      isActiveInEngine
+                        ? "bg-emerald-500/15 text-emerald-300"
+                        : "bg-sky-500/15 text-sky-300 hover:bg-sky-500/25"
+                    }`}
+                  >
+                    {isActivating ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Play className="h-3 w-3" />
+                    )}
+                    {isActiveInEngine ? "已启用" : isActivating ? "切换中" : "启用"}
+                  </button>
                   {profile.hasUrl && (
                     <button
                       type="button"

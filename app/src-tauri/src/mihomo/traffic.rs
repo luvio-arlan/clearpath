@@ -4,7 +4,7 @@ use http_body_util::BodyExt;
 use serde::Deserialize;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
-use tokio::sync::watch;
+use tokio::sync::{watch, Notify};
 
 const RECONNECT_MIN: Duration = Duration::from_secs(2);
 const RECONNECT_MAX: Duration = Duration::from_secs(30);
@@ -32,6 +32,18 @@ struct MihomoTrafficFrame {
 
 static LIVE_TRAFFIC_TX: OnceLock<watch::Sender<Option<LiveTrafficSample>>> = OnceLock::new();
 static TRAFFIC_STREAM_STARTED: OnceLock<()> = OnceLock::new();
+static RECONNECT_NOTIFY: OnceLock<Notify> = OnceLock::new();
+
+fn reconnect_notify() -> &'static Notify {
+    RECONNECT_NOTIFY.get_or_init(Notify::new)
+}
+
+pub fn reconnect_traffic_stream() {
+    if let Some(tx) = LIVE_TRAFFIC_TX.get() {
+        tx.send_if_modified(|v| v.take().is_some());
+    }
+    reconnect_notify().notify_waiters();
+}
 
 fn live_traffic_tx() -> &'static watch::Sender<Option<LiveTrafficSample>> {
     LIVE_TRAFFIC_TX.get_or_init(|| {
@@ -104,22 +116,39 @@ pub(super) async fn stream_traffic(
 pub fn ensure_traffic_stream() {
     TRAFFIC_STREAM_STARTED.get_or_init(|| {
         let _ = live_traffic_tx();
+        let notify = reconnect_notify();
         tokio::spawn(async move {
             let mut backoff = RECONNECT_MIN;
             loop {
                 let mut connected = false;
-                if let Ok((body, _)) = ipc::open("/traffic").await {
-                    let _ = stream_traffic(body, &mut connected).await;
+                let mut switched = false;
+                tokio::select! {
+                    res = ipc::open("/traffic") => {
+                        if let Ok((body, _)) = res {
+                            tokio::select! {
+                                _ = stream_traffic(body, &mut connected) => {}
+                                () = notify.notified() => { switched = true; }
+                            }
+                        }
+                    }
+                    () = notify.notified() => { switched = true; }
                 }
-                // Stream gone (client quit/restarted): withdraw the last sample right away so the
-                // tray never keeps showing a frozen speed; notify only on a Some -> None change.
                 live_traffic_tx().send_if_modified(|v| v.take().is_some());
-                // Exponential backoff (2s -> 4s -> ... -> 30s), reset once a stream was established.
+                if switched {
+                    backoff = RECONNECT_MIN;
+                    continue;
+                }
                 if connected {
                     backoff = RECONNECT_MIN;
                 }
-                tokio::time::sleep(backoff).await;
-                backoff = (backoff * 2).min(RECONNECT_MAX);
+                tokio::select! {
+                    () = tokio::time::sleep(backoff) => {
+                        backoff = (backoff * 2).min(RECONNECT_MAX);
+                    }
+                    () = notify.notified() => {
+                        backoff = RECONNECT_MIN;
+                    }
+                }
             }
         });
     });

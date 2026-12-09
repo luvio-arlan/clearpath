@@ -80,6 +80,22 @@ fn apply_macos_tray_layout(tray: &tauri::tray::TrayIcon, display_mode: &str) {
 #[cfg(not(target_os = "macos"))]
 fn apply_macos_tray_layout(_tray: &tauri::tray::TrayIcon, _display_mode: &str) {}
 
+/// `tray-icon` 0.25 highlights the status button on `rightMouseDown:` but never clears it on `rightMouseUp:`.
+#[cfg(target_os = "macos")]
+fn clear_macos_tray_highlight(tray: &tauri::tray::TrayIcon) {
+    use objc2::MainThreadMarker;
+    let _ = tray.with_inner_tray_icon(|inner| {
+        if let (Some(mtm), Some(status_item)) = (MainThreadMarker::new(), inner.ns_status_item()) {
+            if let Some(button) = status_item.button(mtm) {
+                button.highlight(false);
+            }
+        }
+    });
+}
+
+#[cfg(not(target_os = "macos"))]
+fn clear_macos_tray_highlight(_tray: &tauri::tray::TrayIcon) {}
+
 pub fn update_tray_title_values(
     app: &AppHandle,
     down_bps: u64,
@@ -379,37 +395,70 @@ fn open_popover_window(
 
     LAST_POPOVER_PLACEMENT.store(geom.placement == PopoverPlacement::Bottom, Ordering::SeqCst);
     LAST_POPOVER_ANCHOR_X_TENTHS.store((geom.anchor_x * 10.0).round() as u32, Ordering::SeqCst);
-    POPOVER_SEQ.fetch_add(1, Ordering::SeqCst);
+    let seq = POPOVER_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
     POPOVER_MODE.store(mode.to_u8(), Ordering::SeqCst);
     POPOVER_OPEN.store(true, Ordering::SeqCst);
 
-    let phys_size = tauri::PhysicalSize::new(
-        (logical_w * scale).round() as u32,
-        (logical_h * scale).round() as u32,
-    );
-    let phys_pos = PhysicalPosition::new(geom.x, geom.y);
     let interactive = mode != PopoverMode::Hover;
-
     let _ = pop.set_ignore_cursor_events(!interactive);
     let _ = pop.set_focusable(interactive);
-    // Move to the target DPI before sizing; Win32 may resize again during WM_DPICHANGED.
-    #[cfg(windows)]
-    let _ = pop.set_position(phys_pos);
-    let _ = pop.set_size(phys_size);
-    #[cfg(not(windows))]
-    let _ = pop.set_position(phys_pos);
-    if interactive {
-        let _ = pop.show();
+
+    #[cfg(target_os = "macos")]
+    {
+        let logical_x = f64::from(geom.x) / scale;
+        let logical_y = f64::from(geom.y) / scale;
+        crate::platform::window::present_popover_macos(
+            pop,
+            logical_x,
+            logical_y,
+            logical_w,
+            logical_h,
+            interactive,
+        );
+        if interactive {
+            let pop_clone = pop.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(35)).await;
+                if POPOVER_SEQ.load(Ordering::SeqCst) == seq && POPOVER_OPEN.load(Ordering::SeqCst) {
+                    crate::platform::window::repin_popover_frame_macos(
+                        &pop_clone,
+                        logical_x,
+                        logical_y,
+                        logical_w,
+                        logical_h,
+                    );
+                }
+            });
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = seq;
+        let phys_size = tauri::PhysicalSize::new(
+            (logical_w * scale).round() as u32,
+            (logical_h * scale).round() as u32,
+        );
+        let phys_pos = PhysicalPosition::new(geom.x, geom.y);
+        // Move to the target DPI before sizing; Win32 may resize again during WM_DPICHANGED.
         #[cfg(windows)]
-        let _ = pop.set_size(phys_size);
         let _ = pop.set_position(phys_pos);
-        crate::platform::window::invalidate_window_shadow(pop);
-        let _ = pop.set_focus();
-    } else {
-        #[cfg(windows)]
         let _ = pop.set_size(phys_size);
+        #[cfg(not(windows))]
         let _ = pop.set_position(phys_pos);
-        crate::platform::window::show_floating_no_activate(pop);
+        if interactive {
+            let _ = pop.show();
+            #[cfg(windows)]
+            let _ = pop.set_size(phys_size);
+            let _ = pop.set_position(phys_pos);
+            crate::platform::window::invalidate_window_shadow(pop);
+            let _ = pop.set_focus();
+        } else {
+            #[cfg(windows)]
+            let _ = pop.set_size(phys_size);
+            let _ = pop.set_position(phys_pos);
+            crate::platform::window::show_floating_no_activate(pop);
+        }
     }
 
     let _ = app.emit_to(
@@ -572,6 +621,9 @@ pub fn setup_tray_and_windows(app: &App, state: Arc<CockpitState>) -> tauri::Res
                         return;
                     }
                     MouseButtonState::Up => {
+                        if button == MouseButton::Right {
+                            clear_macos_tray_highlight(tray);
+                        }
                         if SUPPRESS_NEXT_UP_OPEN.swap(false, Ordering::SeqCst) {
                             return;
                         }

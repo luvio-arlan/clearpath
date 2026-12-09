@@ -4,6 +4,9 @@ use crate::sys::run;
 const NETWORKSETUP: &str = "/usr/sbin/networksetup";
 const ROUTE: &str = "/sbin/route";
 const IFCONFIG: &str = "/sbin/ifconfig";
+const NETSTAT: &str = "/usr/sbin/netstat";
+/// Split routes Mihomo TUN installs on macOS when auto-route is active.
+const TUN_SPLIT_NETS: [&str; 3] = ["0/1", "128.0/1", "198.18/15"];
 
 fn parse_services(out: &str) -> Vec<String> {
     out.lines()
@@ -33,6 +36,47 @@ fn parse_route(out: &str) -> (Option<String>, Option<String>) {
             .filter(|v| !v.is_empty())
     };
     (field("gateway:"), field("interface:"))
+}
+
+/// Extracts `(destination, interface)` pairs from `netstat -rn -f inet` for TUN split routes.
+fn parse_tun_split_routes(out: &str) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    for line in out.lines() {
+        let cols: Vec<&str> = line.split_whitespace().collect();
+        if cols.len() < 4 {
+            continue;
+        }
+        let dest = cols[0];
+        let iface = cols[3];
+        if TUN_SPLIT_NETS.contains(&dest) && iface.starts_with("utun") {
+            found.push((dest.to_string(), iface.to_string()));
+        }
+    }
+    found
+}
+
+pub async fn foreign_tun_active() -> bool {
+    let mut first: Option<String> = None;
+    for target in ["1.1.1.1", "8.8.8.8"] {
+        let (ok, out) = run(ROUTE, &["-n", "get", target]).await;
+        if !ok {
+            return false;
+        }
+        let (_, iface) = parse_route(&out);
+        match iface {
+            Some(i) if i.starts_with("utun") => {
+                if let Some(ref prev) = first {
+                    if prev != &i {
+                        return false;
+                    }
+                } else {
+                    first = Some(i);
+                }
+            }
+            _ => return false,
+        }
+    }
+    first.is_some()
 }
 
 async fn services() -> Vec<String> {
@@ -91,6 +135,19 @@ pub async fn restore(snap: Option<&Snapshot>) -> Vec<String> {
             }
         }
     }
+    // Remove leftover split/fake-ip routes left behind when mihomo is SIGKILLed.
+    let (ok, table) = run(NETSTAT, &["-rn", "-f", "inet"]).await;
+    if ok {
+        for (dest, iface) in parse_tun_split_routes(&table) {
+            let iface_gone = !run(IFCONFIG, &[&iface]).await.0;
+            if iface_gone || dest == "198.18/15" {
+                let (deleted, _) = run(ROUTE, &["-n", "delete", "-net", &dest, "-interface", &iface]).await;
+                if deleted {
+                    actions.push(format!("removed stale route {dest} via {iface}"));
+                }
+            }
+        }
+    }
     flush_resolver().await;
     actions.push("dns cache flushed".into());
     actions
@@ -115,5 +172,14 @@ mod tests {
         let route = "   route to: default\ndestination: default\n    gateway: 192.168.1.1\n  interface: en0\n";
         assert_eq!(parse_route(route), (Some("192.168.1.1".into()), Some("en0".into())));
         assert_eq!(parse_route("route: writing to routing socket: not in table"), (None, None));
+        let netstat = "Destination        Gateway            Flags               Netif Expire\n0/1                198.18.0.1         UGScg             utun9\n128.0/1            198.18.0.1         UGSc              utun9\n198.18/15          utun9              USc               utun9\ndefault            192.168.1.1        UGScg               en0\n";
+        assert_eq!(
+            parse_tun_split_routes(netstat),
+            vec![
+                ("0/1".into(), "utun9".into()),
+                ("128.0/1".into(), "utun9".into()),
+                ("198.18/15".into(), "utun9".into()),
+            ]
+        );
     }
 }

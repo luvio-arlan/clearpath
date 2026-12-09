@@ -6,6 +6,7 @@ import {
   Minimize2,
   Plus,
   Radar,
+  Route,
   Settings,
   ShieldCheck,
   SlidersHorizontal,
@@ -54,7 +55,7 @@ const SettingsTab = lazy(() => loadSettingsTab().then((m) => ({ default: m.Setti
 const LineOverviewTab = lazy(() => loadLineOverviewTab().then((m) => ({ default: m.LineOverviewTab })));
 const prefetchTabs = () => [loadNetworkTab, loadUsersTab, loadAuditTab, loadShieldTab, loadIpCareTab, loadWifiDoctorTab, loadProfilesTab, loadSettingsTab].forEach((load) => void load().catch(() => {}));
 
-type NavKey = "overview" | "network" | "profiles" | "wifi" | "users" | "audit" | "shield" | "ipcare" | "settings";
+type NavKey = "overview" | "proxy" | "network" | "profiles" | "wifi" | "users" | "audit" | "shield" | "ipcare" | "settings";
 
 interface NavItem {
   id: NavKey;
@@ -67,6 +68,7 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
     title: "监控",
     items: [
       { id: "overview", label: "节点总览", icon: Gauge },
+      { id: "proxy", label: "代理线路", icon: Route },
       { id: "network", label: "链路测速", icon: Activity },
       { id: "profiles", label: "订阅配置", icon: SlidersHorizontal },
       { id: "users", label: "用户订阅", icon: Users },
@@ -98,7 +100,7 @@ const NAV_GROUPS_NO_USERS: Array<{ title: string; items: NavItem[] }> = [
 
 const ALL_NAV_IDS: NavKey[] = NAV_GROUPS.flatMap((g) => g.items.map((i) => i.id));
 /** Tabs that need a host of the user's own; hidden when a subscription alone drives the line. */
-const HOST_ONLY: ReadonlySet<NavKey> = new Set(["network", "users", "audit", "ipcare"]);
+const HOST_ONLY: ReadonlySet<NavKey> = new Set(["proxy", "network", "users", "audit", "ipcare"]);
 const NAV_GROUPS_LINE = NAV_GROUPS.map((g) => ({
   title: g.title,
   items: g.items
@@ -203,13 +205,17 @@ export const CockpitApp: React.FC = () => {
     if (toast) setCachedToast(toast);
   }, [toast]);
 
-  const live = snapshot?.subscription;
-  const head = live ? lineHeadline(live) : null;
+  const live = snapshot?.subscription ?? null;
+  const hostless = nodes.length === 0 && Boolean(live);
+  const head = hostless && live ? lineHeadline(live) : null;
+  const isDirectMode = Boolean(
+    snapshot?.localShield.mihomoConnected && snapshot.localShield.mode === "direct"
+  );
   const showUsersTab = (snapshot?.clients.length ?? 0) > 1;
-  const visibleNavGroups = live ? NAV_GROUPS_LINE : showUsersTab ? NAV_GROUPS : NAV_GROUPS_NO_USERS;
+  const visibleNavGroups = hostless ? NAV_GROUPS_LINE : showUsersTab ? NAV_GROUPS : NAV_GROUPS_NO_USERS;
   useEffect(() => {
-    if ((nav === "users" && snapshot && !showUsersTab) || (live && HOST_ONLY.has(nav))) setNav("overview");
-  }, [nav, snapshot, showUsersTab, live]);
+    if ((nav === "users" && snapshot && !showUsersTab) || (hostless && HOST_ONLY.has(nav))) setNav("overview");
+  }, [nav, snapshot, showUsersTab, hostless]);
 
   useEffect(() => {
     let active = true;
@@ -254,7 +260,7 @@ export const CockpitApp: React.FC = () => {
           nodes={nodes}
           activeNode={activeNode}
           isDemo={isDemo}
-          hostless={live ? { title: live.profileName, subtitle: `订阅模式 · ${live.nodeCount} 条线路` } : undefined}
+          hostless={hostless && live ? { title: live.profileName, subtitle: `订阅模式 · ${live.nodeCount} 条线路` } : undefined}
           onSelectNode={selectNode}
           onReorderNodes={reorderNodes}
           onRequestAdd={() => setAddModalOpen(true)}
@@ -357,17 +363,25 @@ export const CockpitApp: React.FC = () => {
               {head ? `${head.flag} ${head.title}` : activeNode.name}
             </h1>
             <StatusBadge
-              status={live && !live.mihomoConnected ? "idle" : snapshot?.healthStatus ?? "demo"}
+              status={
+                isDirectMode
+                  ? "degraded"
+                  : hostless && live && !live.mihomoConnected
+                    ? "idle"
+                    : snapshot?.healthStatus ?? "demo"
+              }
               label={
-                live && !live.mihomoConnected
-                  ? "未接管"
-                  : isDemo && !live
-                  ? "演示数据"
-                  : snapshot?.healthStatus === "optimal"
-                    ? "链路极佳"
-                    : snapshot?.healthStatus === "degraded"
-                      ? "轻微波动"
-                      : "需要关注"
+                isDirectMode
+                  ? "直连模式"
+                  : hostless && live && !live.mihomoConnected
+                    ? "未接管"
+                    : isDemo && !hostless
+                      ? "演示数据"
+                      : snapshot?.healthStatus === "optimal"
+                        ? "链路极佳"
+                        : snapshot?.healthStatus === "degraded"
+                          ? "轻微波动"
+                          : "需要关注"
               }
             />
           </div>
@@ -400,13 +414,32 @@ export const CockpitApp: React.FC = () => {
 
         <div className="cockpit-scroll flex-1 overflow-y-auto px-6 pb-6 pt-2">
           <Suspense fallback={null}>
-            {nav === "overview" && live && snapshot && (
-              <LineOverviewTab snapshot={snapshot} live={live} isProbing={isProbing} onProbe={runFullProbe} />
+            {nav === "overview" && hostless && snapshot && (
+              <LineOverviewTab
+                snapshot={snapshot}
+                live={live}
+                os={platformInfo.os}
+                isProbing={isProbing}
+                onProbe={runFullProbe}
+                onOpenProfiles={() => setNav("profiles")}
+                onToast={showToast}
+              />
             )}
-            {nav === "overview" && !live && nodes.length === 0 && (
+            {nav === "proxy" && snapshot && (
+              <LineOverviewTab
+                snapshot={snapshot}
+                live={live}
+                os={platformInfo.os}
+                isProbing={isProbing}
+                onProbe={runFullProbe}
+                onOpenProfiles={() => setNav("profiles")}
+                onToast={showToast}
+              />
+            )}
+            {nav === "overview" && !hostless && nodes.length === 0 && (
               <WelcomeCard onImport={() => setNav("profiles")} onAddHost={() => setAddModalOpen(true)} />
             )}
-            {nav === "overview" && !live && (
+            {nav === "overview" && !hostless && (
               <OverviewTab
                 node={activeNode}
                 snapshot={snapshot}

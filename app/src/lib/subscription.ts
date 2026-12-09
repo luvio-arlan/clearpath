@@ -39,6 +39,9 @@ export const DEFAULT_CUSTOM_CONFIG: CustomConfig = {
   bypassCaptive: true,
   bypass: [],
   chains: [],
+  systemProxy: false,
+  composeMode: "merge",
+  findProcessMode: "strict",
 };
 
 export function formatSubscriptionFormat(fmt: string): string {

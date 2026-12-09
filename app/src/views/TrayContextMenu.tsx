@@ -88,8 +88,10 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
     ? snapshot.localShield.localDownBps
     : snapshot?.xui.netDownBps ?? 0;
   const score = snapshot?.healthScore ?? (isDemo ? 98 : "--");
-  const live = snapshot?.subscription;
-  const head = live ? lineHeadline(live) : null;
+  const live = snapshot?.subscription ?? null;
+  const hostless = activeNode.id === "__demo__" && Boolean(live);
+  const head = hostless && live ? lineHeadline(live) : null;
+  const isDirect = Boolean(snapshot?.localShield.mihomoConnected && snapshot.localShield.mode === "direct");
   const title = head?.title ?? `${activeNode.city} · ${activeNode.ispTag}`;
 
   const handleRefresh = async () => {
@@ -117,10 +119,12 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
           <span title={title} className="min-w-0 flex-1 truncate text-[13.5px] font-semibold tracking-tight text-zinc-100">
             {title}
           </span>
-          {live && !live.mihomoConnected ? (
+          {isDirect ? (
+            <StatusBadge status="degraded" label="直连模式" />
+          ) : hostless && live && !live.mihomoConnected ? (
             <StatusBadge status="idle" label="未接管" />
           ) : (
-            <StatusBadge status={snapshot?.healthStatus ?? "demo"} label={isDemo && !live ? `演示 ${score}` : `${score}分`} />
+            <StatusBadge status={snapshot?.healthStatus ?? "demo"} label={isDemo && !hostless ? `演示 ${score}` : `${score}分`} />
           )}
         </div>
 

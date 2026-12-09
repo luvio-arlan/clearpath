@@ -54,8 +54,18 @@ export const ShieldTab: React.FC<ShieldTabProps> = ({ shield, leakResult, nodeHo
     },
   ];
 
+  const isDirect = Boolean(shield?.mihomoConnected && shield.mode === "direct");
+
   return (
     <div className="space-y-4">
+      {isDirect && (
+        <div className="glass-card flex items-center gap-3 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-[12.5px] text-amber-300">
+          <ShieldAlert className="h-4 w-4 shrink-0 text-amber-400" />
+          <span>
+            当前内核处于<strong>全局直连模式（direct）</strong>：本机全部流量直接通过本地宽带出站，未经过代理节点。
+          </span>
+        </div>
+      )}
       <div className="glass-card flex flex-wrap items-center justify-between gap-4 rounded-2xl px-5 py-4">
         <div className="flex items-center gap-2 text-[14px] font-semibold text-zinc-100">
           <ShieldCheck className="h-4 w-4 text-emerald-400" />

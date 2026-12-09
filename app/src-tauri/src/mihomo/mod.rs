@@ -1,4 +1,5 @@
 //! Local Clash/Mihomo shield inspection (TUN, fake-ip, IPv6, QUIC, connection split).
+pub mod connections;
 mod ipc;
 pub mod proxies;
 mod traffic;
@@ -8,8 +9,15 @@ use crate::platform::clash_verge_config_dir;
 use serde::Deserialize;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
-pub use ipc::set_managed_controller;
+pub use ipc::is_managed_active;
 pub use traffic::{ensure_traffic_stream, latest_live_traffic, subscribe_live_traffic};
+
+pub fn set_managed_controller(controller: Option<(String, String)>) {
+    if ipc::set_managed_controller(controller) {
+        invalidate_slow_shield();
+        traffic::reconnect_traffic_stream();
+    }
+}
 
 const SLOW_SHIELD_TTL: Duration = Duration::from_secs(30);
 
@@ -82,6 +90,12 @@ static SLOW_SHIELD_CACHE: OnceLock<Mutex<Option<CachedSlowShield>>> = OnceLock::
 static DNS_FILE_CACHE: OnceLock<Mutex<Option<CachedDnsCheck>>> = OnceLock::new();
 
 async fn check_fake_ip_config_async() -> Option<bool> {
+    if ipc::is_managed_active() {
+        let cfg = tokio::task::spawn_blocking(crate::storage::load_custom_config)
+            .await
+            .ok()?;
+        return Some(cfg.dns_enable && cfg.dns_enhanced_mode == "fake-ip");
+    }
     let dns_path = clash_verge_config_dir().await?.join("dns_config.yaml");
     let mtime = tokio::fs::metadata(&dns_path).await.ok()?.modified().ok();
 
@@ -378,14 +392,32 @@ pub async fn detect_active_proxy() -> ActiveProxyInfo {
 pub async fn reload_config_path(path: &std::path::Path) -> Result<&'static str, String> {
     let body = serde_json::json!({ "path": path.to_string_lossy() }).to_string();
     let source = ipc::send_json(hyper::Method::PUT, "/configs?force=true", bytes::Bytes::from(body)).await?;
+    flush_connections_and_caches().await;
     invalidate_slow_shield();
     Ok(source)
 }
 
-/// Switches rule / global / direct on the live controller (PATCH /configs).
+/// Closes all active connections and clears Fake-IP / DNS caches so routing switches apply immediately.
+pub async fn flush_connections_and_caches() {
+    let _ = ipc::send_json(hyper::Method::DELETE, "/connections", bytes::Bytes::new()).await;
+    let _ = ipc::send_json(hyper::Method::POST, "/cache/fakeip/flush", bytes::Bytes::new()).await;
+    let _ = ipc::send_json(hyper::Method::POST, "/cache/dns/flush", bytes::Bytes::new()).await;
+}
+
+/// Reads the live outbound mode (`rule` / `global` / `direct`) directly from `/configs`.
+pub async fn live_mode() -> Option<String> {
+    ipc::get_typed::<MihomoConfigsResp>("/configs")
+        .await
+        .ok()
+        .and_then(|(cfg, _)| cfg.mode)
+        .map(|m| m.to_ascii_lowercase())
+}
+
+/// Switches rule / global / direct on the live controller and tears down pinned connections/caches.
 pub async fn set_mode(mode: &str) -> Result<&'static str, String> {
     let body = serde_json::json!({ "mode": mode }).to_string();
     let source = ipc::send_json(hyper::Method::PATCH, "/configs", bytes::Bytes::from(body)).await?;
+    flush_connections_and_caches().await;
     invalidate_slow_shield();
     Ok(source)
 }

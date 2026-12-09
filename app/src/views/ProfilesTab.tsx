@@ -15,6 +15,7 @@ import {
   filterProxyNodes,
   parseMultilineText,
 } from "../lib/subscription";
+import { useEngine } from "../hooks/useEngine";
 import { useTransientFlag } from "../hooks/useTransientFlag";
 import { SegmentedControl } from "../components/ui/Controls";
 import { ConfirmModal } from "../components/AnimatedModal";
@@ -45,7 +46,9 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({ mihomoConnected, onToa
   const [composing, setComposing] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [refreshingId, setRefreshingId] = useState<string | null>(null);
+  const [activatingId, setActivatingId] = useState<string | null>(null);
   const [importingNodes, setImportingNodes] = useState(false);
+  const engine = useEngine();
 
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<SubscriptionProfile | null>(null);
@@ -224,6 +227,20 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({ mihomoConnected, onToa
     }
   };
 
+  const handleActivateProfile = async (profile: SubscriptionProfile) => {
+    setActivatingId(profile.id);
+    try {
+      const ok = await engine.startProfile(profile.id);
+      if (ok) {
+        onToast(`已启用订阅「${profile.name}」并接管流量`);
+      } else if (engine.error) {
+        onToast(engine.error);
+      }
+    } finally {
+      setActivatingId(null);
+    }
+  };
+
   const handleSaveConfig = async (goCompose: boolean) => {
     const cleaned: CustomConfig = {
       ...config,
@@ -234,8 +251,13 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({ mihomoConnected, onToa
       const persisted = isTauriRuntime() ? await api.saveCustomConfig(cleaned) : cleaned;
       setConfig(persisted);
       setSavedConfig(persisted);
+      const running = engine.status.phase === "running";
       onToast(
-        isTauriRuntime() ? "自定义配置已保存至本地 0600 私有目录" : "预览模式：自定义配置已更新"
+        isTauriRuntime()
+          ? running
+            ? "自定义配置已保存并热重载至运行中的内核"
+            : "自定义配置已保存至本地 0600 私有目录"
+          : "预览模式：自定义配置已更新"
       );
       if (goCompose) {
         setSubView("compose");
@@ -381,6 +403,9 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({ mihomoConnected, onToa
           protoFilter={protoFilter}
           selectedIndices={selectedIndices}
           refreshingId={refreshingId}
+          activatingId={activatingId}
+          activeEngineProfileId={engine.status.profileId}
+          engineRunning={engine.status.phase === "running"}
           importingNodes={importingNodes}
           onOpenImport={() => setImportModalOpen(true)}
           onOpenConfig={() => setSubView("config")}
@@ -389,6 +414,7 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({ mihomoConnected, onToa
             setSelectedIndices(new Set());
             setProtoFilter("all");
           }}
+          onActivateProfile={(p) => void handleActivateProfile(p)}
           onRefreshProfile={(p) => void handleRefresh(p)}
           onComposeProfile={(id) => {
             setComposeProfileId(id);

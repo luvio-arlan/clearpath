@@ -4,6 +4,7 @@ use super::helper_client::{self, ClientError};
 use super::models::{derive, EnginePhase, EngineStatus, Observation};
 use super::protocol::{Command, VersionInfo};
 use crate::state::{self, CockpitState};
+use crate::subscription::models::CustomConfig;
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::AppHandle;
@@ -22,9 +23,17 @@ pub struct Engine {
 }
 
 impl Engine {
-    pub fn new(mode: &str, profile_id: Option<String>) -> Self {
+    pub fn new(cfg: &CustomConfig, profile_id: Option<String>) -> Self {
         Self {
-            status: RwLock::new(EngineStatus { mode: mode.to_string(), profile_id, ..EngineStatus::default() }),
+            status: RwLock::new(EngineStatus {
+                mode: cfg.mode.clone(),
+                tun_enabled: cfg.tun_enable,
+                system_proxy: cfg.system_proxy,
+                mixed_port: cfg.mixed_port,
+                compose_mode: cfg.compose_mode.clone(),
+                profile_id,
+                ..EngineStatus::default()
+            }),
             last_obs: RwLock::new(None),
             in_flight: RwLock::new(None),
             version: RwLock::new(None),
@@ -97,7 +106,16 @@ impl Engine {
         if let Some(obs) = self.observe().await {
             *self.last_obs.write().await = Some(obs);
         }
-        self.publish(app).await
+        let status = self.publish(app).await;
+        if status.phase == EnginePhase::Running {
+            if let Some(live_mode) = crate::mihomo::live_mode().await {
+                if live_mode != status.mode {
+                    self.set_mode(app, &live_mode).await;
+                    return self.snapshot().await;
+                }
+            }
+        }
+        status
     }
 
     /// Marks an app-side operation (install / start) so the UI reflects it before the helper does.
@@ -113,14 +131,59 @@ impl Engine {
         self.publish(app).await;
     }
 
-    pub async fn set_profile(&self, id: Option<String>, name: Option<String>) {
-        let mut s = self.status.write().await;
-        s.profile_id = id;
-        s.profile_name = name;
+    pub async fn set_profile(&self, app: &AppHandle, id: Option<String>, name: Option<String>) {
+        let changed = {
+            let mut s = self.status.write().await;
+            if s.profile_id == id && s.profile_name == name {
+                None
+            } else {
+                s.profile_id = id;
+                s.profile_name = name;
+                Some(s.clone())
+            }
+        };
+        if let Some(next) = changed {
+            state::emit_to_visible_windows(app, STATE_EVENT, &next);
+        }
     }
 
-    pub async fn set_mode(&self, mode: &str) {
-        self.status.write().await.mode = mode.to_string();
+    pub async fn set_mode(&self, app: &AppHandle, mode: &str) {
+        let changed = {
+            let mut s = self.status.write().await;
+            if s.mode == mode {
+                None
+            } else {
+                s.mode = mode.to_string();
+                Some(s.clone())
+            }
+        };
+        if let Some(next) = changed {
+            state::emit_to_visible_windows(app, STATE_EVENT, &next);
+        }
+    }
+
+    pub async fn sync_config(&self, app: &AppHandle, cfg: &CustomConfig) {
+        let changed = {
+            let mut s = self.status.write().await;
+            if s.mode == cfg.mode
+                && s.tun_enabled == cfg.tun_enable
+                && s.system_proxy == cfg.system_proxy
+                && s.mixed_port == cfg.mixed_port
+                && s.compose_mode == cfg.compose_mode
+            {
+                None
+            } else {
+                s.mode = cfg.mode.clone();
+                s.tun_enabled = cfg.tun_enable;
+                s.system_proxy = cfg.system_proxy;
+                s.mixed_port = cfg.mixed_port;
+                s.compose_mode = cfg.compose_mode.clone();
+                Some(s.clone())
+            }
+        };
+        if let Some(next) = changed {
+            state::emit_to_visible_windows(app, STATE_EVENT, &next);
+        }
     }
 }
 
@@ -136,7 +199,7 @@ pub fn spawn(app: AppHandle, cockpit: Arc<CockpitState>) {
             .ok()
             .flatten();
             let (id, name) = name.map_or((None, None), |(i, n)| (Some(i), Some(n)));
-            cockpit.engine.set_profile(id, name).await;
+            cockpit.engine.set_profile(&app, id, name).await;
         }
         loop {
             let status = cockpit.engine.refresh(&app).await;

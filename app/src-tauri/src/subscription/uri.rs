@@ -101,6 +101,26 @@ fn render_clash_map(map: &Map<String, Value>) -> Option<String> {
     Some(format!("  - {json}"))
 }
 
+fn apply_common_tls_params(map: &mut Map<String, Value>, q: &HashMap<String, String>) {
+    if q.get("allowinsecure")
+        .or_else(|| q.get("insecure"))
+        .is_some_and(|v| matches!(v.as_str(), "1" | "true" | "yes"))
+    {
+        map.insert("skip-cert-verify".into(), Value::Bool(true));
+    }
+    if let Some(alpn) = q.get("alpn").filter(|s| !s.trim().is_empty()) {
+        let list: Vec<Value> = alpn
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| Value::String(s.to_string()))
+            .collect();
+        if !list.is_empty() {
+            map.insert("alpn".into(), Value::Array(list));
+        }
+    }
+}
+
 fn apply_transport(map: &mut Map<String, Value>, q: &HashMap<String, String>) {
     let net = q
         .get("type")
@@ -108,9 +128,10 @@ fn apply_transport(map: &mut Map<String, Value>, q: &HashMap<String, String>) {
         .map(|s| s.to_ascii_lowercase())
         .unwrap_or_else(|| "tcp".to_string());
     if net != "tcp" && !net.is_empty() {
-        insert_str(map, "network", &net);
+        let mapped = if net == "httpupgrade" { "ws" } else { net.as_str() };
+        insert_str(map, "network", mapped);
     }
-    if net == "ws" {
+    if net == "ws" || net == "httpupgrade" {
         let mut ws = Map::new();
         if let Some(p) = q.get("path").filter(|s| !s.is_empty()) {
             ws.insert("path".into(), Value::String(p.clone()));
@@ -119,6 +140,9 @@ fn apply_transport(map: &mut Map<String, Value>, q: &HashMap<String, String>) {
             let mut headers = Map::new();
             headers.insert("Host".into(), Value::String(h.clone()));
             ws.insert("headers".into(), Value::Object(headers));
+        }
+        if net == "httpupgrade" {
+            ws.insert("v2ray-http-upgrade".into(), Value::Bool(true));
         }
         if !ws.is_empty() {
             map.insert("ws-opts".into(), Value::Object(ws));
@@ -179,6 +203,7 @@ fn parse_vless(line: &str) -> Option<ParsedUriProxy> {
             map.insert("reality-opts".into(), Value::Object(reality));
         }
     }
+    apply_common_tls_params(&mut map, &q);
     apply_transport(&mut map, &q);
     Some(ParsedUriProxy {
         name,
@@ -278,6 +303,7 @@ fn parse_trojan(line: &str) -> Option<ParsedUriProxy> {
     if let Some(fp) = q.get("fp") {
         insert_str(&mut map, "client-fingerprint", fp);
     }
+    apply_common_tls_params(&mut map, &q);
     apply_transport(&mut map, &q);
     Some(ParsedUriProxy {
         name,
@@ -294,7 +320,10 @@ fn parse_ss(line: &str) -> Option<ParsedUriProxy> {
         Some((a, b)) => (a, Some(b)),
         None => (rest, None),
     };
-    let main_no_query = main_part.split('?').next().unwrap_or(main_part);
+    let (main_no_query, query_raw) = match main_part.split_once('?') {
+        Some((a, b)) => (a, Some(b)),
+        None => (main_part, None),
+    };
     let (cipher, password, host_port) = if let Some((user_info, hp)) = main_no_query.rsplit_once('@')
     {
         let decoded = decode_base64_lossy(user_info)
@@ -323,6 +352,38 @@ fn parse_ss(line: &str) -> Option<ParsedUriProxy> {
     map.insert("cipher".into(), Value::String(cipher));
     map.insert("password".into(), Value::String(password));
     map.insert("udp".into(), Value::Bool(true));
+    if let Some(qs) = query_raw {
+        for pair in qs.split('&') {
+            if let Some((k, v)) = pair.split_once('=') {
+                if k.eq_ignore_ascii_case("plugin") {
+                    let decoded = percent_decode(v);
+                    let mut parts = decoded.split(';');
+                    if let Some(raw_plugin) = parts.next().map(str::trim).filter(|s| !s.is_empty()) {
+                        let plugin_name = if raw_plugin == "obfs-local" || raw_plugin == "simple-obfs" {
+                            "obfs"
+                        } else {
+                            raw_plugin
+                        };
+                        map.insert("plugin".into(), Value::String(plugin_name.to_string()));
+                        let mut opts = Map::new();
+                        for kv in parts {
+                            if let Some((pk, pv)) = kv.split_once('=') {
+                                let key = match pk.trim() {
+                                    "obfs" => "mode",
+                                    "obfs-host" => "host",
+                                    other => other,
+                                };
+                                opts.insert(key.to_string(), Value::String(pv.trim().to_string()));
+                            }
+                        }
+                        if !opts.is_empty() {
+                            map.insert("plugin-opts".into(), Value::Object(opts));
+                        }
+                    }
+                }
+            }
+        }
+    }
     Some(ParsedUriProxy {
         name,
         protocol: "ss".into(),
@@ -361,6 +422,13 @@ fn parse_hysteria2(line: &str) -> Option<ParsedUriProxy> {
     if let Some(obfs_pw) = q.get("obfs-password") {
         insert_str(&mut map, "obfs-password", obfs_pw);
     }
+    if let Some(mport) = q.get("mport") {
+        insert_str(&mut map, "ports", mport);
+    }
+    if let Some(pin) = q.get("pinsha256") {
+        insert_str(&mut map, "fingerprint", pin);
+    }
+    apply_common_tls_params(&mut map, &q);
     Some(ParsedUriProxy {
         name,
         protocol: "hysteria2".into(),
@@ -395,6 +463,7 @@ fn parse_tuic(line: &str) -> Option<ParsedUriProxy> {
     if let Some(cc) = q.get("congestion_control") {
         insert_str(&mut map, "congestion-controller", cc);
     }
+    apply_common_tls_params(&mut map, &q);
     Some(ParsedUriProxy {
         name,
         protocol: "tuic".into(),

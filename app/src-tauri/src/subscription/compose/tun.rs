@@ -32,6 +32,7 @@ pub(super) fn write_tun(out: &mut String, cfg: &CustomConfig, plan: &BypassPlan)
     out.push_str(&format!("  strict-route: {}\n", cfg.tun_strict_route));
     out.push_str("  dns-hijack:\n");
     out.push_str("    - any:53\n");
+    out.push_str("    - tcp://any:53\n");
     if !plan.route_exclude.is_empty() {
         out.push_str("  route-exclude-address:\n");
         for cidr in &plan.route_exclude {

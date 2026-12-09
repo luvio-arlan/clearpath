@@ -40,6 +40,16 @@ fn copy_with_retry(src: &std::path::Path, dst: &std::path::Path) -> Result<(), S
     Err(format!("复制 {} 失败：{last}", src.display()))
 }
 
+fn copy_bundled_geodata(src_dir: &std::path::Path) {
+    let candidates = [src_dir.join("geodata"), src_dir.to_path_buf()];
+    for name in paths::GEODATA_FILES {
+        if let Some(src) = candidates.iter().map(|d| d.join(name)).find(|p| p.is_file()) {
+            let _ = std::fs::copy(&src, paths::install_dir().join(name));
+            let _ = std::fs::copy(&src, paths::state_dir().join(name));
+        }
+    }
+}
+
 pub fn install(args: &InstallArgs) -> Result<(), String> {
     let sid = args.user_sid.clone().ok_or("缺少安装用户 SID")?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -64,6 +74,7 @@ pub fn install(args: &InstallArgs) -> Result<(), String> {
     let json = serde_json::to_vec_pretty(&record).map_err(|e| e.to_string())?;
     sys::write_private(&paths::install_record(), &json).map_err(|e| e.to_string())?;
     sys::ensure_private_dir(&paths::state_dir()).map_err(|e| e.to_string())?;
+    copy_bundled_geodata(src_dir);
 
     let bin = format!("\"{}\" run", paths::helper_bin().display());
     let created = if existed {

@@ -20,6 +20,10 @@ pub enum EnginePhase {
 pub struct EngineStatus {
     pub phase: EnginePhase,
     pub mode: String,
+    pub tun_enabled: bool,
+    pub system_proxy: bool,
+    pub mixed_port: u16,
+    pub compose_mode: String,
     pub helper_version: Option<String>,
     /// Soft hint: the installed service predates this app build but still speaks its protocol.
     pub update_available: bool,
@@ -35,6 +39,10 @@ impl Default for EngineStatus {
         Self {
             phase: if cfg!(any(target_os = "macos", windows)) { EnginePhase::NotInstalled } else { EnginePhase::Unsupported },
             mode: "rule".into(),
+            tun_enabled: true,
+            system_proxy: false,
+            mixed_port: 7897,
+            compose_mode: "merge".into(),
             helper_version: None,
             update_available: false,
             restarts: 0,
@@ -70,6 +78,10 @@ pub enum Observation {
 pub fn derive(prev: &EngineStatus, obs: &Observation, in_flight: Option<EnginePhase>, app_version: &str) -> EngineStatus {
     let mut next = EngineStatus {
         mode: prev.mode.clone(),
+        tun_enabled: prev.tun_enabled,
+        system_proxy: prev.system_proxy,
+        mixed_port: prev.mixed_port,
+        compose_mode: prev.compose_mode.clone(),
         profile_id: prev.profile_id.clone(),
         profile_name: prev.profile_name.clone(),
         ..EngineStatus::default()

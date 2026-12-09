@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 pub const ALLOWED_MODES: [&str; 3] = ["rule", "global", "direct"];
+pub const ALLOWED_COMPOSE_MODES: [&str; 2] = ["merge", "managed"];
+pub const ALLOWED_PROCESS_MODES: [&str; 2] = ["strict", "off"];
 pub const ALLOWED_TUN_STACKS: [&str; 3] = ["mixed", "system", "gvisor"];
 pub const ALLOWED_DNS_MODES: [&str; 2] = ["fake-ip", "redir-host"];
 pub const ALLOWED_FINGERPRINTS: [&str; 5] = ["chrome", "firefox", "safari", "ios", "random"];
@@ -94,6 +96,8 @@ pub struct StoredSubscriptionMeta {
     pub user_info: Option<SubscriptionUserInfo>,
     pub updated_at: String,
     #[serde(default)]
+    pub update_interval_hours: Option<u32>,
+    #[serde(default)]
     pub last_error: Option<String>,
 }
 
@@ -111,6 +115,7 @@ pub struct SubscriptionProfile {
     pub group_count: usize,
     pub user_info: Option<SubscriptionUserInfo>,
     pub updated_at: String,
+    pub update_interval_hours: Option<u32>,
     pub last_error: Option<String>,
     pub nodes: Vec<ParsedProxyPreview>,
 }
@@ -144,6 +149,13 @@ pub struct CustomConfig {
     pub bypass_captive: bool,
     pub bypass: Vec<BypassEntry>,
     pub chains: Vec<ProxyChain>,
+    /// Independent OS HTTP/HTTPS/SOCKS system proxy switch (usable with or without TUN).
+    pub system_proxy: bool,
+    /// `merge` keeps original Clash proxy-groups & rules and overlays Clearpath settings;
+    /// `managed` generates Clearpath's streamlined groups & rules.
+    pub compose_mode: String,
+    /// `strict` enables process attribution in live connections; `off` disables process lookup.
+    pub find_process_mode: String,
 }
 
 impl Default for CustomConfig {
@@ -180,6 +192,9 @@ impl Default for CustomConfig {
             bypass_captive: true,
             bypass: Vec::new(),
             chains: Vec::new(),
+            system_proxy: false,
+            compose_mode: "merge".to_string(),
+            find_process_mode: "strict".to_string(),
         }
     }
 }
@@ -188,6 +203,12 @@ impl CustomConfig {
     pub fn normalize(&mut self) {
         if !ALLOWED_MODES.contains(&self.mode.as_str()) {
             self.mode = "rule".to_string();
+        }
+        if !ALLOWED_COMPOSE_MODES.contains(&self.compose_mode.as_str()) {
+            self.compose_mode = "merge".to_string();
+        }
+        if !ALLOWED_PROCESS_MODES.contains(&self.find_process_mode.as_str()) {
+            self.find_process_mode = "strict".to_string();
         }
         if self.mixed_port == 0 {
             self.mixed_port = 7897;

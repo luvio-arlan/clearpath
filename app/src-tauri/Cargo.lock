@@ -537,7 +537,7 @@ dependencies = [
 
 [[package]]
 name = "clearpath-helper"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "getrandom 0.3.4",
  "hex",
@@ -2471,7 +2471,7 @@ dependencies = [
 
 [[package]]
 name = "native-isp-cockpit"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "bytes",
  "chrono",
@@ -2482,10 +2482,13 @@ dependencies = [
  "libc",
  "objc2",
  "objc2-app-kit",
+ "objc2-core-foundation",
+ "objc2-foundation",
  "reqwest 0.12.28",
  "semver",
  "serde",
  "serde_json",
+ "serde_yaml",
  "socket2",
  "tauri",
  "tauri-build",
@@ -2671,7 +2674,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2a180dd8642fa45cdb7dd721cd4c11b1cadd4929ce112ebd8b9f5803cc79d536"
 dependencies = [
  "bitflags 2.13.2",
+ "block2",
  "dispatch2",
+ "libc",
  "objc2",
 ]
 

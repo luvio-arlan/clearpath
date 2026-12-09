@@ -33,12 +33,16 @@ export const TrayHoverCard: React.FC<TrayHoverCardProps> = ({
     : snapshot?.xui.netUpBps ?? 0;
 
   const shield = snapshot?.localShield;
-  const live = snapshot?.subscription;
-  const head = live ? lineHeadline(live) : null;
-  const badgeLabel = live
-    ? live.mihomoConnected ? `${snapshot?.healthScore ?? "--"}分` : "未接管"
-    : isDemo ? `演示 ${snapshot?.healthScore ?? 98}` : `${snapshot?.healthScore ?? "--"}分`;
-  const shieldOk = shield?.ipv6Leak === false && shield.tunEnabled === true;
+  const live = snapshot?.subscription ?? null;
+  const hostless = activeNode.id === "__demo__" && Boolean(live);
+  const head = hostless && live ? lineHeadline(live) : null;
+  const isDirect = Boolean(shield?.mihomoConnected && shield.mode === "direct");
+  const badgeLabel = isDirect
+    ? "直连模式"
+    : hostless && live
+      ? live.mihomoConnected ? `${snapshot?.healthScore ?? "--"}分` : "未接管"
+      : isDemo ? `演示 ${snapshot?.healthScore ?? 98}` : `${snapshot?.healthScore ?? "--"}分`;
+  const shieldOk = !isDirect && shield?.ipv6Leak === false && shield.tunEnabled === true;
   const shieldAlert =
     shield?.ipv6Leak === true || (shield?.ipv6Leak === false && shield.tunEnabled === false);
 
@@ -58,7 +62,7 @@ export const TrayHoverCard: React.FC<TrayHoverCardProps> = ({
         </div>
         <span className="shrink-0 whitespace-nowrap">
           <StatusBadge
-            status={live && !live.mihomoConnected ? "idle" : snapshot?.healthStatus ?? "demo"}
+            status={isDirect ? "degraded" : hostless && live && !live.mihomoConnected ? "idle" : snapshot?.healthStatus ?? "demo"}
             label={badgeLabel}
           />
         </span>
@@ -92,7 +96,12 @@ export const TrayHoverCard: React.FC<TrayHoverCardProps> = ({
         <div className="lg-hover-tile rounded-xl px-2.5 py-2">
           <div className="text-[11px] text-zinc-400">防泄露盾</div>
           <div className="mt-0.5 flex items-center gap-1 text-[12.5px] font-semibold leading-tight">
-            {shieldOk ? (
+            {isDirect ? (
+              <>
+                <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                <span className="text-amber-300">直连中</span>
+              </>
+            ) : shieldOk ? (
               <>
                 <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
                 <span className="text-emerald-300">安全</span>
@@ -110,7 +119,13 @@ export const TrayHoverCard: React.FC<TrayHoverCardProps> = ({
             )}
           </div>
           <div className="mt-0.5 truncate font-mono-num text-[11px] text-zinc-400">
-            {mihomoUp ? `TUN ${shield?.tunStack ?? "mixed"}` : "直连观测"}
+            {isDirect
+              ? "未经过代理"
+              : mihomoUp
+                ? shield?.tunEnabled
+                  ? `TUN ${shield.tunStack ?? "mixed"}`
+                  : "系统代理"
+                : "直连观测"}
           </div>
         </div>
       </div>

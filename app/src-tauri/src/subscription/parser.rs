@@ -1,4 +1,4 @@
-use super::formats::{parse_singbox_json, parse_surge_conf};
+use super::formats::{parse_clash_yaml_structured, parse_singbox_json, parse_surge_conf};
 use super::models::{ParsedProxyPreview, SubscriptionUserInfo};
 use super::uri::{decode_base64_lossy, parse_proxy_uri};
 use crate::validate;
@@ -40,6 +40,7 @@ pub struct ParsedSubscription {
     pub proxies: Vec<InternalProxy>,
     pub group_count: usize,
     pub rule_count: usize,
+    pub provider_count: usize,
 }
 
 const REGION_HINTS: [(&str, &str, &str); 22] = [
@@ -388,6 +389,9 @@ fn assign_proxy_field(
 }
 
 fn parse_clash_yaml(content: &str) -> Option<ParsedSubscription> {
+    if let Some(parsed) = parse_clash_yaml_structured(content) {
+        return Some(parsed);
+    }
     let mut section: Option<&str> = None;
     let mut proxies = Vec::new();
     let mut group_count = 0usize;
@@ -474,6 +478,7 @@ fn parse_clash_yaml(content: &str) -> Option<ParsedSubscription> {
         proxies,
         group_count,
         rule_count,
+        provider_count: 0,
     })
 }
 
@@ -494,6 +499,7 @@ fn parse_uri_list(content: &str) -> Option<ParsedSubscription> {
         proxies,
         group_count: 0,
         rule_count: 0,
+        provider_count: 0,
     })
 }
 
@@ -538,7 +544,7 @@ fn parse_raw(raw: &str) -> Result<ParsedSubscription, String> {
         }
     }
     if let Some(parsed) = parse_clash_yaml(cleaned) {
-        if !parsed.proxies.is_empty() {
+        if !parsed.proxies.is_empty() || parsed.provider_count > 0 {
             return Ok(parsed);
         }
     }
@@ -560,7 +566,7 @@ fn parse_raw(raw: &str) -> Result<ParsedSubscription, String> {
             }
         }
         if let Some(parsed) = parse_clash_yaml(trimmed_dec) {
-            if !parsed.proxies.is_empty() {
+            if !parsed.proxies.is_empty() || parsed.provider_count > 0 {
                 return Ok(parsed);
             }
         }

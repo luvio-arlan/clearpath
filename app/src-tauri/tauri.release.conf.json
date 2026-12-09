@@ -4,6 +4,8 @@
     "externalBin": ["binaries/clearpath-helper", "binaries/mihomo"],
     "resources": {
       "binaries/LICENSE-mihomo": "licenses/mihomo-LICENSE",
+      "binaries/geodata/geoip.metadb": "geodata/geoip.metadb",
+      "binaries/geodata/geosite.dat": "geodata/geosite.dat",
       "../../THIRD_PARTY_NOTICES.md": "licenses/THIRD_PARTY_NOTICES.md"
     }
   }

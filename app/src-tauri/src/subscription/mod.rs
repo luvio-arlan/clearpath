@@ -55,7 +55,9 @@ fn default_name_from_url(raw: &str) -> String {
         .unwrap_or_else(|| "自定义订阅".to_string())
 }
 
-async fn fetch_subscription_url(url: &str) -> Result<(String, Option<SubscriptionUserInfo>), String> {
+async fn fetch_subscription_url(
+    url: &str,
+) -> Result<(String, Option<SubscriptionUserInfo>, Option<u32>), String> {
     let valid_url = crate::validate::http_url(url, "subscriptionUrl")?;
     let client = sub_http_client()?;
     let mut resp = client
@@ -77,6 +79,12 @@ async fn fetch_subscription_url(url: &str) -> Result<(String, Option<Subscriptio
         .get("subscription-userinfo")
         .and_then(|v| v.to_str().ok())
         .and_then(parse_subscription_userinfo);
+    let update_interval_hours = resp
+        .headers()
+        .get("profile-update-interval")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<u32>().ok())
+        .map(|h| h.clamp(1, 720));
 
     let mut buf = Vec::new();
     while let Some(chunk) = resp
@@ -90,7 +98,7 @@ async fn fetch_subscription_url(url: &str) -> Result<(String, Option<Subscriptio
         buf.extend_from_slice(&chunk);
     }
     let text = String::from_utf8(buf).map_err(|_| "订阅响应不是有效的 UTF-8 文本".to_string())?;
-    Ok((text, user_info))
+    Ok((text, user_info, update_interval_hours))
 }
 
 fn build_profile_dto(
@@ -123,6 +131,7 @@ fn build_profile_dto(
         group_count: meta.group_count,
         user_info: meta.user_info,
         updated_at: meta.updated_at,
+        update_interval_hours: meta.update_interval_hours,
         last_error: meta.last_error,
         nodes,
     }
@@ -182,15 +191,15 @@ pub mod commands {
             .filter(|s| !s.trim().is_empty())
             .map(str::to_string);
 
-        let (source_type, stored_url, raw_text, user_info) = if let Some(url) = url_opt {
+        let (source_type, stored_url, raw_text, user_info, update_interval_hours) = if let Some(url) = url_opt {
             let valid_url = crate::validate::http_url(&url, "subscriptionUrl")?;
-            let (text, info) = fetch_subscription_url(&valid_url).await?;
-            ("url".to_string(), Some(valid_url), text, info)
+            let (text, info, interval) = fetch_subscription_url(&valid_url).await?;
+            ("url".to_string(), Some(valid_url), text, info, interval)
         } else if let Some(raw) = raw_opt {
             if raw.len() > MAX_SUB_BODY_BYTES {
                 return Err("配置内容超过 4 MiB 安全上限".to_string());
             }
-            ("manual".to_string(), None, raw, None)
+            ("manual".to_string(), None, raw, None, None)
         } else {
             return Err("请填写订阅链接，或粘贴/选择本地配置文件".to_string());
         };
@@ -223,6 +232,7 @@ pub mod commands {
             group_count: parsed.group_count,
             user_info,
             updated_at: Utc::now().to_rfc3339(),
+            update_interval_hours,
             last_error: None,
         };
         let meta_clone = meta.clone();
@@ -239,6 +249,7 @@ pub mod commands {
     #[tauri::command]
     pub async fn refresh_subscription(
         profile_id: String,
+        app: AppHandle,
         state: State<'_, Arc<CockpitState>>,
     ) -> Result<SubscriptionProfile, String> {
         let pid = storage::validate_profile_id(&profile_id)?.to_string();
@@ -259,7 +270,7 @@ pub mod commands {
         };
 
         let fetched = fetch_subscription_url(&url).await;
-        let (raw_text, user_info) = match fetched {
+        let (raw_text, user_info, update_interval_hours) = match fetched {
             Ok(ok) => ok,
             Err(err) => {
                 let err_copy = err.clone();
@@ -296,12 +307,19 @@ pub mod commands {
             group_count: parsed.group_count,
             user_info: user_info.or(existing.user_info),
             updated_at: Utc::now().to_rfc3339(),
+            update_interval_hours: update_interval_hours.or(existing.update_interval_hours),
             last_error: None,
         };
         let meta_clone = updated_meta.clone();
         tokio::task::spawn_blocking(move || storage::upsert_subscription_record(meta_clone, &raw_text))
             .await
             .map_err(|e| format!("更新订阅失败: {e}"))??;
+
+        if state.engine.snapshot().await.profile_id.as_deref() == Some(pid.as_str()) {
+            if let Err(err) = crate::engine::commands::reload_if_running(&app, state.inner()).await {
+                storage::log::record("warn", &format!("hot-reload after subscription refresh failed: {err}"));
+            }
+        }
 
         let hosts = fleet_hosts(&state).await;
         tokio::task::spawn_blocking(move || build_profile_dto(updated_meta, &hosts))
@@ -312,12 +330,32 @@ pub mod commands {
     #[tauri::command]
     pub async fn delete_subscription(
         profile_id: String,
+        app: AppHandle,
         state: State<'_, Arc<CockpitState>>,
     ) -> Result<Vec<SubscriptionProfile>, String> {
         let pid = storage::validate_profile_id(&profile_id)?.to_string();
-        let remaining = tokio::task::spawn_blocking(move || storage::remove_subscription_record(&pid))
-            .await
-            .map_err(|e| format!("删除订阅失败: {e}"))??;
+        let remaining = tokio::task::spawn_blocking({
+            let pid = pid.clone();
+            move || storage::remove_subscription_record(&pid)
+        })
+        .await
+        .map_err(|e| format!("删除订阅失败: {e}"))??;
+
+        if state.engine.snapshot().await.profile_id.as_deref() == Some(pid.as_str()) {
+            state.engine.set_profile(&app, None, None).await;
+            let mut settings = state.settings.write().await;
+            if settings.engine_profile_id.as_deref() == Some(pid.as_str()) {
+                settings.engine_profile_id = None;
+                let snap = settings.clone();
+                drop(settings);
+                let gen = storage::SETTINGS_SAVE.bump();
+                let _ = tokio::task::spawn_blocking(move || {
+                    storage::SETTINGS_SAVE.save_if_latest(gen, || storage::save_settings(&snap))
+                })
+                .await;
+            }
+        }
+
         let hosts = fleet_hosts(&state).await;
         tokio::task::spawn_blocking(move || {
             remaining
@@ -429,7 +467,11 @@ pub mod commands {
     }
 
     #[tauri::command]
-    pub async fn save_custom_config(mut config: CustomConfig) -> Result<CustomConfig, String> {
+    pub async fn save_custom_config(
+        mut config: CustomConfig,
+        app: AppHandle,
+        state: State<'_, Arc<CockpitState>>,
+    ) -> Result<CustomConfig, String> {
         config.normalize();
         let to_save = config.clone();
         let gen = storage::CUSTOM_CONFIG_SAVE.bump();
@@ -439,6 +481,8 @@ pub mod commands {
         })
         .await
         .map_err(|e| format!("保存自定义配置失败: {e}"))??;
+        // Hot-reload Clearpath's running core so bypass/chains/DNS/rules take effect immediately.
+        crate::engine::commands::reload_if_running(&app, state.inner()).await?;
         Ok(config)
     }
 
@@ -453,14 +497,19 @@ pub mod commands {
         };
         tokio::task::spawn_blocking(move || {
             let cfg = config.unwrap_or_else(storage::load_custom_config);
-            let proxies = match pid_opt {
+            match pid_opt {
                 Some(pid) => {
                     let raw = storage::load_profile_raw(&pid)?;
-                    parse_subscription_content(&raw)?.proxies
+                    let parsed = parse_subscription_content(&raw)?;
+                    Ok(compose::compose_for_profile(
+                        &cfg,
+                        Some(&raw),
+                        Some(&parsed.format),
+                        &parsed.proxies,
+                    ))
                 }
-                None => Vec::new(),
-            };
-            Ok(compose::compose_clash_yaml(&cfg, &proxies))
+                None => Ok(compose::compose_clash_yaml(&cfg, &[])),
+            }
         })
         .await
         .map_err(|e| format!("合成 Clash 配置失败: {e}"))?
@@ -469,6 +518,8 @@ pub mod commands {
     #[tauri::command]
     pub async fn export_clash_config(
         request: ExportClashConfigRequest,
+        app: AppHandle,
+        state: State<'_, Arc<CockpitState>>,
     ) -> Result<MihomoApplyResult, String> {
         let pid_opt = match request.profile_id.as_deref() {
             Some(pid) if !pid.trim().is_empty() => Some(storage::validate_profile_id(pid)?.to_string()),
@@ -477,15 +528,20 @@ pub mod commands {
         let cfg_override = request.config;
         let (composed, saved_path) = tokio::task::spawn_blocking(move || -> Result<_, String> {
             let cfg = cfg_override.unwrap_or_else(storage::load_custom_config);
-            let (slug, proxies) = match pid_opt {
+            let (slug, composed) = match pid_opt {
                 Some(pid) => {
                     let raw = storage::load_profile_raw(&pid)?;
                     let parsed = parse_subscription_content(&raw)?;
-                    (format!("clearpath-{pid}"), parsed.proxies)
+                    let c = compose::compose_for_profile(
+                        &cfg,
+                        Some(&raw),
+                        Some(&parsed.format),
+                        &parsed.proxies,
+                    );
+                    (format!("clearpath-{pid}"), c)
                 }
-                None => ("clearpath-custom".to_string(), Vec::new()),
+                None => ("clearpath-custom".to_string(), compose::compose_clash_yaml(&cfg, &[])),
             };
-            let composed = compose::compose_clash_yaml(&cfg, &proxies);
             if composed.issues.iter().any(|i| i.severity == "error") {
                 return Err("自定义配置存在错误项，请先修正校验报错后再导出".to_string());
             }
@@ -503,6 +559,35 @@ pub mod commands {
                 reloaded_mihomo: false,
                 message: format!("已保存 Clash/Mihomo 配置（{} 个节点）", composed.proxy_count),
             });
+        }
+
+        if crate::mihomo::is_managed_active() {
+            return match crate::engine::commands::reload_if_running(&app, state.inner()).await {
+                Ok(true) => Ok(MihomoApplyResult {
+                    ok: true,
+                    saved_path: path_str,
+                    reloaded_mihomo: true,
+                    message: format!(
+                        "已保存并通过澄径内置内核安全热重载（{} 个节点）",
+                        composed.proxy_count
+                    ),
+                }),
+                Ok(false) => Ok(MihomoApplyResult {
+                    ok: true,
+                    saved_path: path_str,
+                    reloaded_mihomo: false,
+                    message: format!(
+                        "配置已保存（{} 个节点），开启澄径内核接管后将自动应用",
+                        composed.proxy_count
+                    ),
+                }),
+                Err(err) => Ok(MihomoApplyResult {
+                    ok: false,
+                    saved_path: path_str,
+                    reloaded_mihomo: false,
+                    message: format!("配置已保存到本地，但内置内核热重载失败：{err}"),
+                }),
+            };
         }
 
         match crate::mihomo::reload_config_path(&saved_path).await {

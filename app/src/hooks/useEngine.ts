@@ -6,6 +6,10 @@ import type { EngineMode, EngineStatus } from "../types/engine";
 const INITIAL: EngineStatus = {
   phase: "stopped",
   mode: "rule",
+  tunEnabled: true,
+  systemProxy: false,
+  mixedPort: 7897,
+  composeMode: "merge",
   helperVersion: null,
   updateAvailable: false,
   restarts: 0,
@@ -19,20 +23,27 @@ const INITIAL: EngineStatus = {
 const PREVIEW_INITIAL: EngineStatus = { ...INITIAL, phase: "notInstalled", profileName: "家宽 · 自有订阅" };
 const PREVIEW_STEP_MS: Record<EngineStep, number> = { install: 1400, start: 1100, stop: 600 };
 
-function previewStep(step: EngineStep, prev: EngineStatus): Promise<EngineStatus> {
+function previewStep(step: EngineStep, prev: EngineStatus, profileId?: string | null): Promise<EngineStatus> {
   return new Promise((resolve) =>
     window.setTimeout(() => {
       if (step === "install") resolve({ ...prev, phase: "stopped", helperVersion: "preview" });
-      else if (step === "start") resolve({ ...prev, phase: "running", startedAtMs: Date.now(), lastError: null });
+      else if (step === "start")
+        resolve({
+          ...prev,
+          phase: "running",
+          startedAtMs: Date.now(),
+          lastError: null,
+          profileId: profileId ?? prev.profileId,
+        });
       else resolve({ ...prev, phase: "stopped", startedAtMs: null });
     }, PREVIEW_STEP_MS[step])
   );
 }
 
-function runStep(step: EngineStep, prev: EngineStatus): Promise<EngineStatus> {
-  if (!isTauriRuntime()) return previewStep(step, prev);
+function runStep(step: EngineStep, prev: EngineStatus, profileId?: string | null): Promise<EngineStatus> {
+  if (!isTauriRuntime()) return previewStep(step, prev, profileId);
   if (step === "install") return api.engineInstallHelper();
-  if (step === "start") return api.engineStart();
+  if (step === "start") return api.engineStart(profileId);
   return api.engineStop();
 }
 
@@ -88,24 +99,25 @@ export function useEngine(onEngaged?: () => void) {
   }, [running]);
 
   const runSteps = useCallback(
-    async (steps: EngineStep[], engage: boolean) => {
-      if (pending || steps.length === 0) return;
+    async (steps: EngineStep[], engage: boolean, profileId?: string | null): Promise<boolean> => {
+      if (pending || steps.length === 0) return false;
       setError(null);
       for (const step of steps) {
         setPending(step);
         try {
-          const next = await runStep(step, statusRef.current);
+          const next = await runStep(step, statusRef.current, profileId);
           statusRef.current = next;
           setStatus(next);
         } catch (e) {
           setError(message(e));
           setPending(null);
           refresh();
-          return;
+          return false;
         }
       }
       setPending(null);
       if (engage && isEngineOn(statusRef.current.phase)) engagedRef.current?.();
+      return true;
     },
     [pending, refresh]
   );
@@ -115,28 +127,63 @@ export function useEngine(onEngaged?: () => void) {
     [runSteps]
   );
 
-  /** Re-runs the one-time authorization to replace an outdated service, resuming TUN if it was on. */
+  const startProfile = useCallback(
+    (profileId: string) => {
+      const phase = statusRef.current.phase;
+      const steps: EngineStep[] =
+        phase === "notInstalled" || phase === "needsUpdate" ? ["install", "start"] : ["start"];
+      return runSteps(steps, true, profileId);
+    },
+    [runSteps]
+  );
+
+  /** Re-runs the one-time authorization to replace an outdated service, resuming core if it was on. */
   const reinstall = useCallback(
     () => runSteps(isEngineOn(statusRef.current.phase) ? ["install", "start"] : ["install"], false),
     [runSteps]
   );
 
-  const setMode = useCallback(
-    async (mode: EngineMode) => {
-      const prev = statusRef.current;
-      if (normalizeMode(prev.mode) === mode) return;
-      setError(null);
-      setStatus({ ...prev, mode });
-      if (!isTauriRuntime()) return;
-      try {
-        setStatus(await api.engineSetMode(mode));
-      } catch (e) {
-        setStatus(prev);
-        setError(message(e));
-      }
-    },
-    []
-  );
+  const setMode = useCallback(async (mode: EngineMode) => {
+    const prev = statusRef.current;
+    if (normalizeMode(prev.mode) === mode) return;
+    setError(null);
+    setStatus({ ...prev, mode });
+    if (!isTauriRuntime()) return;
+    try {
+      setStatus(await api.engineSetMode(mode));
+    } catch (e) {
+      setStatus(prev);
+      setError(message(e));
+    }
+  }, []);
+
+  const setTun = useCallback(async (enabled: boolean) => {
+    const prev = statusRef.current;
+    if (prev.tunEnabled === enabled) return;
+    setError(null);
+    setStatus({ ...prev, tunEnabled: enabled });
+    if (!isTauriRuntime()) return;
+    try {
+      setStatus(await api.engineSetTun(enabled));
+    } catch (e) {
+      setStatus(prev);
+      setError(message(e));
+    }
+  }, []);
+
+  const setSystemProxy = useCallback(async (enabled: boolean) => {
+    const prev = statusRef.current;
+    if (prev.systemProxy === enabled) return;
+    setError(null);
+    setStatus({ ...prev, systemProxy: enabled });
+    if (!isTauriRuntime()) return;
+    try {
+      setStatus(await api.engineSetSystemProxy(enabled));
+    } catch (e) {
+      setStatus(prev);
+      setError(message(e));
+    }
+  }, []);
 
   const uninstall = useCallback(async () => {
     setError(null);
@@ -151,5 +198,17 @@ export function useEngine(onEngaged?: () => void) {
     }
   }, []);
 
-  return { status, pending, error, now, toggle, setMode, reinstall, uninstall };
+  return {
+    status,
+    pending,
+    error,
+    now,
+    toggle,
+    startProfile,
+    setMode,
+    setTun,
+    setSystemProxy,
+    reinstall,
+    uninstall,
+  };
 }

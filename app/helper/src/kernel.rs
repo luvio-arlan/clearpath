@@ -164,6 +164,13 @@ impl Actor {
             netrestore::discard();
         }
         if paths::autostart_flag().exists() && paths::config_file().exists() {
+            if netrestore::foreign_tun_active().await {
+                self.set(|s| {
+                    s.phase = CorePhase::Stopped;
+                    s.last_error = Some("开机自启已跳过：检测到其他客户端的 TUN 正在接管流量".into());
+                });
+                return;
+            }
             self.begin_session().await;
             if let Err(e) = self.respawn_now().await {
                 self.set(|s| s.last_error = Some(e));
@@ -174,6 +181,7 @@ impl Actor {
     async fn start(&mut self, raw: String) -> Result<(), String> {
         let clean = sanitize(&raw, &self.controller)?;
         sys::ensure_private_dir(&paths::state_dir()).map_err(|e| e.to_string())?;
+        stage_geodata();
         sys::write_private(&paths::staged_config_file(), clean.yaml.as_bytes()).map_err(|e| e.to_string())?;
         sys::verify_core(&paths::core_bin())?;
         check_config(&paths::staged_config_file()).await?;
@@ -184,6 +192,9 @@ impl Actor {
         let phase = self.status.borrow().phase;
         let same_tun = self.applied_tun.as_ref() == Some(&clean.tun);
         if self.running.is_some() && phase == CorePhase::Running && same_tun && reload(&self.controller).await.is_ok() {
+            if clean.tun_enabled {
+                netrestore::flush_resolver().await;
+            }
             self.set(|s| s.last_error = None);
             return Ok(());
         }
@@ -393,10 +404,32 @@ async fn wait_ready(ctl: &Controller, done: &mut oneshot::Receiver<()>) -> Resul
     Err("内核在 8 秒内未就绪".into())
 }
 
+/// Copies any pre-bundled geodata files from the root install directory into the core workdir
+/// so first-time `-t` checks work offline without hanging on GitHub downloads.
+fn stage_geodata() {
+    let src_dir = paths::install_dir();
+    let dst_dir = paths::state_dir();
+    for name in paths::GEODATA_FILES {
+        let dst = dst_dir.join(name);
+        if dst.exists() {
+            continue;
+        }
+        let src = src_dir.join(name);
+        if src.is_file() {
+            let _ = std::fs::copy(&src, &dst);
+        }
+    }
+}
+
 async fn reload(ctl: &Controller) -> Result<(), String> {
     let body = serde_json::json!({ "path": paths::config_file() }).to_string();
     match http(ctl, "PUT", "/configs?force=true", Some(&body)).await? {
-        (204 | 200, _) => Ok(()),
+        (204 | 200, _) => {
+            let _ = http(ctl, "DELETE", "/connections", None).await;
+            let _ = http(ctl, "POST", "/cache/fakeip/flush", None).await;
+            let _ = http(ctl, "POST", "/cache/dns/flush", None).await;
+            Ok(())
+        }
         (code, text) => Err(format!("热加载失败 HTTP {code}: {}", sys::tail(&text, 200))),
     }
 }

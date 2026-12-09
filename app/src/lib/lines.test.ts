@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildSections, delayTone, describeQuota, expireLabel, formatDelay, lineHeadline, stripFlag } from "./lines.ts";
-import type { ProxyNode } from "../types/engine.ts";
+import { buildSections, catalogGroups, delayTone, describeQuota, expireLabel, formatDelay, lineHeadline, resolveActiveGroup, stripFlag } from "./lines.ts";
+import type { ProxyCatalog, ProxyNode } from "../types/engine.ts";
 import type { SubscriptionLive } from "../types/subscription.ts";
 
 const node = (name: string, region: string, delayMs: number | null, kind = "Vless"): ProxyNode => ({
@@ -75,4 +75,24 @@ test("headline names the real exit node and how it was chosen", () => {
     title: "家宽订阅",
     subtitle: "42 条线路 · 开启接管后生效",
   });
+});
+
+test("multi-group catalog resolves active group and keeps DIRECT option in groups strip", () => {
+  const catalog: ProxyCatalog = {
+    connected: true,
+    group: "Proxy",
+    now: "HK-1",
+    leaf: "HK-1",
+    nodes: [node("HK-1", "香港", 50)],
+    groups: [
+      { name: "Proxy", now: "HK-1", leaf: "HK-1", nodes: [node("HK-1", "香港", 50)] },
+      { name: "AI", now: "DIRECT", leaf: null, nodes: [node("DIRECT", "", null, "direct"), node("US-1", "美国", 180)] },
+    ],
+  };
+  assert.equal(catalogGroups(catalog).length, 2);
+  const ai = resolveActiveGroup(catalog, "AI");
+  assert.equal(ai?.name, "AI");
+  const { groups, total } = buildSections(ai?.nodes ?? [], "", "default");
+  assert.deepEqual(groups.map((g) => g.name), ["DIRECT"]);
+  assert.equal(total, 1);
 });

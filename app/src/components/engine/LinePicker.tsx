@@ -1,5 +1,17 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Check, ChevronLeft, Gauge, Layers, LifeBuoy, Loader2, PlugZap, Search, Sparkles } from "lucide-react";
+import {
+  ArrowRightCircle,
+  Check,
+  ChevronLeft,
+  Gauge,
+  Layers,
+  LifeBuoy,
+  Loader2,
+  PlugZap,
+  RefreshCw,
+  Search,
+  Sparkles,
+} from "lucide-react";
 import { SegmentedControl } from "../ui/Controls";
 import { useLines } from "../../hooks/useLines";
 import {
@@ -25,6 +37,7 @@ const PILL: Record<DelayTone, string> = {
 const GROUP_ICON: Record<string, React.ReactNode> = {
   "⚡ 自动测速": <Sparkles className="h-4 w-4" />,
   "♻️ 故障转移": <LifeBuoy className="h-4 w-4" />,
+  DIRECT: <ArrowRightCircle className="h-4 w-4" />,
 };
 
 const DelayPill: React.FC<{ ms: number | null; pending: boolean }> = ({ ms, pending }) => (
@@ -80,9 +93,10 @@ interface LinePickerProps {
 }
 
 export const LinePicker: React.FC<LinePickerProps> = ({ closing = false, onRequestClose: close }) => {
-  const { catalog, testing, switching, error, test, select } = useLines();
+  const { catalog, groups, activeGroup, selectGroup, testing, switching, error, refresh, test, select } = useLines();
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<LineSort>("default");
+
   useEffect(() => {
     if (!close) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
@@ -90,14 +104,17 @@ export const LinePicker: React.FC<LinePickerProps> = ({ closing = false, onReque
     return () => window.removeEventListener("keydown", onKey);
   }, [close]);
 
-  const view = useMemo(() => buildSections(catalog?.nodes ?? [], query, sort), [catalog?.nodes, query, sort]);
+  const view = useMemo(
+    () => buildSections(activeGroup?.nodes ?? [], query, sort),
+    [activeGroup?.nodes, query, sort]
+  );
   const pick = async (name: string) => {
-    if ((await select(name)) && close) window.setTimeout(close, 260);
+    if ((await select(name)) && close && groups.length <= 1) window.setTimeout(close, 260);
   };
-  const current = catalog?.now ?? null;
-  const leaf = catalog?.leaf ? stripFlag(catalog.leaf) : null;
-  const ready = Boolean(catalog?.connected && catalog.group);
-  const lineCount = catalog?.nodes.filter((n) => n.kind !== "group").length ?? 0;
+  const current = activeGroup?.now ?? null;
+  const leaf = activeGroup?.leaf ? stripFlag(activeGroup.leaf) : null;
+  const ready = Boolean(catalog?.connected && activeGroup);
+  const lineCount = activeGroup?.nodes.filter((n) => n.kind !== "group" && n.kind !== "direct").length ?? 0;
 
   let body: React.ReactNode;
   if (!catalog && !error) {
@@ -109,8 +126,8 @@ export const LinePicker: React.FC<LinePickerProps> = ({ closing = false, onReque
       </div>
     );
   } else if (!catalog?.connected) {
-    body = <Empty icon={<PlugZap className="h-5 w-5" />} title="引擎未运行" hint="开启「接管全部流量」后即可在这里切换线路" />;
-  } else if (!catalog.group) {
+    body = <Empty icon={<PlugZap className="h-5 w-5" />} title="引擎未运行" hint="开启「接管全部流量」后即可在这里切换策略组与线路" />;
+  } else if (!activeGroup) {
     body = <Empty icon={<Layers className="h-5 w-5" />} title="没有可切换的线路组" hint="当前内核配置中没有手动选择组" />;
   } else if (view.total === 0 && view.groups.length === 0) {
     body = <Empty icon={<Search className="h-5 w-5" />} title={`没有匹配「${query.trim()}」的线路`} hint="试试地区名，如「日本」「香港」" />;
@@ -131,12 +148,26 @@ export const LinePicker: React.FC<LinePickerProps> = ({ closing = false, onReque
                 on ? "bg-[var(--nav-sel)]" : "hover:bg-[var(--capsule-hover)]"
               }`}
             >
-              <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${on ? "bg-emerald-500/16 text-emerald-300" : "bg-sky-500/12 text-sky-300"}`}>
-                {switching === g.name ? <Loader2 className="h-4 w-4 animate-spin" /> : GROUP_ICON[g.name] ?? <Layers className="h-4 w-4" />}
+              <span
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
+                  on
+                    ? g.kind === "direct"
+                      ? "bg-amber-500/16 text-amber-300"
+                      : "bg-emerald-500/16 text-emerald-300"
+                    : "bg-sky-500/12 text-sky-300"
+                }`}
+              >
+                {switching === g.name ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  GROUP_ICON[g.name] ?? <Layers className="h-4 w-4" />
+                )}
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[12.5px] font-semibold text-zinc-100">{copy.title}</span>
-                <span className="block truncate text-[11px] text-zinc-500">{on && leaf ? `正在使用 ${leaf}` : copy.hint}</span>
+                <span className="block truncate text-[11px] text-zinc-500">
+                  {on && leaf && g.kind !== "direct" ? `正在使用 ${leaf}` : copy.hint}
+                </span>
               </span>
               {on && <Check className="h-3.5 w-3.5 shrink-0 text-emerald-300" strokeWidth={2.6} />}
             </button>
@@ -184,11 +215,22 @@ export const LinePicker: React.FC<LinePickerProps> = ({ closing = false, onReque
           </button>
         )}
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[13.5px] font-semibold tracking-tight text-zinc-100">选择线路</div>
+          <div className="truncate text-[13.5px] font-semibold tracking-tight text-zinc-100">
+            {activeGroup && groups.length > 1 ? activeGroup.name : "选择线路"}
+          </div>
           <div className="truncate text-[11px] text-zinc-500">
-            {ready ? `${lineCount} 条线路 · 当前 ${leaf ?? "直连"}` : "实时切换，无需重启内核"}
+            {ready ? `${lineCount} 条线路 · 当前 ${leaf ?? (current === "DIRECT" ? "直连" : "未选择")}` : "实时切换，无需重启内核"}
           </div>
         </div>
+        <button
+          type="button"
+          onClick={() => void refresh()}
+          title="刷新策略组与节点状态"
+          aria-label="刷新线路"
+          className="lg-glass-pill flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-zinc-300"
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+        </button>
         <button
           type="button"
           disabled={!ready}
@@ -200,6 +242,29 @@ export const LinePicker: React.FC<LinePickerProps> = ({ closing = false, onReque
           {testing ? "测速中" : "测速"}
         </button>
       </header>
+
+      {ready && groups.length > 1 && (
+        <div className="scrollbar-none -mx-0.5 flex shrink-0 items-center gap-1.5 overflow-x-auto px-0.5 pb-0.5">
+          {groups.map((g) => {
+            const active = g.name === activeGroup?.name;
+            return (
+              <button
+                key={g.name}
+                type="button"
+                onClick={() => selectGroup(g.name)}
+                title={`${g.name}${g.now ? ` · ${g.now}` : ""}`}
+                className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[11.5px] font-medium transition ${
+                  active
+                    ? "bg-emerald-500/18 text-emerald-300 ring-1 ring-inset ring-emerald-500/35"
+                    : "bg-fill text-zinc-400 hover:bg-hover hover:text-zinc-200"
+                }`}
+              >
+                <span>{g.name}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {ready && (
         <div className="flex shrink-0 items-center gap-2">
@@ -219,7 +284,11 @@ export const LinePicker: React.FC<LinePickerProps> = ({ closing = false, onReque
       )}
 
       <div className="line-scroll -mx-1 flex min-h-0 flex-1 flex-col overflow-y-auto px-1">{body}</div>
-      {error && <div className="shrink-0 truncate px-1 text-[11.5px] text-rose-300" title={error}>{error}</div>}
+      {error && (
+        <div className="shrink-0 truncate px-1 text-[11.5px] text-rose-300" title={error}>
+          {error}
+        </div>
+      )}
     </div>
   );
 };

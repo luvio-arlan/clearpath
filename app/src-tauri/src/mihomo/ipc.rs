@@ -14,6 +14,7 @@ const IPC_NAME_PREFIXES: [&str; 4] = ["verge-mihomo", "mihomo-party", "sparkle-m
 /// Verge's default controller, then the mihomo / ClashX Meta / FlClash default.
 const DEFAULT_TCP_CONTROLLERS: [&str; 2] = ["127.0.0.1:9097", "127.0.0.1:9090"];
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
+const DEFAULT_REQ_TIMEOUT: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Endpoint {
@@ -48,13 +49,19 @@ static LAST_GOOD: Mutex<Option<Endpoint>> = Mutex::new(None);
 /// `(host:port, secret)` of the managed core while the engine reports it alive.
 static MANAGED: Mutex<Option<(String, String)>> = Mutex::new(None);
 
-pub fn set_managed_controller(controller: Option<(String, String)>) {
+pub fn set_managed_controller(controller: Option<(String, String)>) -> bool {
     if let Ok(mut g) = MANAGED.lock() {
         if *g != controller {
             *g = controller;
             remember(None);
+            return true;
         }
     }
+    false
+}
+
+pub fn is_managed_active() -> bool {
+    MANAGED.lock().ok().is_some_and(|g| g.is_some())
 }
 
 fn managed() -> Option<(Endpoint, String)> {
@@ -79,7 +86,7 @@ pub(super) async fn ipc_response(
     host: &str,
     secret: Option<&str>,
 ) -> Result<hyper::body::Incoming, String> {
-    ipc_request(stream, hyper::Method::GET, endpoint, host, secret, None).await
+    ipc_request(stream, hyper::Method::GET, endpoint, host, secret, None, DEFAULT_REQ_TIMEOUT).await
 }
 
 async fn ipc_request(
@@ -89,6 +96,7 @@ async fn ipc_request(
     host: &str,
     secret: Option<&str>,
     json_body: Option<bytes::Bytes>,
+    timeout: Duration,
 ) -> Result<hyper::body::Incoming, String> {
     let (mut sender, conn) =
         hyper::client::conn::http1::handshake(hyper_util::rt::TokioIo::new(stream))
@@ -105,14 +113,14 @@ async fn ipc_request(
         request = request.header("Authorization", format!("Bearer {secret}"));
     }
     let body = match json_body {
-        Some(payload) => {
+        Some(payload) if !payload.is_empty() => {
             request = request.header("Content-Type", "application/json");
             http_body_util::Full::new(payload)
         }
-        None => http_body_util::Full::new(bytes::Bytes::new()),
+        _ => http_body_util::Full::new(bytes::Bytes::new()),
     };
     let request = request.body(body).map_err(|e| e.to_string())?;
-    let response = tokio::time::timeout(Duration::from_secs(3), sender.send_request(request))
+    let response = tokio::time::timeout(timeout, sender.send_request(request))
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
@@ -299,6 +307,7 @@ async fn connect(
     endpoint: &str,
     secret: Option<&str>,
     json_body: Option<bytes::Bytes>,
+    timeout: Duration,
 ) -> Result<hyper::body::Incoming, String> {
     match ep {
         #[cfg(unix)]
@@ -308,7 +317,7 @@ async fn connect(
                     .await
                     .map_err(|e| e.to_string())?
                     .map_err(|e| e.to_string())?;
-            ipc_request(stream, method, endpoint, "localhost", secret, json_body).await
+            ipc_request(stream, method, endpoint, "localhost", secret, json_body, timeout).await
         }
         #[cfg(windows)]
         Endpoint::Pipe(name) => {
@@ -319,6 +328,7 @@ async fn connect(
                 "localhost",
                 secret,
                 json_body,
+                timeout,
             )
             .await
         }
@@ -327,7 +337,7 @@ async fn connect(
                 .await
                 .map_err(|e| e.to_string())?
                 .map_err(|e| e.to_string())?;
-            ipc_request(stream, method, endpoint, host, secret, json_body).await
+            ipc_request(stream, method, endpoint, host, secret, json_body, timeout).await
         }
     }
 }
@@ -354,9 +364,16 @@ async fn candidates(configured: Option<String>) -> Vec<Endpoint> {
 
 /// GETs `endpoint` from the last working controller, re-discovering across clients on failure.
 pub(super) async fn open(endpoint: &str) -> Result<(hyper::body::Incoming, &'static str), String> {
+    open_with_timeout(endpoint, DEFAULT_REQ_TIMEOUT).await
+}
+
+pub(super) async fn open_with_timeout(
+    endpoint: &str,
+    req_timeout: Duration,
+) -> Result<(hyper::body::Incoming, &'static str), String> {
     tokio::time::timeout(
-        Duration::from_secs(8),
-        discover(hyper::Method::GET, endpoint, None),
+        req_timeout + Duration::from_secs(5),
+        discover(hyper::Method::GET, endpoint, None, req_timeout),
     )
     .await
     .map_err(|_| "controller discovery timed out")?
@@ -369,7 +386,7 @@ pub(super) async fn send_json(
 ) -> Result<&'static str, String> {
     let (body, source) = tokio::time::timeout(
         Duration::from_secs(8),
-        discover(method, endpoint, Some(payload)),
+        discover(method, endpoint, Some(payload), DEFAULT_REQ_TIMEOUT),
     )
     .await
     .map_err(|_| "controller discovery timed out")??;
@@ -385,11 +402,14 @@ async fn discover(
     method: hyper::Method,
     endpoint: &str,
     json_body: Option<bytes::Bytes>,
+    req_timeout: Duration,
 ) -> Result<(hyper::body::Incoming, &'static str), String> {
+    // Strict isolation: while our managed core owns a controller, never fall back to external
+    // Clash clients (which would cause split-brain mode/node switches).
     if let Some((ep, secret)) = managed() {
-        if let Ok(body) = connect(&ep, method.clone(), endpoint, Some(&secret), json_body.clone()).await {
-            return Ok((body, ep.source()));
-        }
+        return connect(&ep, method, endpoint, Some(&secret), json_body, req_timeout)
+            .await
+            .map(|body| (body, ep.source()));
     }
     let (configured, secret) = controller().await;
     let token = |ep: &Endpoint| ep.token(configured.as_deref(), secret.as_deref());
@@ -397,7 +417,7 @@ async fn discover(
     let cached = LAST_GOOD.lock().ok().and_then(|g| g.clone());
     if let Some(ep) = cached.as_ref() {
         if let Ok(body) =
-            connect(ep, method.clone(), endpoint, token(ep), json_body.clone()).await
+            connect(ep, method.clone(), endpoint, token(ep), json_body.clone(), req_timeout).await
         {
             return Ok((body, ep.source()));
         }
@@ -409,7 +429,7 @@ async fn discover(
         if !tried.insert(ep) {
             continue;
         }
-        match connect(ep, method.clone(), endpoint, token(ep), json_body.clone()).await {
+        match connect(ep, method.clone(), endpoint, token(ep), json_body.clone(), req_timeout).await {
             Ok(body) => {
                 let source = ep.source();
                 remember(Some(ep.to_owned()));
@@ -425,9 +445,16 @@ async fn discover(
 pub(super) async fn get_typed<T: DeserializeOwned>(
     endpoint: &str,
 ) -> Result<(T, &'static str), String> {
-    let (body, source) = open(endpoint).await?;
+    get_typed_with_timeout(endpoint, DEFAULT_REQ_TIMEOUT).await
+}
+
+pub(super) async fn get_typed_with_timeout<T: DeserializeOwned>(
+    endpoint: &str,
+    req_timeout: Duration,
+) -> Result<(T, &'static str), String> {
+    let (body, source) = open_with_timeout(endpoint, req_timeout).await?;
     let data = tokio::time::timeout(
-        CONNECT_TIMEOUT,
+        req_timeout.max(CONNECT_TIMEOUT),
         http_body_util::Limited::new(body, 32 * 1024 * 1024).collect(),
     )
     .await
@@ -479,12 +506,27 @@ mod tests {
 
     #[test]
     fn managed_controller_carries_its_own_secret_and_source() {
-        set_managed_controller(Some(("127.0.0.1:41000".into(), "s".into())));
+        assert!(set_managed_controller(Some(("127.0.0.1:41000".into(), "s".into()))));
+        assert!(!set_managed_controller(Some(("127.0.0.1:41000".into(), "s".into()))));
+        assert!(is_managed_active());
         let (ep, secret) = managed().unwrap();
         assert_eq!((ep.source(), secret.as_str()), ("managed-core", "s"));
         assert_eq!(ep.token(Some("127.0.0.1:41000"), Some("verge")), None);
-        set_managed_controller(None);
+        assert!(set_managed_controller(None));
+        assert!(!is_managed_active());
         assert!(managed().is_none());
+    }
+
+    #[tokio::test]
+    async fn managed_controller_never_falls_back_to_external_clients() {
+        // Bind then drop an ephemeral port so connecting fails immediately.
+        let sock = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = sock.local_addr().unwrap().to_string();
+        drop(sock);
+        set_managed_controller(Some((addr, "secret".into())));
+        let res = discover(hyper::Method::GET, "/configs", None, Duration::from_millis(300)).await;
+        set_managed_controller(None);
+        assert!(res.is_err(), "managed core must fail closed instead of talking to external Clash");
     }
 
     #[test]

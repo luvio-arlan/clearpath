@@ -531,11 +531,22 @@ const PREVIEW_LINES: ProxyNode[] = [
 ];
 
 export function buildPreviewCatalog(): ProxyCatalog {
+  const mainNodes = PREVIEW_LINES.map((n) => ({ ...n }));
+  const aiNodes: ProxyNode[] = [
+    { name: "🇺🇸 洛杉矶 01", kind: "Vless", delayMs: 172, flag: "🇺🇸", region: "美国" },
+    { name: "🇺🇸 圣何塞 02 | 原生", kind: "Vless", delayMs: 189, flag: "🇺🇸", region: "美国" },
+    { name: "🇯🇵 东京 03 | IPLC", kind: "Vless", delayMs: 74, flag: "🇯🇵", region: "日本" },
+    { name: "DIRECT", kind: "direct", delayMs: null, flag: "🌐", region: "" },
+  ];
   return {
     connected: true,
     group: "🚀 节点选择",
     now: "⚡ 自动测速",
     leaf: "🇯🇵 东京 03 | IPLC",
-    nodes: PREVIEW_LINES.map((n) => ({ ...n })),
+    nodes: mainNodes,
+    groups: [
+      { name: "🚀 节点选择", now: "⚡ 自动测速", leaf: "🇯🇵 东京 03 | IPLC", nodes: mainNodes },
+      { name: "🤖 AI 专线", now: "🇺🇸 圣何塞 02 | 原生", leaf: "🇺🇸 圣何塞 02 | 原生", nodes: aiNodes },
+    ],
   };
 }

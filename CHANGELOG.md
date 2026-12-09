@@ -3,6 +3,23 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v1.8.0 — 2026-12-09
+
+### 🔧 独立代理引擎稳定性与直连模式彻底修复
+- **切换「直连」立即生效**（`mihomo/mod.rs` / `engine/commands.rs` / `compose/dns.rs` / `helper/src/kernel.rs`）：切换出站模式时自动断开全部活跃长连接（`DELETE /connections`）、清空 Fake-IP 与 DNS 缓存（`/cache/fakeip/flush`、`/cache/dns/flush`），并在进出 `direct` 模式时热切换国内直连 DNS 与刷新系统解析缓存；直连状态下浮窗、托盘悬停卡、右键菜单、驾驶舱顶栏与防泄露盾统一显示琥珀色「直连中 · 不经代理」警示。
+- **端口 / 外部代理冲突防护与受管内核强隔离**（`platform/tun_guard.rs` / `platform/sys_proxy.rs` / `mihomo/ipc.rs`）：启动内核前同时检测外部 `utun` 网卡、混合端口占用（如 `:7897` 被其他客户端占用）与外部系统代理配置并给出可读冲突提示；受管内核运行期间严格锁定本地受管控制器，不再静默回退连接其他客户端 IPC；切换控制器自动重连 `/traffic` 实时流量流。
+- **配置保存与订阅刷新自动热重载**（`subscription/mod.rs` / `engine/commands.rs`）：修改自定义配置、直连名单、中转链或刷新当前使用中的订阅后，自动通过特权网络服务执行 `mihomo -t` 校验并原子热重载内核；导出并应用配置在受管模式下统一走安全热重载通道。
+- **DNS、TUN 与崩溃恢复增强**（`compose/{dns,tun}.rs` / `helper/src/netrestore/` / `scripts/prepare-engine.mjs`）：修正 `direct-nameserver-follow-policy: true` 使内网自定义 DNS 生效，DNS 监听迁移至 `127.0.0.1:1053` 并补齐 `tcp://any:53` 劫持；随安装包离线打包并校验 `geoip.metadb` 与 `geosite.dat`，首次启动无网亦可在百毫秒内完成规则加载；macOS 崩溃恢复自动清理残留 TUN 路由（`0/1`、`128.0/1`、`198.18/15`），开机自启先检测避免与其他 TUN 客户端冲突。
+
+### 🚀 独立 Clash / Mihomo 客户端体验全面升级
+- **双模式配置合成（合并模式 / 托管模式）**（`subscription/compose/merge.rs` / `CustomConfigEditor.tsx`）：原生 Clash YAML 订阅默认启用「合并模式」，完整保留原订阅策略组、`proxy-providers`、`rule-providers` 与规则集，仅安全覆写 Clearpath 的 TUN、DNS、直连名单、链式中转、自定义规则与深度合并 `extra_yaml`；亦支持一键切换精简「托管模式」与进程识别（`find-process-mode`）。
+- **TUN 虚拟网卡 + 操作系统代理双独立控制**（`platform/sys_proxy.rs` / `LineOverviewTab.tsx`）：支持 macOS（`networksetup` / `scutil`）与 Windows（注册表 + `WinInet` 实时生效）系统代理独立开关，停止或退出内核时自动清理系统代理；内置一键复制终端代理命令（`export https_proxy=...` / PowerShell `$env:HTTPS_PROXY`）。
+- **常驻「代理线路」中心、多策略组切换与实时连接排查**（`CockpitApp.tsx` / `LinePicker.tsx` / `mihomo/connections.rs` / `ConnectionsPanel.tsx` / `SubscriptionListPanel.tsx`）：已接入自建主机节点时同样常驻「代理线路」导航页与浮窗「切换线路」入口；支持全部可手动切换策略组的分组切换、`DIRECT` 选项与长超时批量测速；订阅卡片新增一键「启用 / 使用中」标记；新增「活跃连接」实时排查面板，支持按域名、进程、命中规则与出站链路过滤并单条或一键断开全部连接。
+- **更完善的协议与订阅解析**（`subscription/{uri,formats}.rs`）：补齐 `alpn`、`skip-cert-verify`、`httpupgrade`、Hysteria2 端口跳跃（`mport`）与证书指纹（`pinsha256`）、Shadowsocks `plugin`、YAML anchors、纯 `proxy-providers` 订阅与 `profile-update-interval` 响应头解析；`client-fingerprint` 仅作用于启用 TLS 的节点。
+
+### 🪟 状态栏浮窗定位修复
+- **修复状态栏左键 / 右键点击浮窗向右侧漂移**（`platform/window.rs` / `tray/{mod,layout}.rs`）：macOS 状态栏浮窗改用 AppKit 逻辑坐标一次性原子 `setFrame_display`，固定 `NSStatusWindowLevel` 并在激活后二次锁帧，避免 `setContentSize` 与陈旧缩放系数引起的横向漂移；收紧状态栏矩形容差至 `24pt`（超偏直接回退实时点击坐标），并修复右键抬起后状态栏图标高亮残留。
+
 ## v1.7.0 — 2026-12-09
 
 ### 🧭 澄径引擎：内置 Mihomo 内核 + TUN 一键接管

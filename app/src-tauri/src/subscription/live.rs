@@ -1,5 +1,5 @@
-//! Real telemetry for hostless use: the line comes from the user's subscription through the local
-//! core, so latency is measured through the active proxy and no host metrics are invented.
+//! Real telemetry for subscription-based routing: the line comes from the user's subscription
+//! through the local core, so latency is cached on the active proxy and no host metrics are invented.
 use super::models::{StoredSubscriptionMeta, SubscriptionLive};
 use super::parser;
 use crate::demo::DEMO_NODE_ID;
@@ -8,18 +8,45 @@ use crate::mihomo::proxies::{self, ProxyCatalog};
 use crate::models::{LocalShieldStatus, NodeState, TelemetryPoint, TelemetrySnapshot, XuiStatus};
 use crate::state::CockpitState;
 use crate::storage;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 /// History key; the snapshot itself keeps the hostless slot id so every view follows it.
 const HISTORY_KEY: &str = "subscription-live";
+const DELAY_CACHE_TTL: Duration = Duration::from_secs(15);
 
-/// Running profile, else the remembered one, else the first that has nodes.
+type DelayCacheEntry = (String, Instant, Option<f64>);
+static DELAY_CACHE: OnceLock<Mutex<Option<DelayCacheEntry>>> = OnceLock::new();
+
+async fn cached_leaf_delay(leaf: &str) -> Option<f64> {
+    let slot = DELAY_CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = slot.lock() {
+        if let Some((cached_leaf, at, val)) = guard.as_ref() {
+            if cached_leaf == leaf && at.elapsed() < DELAY_CACHE_TTL {
+                return *val;
+            }
+        }
+    }
+    let val = proxies::delay_of(leaf).await;
+    if let Ok(mut guard) = slot.lock() {
+        *guard = Some((leaf.to_string(), Instant::now(), val));
+    }
+    val
+}
+
+/// Running profile, else the remembered one, else the first with nodes (or Clash providers).
 pub fn pick_profile<'a>(
     metas: &'a [StoredSubscriptionMeta],
     running: Option<&str>,
     remembered: Option<&str>,
 ) -> Option<&'a StoredSubscriptionMeta> {
-    let by_id = |id: Option<&str>| id.and_then(|id| metas.iter().find(|m| m.id == id && m.node_count > 0));
-    by_id(running).or_else(|| by_id(remembered)).or_else(|| metas.iter().find(|m| m.node_count > 0))
+    let usable = |m: &&StoredSubscriptionMeta| m.node_count > 0 || m.format == "clash";
+    let by_id = |id: Option<&str>| {
+        id.and_then(|id| metas.iter().find(|m| m.id == id && usable(m)))
+    };
+    by_id(running)
+        .or_else(|| by_id(remembered))
+        .or_else(|| metas.iter().find(|m| usable(m)))
 }
 
 pub fn live_from(meta: &StoredSubscriptionMeta, catalog: &ProxyCatalog) -> SubscriptionLive {
@@ -40,23 +67,61 @@ pub fn live_from(meta: &StoredSubscriptionMeta, catalog: &ProxyCatalog) -> Subsc
     }
 }
 
-pub async fn build_snapshot(state: &CockpitState, shield: &LocalShieldStatus) -> Option<TelemetrySnapshot> {
-    let metas = storage::load_subscriptions_meta();
+/// Attaches live subscription / Mihomo line summary even when VPS nodes are also configured.
+pub async fn peek_live(
+    state: &CockpitState,
+    shield: &LocalShieldStatus,
+) -> Option<SubscriptionLive> {
+    let metas = tokio::task::spawn_blocking(storage::load_subscriptions_meta)
+        .await
+        .ok()?;
+    let engine = state.engine.snapshot().await;
+    let remembered = state.settings.read().await.engine_profile_id.clone();
+    let meta = pick_profile(&metas, engine.profile_id.as_deref(), remembered.as_deref())?;
+    let catalog = if shield.mihomo_connected {
+        proxies::catalog().await
+    } else {
+        ProxyCatalog::default()
+    };
+    Some(live_from(meta, &catalog))
+}
+
+pub async fn build_snapshot(
+    state: &CockpitState,
+    shield: &LocalShieldStatus,
+) -> Option<TelemetrySnapshot> {
+    let metas = tokio::task::spawn_blocking(storage::load_subscriptions_meta)
+        .await
+        .ok()?;
     let engine = state.engine.snapshot().await;
     let remembered = state.settings.read().await.engine_profile_id.clone();
     let meta = pick_profile(&metas, engine.profile_id.as_deref(), remembered.as_deref())?;
 
-    let catalog = if shield.mihomo_connected { proxies::catalog().await } else { ProxyCatalog::default() };
+    let catalog = if shield.mihomo_connected {
+        proxies::catalog().await
+    } else {
+        ProxyCatalog::default()
+    };
+    let is_direct = shield.mode.eq_ignore_ascii_case("direct");
     let rtt_ms = match catalog.leaf.as_deref() {
-        Some(leaf) => proxies::delay_of(leaf).await,
-        None => None,
+        Some(leaf) if !is_direct => cached_leaf_delay(leaf).await,
+        _ => None,
     };
     let mut shield = shield.clone();
-    if let Some(leak) = state.latest_leak.read().await.clone().filter(|l| l.node_id.is_none()) {
+    if let Some(leak) = state
+        .latest_leak
+        .read()
+        .await
+        .clone()
+        .filter(|l| l.node_id.is_none())
+    {
         shield.exit_ipv4 = leak.exit_ipv4;
         shield.ipv6_leak = leak.ipv6_leak;
     }
-    let xui = XuiStatus { panel_transport: "none".into(), ..Default::default() };
+    let xui = XuiStatus {
+        panel_transport: "none".into(),
+        ..Default::default()
+    };
     let now_ms = chrono::Utc::now().timestamp_millis();
 
     let (history, jitter_ms, packet_loss_pct, health_score, health_status) = if catalog.connected {
@@ -67,7 +132,11 @@ pub async fn build_snapshot(state: &CockpitState, shield: &LocalShieldStatus) ->
                 ts: now_ms,
                 rtt_ms,
                 rtt_method: rtt_ms.map(|_| "proxy-delay".to_string()),
-                node_state: Some(if rtt_ms.is_some() { NodeState::Online } else { NodeState::Degraded }),
+                node_state: Some(if rtt_ms.is_some() || is_direct {
+                    NodeState::Online
+                } else {
+                    NodeState::Degraded
+                }),
                 vps_down_bps: 0,
                 vps_up_bps: 0,
                 xui_connected: None,
@@ -91,7 +160,11 @@ pub async fn build_snapshot(state: &CockpitState, shield: &LocalShieldStatus) ->
         timestamp: now_ms,
         health_score,
         health_status,
-        node_state: if rtt_ms.is_some() { NodeState::Online } else { NodeState::Degraded },
+        node_state: if rtt_ms.is_some() || is_direct {
+            NodeState::Online
+        } else {
+            NodeState::Degraded
+        },
         rtt_ms,
         rtt_method: rtt_ms.map(|_| "proxy-delay".to_string()),
         jitter_ms,
@@ -114,12 +187,13 @@ mod tests {
             name: format!("订阅 {id}"),
             source_type: "url".into(),
             url: None,
-            format: "clash".into(),
+            format: "uri".into(),
             node_count: nodes,
             rule_count: 0,
             group_count: 0,
             user_info: None,
             updated_at: String::new(),
+            update_interval_hours: None,
             last_error: None,
         }
     }
@@ -127,9 +201,18 @@ mod tests {
     #[test]
     fn running_profile_wins_and_empty_profiles_are_skipped() {
         let metas = [meta("a", 0), meta("b", 3), meta("c", 5)];
-        assert_eq!(pick_profile(&metas, Some("c"), Some("b")).map(|m| m.id.as_str()), Some("c"));
-        assert_eq!(pick_profile(&metas, None, Some("b")).map(|m| m.id.as_str()), Some("b"));
-        assert_eq!(pick_profile(&metas, Some("a"), Some("gone")).map(|m| m.id.as_str()), Some("b"));
+        assert_eq!(
+            pick_profile(&metas, Some("c"), Some("b")).map(|m| m.id.as_str()),
+            Some("c")
+        );
+        assert_eq!(
+            pick_profile(&metas, None, Some("b")).map(|m| m.id.as_str()),
+            Some("b")
+        );
+        assert_eq!(
+            pick_profile(&metas, Some("a"), Some("gone")).map(|m| m.id.as_str()),
+            Some("b")
+        );
         assert!(pick_profile(&[meta("a", 0)], None, None).is_none());
     }
 
@@ -141,10 +224,17 @@ mod tests {
             now: Some("⚡ 自动测速".into()),
             leaf: Some("🇯🇵 东京 01".into()),
             nodes: Vec::new(),
+            groups: Vec::new(),
         };
         let live = live_from(&meta("b", 3), &catalog);
-        assert_eq!((live.proxy_flag.as_str(), live.selected.as_deref()), ("🇯🇵", Some("⚡ 自动测速")));
+        assert_eq!(
+            (live.proxy_flag.as_str(), live.selected.as_deref()),
+            ("🇯🇵", Some("⚡ 自动测速"))
+        );
         assert!(live.mihomo_connected);
-        assert_eq!(live_from(&meta("b", 3), &ProxyCatalog::default()).proxy_flag, "🌐");
+        assert_eq!(
+            live_from(&meta("b", 3), &ProxyCatalog::default()).proxy_flag,
+            "🌐"
+        );
     }
 }

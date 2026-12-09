@@ -1,4 +1,4 @@
-import type { ProxyNode } from "../types/engine.ts";
+import type { ProxyCatalog, ProxyGroup, ProxyNode } from "../types/engine.ts";
 import type { SubscriptionLive, SubscriptionUserInfo } from "../types/subscription.ts";
 
 export type DelayTone = "good" | "fair" | "slow" | "fail" | "unknown";
@@ -12,6 +12,7 @@ export const LINE_SORT_OPTIONS = [
 const GROUP_COPY: Record<string, { title: string; hint: string }> = {
   "⚡ 自动测速": { title: "自动选择", hint: "持续测速，始终使用最快的线路" },
   "♻️ 故障转移": { title: "故障转移", hint: "首选线路不可用时自动切换下一条" },
+  DIRECT: { title: "直连 (DIRECT)", hint: "该策略组命中的流量不经代理直接连接" },
 };
 
 const FLAG = /[\u{1F1E6}-\u{1F1FF}]{2}/gu;
@@ -44,14 +45,30 @@ export interface LineSection {
 
 const delayKey = (n: ProxyNode) => (n.delayMs && n.delayMs > 0 ? n.delayMs : Number.MAX_SAFE_INTEGER);
 
-/** Auto groups first, then nodes bucketed by region in first-seen order ("其他地区" last). */
+export function catalogGroups(catalog: ProxyCatalog | null): ProxyGroup[] {
+  if (!catalog?.connected) return [];
+  if (catalog.groups && catalog.groups.length > 0) return catalog.groups;
+  if (!catalog.group) return [];
+  return [{ name: catalog.group, now: catalog.now, leaf: catalog.leaf, nodes: catalog.nodes }];
+}
+
+export function resolveActiveGroup(
+  catalog: ProxyCatalog | null,
+  selectedGroup: string | null
+): ProxyGroup | null {
+  const groups = catalogGroups(catalog);
+  if (groups.length === 0) return null;
+  return groups.find((g) => g.name === selectedGroup) ?? groups[0];
+}
+
+/** Auto/direct groups first, then nodes bucketed by region in first-seen order ("其他地区" last). */
 export function buildSections(nodes: ProxyNode[], query: string, sort: LineSort) {
   const q = query.trim().toLowerCase();
   const match = (n: ProxyNode) => !q || n.name.toLowerCase().includes(q) || n.region.includes(q);
-  const groups = nodes.filter((n) => n.kind === "group" && !q);
+  const groups = nodes.filter((n) => (n.kind === "group" || n.kind === "direct") && !q);
   const sections = new Map<string, LineSection>();
   for (const node of nodes) {
-    if (node.kind === "group" || !match(node)) continue;
+    if (node.kind === "group" || node.kind === "direct" || !match(node)) continue;
     const key = node.region || "其他地区";
     const section = sections.get(key) ?? { key, flag: node.flag, region: key, nodes: [] };
     section.nodes.push(node);

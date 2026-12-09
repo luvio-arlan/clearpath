@@ -100,6 +100,22 @@ export const CustomConfigEditor: React.FC<CustomConfigEditorProps> = ({
 
       <FormSection title="核心运行参数">
         <FormRow
+          title="配置合并模式"
+          subtitle="合并模式保留原订阅策略组、规则集与代理集合；托管模式生成精简三组"
+          icon={<IconTile tone="bg-emerald-500"><Sparkles className="h-[15px] w-[15px]" /></IconTile>}
+        >
+          <SegmentedControl
+            label="配置合并模式"
+            size="sm"
+            value={config.composeMode === "managed" ? "managed" : "merge"}
+            options={[
+              { id: "merge", label: "合并模式" },
+              { id: "managed", label: "托管模式" },
+            ]}
+            onChange={(composeMode) => patch({ composeMode })}
+          />
+        </FormRow>
+        <FormRow
           title="代理模式"
           subtitle="日常推荐使用规则分流（rule）"
           icon={<IconTile tone="bg-sky-500"><Network className="h-[15px] w-[15px]" /></IconTile>}
@@ -134,6 +150,16 @@ export const CustomConfigEditor: React.FC<CustomConfigEditorProps> = ({
               }
             }}
             className="ui-field w-[104px] text-right font-mono-num text-[12px]"
+          />
+        </FormRow>
+        <FormRow
+          title="进程识别 (find-process-mode)"
+          subtitle="开启后在活跃连接面板展示进程名，并支持 PROCESS-NAME 规则"
+        >
+          <Switch
+            label="进程识别"
+            checked={config.findProcessMode !== "off"}
+            onChange={(on) => patch({ findProcessMode: on ? "strict" : "off" })}
           />
         </FormRow>
         <FormRow title="允许局域网设备接入 (allow-lan)">
@@ -187,16 +213,26 @@ export const CustomConfigEditor: React.FC<CustomConfigEditorProps> = ({
         </FormRow>
       </FormSection>
 
-      <FormSection title="TUN 虚拟网卡与 DNS">
+      <FormSection title="TUN 虚拟网卡、系统代理与 DNS">
         <FormRow
           title="启用 TUN 模式"
-          subtitle="接管全局终端与应用流量"
+          subtitle="接管全局终端与应用流量（推荐）"
           icon={<IconTile tone="bg-emerald-500"><ShieldCheck className="h-[15px] w-[15px]" /></IconTile>}
         >
           <Switch
             label="启用 TUN 模式"
             checked={config.tunEnable}
             onChange={(tunEnable) => patch({ tunEnable })}
+          />
+        </FormRow>
+        <FormRow
+          title="启用操作系统代理"
+          subtitle="自动配置 macOS / Windows 系统 HTTP 与 SOCKS5 代理（停止内核时自动清理）"
+        >
+          <Switch
+            label="启用操作系统代理"
+            checked={config.systemProxy}
+            onChange={(systemProxy) => patch({ systemProxy })}
           />
         </FormRow>
         {config.tunEnable && (

@@ -1,4 +1,5 @@
 mod dns;
+pub mod merge;
 mod rules;
 mod tun;
 
@@ -190,7 +191,7 @@ pub(super) fn set_proxy_field(clash_yaml: &str, key: &str, value: &str, append: 
     lines.join("\n")
 }
 
-/// Mihomo 1.19.x removed `global-client-fingerprint`; uTLS fingerprints must sit on each TLS proxy.
+/// Mihomo 1.19.x removed `global-client-fingerprint`; uTLS fingerprints belong only on TLS proxies.
 const FINGERPRINT_PROTOCOLS: [&str; 3] = ["vless", "vmess", "trojan"];
 
 fn has_proxy_field(clash_yaml: &str, key: &str) -> bool {
@@ -211,6 +212,45 @@ fn has_proxy_field(clash_yaml: &str, key: &str) -> bool {
     })
 }
 
+fn proxy_field_value(clash_yaml: &str, key: &str) -> Option<String> {
+    let trimmed = clash_yaml.trim();
+    if let Some(body) = trimmed
+        .strip_prefix("- {")
+        .filter(|_| !clash_yaml.contains('\n'))
+        .and_then(|b| b.strip_suffix('}'))
+    {
+        for seg in split_flow_segments(body) {
+            if field_key(seg).as_deref() == Some(key) {
+                return seg.split_once(':').map(|(_, v)| v.trim().trim_matches('"').trim_matches('\'').to_string());
+            }
+        }
+        return None;
+    }
+    for line in clash_yaml.lines() {
+        let Some(rest) = line
+            .strip_prefix("  - ")
+            .or_else(|| line.strip_prefix("    ").filter(|r| !r.starts_with(' ')))
+        else {
+            continue;
+        };
+        if field_key(rest).as_deref() == Some(key) {
+            return rest.split_once(':').map(|(_, v)| v.trim().trim_matches('"').trim_matches('\'').to_string());
+        }
+    }
+    None
+}
+
+fn snippet_uses_tls(protocol: &str, clash_yaml: &str) -> bool {
+    if protocol == "trojan" {
+        return true;
+    }
+    if protocol != "vless" && protocol != "vmess" {
+        return false;
+    }
+    proxy_field_value(clash_yaml, "tls").is_some_and(|v| v.eq_ignore_ascii_case("true"))
+        || has_proxy_field(clash_yaml, "reality-opts")
+}
+
 fn deduplicate_proxies(proxies: &[InternalProxy], fingerprint: &str) -> Vec<(String, String)> {
     let mut seen: HashSet<String> = HashSet::with_capacity(proxies.len());
     let mut out = Vec::with_capacity(proxies.len());
@@ -226,7 +266,10 @@ fn deduplicate_proxies(proxies: &[InternalProxy], fingerprint: &str) -> Vec<(Str
         } else {
             set_proxy_field(&proxy.clash_yaml, "name", &candidate, false)
         };
-        if FINGERPRINT_PROTOCOLS.contains(&proxy.protocol.as_str()) && !has_proxy_field(&yaml, "client-fingerprint") {
+        if FINGERPRINT_PROTOCOLS.contains(&proxy.protocol.as_str())
+            && snippet_uses_tls(&proxy.protocol, &yaml)
+            && !has_proxy_field(&yaml, "client-fingerprint")
+        {
             yaml = set_proxy_field(&yaml, "client-fingerprint", fingerprint, true);
         }
         out.push((candidate, yaml));
@@ -300,7 +343,7 @@ pub fn compose_clash_yaml(
     out.push_str(&format!("tcp-concurrent: {}\n", cfg.tcp_concurrent));
     out.push_str(&format!("keep-alive-idle: {}\n", cfg.keep_alive_idle));
     out.push_str(&format!("keep-alive-interval: {}\n", cfg.keep_alive_interval));
-    out.push_str("find-process-mode: off\n");
+    out.push_str(&format!("find-process-mode: {}\n", cfg.find_process_mode));
     out.push_str("profile:\n  store-selected: true\n  store-fake-ip: true\n");
 
     tun::write_tun(&mut out, &cfg, &plan);
@@ -375,20 +418,36 @@ pub fn compose_clash_yaml(
         out.push_str(&format!("  - {}\n", yaml_str(rule)));
     }
 
-    let extra = cfg.extra_yaml.trim();
-    if !extra.is_empty() {
-        out.push_str("\n# Custom extra YAML\n");
-        out.push_str(extra);
-        out.push('\n');
-    }
+    let yaml = merge::apply_extra_yaml(&out, &cfg.extra_yaml, &mut issues);
 
     ComposedConfigResult {
-        yaml: out,
+        yaml,
         proxy_count: deduped.len() + chained.len(),
         rule_count: rules.len(),
         issues,
         saved_path: None,
     }
+}
+
+/// Composes final Mihomo YAML for a subscription profile: uses Merge mode by default for native
+/// Clash YAML profiles (preserving provider groups/rules/providers), falling back to Managed mode
+/// for URI lists, Sing-box, Surge, or when `compose_mode == "managed"`.
+pub fn compose_for_profile(
+    cfg_input: &CustomConfig,
+    raw_content: Option<&str>,
+    format: Option<&str>,
+    proxies: &[InternalProxy],
+) -> ComposedConfigResult {
+    let mut cfg = cfg_input.clone();
+    cfg.normalize();
+    if cfg.compose_mode == "merge" && format == Some("clash") {
+        if let Some(raw) = raw_content {
+            if let Some(merged) = merge::try_merge_clash_yaml(raw, &cfg) {
+                return merged;
+            }
+        }
+    }
+    compose_clash_yaml(&cfg, proxies)
 }
 
 #[cfg(test)]
@@ -445,9 +504,11 @@ mod tests {
         };
         let res = compose_clash_yaml(&cfg, &parsed.proxies);
         assert_eq!(res.proxy_count, 4);
-        assert!(res.yaml.contains("  - name: \"⛓ HK-中转 → US-落地\"\n    type: vless"));
-        assert!(res.yaml.contains("    dialer-proxy: \"HK-中转\"\n"));
-        assert!(!res.yaml.contains("dialer-proxy: stale\n    dialer"));
+        let doc: serde_yaml::Value = serde_yaml::from_str(&res.yaml).unwrap();
+        let proxies = doc["proxies"].as_sequence().unwrap();
+        let chained = proxies.iter().find(|p| p["name"].as_str() == Some("⛓ HK-中转 → US-落地")).unwrap();
+        assert_eq!(chained["type"].as_str(), Some("vless"));
+        assert_eq!(chained["dialer-proxy"].as_str(), Some("HK-中转"));
         assert!(res.issues.iter().any(|i| i.code == "CHAIN_NODE_MISSING"));
         let select = res.yaml.split("type: select\n    proxies:\n").nth(1).unwrap();
         assert!(select.starts_with("      - \"⛓ HK-中转 → US-落地\"\n"));
@@ -483,16 +544,25 @@ mod tests {
     #[test]
     fn writes_client_fingerprint_per_tls_proxy_instead_of_removed_global_key() {
         let parsed = parse_subscription_content(
-            "proxies:\n  - {name: A, type: vless, server: 203.0.113.1, port: 443, uuid: u1}\n  - {name: B, type: ss, server: 203.0.113.2, port: 443, cipher: aes-128-gcm, password: p}\n  - name: C\n    type: trojan\n    server: 203.0.113.3\n    port: 443\n    password: p\n    client-fingerprint: firefox\n  - name: D\n    type: vmess\n    server: 203.0.113.4\n    port: 443\n    uuid: u4\n",
+            "proxies:\n  - {name: A, type: vless, server: 203.0.113.1, port: 443, uuid: u1, tls: true}\n  - {name: B, type: ss, server: 203.0.113.2, port: 443, cipher: aes-128-gcm, password: p}\n  - name: C\n    type: trojan\n    server: 203.0.113.3\n    port: 443\n    password: p\n    client-fingerprint: firefox\n  - name: D\n    type: vmess\n    server: 203.0.113.4\n    port: 443\n    uuid: u4\n    tls: true\n  - name: E\n    type: vmess\n    server: 203.0.113.5\n    port: 80\n    uuid: u5\n    tls: false\n",
         )
         .unwrap();
         let cfg = CustomConfig { client_fingerprint: "safari".into(), ..CustomConfig::default() };
         let yaml = compose_clash_yaml(&cfg, &parsed.proxies).yaml;
         assert!(!yaml.contains("global-client-fingerprint"));
-        assert!(yaml.contains("uuid: u1, client-fingerprint: \"safari\"}"));
-        assert!(!yaml.contains("password: p, client-fingerprint"));
-        assert!(yaml.contains("    client-fingerprint: firefox\n"));
-        assert_eq!(yaml.matches("client-fingerprint").count(), 3);
-        assert!(yaml.contains("    uuid: u4\n    client-fingerprint: \"safari\"\n"));
+        let doc: serde_yaml::Value = serde_yaml::from_str(&yaml).unwrap();
+        let by_name = |n: &str| {
+            doc["proxies"]
+                .as_sequence()
+                .unwrap()
+                .iter()
+                .find(|p| p["name"].as_str() == Some(n))
+                .unwrap()
+        };
+        assert_eq!(by_name("A")["client-fingerprint"].as_str(), Some("safari"));
+        assert!(by_name("B").get("client-fingerprint").is_none());
+        assert_eq!(by_name("C")["client-fingerprint"].as_str(), Some("firefox"));
+        assert_eq!(by_name("D")["client-fingerprint"].as_str(), Some("safari"));
+        assert!(by_name("E").get("client-fingerprint").is_none());
     }
 }

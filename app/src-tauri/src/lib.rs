@@ -154,9 +154,14 @@ pub fn run() {
             commands::engine_start,
             commands::engine_stop,
             commands::engine_set_mode,
+            commands::engine_set_tun,
+            commands::engine_set_system_proxy,
             commands::proxy_catalog,
             commands::proxy_select,
-            commands::proxy_test
+            commands::proxy_test,
+            commands::list_connections,
+            commands::close_connection,
+            commands::close_all_connections
         ])
         .build(tauri::generate_context!());
     let app = match app {

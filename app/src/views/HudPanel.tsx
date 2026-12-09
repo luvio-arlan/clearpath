@@ -1,7 +1,6 @@
 import React, { Suspense, lazy, useMemo, useState } from "react";
 import { Activity, Check, ChevronRight, Copy, LayoutDashboard, Route, ShieldAlert, ShieldCheck, Zap } from "lucide-react";
 import { EngineToggleRow } from "../components/engine/EngineToggleRow";
-import { SubscriptionQuota } from "../components/engine/SubscriptionQuota";
 import { SparklineChart } from "../components/SparklineChart";
 import { StatusBadge } from "../components/StatusBadge";
 import { SegmentedControl } from "../components/ui/Controls";
@@ -16,6 +15,9 @@ import { api } from "../lib/tauri";
 import type { NodeConfig, TelemetrySnapshot } from "../types/telemetry";
 
 const LinePicker = lazy(() => import("../components/engine/LinePicker").then((m) => ({ default: m.LinePicker })));
+const SubscriptionQuota = lazy(() =>
+  import("../components/engine/SubscriptionQuota").then((m) => ({ default: m.SubscriptionQuota }))
+);
 
 type Channel = "local" | "vps";
 
@@ -79,9 +81,12 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
 
   const xui = snapshot?.xui;
   const shield = snapshot?.localShield;
-  const live = snapshot?.subscription;
-  const head = live ? lineHeadline(live) : null;
-  const useLocal = Boolean(live) || (channel === "local" && Boolean(shield?.mihomoConnected));
+  const live = snapshot?.subscription ?? null;
+  const hostless = activeNode.id === "__demo__" && Boolean(live);
+  const canPickLine = Boolean(live || shield?.mihomoConnected);
+  const head = hostless && live ? lineHeadline(live) : null;
+  const isDirect = Boolean(shield?.mihomoConnected && shield.mode === "direct");
+  const useLocal = hostless || (channel === "local" && Boolean(shield?.mihomoConnected));
   const vpsOffline = !useLocal && Boolean(xui?.panelTransport && xui.panelTransport !== "none") && !xui?.connected;
   const down = vpsOffline
     ? { value: "离线", unit: "" }
@@ -125,14 +130,16 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
         : undefined;
 
   const memPct = xui && xui.memTotal > 0 ? Math.round((xui.memUsed / xui.memTotal) * 100) : 0;
-  const shieldOk = shield?.ipv6Leak === false && shield.tunEnabled === true;
+  const shieldOk = !isDirect && shield?.ipv6Leak === false && shield.tunEnabled === true;
   const shieldAlert = shield?.ipv6Leak === true || (shield?.ipv6Leak === false && shield.tunEnabled === false);
   const score = snapshot?.healthScore ?? (isDemo ? 98 : "--");
-  const badge = live
-    ? live.mihomoConnected
-      ? { status: snapshot?.healthStatus ?? "degraded", label: `${score}分` }
-      : { status: "idle", label: "未接管" }
-    : { status: snapshot?.healthStatus ?? "demo", label: isDemo ? `演示 · ${score}分` : `${score}分` };
+  const badge = isDirect
+    ? { status: "degraded", label: "直连模式" }
+    : hostless && live
+      ? live.mihomoConnected
+        ? { status: snapshot?.healthStatus ?? "degraded", label: `${score}分` }
+        : { status: "idle", label: "未接管" }
+      : { status: snapshot?.healthStatus ?? "demo", label: isDemo ? `演示 · ${score}分` : `${score}分` };
 
   const handleCopySub = async () => {
     const url = clients[0]?.subUrl || activeNode.subUrl;
@@ -188,7 +195,7 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
               <span className="text-[11px] text-zinc-500">{up.unit}</span>
             </span>
           </div>
-          {!live && (
+          {!hostless && (
             <SegmentedControl label="流量来源" size="sm" value={channel} options={CHANNEL_OPTIONS} onChange={setChannel} />
           )}
         </div>
@@ -200,10 +207,10 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
       <div className="grid grid-cols-3 gap-2">
         <Tile
           label="延迟 / 抖动"
-          value={snapshot?.rttMs != null ? `${Math.round(snapshot.rttMs)}ms` : live && !live.mihomoConnected ? "--" : "离线"}
-          detail={live && !live.mihomoConnected ? "未接管" : `±${snapshot?.jitterMs ?? 0}ms · 丢包 ${snapshot?.packetLossPct ?? 0}%`}
+          value={snapshot?.rttMs != null ? `${Math.round(snapshot.rttMs)}ms` : hostless && live && !live.mihomoConnected ? "--" : "离线"}
+          detail={hostless && live && !live.mihomoConnected ? "未接管" : `±${snapshot?.jitterMs ?? 0}ms · 丢包 ${snapshot?.packetLossPct ?? 0}%`}
         />
-        {live ? (
+        {hostless ? (
           <Tile
             label="连接"
             value={`${shield?.activeConnections ?? 0}`}
@@ -219,7 +226,12 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
         <Tile
           label="防泄露盾"
           value={
-            shieldOk ? (
+            isDirect ? (
+              <>
+                <ShieldAlert className="h-4 w-4 text-amber-400" />
+                <span className="font-sans text-[14px] text-amber-300">直连中</span>
+              </>
+            ) : shieldOk ? (
               <>
                 <ShieldCheck className="h-4 w-4 text-emerald-400" />
                 <span className="font-sans text-[14px] text-emerald-300">安全</span>
@@ -233,12 +245,22 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
               <span className="font-sans text-[14px] text-zinc-300">{snapshot ? "未检测" : "待机"}</span>
             )
           }
-          detail={shield?.mihomoConnected ? `TUN · ${shield.tunStack ?? "mixed"}` : "Mihomo 未连接"}
+          detail={
+            isDirect
+              ? "未经过代理线路"
+              : shield?.mihomoConnected
+                ? shield.tunEnabled
+                  ? `TUN · ${shield.tunStack ?? "mixed"}`
+                  : "系统代理"
+                : "Mihomo 未连接"
+          }
         />
       </div>
 
-      {live ? (
-        <SubscriptionQuota live={live} shield={shield} />
+      {hostless && live ? (
+        <Suspense fallback={null}>
+          <SubscriptionQuota live={live} shield={shield} />
+        </Suspense>
       ) : (
       <section className="glass-card rounded-2xl px-3.5 py-3">
         <div className="flex items-baseline justify-between gap-2 text-[12px]">
@@ -280,10 +302,10 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
           }
           label="验真测速"
         />
-        {live ? (
+        {canPickLine ? (
           <ActionButton
             onClick={() => setPicker("open")}
-            title="查看全部线路、测速并切换"
+            title="查看全部策略组与线路、测速并切换"
             icon={<Route className="h-3.5 w-3.5 text-sky-400" />}
             label="切换线路"
           />

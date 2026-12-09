@@ -34,7 +34,7 @@ import type {
   MihomoApplyResult,
   SubscriptionProfile,
 } from "../types/subscription";
-import type { EngineMode, EngineStatus, ProxyCatalog } from "../types/engine";
+import type { ConnectionsSnapshot, EngineMode, EngineStatus, ProxyCatalog } from "../types/engine";
 
 export const isTauriRuntime = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -110,9 +110,15 @@ export const api = {
     invoke("engine_start", { profileId: profileId ?? null }),
   engineStop: (): Promise<EngineStatus> => invoke("engine_stop"),
   engineSetMode: (mode: EngineMode): Promise<EngineStatus> => invoke("engine_set_mode", { mode }),
+  engineSetTun: (enabled: boolean): Promise<EngineStatus> => invoke("engine_set_tun", { enabled }),
+  engineSetSystemProxy: (enabled: boolean): Promise<EngineStatus> =>
+    invoke("engine_set_system_proxy", { enabled }),
   proxyCatalog: (): Promise<ProxyCatalog> => invoke("proxy_catalog"),
   proxySelect: (group: string, name: string): Promise<ProxyCatalog> => invoke("proxy_select", { group, name }),
   proxyTest: (group: string): Promise<ProxyCatalog> => invoke("proxy_test", { group }),
+  listConnections: (): Promise<ConnectionsSnapshot> => invoke("list_connections"),
+  closeConnection: (id: string): Promise<void> => invoke("close_connection", { id }),
+  closeAllConnections: (): Promise<void> => invoke("close_all_connections"),
 };
 
 export async function subscribeEvent<T>(

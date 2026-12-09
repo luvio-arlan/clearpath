@@ -22,10 +22,20 @@ export const EngineToggleRow: React.FC<EngineToggleRowProps> = ({ engine, verify
   const { status, pending, error, now, toggle, setMode } = engine;
   const view = describeEngine(status, { now, error, pending, verifying });
   const tone = TONES[view.tone];
-  const Icon = view.tone === "error" ? AlertTriangle : status.phase === "needsUpdate" ? ArrowUpCircle : Waypoints;
+  const isDirectRunning = status.phase === "running" && normalizeMode(status.mode) === "direct";
+  const Icon =
+    view.tone === "error" || isDirectRunning
+      ? AlertTriangle
+      : status.phase === "needsUpdate"
+        ? ArrowUpCircle
+        : Waypoints;
 
   return (
-    <section className="glass-card flex h-[54px] shrink-0 items-center gap-3 rounded-2xl px-3">
+    <section
+      className={`glass-card flex h-[54px] shrink-0 items-center gap-3 rounded-2xl px-3 ${
+        isDirectRunning ? "ring-1 ring-inset ring-amber-500/40" : ""
+      }`}
+    >
       <span
         data-tone={view.tone}
         className={`engine-orb relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${tone.orb}`}
@@ -36,7 +46,9 @@ export const EngineToggleRow: React.FC<EngineToggleRowProps> = ({ engine, verify
       </span>
 
       <div className="min-w-0 flex-1" aria-live="polite">
-        <div className="truncate text-[13px] font-semibold tracking-tight text-zinc-100">接管全部流量</div>
+        <div className="truncate text-[13px] font-semibold tracking-tight text-zinc-100">
+          {isDirectRunning ? "澄径内核 · 直连中" : "接管全部流量"}
+        </div>
         <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11.5px] leading-tight">
           <span key={view.detail} title={view.hint || undefined} className={`engine-detail-enter truncate ${tone.text}`}>
             {view.detail}

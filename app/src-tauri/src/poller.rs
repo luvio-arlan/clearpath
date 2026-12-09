@@ -367,6 +367,8 @@ pub async fn poll_once(
 
         flush_telemetry_stores(app, persist_snap, stability_persist, stability_event);
 
+        let subscription = crate::subscription::live::peek_live(state, &shield).await;
+
         TelemetrySnapshot {
             node_id: node.id.clone(),
             timestamp: now_ms,
@@ -381,7 +383,7 @@ pub async fn poll_once(
             clients,
             local_shield: shield,
             history: history_vec,
-            subscription: None,
+            subscription,
         }
     } else {
         return;

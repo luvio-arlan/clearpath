@@ -24,8 +24,8 @@ use chrono::Utc;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, EventTarget, State};
 
-const NAV_TABS: [&str; 9] = [
-    "overview", "network", "profiles", "ipcare", "wifi", "users", "audit", "shield", "settings",
+const NAV_TABS: [&str; 10] = [
+    "overview", "proxy", "network", "profiles", "ipcare", "wifi", "users", "audit", "shield", "settings",
 ];
 const REFRESH_COALESCE_MS: i64 = 1500;
 

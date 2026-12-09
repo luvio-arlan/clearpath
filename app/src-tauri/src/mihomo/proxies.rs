@@ -1,19 +1,22 @@
-//! Line picker over the live controller: which selector group drives traffic, its members with
-//! last-known delays, switching, and on-demand latency tests.
+//! Line picker over the live controller: multi-group selector catalog, member delays,
+//! live switching (with connection/cache flush), and bounded latency tests.
 use super::ipc;
 use crate::subscription::{compose::SELECT_GROUP, parser};
 use serde::Serialize;
 use serde_json::{Map, Value};
+use std::collections::HashSet;
+use std::time::Duration;
 
 const DELAY_URL: &str = "https%3A%2F%2Fwww.gstatic.com%2Fgenerate_204";
-/// Below the controller's 3s request timeout so a slow group test still answers.
-const DELAY_TIMEOUT_MS: u32 = 2500;
+const GROUP_DELAY_TIMEOUT_MS: u32 = 4000;
+const SINGLE_DELAY_TIMEOUT_MS: u32 = 2500;
+const GROUP_HTTP_TIMEOUT: Duration = Duration::from_secs(12);
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProxyNode {
     pub name: String,
-    /// `group` for nested auto / fallback groups, otherwise the protocol (`Vless`, `Shadowsocks`, …).
+    /// `group` for nested auto / fallback groups, `direct` for DIRECT, otherwise the protocol.
     pub kind: String,
     /// Last measured delay; `Some(0)` means the last test failed.
     pub delay_ms: Option<u32>,
@@ -21,16 +24,29 @@ pub struct ProxyNode {
     pub region: String,
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProxyGroup {
+    pub name: String,
+    pub kind: String,
+    pub now: Option<String>,
+    pub leaf: Option<String>,
+    pub selectable: bool,
+    pub nodes: Vec<ProxyNode>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProxyCatalog {
     pub connected: bool,
     pub group: Option<String>,
-    /// The group's direct selection (may itself be an auto group).
+    /// The primary group's direct selection (may itself be an auto group).
     pub now: Option<String>,
     /// The concrete proxy traffic currently leaves through.
     pub leaf: Option<String>,
     pub nodes: Vec<ProxyNode>,
+    /// All user-switchable selector groups in YAML declaration order (primary group first).
+    pub groups: Vec<ProxyGroup>,
 }
 
 /// Percent-encodes one path segment (proxy names carry emoji, spaces and CJK).
@@ -47,21 +63,26 @@ fn is_group(entry: &Value) -> bool {
     entry.get("all").is_some_and(Value::is_array)
 }
 
+fn is_selector(entry: &Value) -> bool {
+    entry
+        .get("type")
+        .and_then(Value::as_str)
+        .is_some_and(|t| t.eq_ignore_ascii_case("selector"))
+}
+
 fn last_delay(entry: &Value) -> Option<u32> {
     let hist = entry.get("history")?.as_array()?;
     hist.last()?.get("delay")?.as_u64().map(|d| d.min(u64::from(u32::MAX)) as u32)
 }
 
-/// The selector users actually steer: our composed group, else the busiest "proxy / 节点" selector.
+/// The primary selector users steer: our composed group, else the busiest "proxy / 节点" selector.
 fn pick_group(map: &Map<String, Value>) -> Option<String> {
     if map.get(SELECT_GROUP).is_some_and(is_group) {
         return Some(SELECT_GROUP.to_string());
     }
     let mut selectors: Vec<(&String, usize)> = map
         .iter()
-        .filter(|(name, e)| {
-            name.as_str() != "GLOBAL" && e.get("type").and_then(Value::as_str).is_some_and(|t| t.eq_ignore_ascii_case("selector"))
-        })
+        .filter(|(name, e)| name.as_str() != "GLOBAL" && is_selector(e))
         .map(|(name, e)| (name, e.get("all").and_then(Value::as_array).map_or(0, Vec::len)))
         .collect();
     selectors.sort_by_key(|(name, size)| {
@@ -74,7 +95,11 @@ fn pick_group(map: &Map<String, Value>) -> Option<String> {
 
 fn follow_leaf(map: &Map<String, Value>, start: &str) -> Option<String> {
     let mut curr = start.to_string();
+    let mut seen = HashSet::new();
     for _ in 0..8 {
+        if !seen.insert(curr.clone()) {
+            return None;
+        }
         let entry = map.get(&curr)?;
         if !is_group(entry) {
             return Some(curr);
@@ -84,23 +109,28 @@ fn follow_leaf(map: &Map<String, Value>, start: &str) -> Option<String> {
     None
 }
 
-pub fn catalog_from(value: &Value) -> ProxyCatalog {
-    let Some(map) = value.get("proxies").and_then(Value::as_object) else {
-        return ProxyCatalog { connected: true, ..Default::default() };
-    };
-    let Some(group) = pick_group(map) else {
-        return ProxyCatalog { connected: true, ..Default::default() };
-    };
-    let entry = &map[&group];
-    let now = entry.get("now").and_then(Value::as_str).map(str::to_string);
-    let nodes = entry
+fn build_group_nodes(map: &Map<String, Value>, entry: &Value, include_direct: bool) -> Vec<ProxyNode> {
+    entry
         .get("all")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
-        .filter(|name| !matches!(*name, "DIRECT" | "REJECT" | "REJECT-DROP" | "PASS") && !parser::is_info_node(name))
+        .filter(|name| {
+            let builtin_blocked = matches!(*name, "REJECT" | "REJECT-DROP" | "PASS" | "COMPATIBLE");
+            let direct_blocked = !include_direct && *name == "DIRECT";
+            !builtin_blocked && !direct_blocked && !parser::is_info_node(name)
+        })
         .map(|name| {
+            if name == "DIRECT" {
+                return ProxyNode {
+                    name: name.to_string(),
+                    kind: "direct".into(),
+                    delay_ms: None,
+                    flag: "🔗".into(),
+                    region: String::new(),
+                };
+            }
             let member = map.get(name);
             let group_member = member.is_some_and(is_group);
             let (flag, _) = parser::infer_flag_and_city(name, "");
@@ -116,8 +146,68 @@ pub fn catalog_from(value: &Value) -> ProxyCatalog {
                 flag,
             }
         })
+        .collect()
+}
+
+fn build_group(map: &Map<String, Value>, name: &str, primary: bool) -> Option<ProxyGroup> {
+    let entry = map.get(name)?;
+    if !is_group(entry) {
+        return None;
+    }
+    let kind = entry.get("type").and_then(Value::as_str).unwrap_or("Selector").to_string();
+    let now = entry.get("now").and_then(Value::as_str).map(str::to_string);
+    let leaf = follow_leaf(map, name);
+    let nodes = build_group_nodes(map, entry, !primary);
+    Some(ProxyGroup {
+        name: name.to_string(),
+        selectable: is_selector(entry),
+        kind,
+        now,
+        leaf,
+        nodes,
+    })
+}
+
+/// Ordered list of user-switchable groups: primary first, then remaining selectors in YAML order
+/// (`GLOBAL.all` preserves YAML declaration order in Mihomo).
+fn ordered_selector_names(map: &Map<String, Value>, primary: &str) -> Vec<String> {
+    let mut out = vec![primary.to_string()];
+    let mut seen = HashSet::from([primary.to_string(), "GLOBAL".to_string()]);
+    if let Some(global_all) = map.get("GLOBAL").and_then(|g| g.get("all")).and_then(Value::as_array) {
+        for name in global_all.iter().filter_map(Value::as_str) {
+            if !seen.contains(name) && map.get(name).is_some_and(is_selector) {
+                seen.insert(name.to_string());
+                out.push(name.to_string());
+            }
+        }
+    }
+    let mut rest: Vec<String> = map
+        .iter()
+        .filter(|(name, e)| !seen.contains(name.as_str()) && is_selector(e))
+        .map(|(name, _)| name.clone())
         .collect();
-    ProxyCatalog { connected: true, leaf: follow_leaf(map, &group), group: Some(group), now, nodes }
+    rest.sort();
+    out.extend(rest);
+    out
+}
+
+pub fn catalog_from(value: &Value) -> ProxyCatalog {
+    let Some(map) = value.get("proxies").and_then(Value::as_object) else {
+        return ProxyCatalog { connected: true, ..Default::default() };
+    };
+    let Some(group) = pick_group(map) else {
+        return ProxyCatalog { connected: true, ..Default::default() };
+    };
+    let groups: Vec<ProxyGroup> = ordered_selector_names(map, &group)
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, name)| build_group(map, &name, i == 0))
+        .collect();
+    let primary = groups.first();
+    let now = primary.and_then(|g| g.now.clone());
+    let leaf = primary.and_then(|g| g.leaf.clone());
+    let nodes = primary.map(|g| g.nodes.clone()).unwrap_or_default();
+    ProxyCatalog { connected: true, leaf, group: Some(group), now, nodes, groups }
 }
 
 pub async fn catalog() -> ProxyCatalog {
@@ -127,29 +217,34 @@ pub async fn catalog() -> ProxyCatalog {
     }
 }
 
-/// Switches the group and drops connections still pinned to the previous line.
+/// Switches any selectable group and tears down pinned connections & stale caches.
 pub async fn select(group: &str, name: &str) -> Result<ProxyCatalog, String> {
     let current = catalog().await;
-    if current.group.as_deref() != Some(group) || !current.nodes.iter().any(|n| n.name == name) {
+    let allowed = current
+        .groups
+        .iter()
+        .find(|g| g.name == group && g.selectable)
+        .is_some_and(|g| g.nodes.iter().any(|n| n.name == name));
+    if !allowed {
         return Err("线路列表已变化，请重新打开后再选择".into());
     }
     let body = serde_json::json!({ "name": name }).to_string();
     ipc::send_json(hyper::Method::PUT, &format!("/proxies/{}", encode_segment(group)), bytes::Bytes::from(body)).await?;
-    let _ = ipc::send_json(hyper::Method::DELETE, "/connections", bytes::Bytes::new()).await;
+    super::flush_connections_and_caches().await;
     Ok(catalog().await)
 }
 
-/// Tests every member concurrently; results land in each proxy's history.
+/// Tests every member concurrently with a generous HTTP timeout so large groups complete cleanly.
 pub async fn test_group(group: &str) -> ProxyCatalog {
-    let path = format!("/group/{}/delay?url={DELAY_URL}&timeout={DELAY_TIMEOUT_MS}", encode_segment(group));
-    let _ = ipc::get_typed::<Value>(&path).await;
+    let path = format!("/group/{}/delay?url={DELAY_URL}&timeout={GROUP_DELAY_TIMEOUT_MS}", encode_segment(group));
+    let _ = ipc::get_typed_with_timeout::<Value>(&path, GROUP_HTTP_TIMEOUT).await;
     catalog().await
 }
 
 /// One delay sample through `name` (the HUD latency tile in subscription mode).
 pub async fn delay_of(name: &str) -> Option<f64> {
-    let path = format!("/proxies/{}/delay?url={DELAY_URL}&timeout={DELAY_TIMEOUT_MS}", encode_segment(name));
-    let (value, _) = ipc::get_typed::<Value>(&path).await.ok()?;
+    let path = format!("/proxies/{}/delay?url={DELAY_URL}&timeout={SINGLE_DELAY_TIMEOUT_MS}", encode_segment(name));
+    let (value, _) = ipc::get_typed_with_timeout::<Value>(&path, Duration::from_secs(5)).await.ok()?;
     value.get("delay").and_then(Value::as_f64).filter(|d| *d > 0.0)
 }
 
@@ -164,20 +259,25 @@ mod tests {
     }
 
     #[test]
-    fn catalog_prefers_composed_group_and_resolves_leaf_through_auto() {
+    fn catalog_prefers_composed_group_and_lists_all_selectors_in_yaml_order() {
         let v = serde_json::json!({ "proxies": {
-            "GLOBAL": { "type": "Selector", "now": "🚀 节点选择", "all": ["🚀 节点选择", "DIRECT"] },
-            "Other": { "type": "Selector", "now": "A", "all": ["A", "B", "C"] },
+            "GLOBAL": { "type": "Selector", "now": "🚀 节点选择", "all": ["🚀 节点选择", "🤖 AI 专用", "🎬 流媒体", "DIRECT"] },
+            "🤖 AI 专用": { "type": "Selector", "now": "🇺🇸 LA-01", "all": ["🇺🇸 LA-01", "DIRECT"] },
+            "🎬 流媒体": { "type": "Selector", "now": "🇯🇵 东京 01", "all": ["🇯🇵 东京 01", "DIRECT"] },
             "🚀 节点选择": { "type": "Selector", "now": "⚡ 自动测速", "all": ["⚡ 自动测速", "DIRECT", "🇯🇵 东京 01", "剩余流量：1 GB"] },
             "⚡ 自动测速": { "type": "URLTest", "now": "🇯🇵 东京 01", "all": ["🇯🇵 东京 01"] },
-            "🇯🇵 东京 01": { "type": "Vless", "history": [{ "delay": 0 }, { "delay": 87 }] }
+            "🇯🇵 东京 01": { "type": "Vless", "history": [{ "delay": 0 }, { "delay": 87 }] },
+            "🇺🇸 LA-01": { "type": "Vless", "history": [{ "delay": 140 }] }
         }});
         let c = catalog_from(&v);
         assert_eq!(c.group.as_deref(), Some("🚀 节点选择"));
         assert_eq!(c.leaf.as_deref(), Some("🇯🇵 东京 01"));
-        assert_eq!(c.nodes.len(), 2, "DIRECT and provider info entries are hidden");
+        assert_eq!(c.nodes.len(), 2, "DIRECT and provider info entries are hidden in primary group");
         assert_eq!((c.nodes[0].kind.as_str(), c.nodes[0].region.as_str()), ("group", ""));
         assert_eq!((c.nodes[1].delay_ms, c.nodes[1].region.as_str()), (Some(87), "日本"));
+        let names: Vec<&str> = c.groups.iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(names, ["🚀 节点选择", "🤖 AI 专用", "🎬 流媒体"]);
+        assert!(c.groups[1].nodes.iter().any(|n| n.name == "DIRECT" && n.kind == "direct"));
     }
 
     #[test]
@@ -190,6 +290,7 @@ mod tests {
         let c = catalog_from(&v);
         assert_eq!((c.group.as_deref(), c.leaf.as_deref()), (Some("Proxy"), Some("B")));
         assert_eq!(c.nodes[1].delay_ms, None);
+        assert_eq!(c.groups.len(), 2);
         assert_eq!(catalog_from(&serde_json::json!({})).group, None);
     }
 }

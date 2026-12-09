@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 pub const CORE_BIN_NAME: &str = if cfg!(windows) { "mihomo.exe" } else { "mihomo" };
 pub const HELPER_BIN_NAME: &str = if cfg!(windows) { "clearpath-helper.exe" } else { "clearpath-helper" };
+pub const GEODATA_FILES: [&str; 5] = ["geoip.metadb", "geosite.dat", "country.mmdb", "GeoIP.dat", "GeoSite.dat"];
 
 #[cfg(target_os = "macos")]
 pub const LAUNCHD_LABEL: &str = "dev.clearpath.helper";

@@ -64,3 +64,12 @@ pub async fn flush_resolver() -> bool {
     let ok = false;
     ok
 }
+
+/// Returns true if another client's TUN currently owns public routes (guards reboot autostart).
+pub async fn foreign_tun_active() -> bool {
+    #[cfg(target_os = "macos")]
+    let active = macos::foreign_tun_active().await;
+    #[cfg(not(target_os = "macos"))]
+    let active = false;
+    active
+}

@@ -56,7 +56,16 @@ export function errorAction(message: string | null | undefined): "profiles" | nu
 
 export function shortError(message: string): string {
   const first = message.split(/[\n：:]/)[0]?.trim() ?? "";
-  return first.length > 0 && first.length <= 24 ? first : "启动失败";
+  if (!first) return "启动失败";
+  return first.length <= 44 ? first : `${first.slice(0, 43)}…`;
+}
+
+export function terminalProxyCommand(mixedPort: number, os: string): string {
+  const port = mixedPort > 0 ? mixedPort : 7897;
+  if (os === "windows") {
+    return `$env:HTTPS_PROXY="http://127.0.0.1:${port}"; $env:HTTP_PROXY="http://127.0.0.1:${port}"; $env:ALL_PROXY="socks5://127.0.0.1:${port}"`;
+  }
+  return `export https_proxy=http://127.0.0.1:${port} http_proxy=http://127.0.0.1:${port} all_proxy=socks5://127.0.0.1:${port}`;
 }
 
 interface DescribeOptions {
@@ -81,14 +90,22 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
   };
   const profile = status.profileName?.trim() || "当前订阅";
   const uptime = formatUptime(status.startedAtMs, opts.now);
-  const engaged = uptime && uptime !== "刚刚" ? `已接管 ${uptime}` : "已接管";
+  const mode = normalizeMode(status.mode);
+  const channel =
+    status.tunEnabled && status.systemProxy
+      ? "TUN+代理"
+      : !status.tunEnabled && status.systemProxy
+        ? `系统代理 :${status.mixedPort}`
+        : uptime && uptime !== "刚刚"
+          ? `已接管 ${uptime}`
+          : "已接管";
   let view: EngineView;
   switch (status.phase) {
     case "unsupported":
       view = { ...base, locked: true, detail: "当前平台暂不支持", hint: "TUN 引擎目前支持 macOS 与 Windows" };
       break;
     case "notInstalled":
-      view = { ...base, detail: "首次开启需授权一次", hint: "将安装澄径网络服务；之后开关 TUN 不再需要密码" };
+      view = { ...base, detail: "首次开启需授权一次", hint: "将安装澄径网络服务；之后开关内核不再需要密码" };
       break;
     case "needsUpdate":
       view = { ...base, tone: "warn", detail: "网络服务需更新 · 打开即一键更新", hint: "已安装的网络服务与当前版本不兼容" };
@@ -100,14 +117,25 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
       view = { ...base, tone: "busy", checked: true, busy: true, locked: true, detail: "正在启动内核…", hint: `线路：${profile}` };
       break;
     case "running":
-      view = {
-        ...base,
-        tone: "ok",
-        checked: true,
-        showMode: true,
-        detail: opts.verifying ? "已接管 · 正在验真出口…" : `${engaged} · ${profile}`,
-        hint: `线路：${profile}`,
-      };
+      if (mode === "direct") {
+        view = {
+          ...base,
+          tone: "warn",
+          checked: true,
+          showMode: true,
+          detail: "直连模式 · 全部流量不经代理",
+          hint: `当前已切为全局直连，本机流量直接出站（线路：${profile}）`,
+        };
+      } else {
+        view = {
+          ...base,
+          tone: "ok",
+          checked: true,
+          showMode: true,
+          detail: opts.verifying ? "已接管 · 正在验真出口…" : `${channel} · ${profile}`,
+          hint: `线路：${profile} · 端口 :${status.mixedPort}`,
+        };
+      }
       break;
     case "recovering":
       view = {

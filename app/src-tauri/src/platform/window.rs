@@ -130,21 +130,106 @@ pub fn invalidate_window_shadow(window: &WebviewWindow) {
     }
 }
 
+/// Atomically sets the macOS popover frame in AppKit logical points (bypassing `setContentSize`
+/// bottom-left anchoring and stale `backingScaleFactor`), pins `NSStatusWindowLevel`, and re-locks
+/// the frame after activation so WindowServer/Tahoe never drifts it rightward.
+#[cfg(target_os = "macos")]
+pub fn present_popover_macos(
+    window: &WebviewWindow,
+    logical_x: f64,
+    logical_y: f64,
+    logical_w: f64,
+    logical_h: f64,
+    interactive: bool,
+) {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{
+        NSApplication, NSScreen, NSStatusWindowLevel, NSWindow, NSWindowCollectionBehavior,
+    };
+    use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+
+    let win = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let Ok(ptr) = win.ns_window() else { return };
+        if ptr.is_null() {
+            return;
+        }
+        let primary_h = NSScreen::screens(mtm)
+            .firstObject()
+            .map_or(956.0, |s| s.frame().size.height);
+        let rect = CGRect::new(
+            CGPoint::new(logical_x, primary_h - logical_y - logical_h),
+            CGSize::new(logical_w, logical_h),
+        );
+        let ns_win = unsafe { &*(ptr as *const NSWindow) };
+        ns_win.setLevel(NSStatusWindowLevel);
+        ns_win.setCollectionBehavior(
+            NSWindowCollectionBehavior::CanJoinAllSpaces
+                | NSWindowCollectionBehavior::FullScreenAuxiliary
+                | NSWindowCollectionBehavior::Stationary
+                | NSWindowCollectionBehavior::IgnoresCycle,
+        );
+        ns_win.setMovable(false);
+        ns_win.setOpaque(false);
+        ns_win.setFrame_display(rect, true);
+        if interactive {
+            ns_win.makeKeyAndOrderFront(None);
+            #[allow(deprecated)]
+            NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
+            ns_win.setFrame_display(rect, true);
+        } else {
+            ns_win.orderFrontRegardless();
+        }
+        ns_win.invalidateShadow();
+    });
+}
+
+#[cfg(target_os = "macos")]
+pub fn repin_popover_frame_macos(
+    window: &WebviewWindow,
+    logical_x: f64,
+    logical_y: f64,
+    logical_w: f64,
+    logical_h: f64,
+) {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSScreen, NSWindow};
+    use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+
+    let win = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let Ok(ptr) = win.ns_window() else { return };
+        if ptr.is_null() {
+            return;
+        }
+        let primary_h = NSScreen::screens(mtm)
+            .firstObject()
+            .map_or(956.0, |s| s.frame().size.height);
+        let target = CGRect::new(
+            CGPoint::new(logical_x, primary_h - logical_y - logical_h),
+            CGSize::new(logical_w, logical_h),
+        );
+        let ns_win = unsafe { &*(ptr as *const NSWindow) };
+        let cur = ns_win.frame();
+        if (cur.origin.x - target.origin.x).abs() > 1.0
+            || (cur.origin.y - target.origin.y).abs() > 1.0
+            || (cur.size.width - target.size.width).abs() > 1.0
+            || (cur.size.height - target.size.height).abs() > 1.0
+        {
+            ns_win.setFrame_display(target, true);
+            ns_win.invalidateShadow();
+        }
+    });
+}
+
+#[cfg(not(target_os = "macos"))]
 pub fn show_floating_no_activate(window: &WebviewWindow) {
-    #[cfg(target_os = "macos")]
-    {
-        let win = window.clone();
-        let _ = window.run_on_main_thread(move || {
-            if let Ok(ptr) = win.ns_window() {
-                if !ptr.is_null() {
-                    let ns_win = unsafe { &*(ptr as *const objc2_app_kit::NSWindow) };
-                    ns_win.setOpaque(false);
-                    ns_win.invalidateShadow();
-                    ns_win.orderFrontRegardless();
-                }
-            }
-        });
-    }
     #[cfg(windows)]
     {
         if let Ok(hwnd) = window.hwnd() {
@@ -155,7 +240,7 @@ pub fn show_floating_no_activate(window: &WebviewWindow) {
             let _ = window.show();
         }
     }
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(not(windows))]
     {
         let _ = window.show();
     }

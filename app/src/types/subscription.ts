@@ -45,6 +45,7 @@ export interface SubscriptionProfile {
   groupCount: number;
   userInfo?: SubscriptionUserInfo | null;
   updatedAt: string;
+  updateIntervalHours?: number | null;
   lastError?: string | null;
   nodes: ParsedProxyPreview[];
 }
@@ -76,6 +77,9 @@ export interface CustomConfig {
   bypassCaptive: boolean;
   bypass: BypassEntry[];
   chains: ProxyChain[];
+  systemProxy: boolean;
+  composeMode: "merge" | "managed" | string;
+  findProcessMode: "strict" | "off" | string;
 }
 
 export type BypassKind = "domain" | "suffix" | "keyword" | "cidr";

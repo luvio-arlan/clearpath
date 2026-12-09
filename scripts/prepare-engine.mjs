@@ -78,6 +78,29 @@ function place(src, dest) {
   fs.chmodSync(dest, 0o755);
 }
 
+const GEODATA_BASE = "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest";
+const GEODATA_ASSETS = ["geoip.metadb", "geosite.dat"];
+
+async function fetchGeodata(cacheDir) {
+  const outDir = path.join(BIN_DIR, "geodata");
+  fs.mkdirSync(outDir, { recursive: true });
+  for (const name of GEODATA_ASSETS) {
+    const cached = path.join(cacheDir, name);
+    const dest = path.join(outDir, name);
+    if (fs.existsSync(cached) && fs.statSync(cached).size > 100_000) {
+      fs.copyFileSync(cached, dest);
+      continue;
+    }
+    const sumRes = await fetch(`${GEODATA_BASE}/${name}.sha256sum`, { redirect: "follow" });
+    if (!sumRes.ok) throw new Error(`download failed (${sumRes.status}): ${name}.sha256sum`);
+    const expected = (await sumRes.text()).trim().split(/\s+/)[0]?.toLowerCase() ?? "";
+    if (!/^[0-9a-f]{64}$/.test(expected)) throw new Error(`invalid sha256sum for ${name}`);
+    const buf = await fetchVerified(`${GEODATA_BASE}/${name}`, expected, cached);
+    fs.writeFileSync(dest, buf);
+    console.log(`geodata ${name} → binaries/geodata/${name} (${(buf.length / 1024 / 1024).toFixed(1)} MiB)`);
+  }
+}
+
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   const triple = opts.target || hostTriple();
@@ -91,6 +114,7 @@ async function main() {
   fs.writeFileSync(coreOut, extractCore(entry.asset, archive, cacheDir), { mode: 0o755 });
   const license = await fetchVerified(core.license.url, core.license.sha256, path.join(cacheDir, "LICENSE-mihomo"));
   fs.writeFileSync(path.join(BIN_DIR, "LICENSE-mihomo"), license);
+  await fetchGeodata(cacheDir);
   console.log(`mihomo ${core.version} → ${path.relative(ROOT, coreOut)} (sha256 ${sha256(fs.readFileSync(coreOut))})`);
 
   if (opts.skipHelper) return;
@@ -105,6 +129,12 @@ async function main() {
     fs.mkdirSync(debugDir, { recursive: true });
     place(built, path.join(debugDir, `clearpath-helper${exeSuffix(triple)}`));
     place(coreOut, path.join(debugDir, `mihomo${exeSuffix(triple)}`));
+    const devGeo = path.join(debugDir, "geodata");
+    fs.mkdirSync(devGeo, { recursive: true });
+    for (const name of GEODATA_ASSETS) {
+      const src = path.join(BIN_DIR, "geodata", name);
+      if (fs.existsSync(src)) fs.copyFileSync(src, path.join(devGeo, name));
+    }
     console.log("dev sidecars placed next to target/debug/clearpath");
   }
 }
