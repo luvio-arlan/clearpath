@@ -86,7 +86,7 @@ pub async fn tcping(host: &str, port: u16) -> Option<f64> {
 
 fn rtt_http_client() -> Option<&'static Client> {
     if RTT_HTTP_CLIENT.get().is_none() {
-        if let Ok(c) = Client::builder()
+        if let Ok(c) = crate::platform::http::client_builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(3))
@@ -100,7 +100,7 @@ fn rtt_http_client() -> Option<&'static Client> {
 
 fn ai_probe_client() -> Option<&'static Client> {
     if AI_PROBE_CLIENT.get().is_none() {
-        if let Ok(c) = Client::builder()
+        if let Ok(c) = crate::platform::http::client_builder()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(6))
             .local_address(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED))
@@ -114,7 +114,7 @@ fn ai_probe_client() -> Option<&'static Client> {
 
 pub(crate) fn leak_v4_client() -> Option<&'static Client> {
     if LEAK_V4_CLIENT.get().is_none() {
-        if let Ok(c) = Client::builder()
+        if let Ok(c) = crate::platform::http::client_builder()
             .timeout(Duration::from_secs(4))
             .local_address(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED))
             .pool_idle_timeout(Duration::from_secs(30))
@@ -126,7 +126,7 @@ pub(crate) fn leak_v4_client() -> Option<&'static Client> {
 
 fn leak_v6_client() -> Option<&'static Client> {
     if LEAK_V6_CLIENT.get().is_none() {
-        if let Ok(c) = Client::builder()
+        if let Ok(c) = crate::platform::http::client_builder()
             .timeout(Duration::from_millis(2500))
             .pool_idle_timeout(Duration::from_secs(30))
             .build()

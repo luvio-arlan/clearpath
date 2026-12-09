@@ -25,7 +25,7 @@ static ROUTER_PROBE_CLIENT: OnceLock<Client> = OnceLock::new();
 
 fn router_probe_client() -> Option<&'static Client> {
     if ROUTER_PROBE_CLIENT.get().is_none() {
-        if let Ok(c) = Client::builder()
+        if let Ok(c) = crate::platform::http::client_builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::limited(2))
             .timeout(Duration::from_millis(1400))

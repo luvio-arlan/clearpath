@@ -1,35 +1,39 @@
 import React from "react";
-import { Check, Copy, Globe2, Home, RefreshCw, Sparkles } from "lucide-react";
+import { Check, Copy, Globe2, RefreshCw } from "lucide-react";
 import { AiBrandIcon } from "../AiBrandIcon";
 import { useTransientFlag } from "../../hooks/useTransientFlag";
 import { copyText } from "../../lib/clipboard";
 import {
+  aiLatencyTone,
   buildRiskBadges,
+  ccFlag,
   describeAiStatus,
+  describeExitSource,
   describeIpKind,
   describeOverseasWeb,
   describePurity,
+  summarizeAi,
   type ToneBadge,
 } from "../../lib/exitProfile";
-import type { ExitProfileSnapshot } from "../../types/engine";
+import type { ExitAiService, ExitProfileSnapshot } from "../../types/engine";
 
-const PILL_CLS: Record<ToneBadge["tone"], string> = {
+type Tone = ToneBadge["tone"];
+
+const PILL: Record<Tone, string> = {
   emerald: "bg-emerald-500/14 text-emerald-300",
   sky: "bg-sky-500/14 text-sky-300",
   amber: "bg-amber-500/15 text-amber-300",
   rose: "bg-rose-500/14 text-rose-300",
   zinc: "bg-fill text-zinc-400",
 };
-
-const DOT_CLS: Record<ToneBadge["tone"], string> = {
+const DOT: Record<Tone, string> = {
   emerald: "bg-emerald-400",
   sky: "bg-sky-400",
   amber: "bg-amber-400",
   rose: "bg-rose-400",
-  zinc: "bg-zinc-400",
+  zinc: "bg-zinc-500",
 };
-
-const TEXT_CLS: Record<ToneBadge["tone"], string> = {
+const TEXT: Record<Tone, string> = {
   emerald: "text-emerald-300",
   sky: "text-sky-300",
   amber: "text-amber-300",
@@ -37,13 +41,70 @@ const TEXT_CLS: Record<ToneBadge["tone"], string> = {
   zinc: "text-zinc-400",
 };
 
-const SCORE_CLS: Record<ToneBadge["tone"], string> = {
-  emerald: "text-emerald-400",
-  sky: "text-sky-400",
-  amber: "text-amber-400",
-  rose: "text-rose-400",
-  zinc: "text-zinc-400",
+const Pill: React.FC<{ badge: ToneBadge }> = ({ badge }) => (
+  <span className={`inline-flex h-[22px] shrink-0 items-center whitespace-nowrap rounded-full px-2 text-[11px] font-medium ${PILL[badge.tone]}`}>
+    {badge.label}
+  </span>
+);
+
+const CopyIp: React.FC<{ ip: string; title: string; className: string; iconCls?: string }> = ({ ip, title, className, iconCls = "h-3 w-3" }) => {
+  const [copied, flash] = useTransientFlag(1500, ip);
+  return (
+    <button
+      type="button"
+      title={`${title} · 点击复制`}
+      onClick={() => void copyText(ip).then((ok) => ok && flash())}
+      className={`group inline-flex min-w-0 items-center gap-1.5 text-left transition-opacity hover:opacity-85 ${className}`}
+    >
+      <span className="truncate">{ip}</span>
+      {copied ? (
+        <Check className={`${iconCls} shrink-0 text-emerald-400`} />
+      ) : (
+        <Copy className={`${iconCls} shrink-0 text-zinc-500 opacity-0 transition-opacity group-hover:opacity-100`} />
+      )}
+    </button>
+  );
 };
+
+const AiRow: React.FC<{ svc: ExitAiService; fallbackCc: string | null | undefined }> = ({ svc, fallbackCc }) => {
+  const st = describeAiStatus(svc.status);
+  const flag = ccFlag(svc.region ?? (svc.status === "clean" ? fallbackCc : null));
+  const latTone = aiLatencyTone(svc.latencyMs);
+  return (
+    <div title={svc.detail} className="grid h-9 grid-cols-[18px_minmax(0,76px)_64px_minmax(0,1fr)_52px] items-center gap-2.5">
+      <AiBrandIcon brand={svc.key} className="h-4 w-4" />
+      <span className="truncate text-[12.5px] font-medium text-zinc-100">{svc.name}</span>
+      <span className={`inline-flex items-center gap-1.5 whitespace-nowrap text-[11.5px] font-medium ${TEXT[st.tone]}`}>
+        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[st.tone]}`} />
+        {st.label}
+      </span>
+      <span className="flex min-w-0 items-center justify-end gap-1.5">
+        {flag && <span className="shrink-0 text-[12px] leading-none">{flag}</span>}
+        {svc.exitIp ? (
+          <CopyIp ip={svc.exitIp} title={describeExitSource(svc.exitSource, svc.exitIp)} className="font-mono-num text-[12px] text-zinc-300" />
+        ) : (
+          <span className="font-mono-num text-[12px] text-zinc-500">—</span>
+        )}
+      </span>
+      <span className={`text-right font-mono-num text-[12px] ${TEXT[latTone]}`}>
+        {svc.latencyMs != null ? `${svc.latencyMs}ms` : "--"}
+      </span>
+    </div>
+  );
+};
+
+const WebCell: React.FC<{ label: string; value: string; tone: Tone; ms: number | null | undefined; title?: string }> = ({ label, value, tone, ms, title }) => (
+  <div title={title} className="min-w-0 rounded-xl bg-fill px-3 py-2">
+    <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-500">
+      <span className="truncate">{label}</span>
+      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[tone]}`} />
+    </div>
+    <div className="mt-1 flex items-baseline justify-between gap-2">
+      <span className={`truncate text-[12.5px] font-medium ${tone === "zinc" ? "text-zinc-400" : "text-zinc-100"}`}>{value}</span>
+      <span className="shrink-0 font-mono-num text-[11px] text-zinc-500">{ms != null ? `${ms}ms` : "--"}</span>
+    </div>
+  </div>
+);
 
 interface ExitProfilePanelProps {
   profile: ExitProfileSnapshot | null;
@@ -52,230 +113,133 @@ interface ExitProfilePanelProps {
   onRefresh: () => void;
 }
 
-export const ExitProfilePanel: React.FC<ExitProfilePanelProps> = ({
-  profile,
-  loading,
-  error,
-  onRefresh,
-}) => {
-  const [copiedIp, flashCopiedIp] = useTransientFlag(1600);
+export const ExitProfilePanel: React.FC<ExitProfilePanelProps> = ({ profile, loading, error, onRefresh }) => {
+  const header = (
+    <div className="flex h-8 shrink-0 items-center justify-between gap-2">
+      <div className="min-w-0">
+        <div className="text-[13.5px] font-semibold tracking-tight text-zinc-100">出口与 AI 检测</div>
+      </div>
+      <button
+        type="button"
+        onClick={onRefresh}
+        disabled={loading}
+        title="重新检测出口 IP、AI 可用性、纯净度与防泄露"
+        className="lg-glass-pill inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[12px] font-medium text-zinc-200 disabled:opacity-60"
+      >
+        <RefreshCw className={`h-3.5 w-3.5 text-emerald-400 ${loading ? "animate-spin" : ""}`} />
+        {loading ? "检测中" : "重新检测"}
+      </button>
+    </div>
+  );
 
   if (!profile && loading) {
     return (
-      <div className="flex flex-1 flex-col gap-2.5 pt-1">
-        <div className="line-skeleton h-[98px] rounded-xl bg-fill" />
-        <div className="grid grid-cols-3 gap-2">
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="line-skeleton h-[60px] rounded-xl bg-fill" style={{ animationDelay: `${i * 80}ms` }} />
-          ))}
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          <div className="line-skeleton h-[54px] rounded-xl bg-fill" />
-          <div className="line-skeleton h-[54px] rounded-xl bg-fill" />
-        </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-3">
+        {header}
+        <div className="line-skeleton h-[74px] rounded-xl bg-fill" />
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="line-skeleton h-8 rounded-xl bg-fill" style={{ animationDelay: `${i * 80}ms` }} />
+        ))}
+        <div className="line-skeleton h-[52px] rounded-xl bg-fill" />
       </div>
     );
   }
 
   if (!profile || (!profile.overseas && !profile.direct)) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-2.5 px-4 text-center">
-        <span className="flex h-10 w-10 items-center justify-center rounded-full bg-fill text-zinc-400">
-          <Globe2 className="h-5 w-5" />
-        </span>
-        <div className="text-[13px] font-medium text-zinc-200">暂未获取出口画像</div>
-        <div className="text-[11.5px] text-zinc-500">{error || "点击右上角刷新探测当前出口 IP、AI 分流与纯净度"}</div>
-        <button
-          type="button"
-          onClick={onRefresh}
-          className="lg-glass-pill mt-1 inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-medium text-zinc-200"
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-          立即探测
-        </button>
+      <div className="flex min-h-0 flex-1 flex-col">
+        {header}
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
+          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-fill text-zinc-400">
+            <Globe2 className="h-5 w-5" />
+          </span>
+          <div className="text-[13px] font-medium text-zinc-200">还没有检测结果</div>
+          <div className="text-[12px] text-zinc-500">{error || "点「重新检测」查看出口 IP 与 AI 是否可用"}</div>
+        </div>
       </div>
     );
   }
 
   const overseas = profile.overseas;
   const purity = describePurity(overseas?.purityScore, overseas?.purityLevel);
-  const ipKind = describeIpKind(overseas);
-  const riskBadges = overseas ? buildRiskBadges(overseas, profile.ipv6Leak) : [];
-  const webBadge = describeOverseasWeb(profile);
+  const badges = overseas ? [describeIpKind(overseas), ...buildRiskBadges(overseas, profile.ipv6Leak)] : [];
+  const ai = summarizeAi(profile.aiServices);
+  const web = describeOverseasWeb(profile);
   const google = profile.webChecks.find((w) => w.key === "google");
   const github = profile.webChecks.find((w) => w.key === "github");
-
-  const handleCopyIp = async (ip: string) => {
-    if (await copyText(ip)) flashCopiedIp();
-  };
+  const direct = profile.direct;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2.5">
-      <div className="rounded-xl border border-hairline bg-well px-3.5 py-3">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <span className="shrink-0 text-[18px] leading-none">{overseas?.flag ?? "🌐"}</span>
-              {overseas ? (
-                <button
-                  type="button"
-                  onClick={() => void handleCopyIp(overseas.ip)}
-                  title="点击复制出口 IP"
-                  className="group inline-flex min-w-0 items-center gap-1.5 rounded-md text-left transition hover:opacity-85"
-                >
-                  <span className="truncate font-mono-num text-[16px] font-semibold tracking-tight text-zinc-100">
-                    {overseas.ip}
-                  </span>
-                  {copiedIp ? (
-                    <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                  ) : (
-                    <Copy className="h-3 w-3 shrink-0 text-zinc-500 opacity-70 transition group-hover:opacity-100" />
-                  )}
-                </button>
-              ) : (
-                <span className="text-[14px] font-semibold text-zinc-300">海外出口暂不可达</span>
-              )}
-            </div>
-            <div className="mt-1 truncate text-[11.5px] text-zinc-400">
-              {overseas
-                ? [overseas.regionLabel, overseas.asn, overseas.org].filter(Boolean).join(" · ")
-                : "当前可能为纯直连或离线环境"}
-            </div>
-          </div>
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      {header}
 
-          <div className="shrink-0 text-right">
-            <div className="flex items-baseline justify-end gap-1 font-mono-num">
-              <span className={`text-[21px] font-semibold leading-none ${SCORE_CLS[purity.tone]}`}>
-                {overseas?.purityScore ?? "--"}
-              </span>
-              <span className={`rounded-full px-1.5 py-0.5 font-sans text-[11px] font-medium leading-none ${PILL_CLS[purity.tone]}`}>
-                {purity.label}
-              </span>
-            </div>
-            <div className="mt-1 text-[11px] text-zinc-500">出口纯净度</div>
+      <div className="flex items-start gap-4">
+        <div className="min-w-0 flex-1">
+          <div className="text-[11px] text-zinc-500">当前出口 IP</div>
+          <div className="mt-1 flex min-w-0 items-center gap-2">
+            <span className="shrink-0 text-[20px] leading-none">{overseas?.flag ?? "🌐"}</span>
+            {overseas ? (
+              <CopyIp
+                ip={overseas.ip}
+                title="出口 IP"
+                iconCls="h-3.5 w-3.5"
+                className="font-mono-num text-[20px] font-semibold tracking-tight text-zinc-50"
+              />
+            ) : (
+              <span className="text-[15px] font-semibold text-zinc-300">海外出口暂不可达</span>
+            )}
+          </div>
+          <div className="mt-1 truncate text-[12px] text-zinc-400">
+            {overseas ? [overseas.regionLabel, overseas.asn, overseas.org].filter(Boolean).join(" · ") : "当前可能为直连或离线"}
           </div>
         </div>
-
-        {(overseas || riskBadges.length > 0 || (profile.aiExit && !profile.aiSameAsOverseas)) && (
-          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-hairline pt-2">
-            {overseas && (
-              <span className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium ${PILL_CLS[ipKind.tone]}`}>
-                {ipKind.label}
-              </span>
-            )}
-            {riskBadges.map((b) => (
-              <span
-                key={b.label}
-                className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium ${PILL_CLS[b.tone]}`}
-              >
-                {b.label}
-              </span>
-            ))}
-            {profile.aiExit && !profile.aiSameAsOverseas && (
-              <span
-                title={`AI 独立出口：${profile.aiExit.ip} (${profile.aiExit.regionLabel} · ${profile.aiExit.ipKindLabel} · 纯净度 ${profile.aiExit.purityScore ?? "--"})`}
-                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-indigo-500/14 px-2 py-0.5 text-[11px] font-medium text-indigo-400"
-              >
-                <Sparkles className="h-3 w-3 shrink-0" />
-                AI 独立出口 {profile.aiExit.flag} {profile.aiExit.ipKindLabel}
-              </span>
-            )}
+        <div className="shrink-0 text-right">
+          <div className="text-[11px] text-zinc-500">纯净度</div>
+          <div className={`mt-0.5 font-mono-num text-[28px] font-semibold leading-none ${TEXT[purity.tone]} ${profile.partial ? "animate-pulse" : ""}`}>
+            {overseas?.purityScore ?? "--"}
           </div>
-        )}
+          <div className="mt-1.5 flex justify-end">
+            <Pill badge={purity} />
+          </div>
+        </div>
       </div>
+
+      {badges.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {badges.map((b) => (
+            <Pill key={b.label} badge={b} />
+          ))}
+        </div>
+      )}
+
+      <div className="h-px shrink-0 bg-hairline" />
 
       <div>
-        <div className="mb-1.5 flex items-center justify-between px-0.5 text-[11px]">
-          <span className="font-medium text-zinc-400">AI 平台出口</span>
-          <span className="truncate font-mono-num text-zinc-500">
-            {profile.aiExit && !profile.aiSameAsOverseas
-              ? `${profile.aiExit.flag} ${profile.aiExit.ip} · ${profile.aiExit.purityScore ?? "--"}分`
-              : overseas
-                ? "与主出口一致"
-                : "实时探测"}
-          </span>
+        <div className="mb-1 flex items-center justify-between gap-2">
+          <span className="text-[12px] font-medium text-zinc-400">AI 服务 · 实测出口</span>
+          <Pill badge={ai} />
         </div>
-        <div className="grid grid-cols-3 gap-2">
-          {profile.aiServices.map((svc) => {
-            const st = describeAiStatus(svc.status);
-            return (
-              <div
-                key={svc.key}
-                title={svc.detail}
-                className="min-w-0 rounded-xl border border-hairline bg-well px-2.5 py-2"
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="flex min-w-0 items-center gap-1.5">
-                    <AiBrandIcon brand={svc.key} className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate text-[12px] font-medium text-zinc-100">{svc.name}</span>
-                  </span>
-                  <span className="shrink-0 font-mono-num text-[11px] text-zinc-500">
-                    {svc.region ?? (svc.status === "clean" ? overseas?.countryCode ?? "" : "")}
-                  </span>
-                </div>
-                <div className="mt-1.5 flex items-center justify-between gap-1 text-[11px]">
-                  <span className={`inline-flex items-center gap-1 whitespace-nowrap font-medium ${TEXT_CLS[st.tone]}`}>
-                    <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT_CLS[st.tone]}`} />
-                    {st.label}
-                  </span>
-                  <span className="shrink-0 font-mono-num text-zinc-400">
-                    {svc.latencyMs != null ? `${svc.latencyMs}ms` : "--"}
-                  </span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+        {profile.aiServices.map((svc) => (
+          <AiRow key={svc.key} svc={svc} fallbackCc={overseas?.countryCode} />
+        ))}
       </div>
 
-      <div className="grid grid-cols-2 gap-2">
-        <div className="min-w-0 rounded-xl border border-hairline bg-well px-3 py-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 text-[11.5px] font-medium text-zinc-400">
-              <Globe2 className="h-3.5 w-3.5 shrink-0 text-sky-400" />
-              海外网站
-            </span>
-            <span className={`shrink-0 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[11px] font-medium leading-none ${PILL_CLS[webBadge.tone]}`}>
-              {webBadge.label}
-            </span>
-          </div>
-          <div className="mt-1.5 flex items-center justify-between gap-2 truncate font-mono-num text-[11.5px] text-zinc-200">
-            <span className="truncate">
-              Google {profile.googleRegion ?? (google?.ok ? "可达" : "--")}
-            </span>
-            <span className="shrink-0 text-zinc-400">
-              GH {github?.latencyMs != null ? `${github.latencyMs}ms` : "--"}
-            </span>
-          </div>
-        </div>
-
-        <div className="min-w-0 rounded-xl border border-hairline bg-well px-3 py-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 text-[11.5px] font-medium text-zinc-400">
-              <Home className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-              国内网站
-            </span>
-            <span
-              className={`shrink-0 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[11px] font-medium leading-none ${
-                profile.direct
-                  ? profile.direct.isDirect
-                    ? PILL_CLS.emerald
-                    : PILL_CLS.amber
-                  : PILL_CLS.zinc
-              }`}
-            >
-              {profile.direct ? (profile.direct.isDirect ? "直连" : "经代理") : "未测"}
-            </span>
-          </div>
-          <div className="mt-1.5 flex items-center justify-between gap-2 text-[11.5px]">
-            <span className="truncate text-zinc-200" title={profile.direct?.ip ?? undefined}>
-              {profile.direct?.location ?? "未获取到国内归属"}
-            </span>
-            <span className="shrink-0 font-mono-num text-zinc-400">
-              {profile.direct?.latencyMs != null ? `${profile.direct.latencyMs}ms` : "--"}
-            </span>
-          </div>
-        </div>
+      <div className="mt-auto grid grid-cols-3 gap-2">
+        <WebCell
+          label="Google"
+          value={profile.googleRegion ? `${ccFlag(profile.googleRegion)} ${profile.googleRegion}` : google?.ok ? "可达" : "不可达"}
+          tone={web.tone}
+          ms={google?.latencyMs}
+          title={google?.detail}
+        />
+        <WebCell label="GitHub" value={github?.ok ? "连通" : "超时"} tone={github?.ok ? "emerald" : "rose"} ms={github?.latencyMs} title={github?.detail} />
+        <WebCell
+          label="国内网站"
+          value={direct ? (direct.isDirect ? "直连" : "经代理") : "未测"}
+          tone={direct ? (direct.isDirect ? "emerald" : "amber") : "zinc"}
+          ms={direct?.latencyMs}
+          title={direct?.location}
+        />
       </div>
     </div>
   );

@@ -391,7 +391,10 @@ pub async fn probe_exit_profile_cmd(
     if let Some(hit) = fresh_cached(&*state.latest_exit_profile.read().await) {
         return Ok(hit);
     }
-    let result = exit_profile::probe_exit_profile().await;
+    let result = exit_profile::probe_exit_profile(force, |partial| {
+        state::emit_to_visible_windows(&app, "cockpit://exit-profile-updated", &Some(partial));
+    })
+    .await;
     {
         let mut cache = state.latest_exit_profile.write().await;
         *cache = Some(result.clone());

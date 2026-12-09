@@ -3,6 +3,24 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v1.10.0 — 2026-12-09
+
+### 🤖 AI 出口逐个实测，秒级出结果
+- **Gemini 不再「未测」**（`platform/http.rs`）：Gemini 首页响应头约 30KB，超出 hyper HTTP/2 默认 16KB 上限导致请求被重置；全部 HTTP 客户端改由统一构建器创建并放宽上限，新增 `NO_RAW_HTTP_CLIENT` 门禁防止回归。
+- **每个 AI 服务的真实出口 IP**（`exit_profile/`）：ChatGPT / Claude 取服务端 Cloudflare 回显，Gemini 取 Google 公共 DNS 回显的出口 `/24` 网段并与已知出口匹配；Gemini 区域改用 Google 实际判定的国家。
+- **延迟取复用连接往返**：首包含 TCP/TLS/代理握手，改为测第二次往返，数值即实际使用时的响应速度。
+- **两段式推送**：连通性与 AI 判定约 1–2 秒先行显示，IP 信誉与 DNSBL 随后补全，并按 IP 缓存 15 分钟。
+
+### 🛡 安全与稳定
+- **不再误关其他客户端的系统代理**（`platform/sys_proxy.rs` / `engine/commands.rs`）：此前退出 App 时会无条件关闭指向 `127.0.0.1:7897` 的系统代理（与 Clash Verge 默认端口相同）；现在仅在本引擎运行时回收，且只关闭指向本引擎端口的代理。
+- **AI 防直连护栏**（`subscription/compose/ai_guard.rs`）：订阅自带规则（含 `MATCH` 到仅直连分组）会让 ChatGPT / Claude / Gemini 等域名走直连时，自动插入代理规则并在配置预览中提示；用户自定义规则与订阅的 AI 专用分组保持不变。
+
+### ✨ 线路页重设计
+- **连接主卡**：「已安全连接 / 代理未开启」大标题 + 一句话说明当前模式实际效果，模式改为「智能 / 全局 / 直连」。
+- **出口与 AI 检测**：出口 IP、纯净度、风险标签一屏可读；AI 服务按行列出状态、实测出口 IP（可复制）与延迟；Google / GitHub / 国内网站三格并列。
+- **线路与订阅合一**：订阅用量并入线路列表底部；窗口足够高时显示实时流量曲线。
+- 移除顶栏重复的「接入节点」按钮（侧栏 `+` 保留）；订阅页线路列表的黑色分隔线修复，并新增 `NO_UNDEFINED_CSS_VAR` 门禁。
+
 ## v1.9.1 — 2026-12-09
 
 ### 🛡 macOS 开启 TUN 自动接管系统 DNS（防泄露、退出自动还原）

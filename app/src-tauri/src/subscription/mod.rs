@@ -23,7 +23,7 @@ static SUB_HTTP_CLIENT: OnceLock<Client> = OnceLock::new();
 
 fn sub_http_client() -> Result<&'static Client, String> {
     if SUB_HTTP_CLIENT.get().is_none() {
-        let client = Client::builder()
+        let client = crate::platform::http::client_builder()
             .redirect(reqwest::redirect::Policy::limited(5))
             .timeout(Duration::from_secs(15))
             .connect_timeout(Duration::from_secs(8))

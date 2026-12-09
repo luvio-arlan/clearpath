@@ -1,7 +1,6 @@
 use crate::models::GitHubReleaseInfo;
 use crate::state::{self, CockpitState};
 use chrono::Utc;
-use reqwest::Client;
 use semver::Version;
 use serde_json::Value;
 use std::env::consts::{ARCH, OS};
@@ -127,7 +126,7 @@ fn should_run_periodic_check(enabled: bool, last_checked_secs: i64, now_secs: i6
 
 pub async fn check_github_release() -> GitHubReleaseInfo {
     let current = env!("CARGO_PKG_VERSION");
-    let Ok(client) = Client::builder()
+    let Ok(client) = crate::platform::http::client_builder()
         .connect_timeout(Duration::from_secs(4))
         .timeout(Duration::from_secs(10))
         .user_agent(format!("clearpath/{current}"))

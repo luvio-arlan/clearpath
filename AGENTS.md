@@ -30,12 +30,13 @@
 | `lib.rs` / `models.rs` / `validate.rs` | Tauri 装配 / 跨端 DTO 与 `AppSettings::normalize` / 所有外部输入校验 |
 | `commands.rs` / `state.rs` | IPC 命令收口 / 全局状态与可见窗口定向推送 `emit_to_visible_windows` |
 | `poller.rs` / `jobs.rs` / `inbox.rs` | 分层轮询与 1Hz 托盘流 / 三网·体检·IP 养护任务 / 交接收件箱原子认领与覆零删除 |
-| `platform/` | `process.rs`（唯一 `Command::new` + `CREATE_NO_WINDOW`）、`uplink.rs`（物理网卡直连）、`window.rs`、`fs_sec.rs` |
+| `platform/` | `process.rs`（唯一 `Command::new` + `CREATE_NO_WINDOW`）、`http.rs`（唯一 reqwest 构建器，放宽 h2 响应头上限）、`sys_proxy.rs`（只关闭指向本引擎端口的系统代理）、`uplink.rs`（物理网卡直连）、`window.rs`、`fs_sec.rs` |
 | `ssh.rs` / `panel_tunnel.rs` / `xui.rs` | 唯一 SSH 构建器与有界输出 `run_output_bounded` / 3x-ui `-L` 加密隧道（fail-closed） / 面板与 `vnstat` 遥测 |
 | `local_probe.rs` / `exit_detect.rs` / `metrics.rs` | 物理网卡 RTT、AI 端点、三态防泄露验真 / 出口识别 / 平滑健康分与 24h 历史 |
+| `exit_profile/` (`mod`/`parse`) | 两段式出口画像：连通性与 AI 实测先推送（`on_partial`），IP 信誉随后补全并按 IP 缓存；Gemini 出口经 dns.google `/24` 回显匹配 |
 | `ip_care/` (`mod`/`eval`/`exit`/`intel`/`models`) | 云主机 IP 信誉、多源 GeoIP、DoH DNSBL 与漂移评估 |
 | `wifi/` / `mihomo/` / `tray/` / `updater/` / `demo/` | 本机 Wi-Fi 串行体检与调优 / Mihomo IPC 与流量流 / 托盘与角标 / Release 巡检 / 演示快照 |
-| `subscription/` (`mod`/`parser`/`formats`/`uri`/`compose`/`models`) | Clash/Sing-box/V2Ray/Surge 订阅解析、自定义覆写校验、Clash YAML 合成导出与 Mihomo 热加载 |
+| `subscription/` (`mod`/`parser`/`formats`/`uri`/`compose`/`models`) | Clash/Sing-box/V2Ray/Surge 订阅解析、自定义覆写校验、Clash YAML 合成导出与 Mihomo 热加载；`compose/ai_guard.rs` 静态求值首条命中规则，AI 域名会走直连时插入代理护栏 |
 | `carrier_probe.rs` / `ssh_audit.rs` | 零 Agent 三网回程探测 / Linux 内核与 DNS 只读体检 |
 | `stability/` (`mod`/`models`/`report`/`standby`) | 节点稳定性采样分级、断流事件、可用率汇总与休眠识别 |
 | `storage/` (`mod`/`nodes`/`secrets`/`schema`/`log`/`stability`/`subscriptions`) | 唯一允许阻塞 `std::fs` 层：`0600` 原子写入、`SaveGate` 世代防乱序、`schema.json` 降级只读保护、有界脱敏日志 |
@@ -48,7 +49,8 @@
 
 1. **静态架构守卫**（[scripts/lint-arch.mjs](./scripts/lint-arch.mjs)，报错自带 `Why` / `Fix`）：
    - 依赖与安全：`KEYCHAIN_BAN`（禁用 `keyring`）、`CSP_REQUIRED`、`NO_TRACKED_SECRETS`、`SSH_BUILDER_ONLY`、`NO_DANGER_INVALID_CERTS`、`NO_UNBOUNDED_MPSC`、`NO_SHARED_TMP_CONTROL_PATH`、`NO_RESOLV_ROTATE`、`NO_GEOIP_WITHOUT_NO_RESOLVE`。
-   - 性能与跨平台：`NO_BLOCKING_FS_IN_HOT_ASYNC`（仅 `storage/` 与 `platform/fs_sec.rs` 允许 `std::fs`）、`NO_RAW_COMMAND_NEW`（仅 `platform/process.rs`）、`NO_HARDCODED_OS_PATH`、`NO_GLOBAL_TELEMETRY_BROADCAST`、`WINDOWS_CI_PARITY`。
+   - 性能与跨平台：`NO_BLOCKING_FS_IN_HOT_ASYNC`（仅 `storage/` 与 `platform/fs_sec.rs` 允许 `std::fs`）、`NO_RAW_COMMAND_NEW`（仅 `platform/process.rs`）、`NO_RAW_HTTP_CLIENT`（仅 `platform/http.rs`，放宽 h2 响应头上限）、`NO_HARDCODED_OS_PATH`、`NO_GLOBAL_TELEMETRY_BROADCAST`、`WINDOWS_CI_PARITY`。
+   - 主题令牌：`NO_UNDEFINED_CSS_VAR`（`var(--x)` 必须在 `app/src` 内定义，防止回退为黑色描边）。
    - 契约与体量：`IPC_CONTRACT_PARITY` / `IPC_DEAD_COMMAND`、双向 `EVENT_CONTRACT_PARITY`、`IPC_BOUNDARY`、`TS_ESCAPE_HATCH`、`FILE_SIZE`（`.ts`/`.tsx`/`.css`/`.rs` `<= 680` 行）、`VERSION_PARITY`、`CHANGELOG_PARITY`、`TEST_DISCOVERY`、`BUDGET_CONFIG_REQUIRED`。
    - 双皮肤与排版：`TITANIUM_SURFACE_PARITY`（扫描 `app/src/**/*.css`）、`SMALL_TEXT_RATCHET`（子 11px 文本只降不升）、`NO_STRETCHED_STACK`（满高 `flex-col` 容器禁用 `justify-between/around/evenly`）。
 2. **编译器与 Linter 强约束**：

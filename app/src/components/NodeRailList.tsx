@@ -190,11 +190,11 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
           title={canReorder ? "上下拖拽可调整节点顺序，首位将作为启动默认节点" : undefined}
           className="text-[11px] font-semibold text-zinc-500"
         >
-          VPS 节点
+          {hostless ? "当前订阅" : "VPS 节点"}
         </span>
         <button
           onClick={onRequestAdd}
-          title="接入新节点"
+          title={hostless ? "接入自有 VPS 做服务器监控（可选）" : "接入新节点"}
           aria-label="接入新节点"
           className="flex h-6 w-6 items-center justify-center rounded-full text-zinc-400 transition-colors hover:bg-hover hover:text-zinc-100"
         >

@@ -108,6 +108,22 @@ fn proxy_uses_tls(map: &Mapping) -> bool {
         || map.contains_key(str_key("reality-opts"))
 }
 
+fn direct_only_groups(groups: &[Value]) -> HashSet<String> {
+    groups
+        .iter()
+        .filter_map(Value::as_mapping)
+        .filter(|m| m.get(str_key("use")).is_none())
+        .filter(|m| {
+            m.get(str_key("proxies"))
+                .and_then(Value::as_sequence)
+                .and_then(|p| p.first())
+                .and_then(Value::as_str)
+                .is_some_and(|first| first.eq_ignore_ascii_case("DIRECT"))
+        })
+        .filter_map(|m| map_str(m, "name").map(str::to_string))
+        .collect()
+}
+
 fn pick_primary_group(groups: &[Value]) -> Option<String> {
     if groups.iter().any(|g| g.as_mapping().and_then(|m| map_str(m, "name")) == Some(SELECT_GROUP)) {
         return Some(SELECT_GROUP.to_string());
@@ -314,29 +330,47 @@ pub fn try_merge_clash_yaml(
 
     let mut leading_rules: Vec<String> = Vec::new();
     let mut seen_rules: HashSet<String> = HashSet::new();
-    let mut push_rule = |rule: String| {
+    let mut push_rule = |rules: &mut Vec<String>, rule: String| {
         if seen_rules.insert(rule.to_ascii_uppercase()) {
-            leading_rules.push(rule);
+            rules.push(rule);
         }
     };
     for r in &plan.rules {
-        push_rule(r.clone());
+        push_rule(&mut leading_rules, r.clone());
     }
     if cfg.block_quic {
-        push_rule("AND,((NETWORK,UDP),(DST-PORT,443)),REJECT".to_string());
+        push_rule(&mut leading_rules, "AND,((NETWORK,UDP),(DST-PORT,443)),REJECT".to_string());
     }
     for custom in &cfg.custom_rules {
         let trimmed = custom.trim();
         if !trimmed.is_empty() && !trimmed.starts_with('#') {
-            push_rule(trimmed.to_string());
+            push_rule(&mut leading_rules, trimmed.to_string());
         }
     }
+    let guard_from = leading_rules.len();
     if let Some(existing_rules) = root.get(str_key("rules")).and_then(Value::as_sequence) {
         for r in existing_rules {
             if let Some(s) = r.as_str() {
-                push_rule(s.to_string());
+                push_rule(&mut leading_rules, s.to_string());
             }
         }
+    }
+    let groups = root.get(str_key("proxy-groups")).and_then(Value::as_sequence);
+    let primary = groups.and_then(|g| pick_primary_group(g));
+    let direct_groups = groups.map(|g| direct_only_groups(g)).unwrap_or_default();
+    let guarded = super::ai_guard::insert_guard(
+        &mut leading_rules,
+        guard_from,
+        &direct_groups,
+        primary.as_deref().unwrap_or("DIRECT"),
+    );
+    if !guarded.is_empty() {
+        issues.push(ConfigValidationIssue {
+            severity: "warn".into(),
+            code: "AI_DIRECT_GUARDED".into(),
+            line: None,
+            message: format!("订阅规则会让 {} 走直连（暴露本机 IP），已自动改走代理", guarded.join("、")),
+        });
     }
     let rule_count = leading_rules.len();
     root.insert(
@@ -462,6 +496,33 @@ rules:
         let globals: Vec<&Value> = groups.iter().filter(|g| g["name"].as_str() == Some("GLOBAL")).collect();
         assert_eq!(globals.len(), 1);
         assert_eq!(globals[0]["proxies"].as_sequence().unwrap(), &vec![Value::String("PROXY".into())]);
+    }
+
+    #[test]
+    fn merge_mode_pins_ai_hosts_that_upstream_rules_send_direct() {
+        let raw = r#"
+proxies:
+  - { name: "US-1", type: vless, server: 203.0.113.1, port: 443, uuid: u1, tls: true }
+proxy-groups:
+  - name: "PROXY"
+    type: select
+    proxies: ["US-1"]
+  - name: "DirectOnly"
+    type: select
+    proxies: ["DIRECT", "PROXY"]
+rules:
+  - DOMAIN-SUFFIX,openai.com,DIRECT
+  - DOMAIN-KEYWORD,claude,PROXY
+  - MATCH,DirectOnly
+"#;
+        let res = try_merge_clash_yaml(raw, &CustomConfig::default()).unwrap();
+        let parsed: Value = serde_yaml::from_str(&res.yaml).unwrap();
+        let rules: Vec<&str> = parsed["rules"].as_sequence().unwrap().iter().filter_map(Value::as_str).collect();
+        let guard = rules.iter().position(|r| *r == "DOMAIN-SUFFIX,openai.com,PROXY").unwrap();
+        assert!(guard < rules.iter().position(|r| *r == "DOMAIN-SUFFIX,openai.com,DIRECT").unwrap());
+        assert!(rules.contains(&"DOMAIN-SUFFIX,gemini.google.com,PROXY"));
+        assert!(!rules.contains(&"DOMAIN-SUFFIX,claude.ai,PROXY"), "claude already proxied upstream");
+        assert!(res.issues.iter().any(|i| i.code == "AI_DIRECT_GUARDED" && i.severity == "warn"));
     }
 
     #[test]

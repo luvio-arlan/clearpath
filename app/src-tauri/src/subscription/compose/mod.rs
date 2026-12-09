@@ -1,3 +1,4 @@
+mod ai_guard;
 mod dns;
 pub mod merge;
 mod rules;

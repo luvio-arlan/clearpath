@@ -89,9 +89,10 @@ const Empty: React.FC<{ icon: React.ReactNode; title: string; hint: string }> = 
 interface LinePickerProps {
   closing?: boolean;
   onRequestClose?: () => void;
+  footer?: React.ReactNode;
 }
 
-export const LinePicker: React.FC<LinePickerProps> = ({ closing = false, onRequestClose: close }) => {
+export const LinePicker: React.FC<LinePickerProps> = ({ closing = false, onRequestClose: close, footer }) => {
   const { catalog, groups, activeGroup, selectGroup, testing, switching, error, refresh, test, select } = useLines();
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<LineSort>("default");
@@ -288,6 +289,7 @@ export const LinePicker: React.FC<LinePickerProps> = ({ closing = false, onReque
           {error}
         </div>
       )}
+      {footer}
     </div>
   );
 };

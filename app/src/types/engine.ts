@@ -78,6 +78,7 @@ export interface ExitAiService {
   status: "clean" | "challenge" | "blocked" | "unavailable" | string;
   region: string | null;
   exitIp: string | null;
+  exitSource: "cloudflare" | "google" | null | string;
   latencyMs: number | null;
   detail: string;
 }
@@ -113,5 +114,6 @@ export interface ExitProfileSnapshot {
   ipv6Leak: boolean | null;
   googleRegion: string | null;
   googleStatus: "ok" | "drifted" | "cn_locked" | "unavailable" | string;
+  partial: boolean;
   error: string | null;
 }

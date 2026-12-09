@@ -5,6 +5,7 @@ export type EngineStep = "install" | "start" | "stop";
 
 export interface EngineView {
   tone: EngineTone;
+  headline: string;
   checked: boolean;
   busy: boolean;
   locked: boolean;
@@ -15,7 +16,7 @@ export interface EngineView {
 }
 
 export const ENGINE_MODE_OPTIONS = [
-  { id: "rule", label: "规则", title: "按分流规则选择直连或线路" },
+  { id: "rule", label: "智能", title: "智能分流：海外与 AI 走代理，国内网站直连（推荐）" },
   { id: "global", label: "全局", title: "全部流量经当前线路" },
   { id: "direct", label: "直连", title: "全部直连，不经过任何线路" },
 ] as const satisfies ReadonlyArray<{ id: EngineMode; label: string; title: string }>;
@@ -77,9 +78,16 @@ interface DescribeOptions {
   verifying?: boolean;
 }
 
+const MODE_COPY: Record<EngineMode, string> = {
+  rule: "海外与 AI 走代理，国内直连",
+  global: "全部流量经代理加密转发",
+  direct: "全部流量直连，不经代理",
+};
+
 export function describeEngine(status: EngineStatus, opts: DescribeOptions): EngineView {
   const base: EngineView = {
     tone: "idle",
+    headline: "代理未开启",
     checked: false,
     busy: false,
     locked: false,
@@ -91,32 +99,23 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
   const profile = status.profileName?.trim() || "当前订阅";
   const uptime = formatUptime(status.startedAtMs, opts.now);
   const mode = normalizeMode(status.mode);
-  const channel =
-    status.tunEnabled && status.systemProxy
-      ? "TUN+代理"
-      : !status.tunEnabled && status.systemProxy
-        ? `系统代理 :${status.mixedPort}`
-        : !status.tunEnabled && !status.systemProxy
-          ? `仅代理端口 :${status.mixedPort}`
-          : uptime && uptime !== "刚刚"
-            ? `已接管 ${uptime}`
-            : "已接管";
+  const modeCopy = MODE_COPY[mode];
   let view: EngineView;
   switch (status.phase) {
     case "unsupported":
-      view = { ...base, locked: true, detail: "当前平台暂不支持", hint: "TUN 引擎目前支持 macOS 与 Windows" };
+      view = { ...base, locked: true, headline: "暂不支持", detail: "当前平台暂不支持", hint: "TUN 引擎目前支持 macOS 与 Windows" };
       break;
     case "notInstalled":
-      view = { ...base, detail: "首次开启需授权一次", hint: "将安装澄径网络服务；之后开关内核不再需要密码" };
+      view = { ...base, detail: "首次开启需授权一次，之后一键开关", hint: "将安装澄径网络服务；之后开关不再需要密码" };
       break;
     case "needsUpdate":
       view = { ...base, tone: "warn", detail: "网络服务需更新 · 打开即一键更新", hint: "已安装的网络服务与当前版本不兼容" };
       break;
     case "installing":
-      view = { ...base, tone: "busy", checked: true, busy: true, locked: true, detail: "等待系统授权…", hint: "请在系统弹窗中完成授权" };
+      view = { ...base, tone: "busy", checked: true, busy: true, locked: true, headline: "等待授权", detail: "等待系统授权…", hint: "请在系统弹窗中完成授权" };
       break;
     case "starting":
-      view = { ...base, tone: "busy", checked: true, busy: true, locked: true, detail: "正在启动内核…", hint: `线路：${profile}` };
+      view = { ...base, tone: "busy", checked: true, busy: true, locked: true, headline: "正在连接…", detail: "正在启动内核…", hint: `线路：${profile}` };
       break;
     case "running":
       if (mode === "direct") {
@@ -125,7 +124,8 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
           tone: "warn",
           checked: true,
           showMode: true,
-          detail: "直连模式 · 全部流量不经代理",
+          headline: "直连模式",
+          detail: "全部流量不经代理，AI 服务可能受限",
           hint: `当前已切为全局直连，本机流量直接出站（线路：${profile}）`,
           action: status.updateAvailable ? "update" : null,
         };
@@ -135,6 +135,7 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
           tone: "warn",
           checked: true,
           showMode: true,
+          headline: "仅代理端口",
           detail: `未接管系统流量 · 仅监听 :${status.mixedPort}`,
           hint: `TUN 与系统代理均已关闭，浏览器流量不会经过澄径；请开启「TUN 虚拟网卡」或「系统代理」（线路：${profile}）`,
           action: status.updateAvailable ? "update" : null,
@@ -145,14 +146,17 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
           tone: "ok",
           checked: true,
           showMode: true,
+          headline: "已安全连接",
           detail: opts.verifying
-            ? "已接管 · 正在验真出口…"
+            ? "正在验证出口与防泄露…"
             : status.updateAvailable
-              ? "已接管 · 服务可同步更新"
-              : `${channel} · ${profile}`,
+              ? "网络服务可同步更新"
+              : status.tunEnabled
+                ? modeCopy
+                : `系统代理 · ${modeCopy}`,
           hint: status.updateAvailable
             ? `新版本包含网络服务更新（当前 v${status.helperVersion ?? "?"}），点击同步即可一键升级并自动恢复`
-            : `线路：${profile} · 端口 :${status.mixedPort}`,
+            : `订阅：${profile}${uptime ? ` · 已连接 ${uptime}` : ""} · 端口 :${status.mixedPort}`,
           action: status.updateAvailable ? "update" : null,
         };
       }
@@ -164,6 +168,7 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
         checked: true,
         busy: true,
         showMode: true,
+        headline: "正在自动恢复",
         detail: `内核异常，自动恢复中（第 ${status.restarts} 次）`,
         hint: status.lastError ?? "网络已先恢复为系统默认线路",
       };
@@ -172,6 +177,7 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
       view = {
         ...base,
         tone: "error",
+        headline: "连接失败",
         detail: `${shortError(status.lastError ?? "")} · 点开关重试`,
         hint: status.lastError ?? "",
         action: errorAction(status.lastError),
@@ -182,7 +188,7 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
         ...base,
         detail: status.updateAvailable
           ? "有新版服务 · 打开开关自动同步"
-          : "未接管 · 流量走系统默认线路",
+          : `打开开关即可使用：${modeCopy}`,
         hint: status.updateAvailable
           ? "开启接管时将顺带升级网络服务（需授权一次）并立即启动"
           : `线路：${profile}`,
@@ -190,13 +196,13 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
   }
 
   if (opts.pending === "install" && !view.busy) {
-    view = { ...view, tone: "busy", checked: true, busy: true, locked: true, detail: "等待系统授权…" };
+    view = { ...view, tone: "busy", checked: true, busy: true, locked: true, headline: "等待授权", detail: "等待系统授权…" };
   } else if (opts.pending === "start" && !view.busy && status.phase !== "running") {
-    view = { ...view, tone: "busy", checked: true, busy: true, locked: true, detail: "正在启动内核…" };
+    view = { ...view, tone: "busy", checked: true, busy: true, locked: true, headline: "正在连接…", detail: "正在启动内核…" };
   } else if (opts.pending === "stop") {
-    view = { ...view, tone: "busy", checked: false, busy: true, locked: true, showMode: false, detail: "正在恢复系统网络…" };
+    view = { ...view, tone: "busy", checked: false, busy: true, locked: true, showMode: false, headline: "正在断开…", detail: "正在恢复系统网络…" };
   } else if (opts.error && !opts.pending) {
-    view = { ...view, tone: "error", detail: shortError(opts.error), hint: opts.error, action: errorAction(opts.error) };
+    view = { ...view, tone: "error", headline: "连接失败", detail: shortError(opts.error), hint: opts.error, action: errorAction(opts.error) };
   }
   return view;
 }

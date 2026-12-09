@@ -1,25 +1,19 @@
-import React, { useMemo, useState } from "react";
-import { RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
+import React, { useMemo } from "react";
+import { ShieldAlert, ShieldCheck } from "lucide-react";
 import { EngineToggleRow } from "../components/engine/EngineToggleRow";
 import { ExitProfilePanel } from "../components/engine/ExitProfilePanel";
 import { LinePicker } from "../components/engine/LinePicker";
-import { SubscriptionQuota } from "../components/engine/SubscriptionQuota";
+import { SubscriptionFooter } from "../components/engine/SubscriptionQuota";
 import { SparklineChart } from "../components/SparklineChart";
-import { SegmentedControl } from "../components/ui/Controls";
 import { useElementHeight } from "../hooks/useElementHeight";
+import { useMediaQuery } from "../hooks/useMediaQuery";
 import { useEngine } from "../hooks/useEngine";
 import { useExitProfile } from "../hooks/useExitProfile";
 import { normalizeMode } from "../lib/engine";
 import { describeShieldTile } from "../lib/exitProfile";
 import { formatBytes, formatSpeed, formatSpeedInline } from "../lib/format";
-import { lineHeadline } from "../lib/lines";
 import type { SubscriptionLive } from "../types/subscription";
 import type { TelemetrySnapshot } from "../types/telemetry";
-
-const RIGHT_VIEWS = [
-  { id: "exit", label: "出口画像" },
-  { id: "telemetry", label: "实时流量" },
-] as const;
 
 const SHIELD_TEXT: Record<string, string> = {
   emerald: "text-emerald-300",
@@ -29,35 +23,35 @@ const SHIELD_TEXT: Record<string, string> = {
   zinc: "text-zinc-300",
 };
 
-const Tile: React.FC<{
-  label: string;
-  value: React.ReactNode;
-  detail: string;
-  onClick?: () => void;
-  title?: string;
-}> = ({ label, value, detail, onClick, title }) => {
-  const cls =
-    "glass-card min-w-0 rounded-2xl px-3.5 py-3 text-left" +
-    (onClick ? " glass-card-hover cursor-pointer" : "");
-  if (onClick) {
-    return (
-      <button type="button" onClick={onClick} title={title} className={cls}>
-        <div className="text-[11px] text-zinc-500">{label}</div>
-        <div className="mt-1 flex h-5 items-center gap-1 font-mono-num text-[15.5px] font-semibold leading-none text-zinc-100">
-          {value}
-        </div>
-        <div className="mt-1 truncate font-mono-num text-[11px] text-zinc-400">{detail}</div>
-      </button>
-    );
-  }
-  return (
-    <div title={title} className={cls}>
-      <div className="text-[11px] text-zinc-500">{label}</div>
-      <div className="mt-1 flex h-5 items-center gap-1 font-mono-num text-[15.5px] font-semibold leading-none text-zinc-100">
-        {value}
-      </div>
-      <div className="mt-1 truncate font-mono-num text-[11px] text-zinc-400">{detail}</div>
+const Stat: React.FC<{ label: string; value: React.ReactNode; detail: string; title?: string }> = ({ label, value, detail, title }) => (
+  <div title={title} className="glass-card min-w-0 rounded-2xl px-4 py-3">
+    <div className="text-[11px] text-zinc-500">{label}</div>
+    <div className="mt-1.5 flex h-5 min-w-0 items-center gap-1.5 font-mono-num text-[16px] font-semibold leading-none text-zinc-50">
+      {value}
     </div>
+    <div className="mt-1.5 truncate font-mono-num text-[11px] text-zinc-400">{detail}</div>
+  </div>
+);
+
+const TrafficCard: React.FC<{ snapshot: TelemetrySnapshot }> = ({ snapshot }) => {
+  const [chartRef, chartHeight] = useElementHeight<HTMLDivElement>(72);
+  const shield = snapshot.localShield;
+  const chart = useMemo(
+    () => snapshot.history.map((pt) => ({ ts: pt.ts, primary: pt.localDownBps, secondary: pt.localUpBps })),
+    [snapshot.history]
+  );
+  return (
+    <section className="glass-card flex h-[118px] shrink-0 flex-col rounded-2xl px-4 pb-1.5 pt-2.5">
+      <div className="flex items-baseline justify-between gap-2 text-[11px]">
+        <span className="text-zinc-500">实时流量</span>
+        <span className="truncate font-mono-num text-zinc-500">
+          {shield.localDownTotal > 0 ? `本次 ↓${formatBytes(shield.localDownTotal)} · ↑${formatBytes(shield.localUpTotal)}` : "开启代理后记录"}
+        </span>
+      </div>
+      <div ref={chartRef} className="min-h-0 flex-1">
+        <SparklineChart data={chart} height={chartHeight} compact showGrid={false} formatValue={formatSpeedInline} />
+      </div>
+    </section>
   );
 };
 
@@ -68,29 +62,16 @@ interface LineOverviewTabProps {
   onProbe: () => void;
 }
 
-export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({
-  snapshot,
-  live,
-  isProbing,
-  onProbe,
-}) => {
-  const [chartRef, chartHeight] = useElementHeight<HTMLDivElement>(188);
-  const [rightView, setRightView] = useState<"exit" | "telemetry">("exit");
+export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({ snapshot, live, isProbing, onProbe }) => {
   const engine = useEngine(onProbe);
+  const roomForChart = useMediaQuery("(min-height: 740px)");
+  const mode = normalizeMode(engine.status.mode);
+  const exitProfile = useExitProfile(`${engine.status.phase}|${mode}|${live?.proxyName ?? ""}`);
 
-  const triggerKey = `${engine.status.phase}|${normalizeMode(engine.status.mode)}|${live?.proxyName ?? ""}`;
-  const exitProfile = useExitProfile(triggerKey);
-
-  const head = live ? lineHeadline(live) : null;
   const shield = snapshot.localShield;
   const down = formatSpeed(shield.localDownBps);
   const up = formatSpeed(shield.localUpBps);
-  const chart = useMemo(
-    () => snapshot.history.map((pt) => ({ ts: pt.ts, primary: pt.localDownBps, secondary: pt.localUpBps })),
-    [snapshot.history]
-  );
-  const isDirect = engine.status.phase === "running" && normalizeMode(engine.status.mode) === "direct";
-  const effectiveIpv6Leak = exitProfile.profile?.ipv6Leak ?? shield.ipv6Leak;
+  const isDirect = engine.status.phase === "running" && mode === "direct";
   const shieldView = describeShieldTile({
     connected: shield.mihomoConnected,
     isDirect,
@@ -98,9 +79,10 @@ export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({
     tunStack: shield.tunStack,
     systemProxy: engine.status.systemProxy,
     mixedPort: engine.status.mixedPort,
-    ipv6Leak: effectiveIpv6Leak,
+    ipv6Leak: exitProfile.profile?.ipv6Leak ?? shield.ipv6Leak,
     fakeIpEnabled: shield.fakeIpEnabled,
   });
+  const ShieldIcon = shieldView.tone === "emerald" ? ShieldCheck : shieldView.tone === "zinc" ? null : ShieldAlert;
 
   const busy = isProbing || exitProfile.loading;
   const handleRefresh = () => {
@@ -109,75 +91,28 @@ export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({
   };
 
   return (
-    <div className="flex flex-col gap-3">
-      <EngineToggleRow engine={engine} verifying={busy && engine.status.phase === "running"} />
+    <div className="flex h-full min-h-[540px] flex-col gap-3">
+      <EngineToggleRow engine={engine} variant="hero" verifying={busy && engine.status.phase === "running"} />
 
-      <div className="grid gap-3 md:grid-cols-[minmax(0,0.92fr)_minmax(0,1.28fr)]">
-        <section className="glass-card relative h-[508px] rounded-2xl md:min-h-[508px] md:h-auto">
-          <div className="absolute inset-3">
-            <LinePicker />
-          </div>
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,0.9fr)_minmax(0,1.3fr)] gap-3">
+        <section className="glass-card flex min-h-0 flex-col rounded-2xl p-3">
+          <LinePicker footer={live ? <SubscriptionFooter live={live} /> : null} />
         </section>
 
-        <div className="flex min-w-0 flex-col gap-3">
-          <section className="glass-card flex min-h-[346px] flex-col rounded-2xl px-4 pb-3.5 pt-3">
-            <div className="mb-2.5 flex shrink-0 items-center justify-between gap-2">
-              <SegmentedControl
-                label="视图切换"
-                size="sm"
-                value={rightView}
-                options={RIGHT_VIEWS}
-                onChange={setRightView}
-              />
-              <button
-                type="button"
-                onClick={handleRefresh}
-                disabled={busy}
-                title="刷新出口 IP、AI 分流、纯净度与防泄露验真"
-                className="lg-glass-pill inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[11.5px] font-medium text-zinc-200 disabled:opacity-50"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 text-emerald-400 ${busy ? "animate-spin" : ""}`} />
-                {busy ? "探测中" : "刷新验真"}
-              </button>
-            </div>
-
-            {rightView === "exit" ? (
-              <ExitProfilePanel
-                profile={exitProfile.profile}
-                loading={exitProfile.loading}
-                error={exitProfile.error}
-                onRefresh={handleRefresh}
-              />
-            ) : (
-              <div className="flex min-h-0 flex-1 flex-col">
-                <div className="flex items-baseline gap-3 font-mono-num">
-                  <span className="flex items-baseline gap-1">
-                    <span className="text-[12px] text-emerald-400">↓</span>
-                    <span className="text-[24px] font-semibold leading-none tracking-tight text-zinc-50">{down.value}</span>
-                    <span className="text-[11px] text-zinc-400">{down.unit}</span>
-                  </span>
-                  <span className="flex items-baseline gap-1">
-                    <span className="text-[11px] text-sky-400">↑</span>
-                    <span className="text-[15px] font-medium text-zinc-200">{up.value}</span>
-                    <span className="text-[11px] text-zinc-500">{up.unit}</span>
-                  </span>
-                  <span className="ml-auto truncate font-sans text-[11.5px] text-zinc-500">
-                    {shield.localDownTotal > 0
-                      ? `本次 ↓${formatBytes(shield.localDownTotal)} · ↑${formatBytes(shield.localUpTotal)}`
-                      : head
-                        ? head.subtitle
-                        : "本机实时流量"}
-                  </span>
-                </div>
-                <div ref={chartRef} className="mt-2 h-[220px] min-h-0 flex-1">
-                  <SparklineChart data={chart} height={chartHeight} compact formatValue={formatSpeedInline} />
-                </div>
-              </div>
-            )}
+        <div className="flex min-h-0 min-w-0 flex-col gap-3">
+          <section className="glass-card flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl px-4 pb-4 pt-3">
+            <ExitProfilePanel
+              profile={exitProfile.profile}
+              loading={busy}
+              error={exitProfile.error}
+              onRefresh={handleRefresh}
+            />
           </section>
 
-          <div className="grid grid-cols-3 gap-2">
-            <Tile
+          {roomForChart && <TrafficCard snapshot={snapshot} />}
+
+          <div className="grid shrink-0 grid-cols-3 gap-3">
+            <Stat
               label="延迟 / 抖动"
               value={isDirect ? "直连" : snapshot.rttMs != null ? `${Math.round(snapshot.rttMs)}ms` : "--"}
               detail={
@@ -185,34 +120,27 @@ export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({
                   ? "未经过代理线路"
                   : shield.mihomoConnected
                     ? `±${Math.round(snapshot.jitterMs)}ms · 丢包 ${snapshot.packetLossPct}%`
-                    : "未接管"
+                    : "开启代理后测量"
               }
             />
-            <Tile
+            <Stat
               label="实时速率"
-              onClick={() => setRightView((v) => (v === "telemetry" ? "exit" : "telemetry"))}
-              title="点击切换实时流量曲线"
+              title={shield.localDownTotal > 0 ? `本次累计 ↓${formatBytes(shield.localDownTotal)} · ↑${formatBytes(shield.localUpTotal)}` : undefined}
               value={
-                <span className="flex items-baseline gap-1 truncate">
+                <span className="flex min-w-0 items-baseline gap-1 truncate">
                   <span className="text-[11px] text-emerald-400">↓</span>
                   <span>{down.value}</span>
                   <span className="text-[11px] font-normal text-zinc-400">{down.unit}</span>
                 </span>
               }
-              detail={`上传 ${up.value} ${up.unit}`}
+              detail={`↑ ${up.value} ${up.unit}`}
             />
-            <Tile
-              label="防泄露盾"
+            <Stat
+              label="防泄露"
               value={
                 <>
-                  {shieldView.tone === "emerald" ? (
-                    <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-400" />
-                  ) : shieldView.tone === "rose" ? (
-                    <ShieldAlert className="h-4 w-4 shrink-0 text-rose-400" />
-                  ) : shieldView.tone === "amber" ? (
-                    <ShieldAlert className="h-4 w-4 shrink-0 text-amber-400" />
-                  ) : null}
-                  <span className={`truncate font-sans text-[14px] ${SHIELD_TEXT[shieldView.tone] ?? "text-zinc-300"}`}>
+                  {ShieldIcon && <ShieldIcon className={`h-4 w-4 shrink-0 ${SHIELD_TEXT[shieldView.tone]}`} />}
+                  <span className={`truncate font-sans text-[14.5px] ${SHIELD_TEXT[shieldView.tone] ?? "text-zinc-300"}`}>
                     {shieldView.title}
                   </span>
                 </>
@@ -220,8 +148,6 @@ export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({
               detail={shieldView.detail}
             />
           </div>
-
-          {live && <SubscriptionQuota live={live} shield={shield} />}
         </div>
       </div>
     </div>

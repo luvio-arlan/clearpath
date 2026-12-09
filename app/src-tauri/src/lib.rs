@@ -181,7 +181,7 @@ pub fn run() {
                 if let Some(state) = _app_handle.try_state::<Arc<CockpitState>>() {
                     persist_on_exit(&state);
                     if state.settings.try_read().is_ok_and(|s| s.engine_stop_on_quit) {
-                        engine::commands::stop_on_exit();
+                        engine::commands::stop_on_exit(&state);
                     }
                 }
             }

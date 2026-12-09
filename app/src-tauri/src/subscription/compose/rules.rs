@@ -24,32 +24,34 @@ pub(super) fn validate_rule_line(rule: &str) -> bool {
 pub(super) fn build_rules(cfg: &CustomConfig, plan: &BypassPlan, fallback_target: &str) -> Vec<String> {
     let mut rules: Vec<String> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
-    let mut push = |rule: String| {
+    let mut push = |rules: &mut Vec<String>, rule: String| {
         if seen.insert(rule.to_ascii_uppercase()) {
             rules.push(rule);
         }
     };
     for rule in &plan.rules {
-        push(rule.clone());
+        push(&mut rules, rule.clone());
     }
     if cfg.block_quic {
-        push("AND,((NETWORK,UDP),(DST-PORT,443)),REJECT".to_string());
+        push(&mut rules, "AND,((NETWORK,UDP),(DST-PORT,443)),REJECT".to_string());
     }
     for custom in &cfg.custom_rules {
         let trimmed = custom.trim();
         if !trimmed.is_empty() && !trimmed.starts_with('#') {
-            push(trimmed.to_string());
+            push(&mut rules, trimmed.to_string());
         }
     }
+    let guard_from = rules.len();
     if cfg.cn_direct {
-        push("DOMAIN-SUFFIX,cn,DIRECT".to_string());
-        push("GEOSITE,CN,DIRECT".to_string());
-        push("GEOIP,PRIVATE,DIRECT,no-resolve".to_string());
-        push("GEOIP,CN,DIRECT,no-resolve".to_string());
+        push(&mut rules, "DOMAIN-SUFFIX,cn,DIRECT".to_string());
+        push(&mut rules, "GEOSITE,CN,DIRECT".to_string());
+        push(&mut rules, "GEOIP,PRIVATE,DIRECT,no-resolve".to_string());
+        push(&mut rules, "GEOIP,CN,DIRECT,no-resolve".to_string());
     }
     if !rules.iter().any(|r| r.to_ascii_uppercase().starts_with("MATCH,")) {
         rules.push(format!("MATCH,{fallback_target}"));
     }
+    super::ai_guard::insert_guard(&mut rules, guard_from, &HashSet::new(), fallback_target);
     rules
 }
 

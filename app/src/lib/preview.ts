@@ -580,9 +580,9 @@ export function buildPreviewExitProfile(): ExitProfileSnapshot {
     aiExit: null,
     aiSameAsOverseas: true,
     aiServices: [
-      { key: "chatgpt", name: "ChatGPT", status: "clean", region: "US", exitIp: "203.0.113.88", latencyMs: 184, detail: "HTTP 200 · trace=US · warp=off" },
-      { key: "claude", name: "Claude", status: "clean", region: "US", exitIp: "203.0.113.88", latencyMs: 168, detail: "API HTTP 404 · trace=US · warp=off" },
-      { key: "gemini", name: "Gemini", status: "clean", region: "US", exitIp: null, latencyMs: 152, detail: "HTTP 200 · 出口正常可访问" },
+      { key: "chatgpt", name: "ChatGPT", status: "clean", region: "US", exitIp: "198.51.100.24", exitSource: "cloudflare", latencyMs: 184, detail: "HTTP 200 · trace=US · warp=off" },
+      { key: "claude", name: "Claude", status: "clean", region: "US", exitIp: "198.51.100.24", exitSource: "cloudflare", latencyMs: 168, detail: "API HTTP 404 · trace=US · warp=off" },
+      { key: "gemini", name: "Gemini", status: "clean", region: "US", exitIp: "203.0.113.88", exitSource: "google", latencyMs: 152, detail: "HTTP 200 · 出口正常可访问" },
     ],
     webChecks: [
       { key: "google", name: "Google", ok: true, region: "US", latencyMs: 141, detail: "区域 US" },
@@ -598,6 +598,7 @@ export function buildPreviewExitProfile(): ExitProfileSnapshot {
     ipv6Leak: false,
     googleRegion: "US",
     googleStatus: "ok",
+    partial: false,
     error: null,
   };
 }

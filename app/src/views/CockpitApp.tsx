@@ -4,7 +4,6 @@ import {
   Activity,
   Gauge,
   Minimize2,
-  Plus,
   Radar,
   Route,
   Settings,
@@ -392,14 +391,6 @@ export const CockpitApp: React.FC = () => {
               onInstall={updater.installUpdate}
               onOpenOverlay={updater.openOverlay}
             />
-            <button
-              onClick={() => setAddModalOpen(true)}
-              title="自动识别出口、AI 托管或手动录入观测节点"
-              className="lg-cta inline-flex h-8 items-center gap-1.5 rounded-full pl-3 pr-3.5 text-[13px] font-medium"
-            >
-              <Plus className="h-4 w-4" strokeWidth={2.25} />
-              接入节点
-            </button>
             {platformInfo.framelessWindow && (
               <>
                 <span aria-hidden className="mx-1 h-4 w-px bg-hairline" />

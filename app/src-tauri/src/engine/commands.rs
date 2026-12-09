@@ -211,7 +211,10 @@ pub async fn engine_uninstall_helper(
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<EngineStatus, String> {
     let _op = state.engine.op_lock.try_lock().map_err(|_| BUSY)?;
-    let _ = sys_proxy::set(false, 7897, &[]).await;
+    let cur = state.engine.snapshot().await;
+    if engine_owns_network(cur.phase) {
+        let _ = sys_proxy::set(false, cur.mixed_port, &[]).await;
+    }
     match helper_client::request(Command::Uninstall).await {
         Ok(resp) if resp.ok => tokio::time::sleep(Duration::from_millis(600)).await,
         _ => install::uninstall().await?,
@@ -423,8 +426,6 @@ pub async fn engine_set_system_proxy(
         sys_proxy::set(enabled, cfg.mixed_port, &sys_proxy_bypass(&cfg.bypass)).await?;
         clear_cached_leak(&app, &state).await;
         state.poll_wake.notify_one();
-    } else if !enabled {
-        let _ = sys_proxy::set(false, cfg.mixed_port, &[]).await;
     }
     state.engine.sync_config(&app, &cfg).await;
     Ok(state.engine.refresh(&app).await)
@@ -453,10 +454,33 @@ pub async fn proxy_test(group: String) -> Result<ProxyCatalog, String> {
     Ok(proxies::test_group(&group).await)
 }
 
-pub fn stop_on_exit() {
+fn engine_owns_network(phase: EnginePhase) -> bool {
+    matches!(phase, EnginePhase::Starting | EnginePhase::Running | EnginePhase::Recovering)
+}
+
+// 退出时仅回收本引擎占用的网络；未运行时绝不触碰系统代理（Clash Verge 默认同为 :7897）。
+pub fn stop_on_exit(state: &CockpitState) {
     tauri::async_runtime::block_on(async {
-        let _ = tokio::time::timeout(Duration::from_secs(2), sys_proxy::set(false, 7897, &[])).await;
+        let cur = state.engine.snapshot().await;
+        if !engine_owns_network(cur.phase) {
+            return;
+        }
+        let _ = tokio::time::timeout(Duration::from_secs(2), sys_proxy::set(false, cur.mixed_port, &[])).await;
         let _ = tokio::time::timeout(Duration::from_secs(4), helper_client::request(Command::Stop))
             .await;
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_owned_phases_release_network_on_exit() {
+        assert!(engine_owns_network(EnginePhase::Running));
+        assert!(engine_owns_network(EnginePhase::Recovering));
+        for idle in [EnginePhase::Stopped, EnginePhase::NotInstalled, EnginePhase::Failed, EnginePhase::NeedsUpdate] {
+            assert!(!engine_owns_network(idle), "{idle:?} must not touch a foreign proxy");
+        }
+    }
 }

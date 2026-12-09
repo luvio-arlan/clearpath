@@ -55,6 +55,28 @@ const mappedBlackAlphas = new Set(
 );
 
 const feFiles = walk(path.join(ROOT, "app/src"), [".ts", ".tsx"]);
+
+{
+  const sources = [...cssFiles, ...feFiles].map((f) => [f, fs.readFileSync(f, "utf8")]);
+  const defined = new Set();
+  for (const [, text] of sources) {
+    for (const m of text.matchAll(/(?:^|[\s{;"'])(--[\w-]+)["']?\s*:/g)) defined.add(m[1]);
+  }
+  for (const [file, text] of sources) {
+    text.split("\n").forEach((line, idx) => {
+      for (const m of line.matchAll(/var\((--[\w-]+)\s*\)/g)) {
+        if (!defined.has(m[1])) {
+          failures.push(
+            `[NO_UNDEFINED_CSS_VAR] ${rel(file)}:${idx + 1}: '${m[1]}' is used without fallback but never defined.\n` +
+              `  Why: An undefined custom property silently falls back to currentColor/initial (e.g. black row dividers).\n` +
+              `  Fix: Use a token from app/src/styles/{palette,tokens,liquid-glass}.css (e.g. 'divide-hairline').`
+          );
+        }
+      }
+    });
+  }
+}
+
 const escapeHatchRe = /\b(as\s+any|as\s+never|as\s+unknown\s+as)\b|@ts-ignore|@ts-expect-error/;
 const rawInvokeRe = /from\s+["']@tauri-apps\/api\/core["']/;
 const smallTextRe = /text-\[(?:[0-9](?:\.\d+)?|10(?:\.5)?)px\]/g;
@@ -138,6 +160,7 @@ const BLOCKING_FS_ALLOWED = (r) =>
   r.startsWith("app/src-tauri/src/storage/") || r === "app/src-tauri/src/platform/fs_sec.rs";
 const SSH_BUILDER = "app/src-tauri/src/ssh.rs";
 const PROCESS_HELPER = "app/src-tauri/src/platform/process.rs";
+const HTTP_HELPER = "app/src-tauri/src/platform/http.rs";
 const emittedEvents = new Map();
 
 for (const file of rsFiles) {
@@ -173,6 +196,14 @@ for (const file of rsFiles) {
         `[NO_RAW_COMMAND_NEW] ${r}:${idx + 1}: raw 'Command::new(' outside ${PROCESS_HELPER}.\n` +
           `  Why: Unwrapped subprocesses flash console windows on Windows (missing CREATE_NO_WINDOW).\n` +
           `  Fix: Use 'platform::process::silent_command' (or 'silent_std_command') from ${PROCESS_HELPER}.`
+      );
+    }
+
+    if (r !== HTTP_HELPER && /\b(?:Client::builder|ClientBuilder::new|Client::new)\(\)/.test(line)) {
+      failures.push(
+        `[NO_RAW_HTTP_CLIENT] ${r}:${idx + 1}: raw reqwest client construction outside ${HTTP_HELPER}.\n` +
+          `  Why: hyper's 16KB HTTP/2 header cap silently resets Google/Gemini responses (30KB+ headers).\n` +
+          `  Fix: Start from 'crate::platform::http::client_builder()'.`
       );
     }
 

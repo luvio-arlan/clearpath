@@ -58,20 +58,27 @@ test("uptime reads naturally at every scale", () => {
   assert.equal(formatUptime(NOW - 50 * 3_600_000, NOW), "2 天");
 });
 
-test("running shows uptime, takeover mode, and amber direct-mode warning", () => {
+test("running explains what the mode does in plain words and keeps uptime in the hint", () => {
   const v = describeEngine(status({ phase: "running", startedAtMs: NOW - 12 * 60_000 }), { now: NOW });
   assert.equal(v.tone, "ok");
+  assert.equal(v.headline, "已安全连接");
   assert.ok(v.checked && v.showMode && !v.locked);
-  assert.equal(v.detail, "已接管 12 分钟 · 家宽");
-  assert.equal(describeEngine(status({ phase: "running" }), { now: NOW, verifying: true }).detail, "已接管 · 正在验真出口…");
-  assert.equal(describeEngine(status({ phase: "running", startedAtMs: NOW - 5_000 }), { now: NOW }).detail, "已接管 · 家宽");
+  assert.equal(v.detail, "海外与 AI 走代理，国内直连");
+  assert.match(v.hint, /家宽 · 已连接 12 分钟/);
+  assert.equal(describeEngine(status({ phase: "running" }), { now: NOW, verifying: true }).detail, "正在验证出口与防泄露…");
+  assert.equal(describeEngine(status({ phase: "running", mode: "global" }), { now: NOW }).detail, "全部流量经代理加密转发");
 
   const direct = describeEngine(status({ phase: "running", mode: "direct" }), { now: NOW });
   assert.equal(direct.tone, "warn");
-  assert.match(direct.detail, /直连模式/);
+  assert.equal(direct.headline, "直连模式");
+  assert.match(direct.detail, /不经代理/);
 
   const sysOnly = describeEngine(status({ phase: "running", tunEnabled: false, systemProxy: true }), { now: NOW });
-  assert.equal(sysOnly.detail, "系统代理 :7897 · 家宽");
+  assert.equal(sysOnly.detail, "系统代理 · 海外与 AI 走代理，国内直连");
+
+  const idle = describeEngine(status({ phase: "stopped" }), { now: NOW });
+  assert.equal(idle.headline, "代理未开启");
+  assert.equal(idle.detail, "打开开关即可使用：海外与 AI 走代理，国内直连");
 
   const portOnly = describeEngine(status({ phase: "running", tunEnabled: false, systemProxy: false }), { now: NOW });
   assert.equal(portOnly.tone, "warn");
@@ -92,6 +99,7 @@ test("pending operations are optimistic and lock the switch", () => {
   assert.equal(install.detail, "等待系统授权…");
   const stop = describeEngine(status({ phase: "running" }), { now: NOW, pending: "stop" });
   assert.ok(!stop.checked && stop.locked && !stop.showMode);
+  assert.equal(stop.headline, "正在断开…");
   const start = describeEngine(status({ phase: "stopped" }), { now: NOW, pending: "start" });
   assert.equal(start.detail, "正在启动内核…");
 });
@@ -106,6 +114,7 @@ test("recovery stays operable and failures point to the fix", () => {
   assert.equal(failed.tone, "error");
   assert.equal(failed.action, "profiles");
   assert.equal(failed.detail, "还没有可用的订阅 · 点开关重试");
+  assert.equal(failed.headline, "连接失败");
 
   const local = describeEngine(status({ phase: "stopped" }), { now: NOW, error: "已取消授权" });
   assert.equal(local.detail, "已取消授权");

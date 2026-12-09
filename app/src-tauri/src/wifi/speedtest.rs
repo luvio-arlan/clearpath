@@ -124,7 +124,7 @@ mod engine {
     pub async fn run_cloudflare_bufferbloat_probe(
         interface_name: Option<String>,
     ) -> Option<BufferbloatStats> {
-        let client = Client::builder()
+        let client = crate::platform::http::client_builder()
             .timeout(Duration::from_secs(8))
             .connect_timeout(Duration::from_secs(3))
             .redirect(reqwest::redirect::Policy::none())

@@ -24,7 +24,7 @@ pub fn panel_is_monitored(status: &XuiStatus) -> bool {
 }
 
 fn build_client() -> Result<Client, String> {
-    Client::builder()
+    crate::platform::http::client_builder()
         .cookie_store(true)
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())

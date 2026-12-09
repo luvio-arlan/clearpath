@@ -122,12 +122,13 @@ pub fn build_bypass_list(extra: &[String], windows: bool) -> Vec<String> {
     out
 }
 
-pub fn foreign_conflict_from(state: &SysProxyState, expected_port: u16) -> Option<String> {
-    if !state.enabled || state.port == 0 {
-        return None;
-    }
+fn points_to(state: &SysProxyState, port: u16) -> bool {
     let loopback = state.host == "127.0.0.1" || state.host.eq_ignore_ascii_case("localhost");
-    if loopback && state.port == expected_port {
+    state.enabled && loopback && state.port == port
+}
+
+pub fn foreign_conflict_from(state: &SysProxyState, expected_port: u16) -> Option<String> {
+    if !state.enabled || state.port == 0 || points_to(state, expected_port) {
         return None;
     }
     Some(format!(
@@ -161,14 +162,19 @@ pub async fn current() -> SysProxyState {
     }
 }
 
-#[cfg(target_os = "macos")]
+// 只关闭指向本引擎端口的系统代理，绝不误关 Clash Verge 等其它客户端设置的代理。
 pub async fn set(enable: bool, port: u16, extra_bypass: &[String]) -> Result<SysProxyState, String> {
     if !enable {
         let now = current().await;
-        if !now.enabled {
+        if !points_to(&now, port) {
             return Ok(now);
         }
     }
+    apply(enable, port, extra_bypass).await
+}
+
+#[cfg(target_os = "macos")]
+async fn apply(enable: bool, port: u16, extra_bypass: &[String]) -> Result<SysProxyState, String> {
     let raw_services = run_tool("/usr/sbin/networksetup", &["-listallnetworkservices"]).await?;
     let services = parse_network_services(&raw_services);
     if services.is_empty() {
@@ -339,7 +345,7 @@ pub async fn current() -> SysProxyState {
 }
 
 #[cfg(windows)]
-pub async fn set(enable: bool, port: u16, extra_bypass: &[String]) -> Result<SysProxyState, String> {
+async fn apply(enable: bool, port: u16, extra_bypass: &[String]) -> Result<SysProxyState, String> {
     let extra = extra_bypass.to_vec();
     tokio::task::spawn_blocking(move || win_impl::set_sync(enable, port, &extra))
         .await
@@ -352,7 +358,7 @@ pub async fn current() -> SysProxyState {
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
-pub async fn set(_enable: bool, _port: u16, _extra_bypass: &[String]) -> Result<SysProxyState, String> {
+async fn apply(_enable: bool, _port: u16, _extra_bypass: &[String]) -> Result<SysProxyState, String> {
     Err("当前平台暂不支持自动设置系统代理".into())
 }
 
@@ -372,6 +378,11 @@ mod tests {
         assert_eq!(st, SysProxyState { enabled: true, host: "127.0.0.1".into(), port: 7897 });
         assert_eq!(foreign_conflict_from(&st, 7897), None);
         assert!(foreign_conflict_from(&st, 7890).is_some());
+        assert!(points_to(&st, 7897));
+        assert!(!points_to(&st, 7890), "never release another client's proxy");
+        let lan = SysProxyState { enabled: true, host: "10.0.0.2".into(), port: 7897 };
+        assert!(!points_to(&lan, 7897));
+        assert!(!points_to(&SysProxyState::default(), 7897));
 
         let off = "<dictionary> {\n  HTTPEnable : 0\n  HTTPSEnable : 0\n  SOCKSEnable : 0\n}\n";
         assert!(!parse_scutil_proxy(off).enabled);

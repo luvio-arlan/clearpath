@@ -6,6 +6,7 @@ export interface ToneBadge {
 }
 
 export function describePurity(score: number | null | undefined, level: string | undefined): ToneBadge {
+  if (level === "pending") return { label: "核验中", tone: "sky" };
   if (score == null || level === "unknown") return { label: "待核验", tone: "zinc" };
   if (level === "high" || score < 55) return { label: "高危", tone: "rose" };
   if (level === "watch" || score < 80) return { label: "注意", tone: "amber" };
@@ -21,7 +22,7 @@ export function describeIpKind(detail: ExitIpDetail | null | undefined): ToneBad
 }
 
 export function describeAiStatus(status: string): ToneBadge {
-  if (status === "clean") return { label: "纯净", tone: "emerald" };
+  if (status === "clean") return { label: "可用", tone: "emerald" };
   if (status === "challenge") return { label: "出盾", tone: "amber" };
   if (status === "blocked") return { label: "受限", tone: "rose" };
   return { label: "未测", tone: "zinc" };
@@ -84,7 +85,7 @@ export function describeShieldTile(opts: {
     return { title: "直连中", tone: "amber", detail: "流量直接出站" };
   }
   if (!opts.connected) {
-    return { title: "未接管", tone: "zinc", detail: "开启上方开关接管" };
+    return { title: "未开启", tone: "zinc", detail: "开启代理后自动守护" };
   }
   if (opts.ipv6Leak === true) {
     return { title: "IPv6 泄露", tone: "rose", detail: "建议开启禁用 IPv6" };
@@ -102,4 +103,31 @@ export function describeShieldTile(opts: {
     return { title: "系统代理", tone: "sky", detail: `127.0.0.1:${opts.mixedPort}` };
   }
   return { title: "仅端口", tone: "amber", detail: `未接管 :${opts.mixedPort}` };
+}
+
+export function ccFlag(cc: string | null | undefined): string {
+  const code = cc?.trim().toUpperCase() ?? "";
+  if (!/^[A-Z]{2}$/.test(code)) return "";
+  return String.fromCodePoint(...[...code].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65));
+}
+
+export function describeExitSource(source: string | null | undefined, exitIp: string | null): string {
+  if (!exitIp) return "该服务未回显出口 IP";
+  if (source === "google") {
+    return exitIp.includes("/") ? "Google 实测出口网段（仅回显 /24）" : "Google 实测出口（/24 网段与已知出口吻合）";
+  }
+  return "服务端 Cloudflare 实测回显";
+}
+
+export function summarizeAi(services: ExitProfileSnapshot["aiServices"]): ToneBadge {
+  if (services.length === 0) return { label: "未检测", tone: "zinc" };
+  const ok = services.filter((s) => s.status === "clean").length;
+  if (services.some((s) => s.status === "blocked")) return { label: `${ok}/${services.length} 可用 · 有受限`, tone: "rose" };
+  if (ok === services.length) return { label: "全部可用", tone: "emerald" };
+  return { label: `${ok}/${services.length} 可用`, tone: "amber" };
+}
+
+export function aiLatencyTone(ms: number | null | undefined): ToneBadge["tone"] {
+  if (ms == null) return "zinc";
+  return ms < 350 ? "emerald" : ms < 800 ? "amber" : "rose";
 }

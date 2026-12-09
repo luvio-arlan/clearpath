@@ -322,7 +322,7 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
             </div>
           )}
 
-          <div className="mt-3 max-h-[360px] divide-y divide-[var(--hairline)] overflow-y-auto rounded-xl border border-hairline bg-well">
+          <div className="mt-3 max-h-[360px] divide-y divide-hairline overflow-y-auto rounded-xl border border-hairline bg-well">
             {filteredNodes.length === 0 ? (
               <div className="py-8 text-center text-[12px] text-zinc-500">无匹配线路</div>
             ) : (
