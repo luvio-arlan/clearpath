@@ -2,6 +2,8 @@
 
 应用通过 `tauri-plugin-updater` 从 GitHub Releases 验签更新；推送 `vX.Y.Z` 标签即由 [release-app.yml](../.github/workflows/release-app.yml) 全自动构建发布。
 
+流水线：`preflight` 核对版本并查询 `main` 上同一提交的 CI——已通过直接复用，进行中则 `ci-wait` 等它，没有才由 `quality-gate` 在 macOS + Windows 自跑；构建与门禁并行，两个 Mac 架构同机先后构建（只排一次 Mac 队列）；三个包全部就绪且门禁通过后才发布。建议先推 `main`、待 CI 变绿再推标签，发布约 10–15 分钟。
+
 ## 一次性配置
 
 1. 生成 Ed25519 密钥（私钥**严禁**入库；文件名沿用旧名，已有密钥无需改名）：

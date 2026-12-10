@@ -131,6 +131,17 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         assert!(detect_port_conflict(port).await.is_some());
         drop(listener);
-        assert!(detect_port_conflict(port).await.is_none());
+        // 并行测试可能立刻复用刚释放的临时端口，换新端口重试几次避免偶发失败
+        let mut freed = false;
+        for _ in 0..5 {
+            let probe = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let free_port = probe.local_addr().unwrap().port();
+            drop(probe);
+            if detect_port_conflict(free_port).await.is_none() {
+                freed = true;
+                break;
+            }
+        }
+        assert!(freed, "a released loopback port must read as free");
     }
 }

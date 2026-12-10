@@ -17,14 +17,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  quality-gate:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+  # 版本核对 + 复用 main 上同一提交的 CI 结果：已通过则不再重跑门禁，进行中则等待它，没有才自己跑。
+  preflight:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
       version: ${{ steps.version.outputs.version }}
+      ci: ${{ steps.ci.outputs.ci }}
+      ci_run: ${{ steps.ci.outputs.run }}
     steps:
       - uses: actions/checkout@v4
       - name: Check release version
@@ -37,6 +39,45 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Find CI result for this commit
+        id: ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          read -r id status conclusion < <(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&per_page=1" \
+            --jq '.workflow_runs[0] // {} | "\(.id // "") \(.status // "") \(.conclusion // "")"') || true
+          if [[ -z "${id:-}" ]]; then ci=none
+          elif [[ "$status" != completed ]]; then ci=pending
+          elif [[ "$conclusion" == success ]]; then ci=passed
+          else echo "CI run $id for $GITHUB_SHA concluded '$conclusion'; refusing to release." >&2; exit 1
+          fi
+          echo "CI for $GITHUB_SHA: $ci ${id:-}"
+          echo "ci=$ci" >> "$GITHUB_OUTPUT"
+          echo "run=${id:-}" >> "$GITHUB_OUTPUT"
+
+  ci-wait:
+    needs: preflight
+    if: needs.preflight.outputs.ci == 'pending'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch "${{ needs.preflight.outputs.ci_run }}" --repo "$GITHUB_REPOSITORY" --interval 30 --exit-status
+
+  quality-gate:
+    needs: preflight
+    if: needs.preflight.outputs.ci == 'none'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
         with:
           version: 10
@@ -54,27 +95,21 @@ jobs:
       - run: pnpm --dir app install --frozen-lockfile
       - run: node scripts/check.mjs
 
+  # 与门禁并行构建；发布仍要求门禁通过。两个 Mac 架构同机先后构建，只排一次 Mac 队列。
   build-bundles:
-    needs: quality-gate
+    needs: preflight
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: darwin-aarch64
+          - name: darwin
             os: macos-latest
-            rust_target: aarch64-apple-darwin
-            engine_target: aarch64-apple-darwin
-            build_args: "--target aarch64-apple-darwin"
-          - name: darwin-x86_64
-            os: macos-latest
-            rust_target: x86_64-apple-darwin
-            engine_target: x86_64-apple-darwin
-            build_args: "--target x86_64-apple-darwin"
+            targets: "aarch64-apple-darwin x86_64-apple-darwin"
+            rust_targets: "aarch64-apple-darwin,x86_64-apple-darwin"
           - name: windows-x86_64
             os: windows-latest
-            rust_target: ""
-            engine_target: x86_64-pc-windows-msvc
-            build_args: "--bundles nsis"
+            targets: "x86_64-pc-windows-msvc"
+            rust_targets: ""
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -88,49 +123,56 @@ jobs:
           cache-dependency-path: app/pnpm-lock.yaml
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.rust_target }}
+          targets: ${{ matrix.rust_targets }}
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: app/src-tauri -> target
           key: ${{ matrix.name }}
       - run: pnpm --dir app install --frozen-lockfile
-      - run: node scripts/prepare-engine.mjs --target ${{ matrix.engine_target }}
-      - run: pnpm --dir app tauri build --config src-tauri/tauri.release.conf.json ${{ matrix.build_args }}
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-      - name: Stage normalized bundles
+      - name: Build and stage bundles
         shell: bash
         env:
-          VER: ${{ needs.quality-gate.outputs.version }}
-          NAME: ${{ matrix.name }}
-          TARGET: ${{ matrix.rust_target }}
+          VER: ${{ needs.preflight.outputs.version }}
+          TARGETS: ${{ matrix.targets }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          out="dist-release/$NAME"
-          mkdir -p "$out"
-          if [[ "$NAME" == windows-x86_64 ]]; then
-            exe="app/src-tauri/target/release/bundle/nsis/Clearpath_${VER}_x64-setup.exe"
-            cp "$exe" "$exe.sig" "$out/"
-          else
-            arch=aarch64
-            [[ "$NAME" != darwin-x86_64 ]] || arch=x64
-            bundle="app/src-tauri/target/$TARGET/release/bundle"
-            cp "$bundle/dmg/Clearpath_${VER}_${arch}.dmg" "$out/"
-            for suffix in '' .sig; do
-              cp "$bundle/macos/Clearpath.app.tar.gz$suffix" "$out/Clearpath_${arch}.app.tar.gz$suffix"
-            done
-          fi
-          for file in "$out"/*; do test -s "$file"; done
+          for target in $TARGETS; do
+            node scripts/prepare-engine.mjs --target "$target"
+            if [[ "$target" == *windows* ]]; then
+              pnpm --dir app tauri build --config src-tauri/tauri.release.conf.json --bundles nsis
+              out="dist-release/windows-x86_64"
+              mkdir -p "$out"
+              exe="app/src-tauri/target/release/bundle/nsis/Clearpath_${VER}_x64-setup.exe"
+              cp "$exe" "$exe.sig" "$out/"
+            else
+              pnpm --dir app tauri build --config src-tauri/tauri.release.conf.json --target "$target"
+              arch=aarch64
+              [[ "$target" != x86_64-apple-darwin ]] || arch=x64
+              out="dist-release/darwin-$arch"
+              mkdir -p "$out"
+              bundle="app/src-tauri/target/$target/release/bundle"
+              cp "$bundle/dmg/Clearpath_${VER}_${arch}.dmg" "$out/"
+              for suffix in '' .sig; do
+                cp "$bundle/macos/Clearpath.app.tar.gz$suffix" "$out/Clearpath_${arch}.app.tar.gz$suffix"
+              done
+            fi
+            for file in "$out"/*; do test -s "$file"; done
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: bundles-${{ matrix.name }}
-          path: dist-release/${{ matrix.name }}/
+          path: dist-release/
           if-no-files-found: error
           retention-days: 7
 
   publish-release:
-    needs: [quality-gate, build-bundles]
+    needs: [preflight, ci-wait, quality-gate, build-bundles]
+    if: >-
+      !cancelled() && needs.preflight.result == 'success' && needs.build-bundles.result == 'success' &&
+      contains(fromJSON('["success","skipped"]'), needs.ci-wait.result) &&
+      contains(fromJSON('["success","skipped"]'), needs.quality-gate.result)
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -138,7 +180,7 @@ jobs:
       group: clearpath-latest-publication
       cancel-in-progress: false
     env:
-      VERSION: ${{ needs.quality-gate.outputs.version }}
+      VERSION: ${{ needs.preflight.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
