@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildRule, filterRules, fromLive, parseRuleLine, parseYamlGroupNames, parseYamlRules, ruleTypeLabel, targetTone } from "./rules.ts";
+import { buildRule, filterRules, fromLive, hasQuickRule, matchHost, normalizeHost, parseRuleLine, parseYamlGroupNames, parseYamlRules, QUICK_RULES, ruleTypeLabel, targetTone, toggleQuickRule } from "./rules.ts";
 
 test("buildRule normalizes payloads and appends no-resolve for IP rules", () => {
   assert.equal(buildRule("DOMAIN-SUFFIX", "https://OpenAI.com/chat", "PROXY"), "DOMAIN-SUFFIX,openai.com,PROXY");
@@ -56,4 +56,30 @@ test("composed YAML rules and group names are extracted", () => {
   assert.equal(rules.length, 3);
   assert.equal(rules[2].type, "MATCH");
   assert.equal(rules[2].target, "🚀 节点选择");
+});
+
+test("serde_yaml style unindented sequences are parsed", () => {
+  const yaml = ["proxy-groups:", "- name: 节点选择", "  type: select", "- name: GLOBAL", "rules:", "- DOMAIN-SUFFIX,cn,DIRECT", "- MATCH,节点选择", "dns:", "  enable: true"].join("\n");
+  assert.deepEqual(parseYamlGroupNames(yaml), ["节点选择"]);
+  assert.deepEqual(parseYamlRules(yaml).map((r) => r.type), ["DOMAIN-SUFFIX", "MATCH"]);
+});
+
+test("quick rules toggle by type and payload regardless of target", () => {
+  const netflix = QUICK_RULES.find((q) => q.id === "netflix")!;
+  const added = toggleQuickRule(["DOMAIN,a.com,DIRECT"], netflix, "节点选择");
+  assert.deepEqual(added, ["GEOSITE,netflix,节点选择", "DOMAIN,a.com,DIRECT"]);
+  assert.ok(hasQuickRule(["geosite,Netflix,Other"], netflix));
+  assert.deepEqual(toggleQuickRule(["GEOSITE,netflix,Other", "DOMAIN,a.com,DIRECT"], netflix, "节点选择"), ["DOMAIN,a.com,DIRECT"]);
+});
+
+test("matchHost walks rules top-down and flags unknowable sets before the hit", () => {
+  const rules = ["DOMAIN-KEYWORD,google,P", "AND,((NETWORK,UDP),(DST-PORT,443)),REJECT", "GEOSITE,cn,DIRECT", "DOMAIN-SUFFIX,openai.com,AI", "MATCH,Final"].map((l) => parseRuleLine(l)!);
+  assert.equal(normalizeHost("https://Chat.OpenAI.com/c/1"), "chat.openai.com");
+  assert.equal(normalizeHost("openai"), null);
+  const v = matchHost(rules, "chat.openai.com")!;
+  assert.equal(v.hit?.index, 3);
+  assert.equal(v.maybe?.rule.type, "GEOSITE");
+  assert.equal(matchHost(rules, "www.google.com")!.hit?.index, 0);
+  assert.equal(matchHost(rules, "example.org")!.hit?.rule.type, "MATCH");
+  assert.equal(matchHost([], "example.org")!.hit, null);
 });

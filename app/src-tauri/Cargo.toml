@@ -3,7 +3,7 @@ members = [".", "../helper"]
 default-members = [".", "../helper"]
 
 [workspace.package]
-version = "1.11.0"
+version = "1.12.0"
 
 [package]
 name = "native-isp-cockpit"

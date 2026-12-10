@@ -1,7 +1,7 @@
 import React, { useMemo } from "react";
 import type { CustomConfig, SubscriptionProfile } from "../../types/subscription";
 import { suggestChains } from "../../lib/bypass";
-import { ChainSection } from "./ChainSection";
+import { ChainSection, type ChainNode } from "./ChainSection";
 import { BypassSection } from "./BypassSection";
 
 interface RoutingEditorProps {
@@ -11,18 +11,19 @@ interface RoutingEditorProps {
 }
 
 export const RoutingEditor: React.FC<RoutingEditorProps> = ({ config, profiles, onCommit }) => {
-  const nodeNames = useMemo(
-    () => Array.from(new Set(profiles.flatMap((p) => p.nodes.map((n) => n.name)))),
-    [profiles]
-  );
+  const nodes = useMemo(() => {
+    const byName = new Map<string, ChainNode>();
+    for (const n of profiles.flatMap((p) => p.nodes)) if (!byName.has(n.name)) byName.set(n.name, { name: n.name, server: n.server });
+    return [...byName.values()];
+  }, [profiles]);
   const suggestions = useMemo(() => profiles.flatMap((p) => suggestChains(p.nodes)), [profiles]);
   const patch = (partial: Partial<CustomConfig>) => onCommit({ ...config, ...partial });
 
   return (
-    <div className="mx-auto flex max-w-[820px] flex-col gap-4 pb-4">
+    <div className="mx-auto flex w-full max-w-[820px] flex-col gap-5 pb-4">
       <ChainSection
         chains={config.chains}
-        nodeNames={nodeNames}
+        nodes={nodes}
         suggestions={suggestions}
         onChange={(chains) => patch({ chains })}
       />

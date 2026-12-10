@@ -89,7 +89,7 @@ pub fn run() {
     }
     storage::log::install_panic_hook();
     storage::log::record("info", concat!("clearpath v", env!("CARGO_PKG_VERSION"), " starting"));
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(state) = app.try_state::<Arc<CockpitState>>() {
                 tray::show_main_window_internal(app, &state);
@@ -99,7 +99,10 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_opener::init());
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(platform::window::compact_app_menu);
+    let app = builder
         .setup(move |app| {
             storage::initialize()?;
             let state = Arc::new(CockpitState::new());
@@ -167,6 +170,7 @@ pub fn run() {
             commands::proxy_select,
             commands::proxy_test,
             commands::proxy_rules,
+            commands::lan_address,
             commands::ai_bridge_status,
             commands::ai_bridge_set_enabled,
             commands::ai_bridge_install,

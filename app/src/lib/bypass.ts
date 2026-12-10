@@ -155,7 +155,21 @@ export function describeBypass(e: BypassEntry): string {
 const RELAY_HINT = /中转|线路|入口|前置|relay|transit|ingress|bridge/i;
 const LANDING_HINT = /落地|出口|家宽|原生|landing|egress|exit|residential/i;
 
-export function suggestChains(nodes: Pick<ParsedProxyPreview, "name">[]): ProxyChain[] {
+type ChainNode = Pick<ParsedProxyPreview, "name"> & { server?: string };
+
+const normHost = (s = "") => s.trim().replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
+
+export function sharedEntryHost(relay: string, landing: string, nodes: ChainNode[]): string | null {
+  const host = (name: string) => normHost(nodes.find((n) => n.name === name)?.server);
+  const a = host(relay);
+  return a && a === host(landing) ? a : null;
+}
+
+export function suggestChains(nodes: ChainNode[]): ProxyChain[] {
+  return rawSuggestions(nodes).filter((c) => !sharedEntryHost(c.relay, c.landing, nodes));
+}
+
+function rawSuggestions(nodes: ChainNode[]): ProxyChain[] {
   const relays = nodes.filter((n) => RELAY_HINT.test(n.name) && !LANDING_HINT.test(n.name));
   const landings = nodes.filter((n) => LANDING_HINT.test(n.name) && !RELAY_HINT.test(n.name));
   if (nodes.length === 2 && relays.length + landings.length === 1) {

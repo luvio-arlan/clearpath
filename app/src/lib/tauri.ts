@@ -119,6 +119,7 @@ export const api = {
   proxySelect: (group: string, name: string): Promise<ProxyCatalog> => invoke("proxy_select", { group, name }),
   proxyTest: (group: string): Promise<ProxyCatalog> => invoke("proxy_test", { group }),
   proxyRules: (): Promise<LiveRule[] | null> => invoke("proxy_rules"),
+  lanAddress: (): Promise<string | null> => invoke("lan_address"),
   aiBridgeStatus: (): Promise<AiBridgeStatus> => invoke("ai_bridge_status"),
   aiBridgeSetEnabled: (enabled: boolean): Promise<AiBridgeStatus> => invoke("ai_bridge_set_enabled", { enabled }),
   aiBridgeInstall: (agent: string): Promise<string> => invoke("ai_bridge_install", { agent }),

@@ -368,8 +368,6 @@ pub async fn run_leak_check_cmd(
     Ok(result)
 }
 
-const EXIT_PROFILE_CACHE_MS: i64 = 90_000;
-
 #[tauri::command]
 pub async fn probe_exit_profile_cmd(
     force: Option<bool>,
@@ -377,22 +375,19 @@ pub async fn probe_exit_profile_cmd(
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<ExitProfileSnapshot, String> {
     let force = force.unwrap_or(false);
-    let fresh_cached = |cached: &Option<ExitProfileSnapshot>| -> Option<ExitProfileSnapshot> {
-        if force {
-            return None;
-        }
-        let snap = cached.as_ref()?;
-        let age = Utc::now().timestamp_millis() - snap.checked_at_ms;
-        ((0..EXIT_PROFILE_CACHE_MS).contains(&age) && snap.error.is_none()).then(|| snap.clone())
+    let leaf = crate::mihomo::proxies::catalog().await.leaf;
+    let reuse = |c: &Option<ExitProfileSnapshot>| {
+        let now = Utc::now().timestamp_millis();
+        c.as_ref().filter(|s| !force && exit_profile::snapshot_reusable(s, now, leaf.as_deref())).cloned()
     };
-    if let Some(hit) = fresh_cached(&*state.latest_exit_profile.read().await) {
+    if let Some(hit) = reuse(&*state.latest_exit_profile.read().await) {
         return Ok(hit);
     }
     let _guard = state.exit_profile_lock.lock().await;
-    if let Some(hit) = fresh_cached(&*state.latest_exit_profile.read().await) {
+    if let Some(hit) = reuse(&*state.latest_exit_profile.read().await) {
         return Ok(hit);
     }
-    let result = exit_profile::probe_exit_profile(force, |partial| {
+    let result = exit_profile::probe_exit_profile(force, leaf.clone(), |partial| {
         state::emit_to_visible_windows(&app, "cockpit://exit-profile-updated", &Some(partial));
     })
     .await;

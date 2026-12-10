@@ -88,6 +88,7 @@ pub(super) fn parse_singbox_json(content: &str) -> Option<ParsedSubscription> {
                 }
             }
         }
+        apply_singbox_extras(ob, clash_type, &mut map);
         let Ok(json) = serde_json::to_string(&map) else {
             continue;
         };
@@ -114,6 +115,101 @@ pub(super) fn parse_singbox_json(content: &str) -> Option<ParsedSubscription> {
         rule_count,
         provider_count: 0,
     })
+}
+
+fn put_str(map: &mut Map<String, Value>, key: &str, val: Option<&Value>) {
+    if let Some(v) = val.and_then(Value::as_str).filter(|v| !v.is_empty()) {
+        map.insert(key.into(), Value::String(v.into()));
+    }
+}
+
+/// Sing-box 与 Mihomo 字段名不同：补齐传输层、uTLS、QUIC 系参数，否则节点能导入却连不上。
+fn apply_singbox_extras(ob: &Value, clash_type: &str, map: &mut Map<String, Value>) {
+    map.insert("udp".into(), Value::Bool(ob.get("network").and_then(Value::as_str) != Some("tcp")));
+    if clash_type == "vmess" {
+        let cipher = ob.get("security").and_then(Value::as_str).filter(|v| !v.is_empty()).unwrap_or("auto");
+        map.insert("cipher".into(), Value::String(cipher.into()));
+        map.insert("alterId".into(), Value::from(ob.get("alter_id").and_then(Value::as_u64).unwrap_or(0)));
+    }
+    if let Some(tls) = ob.get("tls").filter(|t| t.get("enabled").and_then(Value::as_bool) == Some(true)) {
+        if tls.get("insecure").and_then(Value::as_bool) == Some(true) {
+            map.insert("skip-cert-verify".into(), Value::Bool(true));
+        }
+        if let Some(alpn) = tls.get("alpn").filter(|a| a.is_array()) {
+            map.insert("alpn".into(), alpn.clone());
+        }
+        if let Some(utls) = tls.get("utls").filter(|u| u.get("enabled").and_then(Value::as_bool) == Some(true)) {
+            let fp = utls.get("fingerprint").and_then(Value::as_str).filter(|v| !v.is_empty()).unwrap_or("chrome");
+            map.insert("client-fingerprint".into(), Value::String(fp.into()));
+        }
+    }
+    if let Some(tr) = ob.get("transport") {
+        let kind = tr.get("type").and_then(Value::as_str).unwrap_or("");
+        let path = tr.get("path").cloned();
+        match kind {
+            "ws" | "httpupgrade" => {
+                let mut ws = Map::new();
+                put_str(&mut ws, "path", path.as_ref());
+                let host = tr.get("headers").and_then(|h| h.get("Host")).or_else(|| tr.get("host"));
+                if let Some(h) = host.and_then(Value::as_str).filter(|h| !h.is_empty()) {
+                    ws.insert("headers".into(), serde_json::json!({ "Host": h }));
+                }
+                if kind == "httpupgrade" {
+                    ws.insert("v2ray-http-upgrade".into(), Value::Bool(true));
+                }
+                map.insert("network".into(), Value::String("ws".into()));
+                map.insert("ws-opts".into(), Value::Object(ws));
+            }
+            "grpc" => {
+                let mut grpc = Map::new();
+                put_str(&mut grpc, "grpc-service-name", tr.get("service_name"));
+                map.insert("network".into(), Value::String("grpc".into()));
+                map.insert("grpc-opts".into(), Value::Object(grpc));
+            }
+            "http" => {
+                let mut h2 = Map::new();
+                put_str(&mut h2, "path", path.as_ref());
+                if let Some(hosts) = tr.get("host").filter(|h| h.is_array()) {
+                    h2.insert("host".into(), hosts.clone());
+                }
+                map.insert("network".into(), Value::String("h2".into()));
+                map.insert("h2-opts".into(), Value::Object(h2));
+            }
+            _ => {}
+        }
+    }
+    for (src, dst) in [("up_mbps", "up"), ("down_mbps", "down")] {
+        if let Some(n) = ob.get(src).and_then(Value::as_u64) {
+            map.insert(dst.into(), Value::String(n.to_string()));
+        }
+    }
+    match clash_type {
+        "hysteria2" => {
+            if let Some(obfs) = ob.get("obfs") {
+                put_str(map, "obfs", obfs.get("type"));
+                put_str(map, "obfs-password", obfs.get("password"));
+            }
+        }
+        "hysteria" => {
+            put_str(map, "auth-str", ob.get("auth_str"));
+            put_str(map, "obfs", ob.get("obfs"));
+        }
+        "tuic" => {
+            put_str(map, "congestion-controller", ob.get("congestion_control"));
+            put_str(map, "udp-relay-mode", ob.get("udp_relay_mode"));
+        }
+        "wireguard" => {
+            put_str(map, "private-key", ob.get("private_key"));
+            put_str(map, "public-key", ob.get("peer_public_key"));
+            put_str(map, "pre-shared-key", ob.get("pre_shared_key"));
+            for addr in ob.get("local_address").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+                let ip = addr.split('/').next().unwrap_or(addr);
+                let key = if ip.contains(':') { "ipv6" } else { "ip" };
+                map.entry(key).or_insert_with(|| Value::String(ip.into()));
+            }
+        }
+        _ => {}
+    }
 }
 
 pub(super) fn parse_surge_conf(content: &str) -> Option<ParsedSubscription> {
@@ -268,4 +364,31 @@ pub(super) fn parse_clash_yaml_structured(content: &str) -> Option<ParsedSubscri
         rule_count,
         provider_count: providers,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn singbox_outbounds_keep_transport_utls_and_quic_params() {
+        let sb = r#"{"outbounds": [
+          {"type": "vmess", "tag": "VM", "server": "198.51.100.1", "server_port": 443, "uuid": "u", "security": "aes-128-gcm",
+           "tls": {"enabled": true, "server_name": "v.example.com", "insecure": true, "utls": {"enabled": true, "fingerprint": "firefox"}},
+           "transport": {"type": "ws", "path": "/ray", "headers": {"Host": "v.example.com"}}},
+          {"type": "vless", "tag": "GR", "server": "198.51.100.2", "server_port": 443, "uuid": "u", "transport": {"type": "grpc", "service_name": "svc"}},
+          {"type": "hysteria2", "tag": "H2", "server": "198.51.100.3", "server_port": 443, "password": "p", "up_mbps": 40, "obfs": {"type": "salamander", "password": "o"}},
+          {"type": "tuic", "tag": "TU", "server": "198.51.100.4", "server_port": 443, "uuid": "u", "password": "p", "congestion_control": "bbr"}
+        ]}"#;
+        let p = parse_singbox_json(sb).unwrap();
+        let yaml: Vec<&str> = p.proxies.iter().map(|x| x.clash_yaml.as_str()).collect();
+        for want in ["\"cipher\":\"aes-128-gcm\"", "\"alterId\":0", "\"client-fingerprint\":\"firefox\"", "\"skip-cert-verify\":true", "\"path\":\"/ray\"", "\"udp\":true"] {
+            assert!(yaml[0].contains(want), "{want} in {}", yaml[0]);
+        }
+        assert!(yaml[1].contains("\"grpc-service-name\":\"svc\""));
+        for want in ["\"obfs\":\"salamander\"", "\"obfs-password\":\"o\"", "\"up\":\"40\""] {
+            assert!(yaml[2].contains(want), "{want}");
+        }
+        assert!(yaml[3].contains("\"congestion-controller\":\"bbr\""));
+    }
 }

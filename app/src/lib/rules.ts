@@ -18,13 +18,38 @@ export const RULE_TYPES: ReadonlyArray<RuleTypeMeta> = [
   { id: "DST-PORT", label: "目标端口", placeholder: "22" },
 ];
 
-export const QUICK_RULES: ReadonlyArray<{ label: string; rule: (proxy: string) => string }> = [
-  { label: "Netflix 走代理", rule: (p) => `GEOSITE,netflix,${p}` },
-  { label: "Telegram 走代理", rule: (p) => `GEOSITE,telegram,${p}` },
-  { label: "Apple 服务直连", rule: () => "GEOSITE,apple,DIRECT" },
-  { label: "Steam 下载直连", rule: () => "DOMAIN-SUFFIX,steamcontent.com,DIRECT" },
-  { label: "拦截广告", rule: () => "GEOSITE,category-ads-all,REJECT" },
+export interface QuickRule {
+  id: string;
+  label: string;
+  match: string;
+  target: "proxy" | "DIRECT" | "REJECT";
+}
+
+export const QUICK_RULES: ReadonlyArray<QuickRule> = [
+  { id: "netflix", label: "Netflix", match: "GEOSITE,netflix", target: "proxy" },
+  { id: "youtube", label: "YouTube", match: "GEOSITE,youtube", target: "proxy" },
+  { id: "telegram", label: "Telegram", match: "GEOSITE,telegram", target: "proxy" },
+  { id: "apple", label: "Apple 服务", match: "GEOSITE,apple", target: "DIRECT" },
+  { id: "steam", label: "Steam 下载", match: "DOMAIN-SUFFIX,steamcontent.com", target: "DIRECT" },
+  { id: "ads", label: "广告", match: "GEOSITE,category-ads-all", target: "REJECT" },
 ];
+
+const ruleHead = (line: string) => line.trim().split(",").slice(0, 2).map((p) => p.trim()).join(",").toUpperCase();
+
+export function quickRuleLine(q: QuickRule, proxy: string): string {
+  return `${q.match},${q.target === "proxy" ? proxy : q.target}`;
+}
+
+export function hasQuickRule(rules: string[], q: QuickRule): boolean {
+  const head = q.match.toUpperCase();
+  return rules.some((r) => ruleHead(r) === head);
+}
+
+export function toggleQuickRule(rules: string[], q: QuickRule, proxy: string): string[] {
+  const head = q.match.toUpperCase();
+  const kept = rules.filter((r) => r.trim() && ruleHead(r) !== head);
+  return kept.length < rules.filter((r) => r.trim()).length ? kept : [quickRuleLine(q, proxy), ...kept];
+}
 
 export interface ParsedRule {
   type: string;
@@ -116,8 +141,8 @@ export function parseYamlRules(yaml: string): ParsedRule[] {
       inRules = true;
       continue;
     }
-    if (inRules && /^\S/.test(line)) break;
-    const m = inRules ? line.match(/^\s+-\s+(.+)$/) : null;
+    if (inRules && /^[^\s-]/.test(line)) break;
+    const m = inRules ? line.match(/^\s*-\s+(.+)$/) : null;
     const parsed = m ? parseRuleLine(yamlScalar(m[1])) : null;
     if (parsed) out.push(parsed);
   }
@@ -132,9 +157,40 @@ export function parseYamlGroupNames(yaml: string): string[] {
       inGroups = true;
       continue;
     }
-    if (inGroups && /^\S/.test(line)) break;
-    const m = inGroups ? line.match(/^\s+-\s+name:\s*(.+)$/) ?? line.match(/^\s+-\s+\{\s*name:\s*([^,}]+)/) : null;
+    if (inGroups && /^[^\s-]/.test(line)) break;
+    const m = inGroups ? line.match(/^\s*-\s+name:\s*(.+)$/) ?? line.match(/^\s*-\s+\{\s*name:\s*([^,}]+)/) : null;
     if (m) names.push(yamlScalar(m[1]));
   }
   return names.filter((n) => n !== "GLOBAL");
+}
+
+export interface HostVerdict {
+  host: string;
+  hit: { rule: ParsedRule; index: number } | null;
+  maybe: { rule: ParsedRule; index: number } | null;
+}
+
+const UNKNOWABLE = new Set(["GEOSITE", "RULE-SET", "RULESET"]);
+
+export function normalizeHost(query: string): string | null {
+  const host = query.trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/[/:?#].*$/, "").replace(/\.$/, "");
+  return /^(?=.{3,253}$)([a-z0-9-]+\.)+[a-z]{2,}$/.test(host) ? host : null;
+}
+
+export function matchHost(rules: ParsedRule[], query: string): HostVerdict | null {
+  const host = normalizeHost(query);
+  if (!host) return null;
+  let maybe: HostVerdict["maybe"] = null;
+  for (let index = 0; index < rules.length; index++) {
+    const rule = rules[index];
+    const p = rule.payload.toLowerCase();
+    const hit =
+      (rule.type === "DOMAIN" && host === p) ||
+      (rule.type === "DOMAIN-SUFFIX" && (host === p || host.endsWith(`.${p}`))) ||
+      (rule.type === "DOMAIN-KEYWORD" && p !== "" && host.includes(p)) ||
+      rule.type === "MATCH";
+    if (hit) return { host, hit: { rule, index }, maybe };
+    if (!maybe && UNKNOWABLE.has(rule.type)) maybe = { rule, index };
+  }
+  return { host, hit: null, maybe };
 }

@@ -294,3 +294,28 @@ fn subscription_pipeline_validates_bounds_and_composes_safe_clash_yaml() {
     assert!(good.yaml.contains("US-A #2"));
     assert!(good.yaml.contains("mixed-port: 7897"));
 }
+
+/// 「一键安心」在前端按 DEFAULT_CUSTOM_CONFIG 还原，必须与后端默认值逐字段一致。
+#[test]
+fn frontend_default_custom_config_mirrors_backend_default() {
+    use native_isp_cockpit_lib::models::CustomConfig;
+    let ts = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../src/lib/subscription.ts")).unwrap();
+    let start = ts.find("export const DEFAULT_CUSTOM_CONFIG").unwrap();
+    let body = &ts[start..];
+    let body = &body[body.find('{').unwrap()..=body.find("\n};").unwrap() + 1];
+    let json: String = body
+        .lines()
+        .map(|line| {
+            let t = line.trim();
+            match t.split_once(": ") {
+                Some((key, rest)) if key.chars().all(|c| c.is_ascii_alphanumeric()) => format!("\"{key}\": {rest}"),
+                _ => t.to_string(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        .replace(",\n]", "\n]")
+        .replace(",\n}", "\n}");
+    let frontend: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(frontend, serde_json::to_value(CustomConfig::default()).unwrap());
+}

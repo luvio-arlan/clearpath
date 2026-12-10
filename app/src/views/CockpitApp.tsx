@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   Activity,
@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useTelemetry } from "../hooks/useTelemetry";
 import { useUpdater } from "../hooks/useUpdater";
+import { useExitSnapshot } from "../hooks/useExitProfile";
 import { StatusBadge } from "../components/StatusBadge";
 import { QrModal } from "../components/QrModal";
 import { ConfirmModal, useAnimatedPresence } from "../components/AnimatedModal";
@@ -59,53 +60,33 @@ interface NavItem {
   icon: React.ComponentType<{ className?: string }>;
 }
 
+const PROXY_NAV: NavItem = { id: "proxy", label: "代理", icon: Route };
+// 节点列表只作用于下面这组 VPS 页面，与本机代理分栏，避免看起来像全局开关
+const VPS_NAV: NavItem[] = [
+  { id: "overview", label: "节点总览", icon: Gauge },
+  { id: "network", label: "链路测速", icon: Activity },
+  { id: "users", label: "用户订阅", icon: Users },
+  { id: "ipcare", label: "IP 养护", icon: Radar },
+  { id: "audit", label: "内核体检", icon: Terminal },
+];
 const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
   {
-    title: "监控",
-    items: [
-      { id: "overview", label: "节点总览", icon: Gauge },
-      { id: "proxy", label: "代理", icon: Route },
-      { id: "network", label: "链路测速", icon: Activity },
-      { id: "users", label: "用户订阅", icon: Users },
-    ],
-  },
-  {
-    title: "诊断与防护",
+    title: "本机诊断",
     items: [
       { id: "wifi", label: "Wi-Fi 诊断", icon: Wifi },
       { id: "shield", label: "防泄露盾", icon: ShieldCheck },
-      { id: "ipcare", label: "IP 养护", icon: Radar },
-      { id: "audit", label: "内核体检", icon: Terminal },
     ],
   },
-  {
-    title: "系统",
-    items: [{ id: "settings", label: "系统设置", icon: Settings }],
-  },
+  { title: "系统", items: [{ id: "settings", label: "系统设置", icon: Settings }] },
 ];
-
-const NAV_GROUPS_NO_USERS: Array<{ title: string; items: NavItem[] }> = [
-  {
-    title: NAV_GROUPS[0].title,
-    items: NAV_GROUPS[0].items.filter((item) => item.id !== "users"),
-  },
-  NAV_GROUPS[1],
-  NAV_GROUPS[2],
-];
-
-const ALL_NAV_IDS: NavKey[] = [...NAV_GROUPS.flatMap((g) => g.items.map((i) => i.id)), "profiles"];
-const HOST_ONLY: ReadonlySet<NavKey> = new Set(["proxy", "network", "users", "audit", "ipcare"]);
-const NAV_GROUPS_LINE = NAV_GROUPS.map((g, idx) => ({
-  title: idx === 0 ? "代理" : g.title,
-  items: g.items
-    .filter((i) => !HOST_ONLY.has(i.id))
-    .map((i) => (i.id === "overview" ? { ...i, label: "代理", icon: Route } : i)),
-}));
+const ALL_ITEMS: NavItem[] = [PROXY_NAV, ...VPS_NAV, ...NAV_GROUPS.flatMap((g) => g.items)];
+const ALL_NAV_IDS: NavKey[] = [...ALL_ITEMS.map((i) => i.id), "profiles"];
+const HOST_ONLY: ReadonlySet<NavKey> = new Set(VPS_NAV.map((i) => i.id));
 
 export const CockpitApp: React.FC = () => {
   const initialTab = (() => {
     const t = new URLSearchParams(window.location.search).get("tab") as NavKey | null;
-    return t && ALL_NAV_IDS.includes(t) ? t : "overview";
+    return t && ALL_NAV_IDS.includes(t) ? t : "proxy";
   })();
   const [nav, setNavRaw] = useState<NavKey>(initialTab === "profiles" ? "proxy" : initialTab);
   const [proxyView, setProxyView] = useState<ProxyView>(initialTab === "profiles" ? "subs" : "overview");
@@ -215,15 +196,34 @@ export const CockpitApp: React.FC = () => {
 
   const live = snapshot?.subscription ?? null;
   const hostless = nodes.length === 0 && Boolean(live);
-  const head = hostless && live ? lineHeadline(live) : null;
+  const head = nav === "proxy" && live ? lineHeadline(live) : null;
+  const exit = useExitSnapshot();
+  const exitIp = exit?.overseas?.ip ?? null;
+  const aiIp = exit?.aiExit?.ip ?? null;
+  const exitTags = useMemo(() => {
+    const tags: Record<string, string> = {};
+    for (const n of nodes) {
+      if (n.host === exitIp) tags[n.id] = "出口";
+      else if (n.host === aiIp) tags[n.id] = "AI 出口";
+    }
+    return tags;
+  }, [nodes, exitIp, aiIp]);
+  const followedIp = useRef<string | null>(null);
+  useEffect(() => {
+    if (!exitIp || followedIp.current === exitIp) return;
+    followedIp.current = exitIp;
+    const hit = nodes.find((n) => n.host === exitIp);
+    if (hit && hit.id !== activeNode.id) selectNode(hit.id);
+  }, [exitIp, nodes, activeNode.id, selectNode]);
   const isDirectMode = Boolean(
     snapshot?.localShield.mihomoConnected && snapshot.localShield.mode === "direct"
   );
   const showUsersTab = (snapshot?.clients.length ?? 0) > 1;
-  const visibleNavGroups = hostless ? NAV_GROUPS_LINE : showUsersTab ? NAV_GROUPS : NAV_GROUPS_NO_USERS;
-  const pageTitle = visibleNavGroups.flatMap((g) => g.items).find((i) => i.id === nav)?.label ?? "Clearpath";
+  const vpsItems = hostless ? [] : VPS_NAV.filter((i) => i.id !== "users" || showUsersTab);
+  const engineOn = Boolean(snapshot?.localShield.mihomoConnected);
+  const pageTitle = ALL_ITEMS.find((i) => i.id === nav)?.label ?? "Clearpath";
   useEffect(() => {
-    if ((nav === "users" && snapshot && !showUsersTab) || (hostless && HOST_ONLY.has(nav))) setNav("overview");
+    if ((nav === "users" && snapshot && !showUsersTab) || (hostless && HOST_ONLY.has(nav))) setNav("proxy");
   }, [nav, snapshot, showUsersTab, hostless, setNav]);
 
   useEffect(() => {
@@ -245,6 +245,75 @@ export const CockpitApp: React.FC = () => {
     };
   }, [setNav]);
 
+  const renderNavItem = (item: NavItem) => {
+    const Icon = item.icon;
+    const active = nav === item.id;
+    const showAuditScore =
+      item.id === "audit" && auditSummary.score !== null;
+    const auditAllPass =
+      auditSummary.passed === auditSummary.checked;
+    const showUpdateDot =
+      item.id === "settings" &&
+      (updater.stage === "available" ||
+        updater.stage === "downloading" ||
+        updater.stage === "installing");
+    const showIpCareAlertDot = item.id === "ipcare" && ipCareAlertLevel !== null;
+    return (
+      <button
+        key={item.id}
+        onClick={() => setNav(item.id)}
+        aria-current={active ? "page" : undefined}
+        className={`flex h-[var(--rail-row)] w-full items-center justify-between rounded-[10px] px-3 text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-sky-500/50 ${
+          active
+            ? "lg-nav-active font-medium text-zinc-100"
+            : "text-zinc-200 hover:bg-hover"
+        }`}
+      >
+        <span className="flex min-w-0 items-center gap-3">
+          <Icon
+            className={`h-[17px] w-[17px] shrink-0 ${active ? "text-emerald-400" : "text-zinc-400"}`}
+          />
+          <span className="truncate">{item.label}</span>
+        </span>
+        {showAuditScore && (
+          <span
+            className={`shrink-0 whitespace-nowrap rounded-full px-1.5 font-mono-num text-[11px] font-semibold leading-[18px] ${
+              auditAllPass
+                ? "bg-emerald-500/15 text-emerald-300"
+                : "bg-amber-500/15 text-amber-300"
+            }`}
+          >
+            {auditSummary.score}
+          </span>
+        )}
+        {showIpCareAlertDot && (
+          <span
+            title={
+              ipCareAlertLevel === "high"
+                ? "检测到 IP 高危或地区异常"
+                : "检测到 IP 纯净度或区域波动"
+            }
+            className={`h-2 w-2 shrink-0 rounded-full ${
+              ipCareAlertLevel === "high" ? "bg-rose-400" : "bg-amber-400"
+            }`}
+          />
+        )}
+        {item.id === "proxy" && engineOn && (
+          <span
+            title={isDirectMode ? "直连中 · 不经代理" : "代理运行中"}
+            className={`h-2 w-2 shrink-0 rounded-full ${isDirectMode ? "bg-amber-400" : "bg-emerald-400"}`}
+          />
+        )}
+        {showUpdateDot && (
+          <span
+            title={`发现新版本 v${updater.releaseInfo?.latestVersion ?? ""}`}
+            className="h-2 w-2 shrink-0 rounded-full bg-emerald-400"
+          />
+        )}
+      </button>
+    );
+  };
+
   return (
     <div className="cockpit-shell flex h-screen w-screen overflow-hidden">
       <aside className="cockpit-rail flex w-[var(--rail-w)] shrink-0 flex-col overflow-hidden">
@@ -265,85 +334,33 @@ export const CockpitApp: React.FC = () => {
           </span>
         </div>
 
-        <NodeRailList
-          nodes={nodes}
-          activeNode={activeNode}
-          isDemo={isDemo}
-          hostless={hostless && live ? { title: live.profileName, subtitle: `订阅模式 · ${live.nodeCount} 条线路` } : undefined}
-          onSelectNode={selectNode}
-          onReorderNodes={reorderNodes}
-          onRequestAdd={() => setAddModalOpen(true)}
-          onRequestDelete={setPendingDeleteNode}
-        />
+        <nav className="rail-scroll min-h-0 flex-1 space-y-[var(--rail-gap)] overflow-y-auto px-3 pb-4 pt-1">
+          <div className="space-y-0.5">
+            <div className="mb-1.5 px-3 text-[11px] font-semibold text-zinc-500">本机代理</div>
+            {renderNavItem(PROXY_NAV)}
+          </div>
 
-        <nav className="rail-scroll mt-[var(--rail-gap)] min-h-0 flex-1 space-y-[var(--rail-gap)] overflow-y-auto px-3 pb-4">
-          {visibleNavGroups.map((group) => (
+          <div className="space-y-0.5">
+            <div className="-mx-3">
+              <NodeRailList
+                nodes={nodes}
+                activeNode={activeNode}
+                isDemo={isDemo}
+                hostless={hostless}
+                exitTags={exitTags}
+                onSelectNode={selectNode}
+                onReorderNodes={reorderNodes}
+                onRequestAdd={() => setAddModalOpen(true)}
+                onRequestDelete={setPendingDeleteNode}
+              />
+            </div>
+            {vpsItems.map(renderNavItem)}
+          </div>
+
+          {NAV_GROUPS.map((group) => (
             <div key={group.title} className="space-y-0.5">
-              <div className="mb-1.5 px-3 text-[11px] font-semibold text-zinc-500">
-                {group.title}
-              </div>
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                const active = nav === item.id;
-                const showAuditScore =
-                  item.id === "audit" && auditSummary.score !== null;
-                const auditAllPass =
-                  auditSummary.passed === auditSummary.checked;
-                const showUpdateDot =
-                  item.id === "settings" &&
-                  (updater.stage === "available" ||
-                    updater.stage === "downloading" ||
-                    updater.stage === "installing");
-                const showIpCareAlertDot = item.id === "ipcare" && ipCareAlertLevel !== null;
-                return (
-                  <button
-                    key={item.id}
-                    onClick={() => setNav(item.id)}
-                    aria-current={active ? "page" : undefined}
-                    className={`flex h-[var(--rail-row)] w-full items-center justify-between rounded-[10px] px-3 text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-sky-500/50 ${
-                      active
-                        ? "lg-nav-active font-medium text-zinc-100"
-                        : "text-zinc-200 hover:bg-hover"
-                    }`}
-                  >
-                    <span className="flex min-w-0 items-center gap-3">
-                      <Icon
-                        className={`h-[17px] w-[17px] shrink-0 ${active ? "text-emerald-400" : "text-zinc-400"}`}
-                      />
-                      <span className="truncate">{item.label}</span>
-                    </span>
-                    {showAuditScore && (
-                      <span
-                        className={`shrink-0 whitespace-nowrap rounded-full px-1.5 font-mono-num text-[11px] font-semibold leading-[18px] ${
-                          auditAllPass
-                            ? "bg-emerald-500/15 text-emerald-300"
-                            : "bg-amber-500/15 text-amber-300"
-                        }`}
-                      >
-                        {auditSummary.score}
-                      </span>
-                    )}
-                    {showIpCareAlertDot && (
-                      <span
-                        title={
-                          ipCareAlertLevel === "high"
-                            ? "检测到 IP 高危或地区异常"
-                            : "检测到 IP 纯净度或区域波动"
-                        }
-                        className={`h-2 w-2 shrink-0 rounded-full ${
-                          ipCareAlertLevel === "high" ? "bg-rose-400" : "bg-amber-400"
-                        }`}
-                      />
-                    )}
-                    {showUpdateDot && (
-                      <span
-                        title={`发现新版本 v${updater.releaseInfo?.latestVersion ?? ""}`}
-                        className="h-2 w-2 shrink-0 rounded-full bg-emerald-400"
-                      />
-                    )}
-                  </button>
-                );
-              })}
+              <div className="mb-1.5 px-3 text-[11px] font-semibold text-zinc-500">{group.title}</div>
+              {group.items.map(renderNavItem)}
               {group.title === "系统" && (
                 <button
                   onClick={() => api.collapseToTray().catch(() => {})}
@@ -369,29 +386,32 @@ export const CockpitApp: React.FC = () => {
         >
           <div className="pointer-events-none flex min-w-0 items-center gap-3">
             <h1 className="shrink-0 whitespace-nowrap text-[20px] font-semibold tracking-[-0.02em] text-zinc-100">{pageTitle}</h1>
-            <span className="min-w-0 truncate text-[13px] text-zinc-500">{head ? head.title : cleanLabel(activeNode.name)}</span>
-            <StatusBadge
-              status={
-                isDirectMode
-                  ? "degraded"
-                  : hostless && live && !live.mihomoConnected
-                    ? "idle"
-                    : snapshot?.healthStatus ?? "demo"
-              }
-              label={
-                isDirectMode
-                  ? "直连模式"
-                  : hostless && live && !live.mihomoConnected
-                    ? "未开启"
-                    : isDemo && !hostless
+            {nav === "proxy" && head && (
+              <>
+                <span className="min-w-0 truncate text-[13px] text-zinc-500">{head.title}</span>
+                <StatusBadge
+                  status={isDirectMode ? "degraded" : engineOn ? "optimal" : "idle"}
+                  label={isDirectMode ? "直连模式" : engineOn ? "代理运行中" : "未开启"}
+                />
+              </>
+            )}
+            {HOST_ONLY.has(nav) && (
+              <>
+                <span className="min-w-0 truncate text-[13px] text-zinc-500">{cleanLabel(activeNode.name)}</span>
+                <StatusBadge
+                  status={snapshot?.healthStatus ?? "demo"}
+                  label={
+                    isDemo
                       ? "演示数据"
                       : snapshot?.healthStatus === "optimal"
                         ? "链路极佳"
                         : snapshot?.healthStatus === "degraded"
                           ? "轻微波动"
                           : "需要关注"
-              }
-            />
+                  }
+                />
+              </>
+            )}
           </div>
 
           <div data-no-drag className="titlebar-nodrag flex items-center gap-2">
@@ -414,7 +434,7 @@ export const CockpitApp: React.FC = () => {
 
         <div className="cockpit-scroll flex-1 overflow-y-auto px-6 pb-6 pt-2">
           <Suspense fallback={null}>
-            {((nav === "overview" && hostless) || nav === "proxy") && (
+            {nav === "proxy" && (
               <ProxyTab
                 view={proxyView}
                 onViewChange={setProxyView}

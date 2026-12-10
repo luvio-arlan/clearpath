@@ -459,6 +459,28 @@ pub async fn proxy_test(group: String) -> Result<ProxyCatalog, String> {
     Ok(proxies::test_group(&group).await)
 }
 
+fn lan_ipv4(ip: std::net::IpAddr) -> Option<String> {
+    match ip {
+        std::net::IpAddr::V4(v4) if v4.is_private() => Some(v4.to_string()),
+        _ => None,
+    }
+}
+
+#[tauri::command]
+pub async fn lan_address() -> Result<Option<String>, String> {
+    // UDP connect() only consults the routing table; TUN (198.18/15) addresses are filtered out.
+    let probe = || {
+        ["8.8.8.8:53", "192.168.1.1:9", "192.168.0.1:9", "10.0.0.1:9", "172.16.0.1:9"]
+            .iter()
+            .find_map(|target| {
+                let sock = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+                sock.connect(target).ok()?;
+                lan_ipv4(sock.local_addr().ok()?.ip())
+            })
+    };
+    tokio::task::spawn_blocking(probe).await.map_err(|e| e.to_string())
+}
+
 fn engine_owns_network(phase: EnginePhase) -> bool {
     matches!(phase, EnginePhase::Starting | EnginePhase::Running | EnginePhase::Recovering)
 }
@@ -487,5 +509,14 @@ mod tests {
         for idle in [EnginePhase::Stopped, EnginePhase::NotInstalled, EnginePhase::Failed, EnginePhase::NeedsUpdate] {
             assert!(!engine_owns_network(idle), "{idle:?} must not touch a foreign proxy");
         }
+    }
+
+    #[test]
+    fn lan_ipv4_keeps_only_private_v4() {
+        assert_eq!(lan_ipv4("192.168.31.20".parse().unwrap()), Some("192.168.31.20".into()));
+        assert_eq!(lan_ipv4("10.8.0.2".parse().unwrap()), Some("10.8.0.2".into()));
+        assert_eq!(lan_ipv4("198.18.0.1".parse().unwrap()), None);
+        assert_eq!(lan_ipv4("8.8.8.8".parse().unwrap()), None);
+        assert_eq!(lan_ipv4("fe80::1".parse().unwrap()), None);
     }
 }

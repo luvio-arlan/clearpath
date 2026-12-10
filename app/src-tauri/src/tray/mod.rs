@@ -57,15 +57,15 @@ fn apply_macos_tray_layout(tray: &tauri::tray::TrayIcon, display_mode: &str) {
     use objc2::MainThreadMarker;
     use objc2_app_kit::{NSFont, NSFontWeightMedium, NSTextAlignment};
 
-    let (fixed_length, alignment) = match display_mode {
+    // 标题为等宽字体定宽字符串，按内容自适应不会抖动；固定宽度会白占刘海屏菜单栏空间
+    let (length, alignment) = match display_mode {
         "dot-only" => (28.0_f64, NSTextAlignment::Center),
-        "rtt-only" => (84.0_f64, NSTextAlignment::Left),
-        _ => (142.0_f64, NSTextAlignment::Left),
+        _ => (objc2_app_kit::NSVariableStatusItemLength, NSTextAlignment::Left),
     };
 
     let _ = tray.with_inner_tray_icon(move |inner| {
         if let (Some(mtm), Some(status_item)) = (MainThreadMarker::new(), inner.ns_status_item()) {
-            status_item.setLength(fixed_length);
+            status_item.setLength(length);
             if let Some(button) = status_item.button(mtm) {
                 let weight = unsafe { NSFontWeightMedium };
                 let mono = NSFont::monospacedSystemFontOfSize_weight(12.0, weight);

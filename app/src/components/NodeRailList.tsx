@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
-import { GripVertical, Plus, Rss, Trash2 } from "lucide-react";
+import { GripVertical, Plus, Trash2 } from "lucide-react";
 import { RegionMark } from "./ui/RegionMark";
 import type { NodeConfig } from "../types/telemetry";
 import { moveItem, resolveDropIndex, type VerticalSpan } from "../lib/nodeOrder";
@@ -8,7 +8,9 @@ interface NodeRailListProps {
   nodes: NodeConfig[];
   activeNode: NodeConfig;
   isDemo: boolean;
-  hostless?: { title: string; subtitle: string };
+  hostless?: boolean;
+  /** 代理当前出口落在哪台 VPS：节点 id → 「出口」/「AI 出口」 */
+  exitTags?: Record<string, string>;
   onSelectNode: (id: string) => void;
   onReorderNodes: (orderedIds: string[]) => void;
   onRequestAdd: () => void;
@@ -31,6 +33,7 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
   activeNode,
   isDemo,
   hostless,
+  exitTags,
   onSelectNode,
   onReorderNodes,
   onRequestAdd,
@@ -191,34 +194,37 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
           title={canReorder ? "上下拖拽可调整节点顺序，首位将作为启动默认节点" : undefined}
           className="text-[11px] font-semibold text-zinc-500"
         >
-          {hostless ? "当前订阅" : "VPS 节点"}
+          VPS 节点
         </span>
-        <button
-          onClick={onRequestAdd}
-          title={hostless ? "接入自有 VPS 做服务器监控（可选）" : "接入新节点"}
-          aria-label="接入新节点"
-          className="flex h-6 w-6 items-center justify-center rounded-full text-zinc-400 transition-colors hover:bg-hover hover:text-zinc-100"
-        >
-          <Plus className="h-4 w-4" />
-        </button>
+        {!hostless && (
+          <button
+            onClick={onRequestAdd}
+            title="接入新节点"
+            aria-label="接入新节点"
+            className="flex h-6 w-6 items-center justify-center rounded-full text-zinc-400 transition-colors hover:bg-hover hover:text-zinc-100"
+          >
+            <Plus className="h-4 w-4" />
+          </button>
+        )}
       </div>
 
       <div ref={listRef} className="relative max-h-60 space-y-1 overflow-y-auto py-0.5">
-        {nodes.length === 0 ? (
+        {hostless ? (
+          <button
+            type="button"
+            onClick={onRequestAdd}
+            className="flex h-[var(--rail-row)] w-full items-center gap-3 rounded-[10px] border border-dashed border-hairline px-3 text-[13px] text-zinc-400 transition-colors hover:bg-hover hover:text-zinc-100"
+          >
+            <Plus className="h-[17px] w-[17px] shrink-0" />
+            <span className="truncate">接入自有 VPS</span>
+          </button>
+        ) : nodes.length === 0 ? (
           <div className="lg-nav-active rounded-[12px] px-3 py-[var(--rail-node-py)]">
             <div className="flex items-center gap-2 text-[13px] font-medium text-zinc-100">
-              {hostless ? (
-                <span className="flex h-[18px] w-[26px] shrink-0 items-center justify-center rounded-[5px] bg-fill text-zinc-300">
-                  <Rss className="h-3 w-3" />
-                </span>
-              ) : (
-                <RegionMark flag={activeNode.flag} />
-              )}
-              <span className="truncate">{hostless?.title ?? activeNode.city}</span>
+              <RegionMark flag={activeNode.flag} />
+              <span className="truncate">{activeNode.city}</span>
             </div>
-            <div className={`mt-0.5 truncate pl-[34px] text-[11px] ${hostless ? "text-zinc-400" : "text-sky-400"}`}>
-              {hostless?.subtitle ?? "演示节点"}
-            </div>
+            <div className="mt-0.5 truncate pl-[34px] text-[11px] text-sky-400">演示节点</div>
           </div>
         ) : (
           nodes.map((n, idx) => {
@@ -293,7 +299,13 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
                     <span className="flex items-center gap-2 text-[13px] font-medium">
                       <RegionMark flag={n.flag} />
                       <span className="truncate">{n.city}</span>
-                      {selected && <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />}
+                      {exitTags?.[n.id] ? (
+                        <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-500/15 px-1.5 text-[11px] font-medium leading-[17px] text-emerald-300">
+                          {exitTags[n.id]}
+                        </span>
+                      ) : (
+                        selected && <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
+                      )}
                     </span>
                     <span className="mt-1 block truncate pl-[34px] font-mono-num text-[11px] text-zinc-500">
                       {n.host}

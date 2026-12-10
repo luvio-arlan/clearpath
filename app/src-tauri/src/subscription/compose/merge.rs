@@ -1,6 +1,6 @@
 use super::super::bypass::{self, BypassPlan};
 use super::super::models::{ComposedConfigResult, ConfigValidationIssue, CustomConfig};
-use super::{dns, tun, validate_custom_config, SELECT_GROUP};
+use super::{chain_loop_issue, same_entry_host, validate_custom_config, SELECT_GROUP};
 use serde_yaml::{Mapping, Value};
 use std::collections::HashSet;
 
@@ -193,22 +193,7 @@ fn pin_global_group(root: &mut Mapping) {
 
 fn build_overlay_value(cfg: &CustomConfig, plan: &BypassPlan) -> Option<Value> {
     let mut overlay = String::with_capacity(2048);
-    overlay.push_str(&format!("mixed-port: {}\n", cfg.mixed_port));
-    overlay.push_str(&format!("allow-lan: {}\n", cfg.allow_lan));
-    overlay.push_str(&format!("mode: {}\n", cfg.mode));
-    overlay.push_str("log-level: info\n");
-    overlay.push_str(&format!("ipv6: {}\n", cfg.ipv6));
-    overlay.push_str(&format!("tcp-concurrent: {}\n", cfg.tcp_concurrent));
-    overlay.push_str("unified-delay: true\n");
-    overlay.push_str(&format!("keep-alive-idle: {}\n", cfg.keep_alive_idle));
-    overlay.push_str(&format!("keep-alive-interval: {}\n", cfg.keep_alive_interval));
-    overlay.push_str(&format!("find-process-mode: {}\n", cfg.find_process_mode));
-    overlay.push_str("profile:\n  store-selected: true\n  store-fake-ip: true\n");
-    tun::write_tun(&mut overlay, cfg, plan);
-    if cfg.sniffer_enable {
-        overlay.push_str("\nsniffer:\n  enable: true\n  force-dns-mapping: true\n  parse-pure-ip: true\n  override-destination: false\n  sniff:\n    HTTP:\n      ports: [80, 8080-8880]\n      override-destination: true\n    TLS:\n      ports: [443, 8443]\n    QUIC:\n      ports: [443, 8443]\n  skip-domain:\n    - Mijia Cloud\n    - +.push.apple.com\n");
-    }
-    dns::write_dns(&mut overlay, cfg, plan);
+    super::write_base(&mut overlay, cfg, plan);
     serde_yaml::from_str::<Value>(&overlay).ok()
 }
 
@@ -291,6 +276,16 @@ pub fn try_merge_clash_yaml(
                 });
                 continue;
             };
+            let server_of = |v: &Value| v.as_mapping().and_then(|m| map_str(m, "server")).unwrap_or_default().to_string();
+            let relay_server = seq
+                .iter()
+                .find(|v| v.as_mapping().and_then(|m| map_str(m, "name")) == Some(chain.relay.as_str()))
+                .map(server_of)
+                .unwrap_or_default();
+            if same_entry_host(&relay_server, &server_of(&cloned)) {
+                issues.push(chain_loop_issue(&chain.relay, &chain.landing));
+                continue;
+            }
             let base = format!("⛓ {} → {}", chain.relay, chain.landing);
             let mut candidate = base.clone();
             let mut idx = 2usize;
@@ -577,5 +572,10 @@ rules:
         };
         assert_eq!(group("节点选择"), "⛓ R → L");
         assert_eq!(group("Streaming"), "R");
+
+        let looped = raw.replace("203.0.113.2", "203.0.113.1");
+        let res = try_merge_clash_yaml(&looped, &cfg).unwrap();
+        assert!(!res.yaml.contains("dialer-proxy"));
+        assert!(res.issues.iter().any(|i| i.code == "CHAIN_SAME_ENTRY"));
     }
 }

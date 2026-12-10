@@ -460,8 +460,22 @@ fn unavailable_snapshot(checked_at: String, checked_at_ms: i64) -> ExitProfileSn
     }
 }
 
+const SNAPSHOT_TTL_MS: i64 = 10 * 60_000;
+
+/// 引擎、线路、模式与休眠唤醒都会主动清缓存；这里再按主分组当前线路比对，兜住自动测速组静默换线。
+pub fn snapshot_reusable(snap: &ExitProfileSnapshot, now_ms: i64, leaf: Option<&str>) -> bool {
+    snap.error.is_none()
+        && !snap.partial
+        && (0..SNAPSHOT_TTL_MS).contains(&(now_ms - snap.checked_at_ms))
+        && leaf.is_none_or(|l| snap.active_proxy.as_deref() == Some(l))
+}
+
 /// 两段式：连通性与 AI 判定先行（≈1–2s 内通过 `on_partial` 推送），IP 信誉与 DNSBL 随后补全并按 IP 缓存。
-pub async fn probe_exit_profile(force: bool, on_partial: impl FnOnce(&ExitProfileSnapshot)) -> ExitProfileSnapshot {
+pub async fn probe_exit_profile(
+    force: bool,
+    leaf: Option<String>,
+    on_partial: impl FnOnce(&ExitProfileSnapshot),
+) -> ExitProfileSnapshot {
     let now = Utc::now();
     let Some(nr) = no_redirect_client() else {
         return unavailable_snapshot(now.to_rfc3339(), now.timestamp_millis());
@@ -495,7 +509,7 @@ pub async fn probe_exit_profile(force: bool, on_partial: impl FnOnce(&ExitProfil
         checked_at: now.to_rfc3339(),
         checked_at_ms: now.timestamp_millis(),
         mode: proxy_info.mode.as_deref().map(str::to_ascii_lowercase).unwrap_or_else(|| "unknown".into()),
-        active_proxy: proxy_info.proxy_name,
+        active_proxy: leaf.or(proxy_info.proxy_name),
         seed,
         primary_ip,
         ai_split_ip,
@@ -547,4 +561,29 @@ pub async fn probe_exit_profile(force: bool, on_partial: impl FnOnce(&ExitProfil
         }
     );
     assemble(&probe, overseas, ai_exit, false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn snap(at: i64, leaf: Option<&str>) -> ExitProfileSnapshot {
+        let mut s = unavailable_snapshot(String::new(), at);
+        s.error = None;
+        s.active_proxy = leaf.map(Into::into);
+        s
+    }
+
+    #[test]
+    fn reuses_snapshot_only_while_fresh_and_on_same_line() {
+        let s = snap(1_000, Some("SJ"));
+        assert!(snapshot_reusable(&s, 2_000, Some("SJ")));
+        assert!(snapshot_reusable(&s, 2_000, None));
+        assert!(!snapshot_reusable(&s, 2_000, Some("LA")), "auto group switched line");
+        assert!(!snapshot_reusable(&s, 1_000 + SNAPSHOT_TTL_MS, Some("SJ")));
+        assert!(!snapshot_reusable(&s, 500, Some("SJ")), "clock went backwards");
+        let mut partial = s.clone();
+        partial.partial = true;
+        assert!(!snapshot_reusable(&partial, 2_000, Some("SJ")));
+    }
 }

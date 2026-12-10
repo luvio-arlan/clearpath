@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { canonicalCidr, mergeBypass, parseBypassInput, parseBypassLine, suggestChains } from "./bypass.ts";
+import { canonicalCidr, mergeBypass, parseBypassInput, parseBypassLine, sharedEntryHost, suggestChains } from "./bypass.ts";
 
 const kv = (text: string) => {
   const r = parseBypassLine(text);
@@ -64,5 +64,17 @@ describe("relay → landing chain suggestion", () => {
     assert.equal(suggestChains(nodes).length, 2);
     assert.deepEqual(suggestChains([{ name: "A 中转" }, { name: "B 中转" }, { name: "C 落地" }]), []);
     assert.deepEqual(suggestChains([{ name: "A" }, { name: "B" }]), []);
+  });
+
+  it("flags relay and landing that enter through the same server as a loop", () => {
+    const nodes = [
+      { name: "A 直出", server: "A.example.com" },
+      { name: "A→B 落地", server: "a.example.com." },
+      { name: "B 落地", server: "198.51.100.9" },
+    ];
+    assert.equal(sharedEntryHost("A→B 落地", "A 直出", nodes), "a.example.com");
+    assert.equal(sharedEntryHost("A 直出", "B 落地", nodes), null);
+    assert.equal(sharedEntryHost("A 直出", "gone", nodes), null);
+    assert.deepEqual(suggestChains([{ name: "A 中转", server: "1.1.1.1" }, { name: "B 落地", server: "1.1.1.1" }]), []);
   });
 });

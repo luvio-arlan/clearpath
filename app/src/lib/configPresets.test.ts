@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyConfigPreset, detectConfigPreset, summarizeExpertOverrides } from "./configPresets.ts";
+import { applyConfigPreset, describeGuards, detectConfigPreset, restoreSafeMode, safeModeChanges, summarizeExpertOverrides } from "./configPresets.ts";
 import { DEFAULT_CUSTOM_CONFIG } from "./subscription.ts";
 
 test("config presets round-trip cleanly and preserve user rules, chains, and bypass", () => {
@@ -24,13 +24,12 @@ test("config presets round-trip cleanly and preserve user rules, chains, and byp
   assert.equal(detectConfigPreset(compat), "compat");
   assert.equal(compat.blockQuic, false);
 
-  const lan = applyConfigPreset(compat, "lan");
-  assert.equal(detectConfigPreset(lan), "lan");
-  assert.equal(lan.allowLan, true);
-  assert.equal(lan.blockQuic, true);
+  const shared = applyConfigPreset({ ...compat, allowLan: true }, "clean");
+  assert.equal(detectConfigPreset(shared), "clean");
+  assert.equal(shared.allowLan, true, "LAN sharing is an independent toggle, presets keep it");
 
   assert.equal(detectConfigPreset({ ...clean, ipv6: true }), "custom");
-  assert.equal(summarizeExpertOverrides(clean), "端口 :7899 · 1 条规则 · 附加 YAML");
+  assert.equal(summarizeExpertOverrides(clean), `端口 7899 · Fake-IP · TUN ${clean.tunStack} · 附加 YAML`);
 });
 
 test("presets only touch guard fields and keep the user's DNS, fingerprint and TUN stack", () => {
@@ -50,4 +49,38 @@ test("presets only touch guard fields and keep the user's DNS, fingerprint and T
   assert.equal(clean.clientFingerprint, "safari");
   assert.equal(clean.tunStack, "gvisor");
   assert.equal(clean.findProcessMode, "off");
+});
+
+test("guard verdict separates the deliberate QUIC trade-off from real exposure", () => {
+  const clean = applyConfigPreset(DEFAULT_CUSTOM_CONFIG, "clean");
+  assert.equal(describeGuards(clean).verdict, "all");
+  assert.equal(describeGuards(applyConfigPreset(clean, "compat")).verdict, "quic-open");
+  assert.equal(describeGuards({ ...clean, ipv6: true }).verdict, "exposed");
+  assert.equal(describeGuards({ ...clean, ipv6: true, blockQuic: false }).verdict, "exposed");
+  assert.equal(describeGuards(clean).items.filter((g) => g.on).length, 6);
+});
+
+test("safe mode restores kernel defaults but keeps user-owned rules, chains, port and takeover", () => {
+  const messy = {
+    ...DEFAULT_CUSTOM_CONFIG,
+    mixedPort: 7899,
+    allowLan: true,
+    tunEnable: false,
+    ipv6: true,
+    blockQuic: false,
+    proxyDns: ["https://dns.example/dns-query"],
+    extraYaml: "hosts: {}",
+    customRules: ["DOMAIN,a.com,DIRECT"],
+    chains: [{ relay: "HK", landing: "US", enabled: true }],
+  };
+  assert.deepEqual(safeModeChanges(messy), ["IPv6 防泄露", "DNS 防泄露", "QUIC 拦截", "附加 YAML（将清空）"]);
+  const safe = restoreSafeMode(messy);
+  assert.deepEqual(safeModeChanges(safe), []);
+  assert.equal(describeGuards(safe).verdict, "all");
+  assert.equal(detectConfigPreset(safe), "clean");
+  assert.equal(safe.extraYaml, "");
+  assert.deepEqual([safe.mixedPort, safe.allowLan, safe.tunEnable], [7899, true, false]);
+  assert.deepEqual(safe.customRules, messy.customRules);
+  assert.deepEqual(safe.chains, messy.chains);
+  assert.deepEqual(safeModeChanges(DEFAULT_CUSTOM_CONFIG), []);
 });

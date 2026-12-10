@@ -473,6 +473,50 @@ fn parse_tuic(line: &str) -> Option<ParsedUriProxy> {
     })
 }
 
+fn quic_base(url: &reqwest::Url, kind: &str) -> Option<(Map<String, Value>, String, String, u16)> {
+    let server = validate::host(url.host_str()?).ok()?;
+    let port = url.port().unwrap_or(443);
+    let name = clean_name(url.fragment(), &server, port);
+    let mut map = Map::new();
+    map.insert("name".into(), Value::String(name.clone()));
+    map.insert("type".into(), Value::String(kind.into()));
+    map.insert("server".into(), Value::String(server.clone()));
+    map.insert("port".into(), Value::Number(port.into()));
+    map.insert("udp".into(), Value::Bool(true));
+    Some((map, name, server, port))
+}
+
+fn parse_anytls(line: &str) -> Option<ParsedUriProxy> {
+    let url = reqwest::Url::parse(line).ok()?;
+    let (mut map, name, server, port) = quic_base(&url, "anytls")?;
+    let q = parse_query_map(&url);
+    insert_str(&mut map, "password", &percent_decode(url.username()));
+    if let Some(sni) = q.get("sni").or_else(|| q.get("peer")) {
+        insert_str(&mut map, "sni", sni);
+    }
+    if let Some(fp) = q.get("fp") {
+        insert_str(&mut map, "client-fingerprint", fp);
+    }
+    apply_common_tls_params(&mut map, &q);
+    Some(ParsedUriProxy { name, protocol: "anytls".into(), server, port, clash_yaml: render_clash_map(&map)? })
+}
+
+/// Hysteria v1：Mihomo 要求 up/down 带宽，链接缺省时给保守值避免整份配置加载失败。
+fn parse_hysteria(line: &str) -> Option<ParsedUriProxy> {
+    let url = reqwest::Url::parse(line).ok()?;
+    let (mut map, name, server, port) = quic_base(&url, "hysteria")?;
+    let q = parse_query_map(&url);
+    for (src, dst) in [("auth", "auth-str"), ("peer", "sni"), ("sni", "sni"), ("obfsparam", "obfs"), ("protocol", "protocol"), ("mport", "ports")] {
+        if let Some(v) = q.get(src) {
+            insert_str(&mut map, dst, v);
+        }
+    }
+    insert_str(&mut map, "up", q.get("upmbps").map_or("30", String::as_str));
+    insert_str(&mut map, "down", q.get("downmbps").map_or("100", String::as_str));
+    apply_common_tls_params(&mut map, &q);
+    Some(ParsedUriProxy { name, protocol: "hysteria".into(), server, port, clash_yaml: render_clash_map(&map)? })
+}
+
 fn parse_socks_or_http(line: &str, protocol: &str) -> Option<ParsedUriProxy> {
     let url = reqwest::Url::parse(line).ok()?;
     let server = validate::host(url.host_str()?).ok()?;
@@ -524,6 +568,10 @@ pub fn parse_proxy_uri(line: &str) -> Option<ParsedUriProxy> {
         parse_ss(trimmed)
     } else if trimmed.starts_with("hysteria2://") || trimmed.starts_with("hy2://") {
         parse_hysteria2(trimmed)
+    } else if trimmed.starts_with("anytls://") {
+        parse_anytls(trimmed)
+    } else if trimmed.starts_with("hysteria://") {
+        parse_hysteria(trimmed)
     } else if trimmed.starts_with("tuic://") {
         parse_tuic(trimmed)
     } else if trimmed.starts_with("socks5://") || trimmed.starts_with("socks://") {
@@ -578,6 +626,17 @@ mod tests {
         let hy2 = parse_proxy_uri("hy2://pass@198.51.100.5:443?sni=hy2.example.com&obfs=salamander#HK").unwrap();
         assert_eq!(hy2.protocol, "hysteria2");
         assert!(hy2.clash_yaml.contains("\"obfs\":\"salamander\""));
+
+        let any = parse_proxy_uri("anytls://p%40ss@203.0.113.30:8443?sni=a.example.com&fp=safari&insecure=1#AT").unwrap();
+        assert_eq!((any.protocol.as_str(), any.port), ("anytls", 8443));
+        for want in ["\"password\":\"p@ss\"", "\"client-fingerprint\":\"safari\"", "\"skip-cert-verify\":true"] {
+            assert!(any.clash_yaml.contains(want), "{want}");
+        }
+        let hy = parse_proxy_uri("hysteria://203.0.113.31:443?auth=tok&peer=h.example.com&upmbps=50&obfsParam=xp#HY").unwrap();
+        assert_eq!(hy.protocol, "hysteria");
+        for want in ["\"auth-str\":\"tok\"", "\"sni\":\"h.example.com\"", "\"up\":\"50\"", "\"down\":\"100\"", "\"obfs\":\"xp\""] {
+            assert!(hy.clash_yaml.contains(want), "{want}");
+        }
 
         let vmess_b64 = "eyJ2IjoiMiIsInBzIjoiSlAtVk1lc3MiLCJhZGQiOiIxOTguNTEuMTAwLjkiLCJwb3J0IjoiMTAwODYiLCJpZCI6InV1aWQtMSIsImFpZCI6IjAiLCJuZXQiOiJ3cyIsInBhdGgiOiIvd3MiLCJ0bHMiOiJ0bHMifQ==";
         let vmess = parse_proxy_uri(&format!("vmess://{vmess_b64}")).unwrap();

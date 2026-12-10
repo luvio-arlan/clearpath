@@ -1,82 +1,83 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import type { ExitProfileSnapshot } from "../types/engine";
 
-async function previewProfile(): Promise<ExitProfileSnapshot> {
+interface ExitState {
+  profile: ExitProfileSnapshot | null;
+  loading: boolean;
+  error: string | null;
+}
+
+// 模块级缓存：切页回来直接复用上次结果，不再骨架屏 + 重新探测；出口变化由后端事件驱动刷新。
+let state: ExitState = { profile: null, loading: false, error: null };
+let lastKey: string | null = null;
+let seq = 0;
+let listening = false;
+const listeners = new Set<() => void>();
+
+const set = (patch: Partial<ExitState>) => {
+  state = { ...state, ...patch };
+  listeners.forEach((fn) => fn());
+};
+
+async function previewProfile(force: boolean): Promise<ExitProfileSnapshot> {
   const { buildPreviewExitProfile } = await import("../lib/preview");
+  await new Promise((r) => window.setTimeout(r, force ? 360 : 80));
   return buildPreviewExitProfile();
 }
 
-export function useExitProfile(triggerKey: string) {
-  const [profile, setProfile] = useState<ExitProfileSnapshot | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const alive = useRef(true);
-  const seq = useRef(0);
+async function probe(force: boolean) {
+  const id = ++seq;
+  set({ loading: true, error: null });
+  try {
+    const next = isTauriRuntime() ? await api.probeExitProfile(force) : await previewProfile(force);
+    if (seq === id) set({ profile: next, error: next.error, loading: false });
+  } catch (e) {
+    if (seq === id) set({ error: typeof e === "string" ? e : "出口画像探测失败", loading: false });
+  }
+}
 
-  const probe = useCallback(async (force: boolean) => {
-    const id = ++seq.current;
-    setLoading(true);
-    setError(null);
-    try {
-      const next = isTauriRuntime()
-        ? await api.probeExitProfile(force)
-        : await new Promise<ExitProfileSnapshot>((resolve) =>
-            window.setTimeout(() => void previewProfile().then(resolve), force ? 360 : 80)
-          );
-      if (alive.current && seq.current === id) {
-        setProfile(next);
-        if (next.error) setError(next.error);
-      }
-    } catch (e) {
-      if (alive.current && seq.current === id) {
-        setError(typeof e === "string" ? e : "出口画像探测失败");
-      }
-    } finally {
-      if (alive.current && seq.current === id) {
-        setLoading(false);
-      }
-    }
-  }, []);
+function ensureListener() {
+  if (listening || !isTauriRuntime()) return;
+  listening = true;
+  subscribeEvent<ExitProfileSnapshot | null>("cockpit://exit-profile-updated", (next) => {
+    if (next) set({ profile: next, error: next.error });
+    else window.setTimeout(() => void probe(false), 420);
+  }).catch(() => {
+    listening = false;
+  });
+}
 
-  useEffect(() => {
-    alive.current = true;
-    let unlisten: (() => void) | null = null;
-    if (isTauriRuntime()) {
-      subscribeEvent<ExitProfileSnapshot | null>("cockpit://exit-profile-updated", (next) => {
-        if (!alive.current) return;
-        if (next) {
-          setProfile(next);
-          setError(next.error);
-        } else {
-          window.setTimeout(() => {
-            if (alive.current) void probe(false);
-          }, 420);
-        }
-      })
-        .then((fn) => {
-          if (alive.current) unlisten = fn;
-          else fn();
-        })
-        .catch(() => {});
-    }
-    return () => {
-      alive.current = false;
-      unlisten?.();
-    };
-  }, [probe]);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      if (alive.current) void probe(false);
-    }, 320);
-    return () => window.clearTimeout(timer);
-  }, [triggerKey, probe]);
-
-  return {
-    profile,
-    loading,
-    error,
-    refresh: () => probe(true),
+function subscribe(fn: () => void) {
+  ensureListener();
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
   };
+}
+
+const snapshot = () => state;
+
+/** 只读订阅出口画像（侧栏标注出口 VPS 用），不触发探测。 */
+export function useExitSnapshot(): ExitProfileSnapshot | null {
+  return useSyncExternalStore(subscribe, snapshot).profile;
+}
+
+export function useExitProfile(triggerKey: string) {
+  const current = useSyncExternalStore(subscribe, snapshot);
+
+  useEffect(() => {
+    if (lastKey === triggerKey && state.profile) return;
+    const timer = window.setTimeout(
+      () => {
+        lastKey = triggerKey;
+        void probe(false);
+      },
+      lastKey === null ? 0 : 320
+    );
+    return () => window.clearTimeout(timer);
+  }, [triggerKey]);
+
+  const refresh = useCallback(() => probe(true), []);
+  return { ...current, refresh };
 }

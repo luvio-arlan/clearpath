@@ -2,7 +2,7 @@ import React, { useMemo, useState } from "react";
 import { Plus, Router, Wifi, X } from "lucide-react";
 import type { BypassEntry, CustomConfig } from "../../types/subscription";
 import { bypassKey, describeBypass, mergeBypass, parseBypassInput } from "../../lib/bypass";
-import { FormRow, FormSection, IconTile, Switch } from "../ui/Controls";
+import { FormSection, IconTile, Switch } from "../ui/Controls";
 
 interface BypassSectionProps {
   config: CustomConfig;
@@ -10,6 +10,26 @@ interface BypassSectionProps {
 }
 
 type DnsChoice = "system" | "direct" | "custom";
+
+interface BuiltinToggleProps {
+  title: string;
+  subtitle: string;
+  icon: React.ReactNode;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  divided?: boolean;
+}
+
+const BuiltinToggle: React.FC<BuiltinToggleProps> = ({ title, subtitle, icon, checked, onChange, divided }) => (
+  <div className={`flex h-[60px] min-w-0 items-center gap-3 px-3.5 ${divided ? "border-l-[0.5px] border-hairline" : ""}`}>
+    {icon}
+    <div className="min-w-0 flex-1">
+      <div className="truncate text-[13.5px] text-zinc-100">{title}</div>
+      <div className="mt-0.5 truncate text-[12px] text-zinc-500">{subtitle}</div>
+    </div>
+    <Switch label={`${title}直连`} checked={checked} onChange={onChange} />
+  </div>
+);
 
 function dnsChoice(entry: BypassEntry, directDns: string[]): DnsChoice {
   if (entry.dns.length === 0) return "system";
@@ -34,28 +54,27 @@ export const BypassSection: React.FC<BypassSectionProps> = ({ config, onChange }
   return (
     <FormSection
       title="直连白名单"
-      accessory={
-        <span className="text-[11.5px] text-zinc-500">
-          {config.bypass.length > 0 ? `${config.bypass.length} 条自定义` : "不经过隧道，直连本地网络"}
-        </span>
-      }
+      accessory={<span className="text-[12px] text-zinc-500">{config.bypass.length > 0 ? `${config.bypass.length} 条自定义` : "不走代理"}</span>}
     >
-      <FormRow
-        title="局域网与内网设备"
-        subtitle="私有网段、NAS 与 .local / .lan 直连"
-        icon={<IconTile tone="bg-sky-500"><Router className="h-[15px] w-[15px]" /></IconTile>}
-      >
-        <Switch label="局域网直连" checked={config.bypassLan} onChange={(bypassLan) => onChange({ bypassLan })} />
-      </FormRow>
-      <FormRow
-        title="公共 Wi-Fi 认证页"
-        subtitle="酒店与机场登录页自动放行"
-        icon={<IconTile tone="bg-amber-500"><Wifi className="h-[15px] w-[15px]" /></IconTile>}
-      >
-        <Switch label="认证页直连" checked={config.bypassCaptive} onChange={(bypassCaptive) => onChange({ bypassCaptive })} />
-      </FormRow>
+      <div className="ui-row grid grid-cols-2">
+        <BuiltinToggle
+          title="局域网设备"
+          subtitle="路由器、NAS、打印机"
+          icon={<IconTile tone="bg-sky-500"><Router className="h-[15px] w-[15px]" /></IconTile>}
+          checked={config.bypassLan}
+          onChange={(bypassLan) => onChange({ bypassLan })}
+        />
+        <BuiltinToggle
+          title="Wi-Fi 认证页"
+          subtitle="酒店、机场登录页"
+          icon={<IconTile tone="bg-amber-500"><Wifi className="h-[15px] w-[15px]" /></IconTile>}
+          checked={config.bypassCaptive}
+          onChange={(bypassCaptive) => onChange({ bypassCaptive })}
+          divided
+        />
+      </div>
 
-      <div className="ui-row space-y-2 px-3.5 py-2.5">
+      <div className="ui-row space-y-2 px-3.5 py-3">
         <div className="flex items-center gap-2">
           <input
             type="text"
@@ -68,14 +87,14 @@ export const BypassSection: React.FC<BypassSectionProps> = ({ config, onChange }
                 commit(valid);
               }
             }}
-            placeholder="输入内网域名、网址或 IP 段（如 corp.local、10.8.0.0/16），回车添加"
-            className="ui-field h-8 min-w-0 flex-1 font-mono-num text-[12px]"
+            placeholder="内网域名或 IP 段，如 corp.local、10.8.0.0/16"
+            className="ui-field !h-9 min-w-0 flex-1 font-mono-num text-[13px]"
           />
           <button
             type="button"
             disabled={valid.length === 0}
             onClick={() => commit(valid)}
-            className="lg-glass-pill inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-3 text-[12px] font-medium text-zinc-100 disabled:opacity-40"
+            className="lg-glass-pill inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-4 text-[13px] font-medium text-zinc-100 disabled:opacity-40"
           >
             <Plus className="h-3.5 w-3.5" />
             添加{valid.length > 1 ? ` ${valid.length}` : ""}
@@ -118,10 +137,10 @@ export const BypassSection: React.FC<BypassSectionProps> = ({ config, onChange }
           <div key={key} className="ui-row flex min-h-[44px] items-center gap-2.5 px-3.5 py-2">
             <Switch label={`启用 ${e.value}`} checked={e.enabled} onChange={(enabled) => patchEntry(key, { enabled })} />
             <div className="min-w-0 flex-1">
-              <div className="truncate font-mono-num text-[12.5px] text-zinc-100">
+              <div className="truncate font-mono-num text-[13px] text-zinc-100">
                 {e.kind === "suffix" ? `*.${e.value}` : e.value}
               </div>
-              <div className="truncate text-[11px] text-zinc-500">{describeBypass(e)}</div>
+              <div className="truncate text-[12px] text-zinc-500">{describeBypass(e)}</div>
             </div>
             {isDomain && (
               <select

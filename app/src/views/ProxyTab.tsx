@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Bot, Check, ChevronLeft, FileCode2, Loader2, Plus } from "lucide-react";
+import { Check, ChevronLeft, FileCode2, Loader2, Plus, Sparkles } from "lucide-react";
 import type { SubscriptionLive, SubscriptionProfile } from "../types/subscription";
 import type { TelemetrySnapshot } from "../types/telemetry";
 import { useProfileStudio } from "../hooks/useProfileStudio";
@@ -17,11 +17,11 @@ import { LineOverviewTab } from "./LineOverviewTab";
 export type ProxyView = "overview" | "subs" | "rules" | "routing" | "kernel" | "compose";
 
 const VIEWS = [
-  { id: "overview", label: "概览", title: "连接状态、线路切换与出口检测" },
-  { id: "subs", label: "订阅", title: "导入、更新与切换订阅" },
-  { id: "rules", label: "规则", title: "自定义分流规则与内核生效规则" },
-  { id: "routing", label: "中转与直连", title: "链式落地与直连白名单" },
-  { id: "kernel", label: "内核", title: "使用场景、订阅分组与高级设置" },
+  { id: "overview", label: "概览" },
+  { id: "subs", label: "订阅" },
+  { id: "rules", label: "规则" },
+  { id: "routing", label: "中转与直连" },
+  { id: "kernel", label: "内核" },
 ] as const;
 
 const PILL = "lg-glass-pill inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[12px] font-medium text-zinc-200";
@@ -51,7 +51,7 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({ view, onViewChange, snapshot
   };
 
   return (
-    <div className={view === "overview" ? "flex h-full min-h-[600px] flex-col gap-3" : "flex flex-col gap-4"}>
+    <div className={view === "overview" || view === "rules" ? "flex h-full min-h-[600px] flex-col gap-3" : "flex flex-col gap-4"}>
       <div className="flex h-8 shrink-0 items-center justify-between gap-3">
         {view === "compose" ? (
           <div className="flex items-center gap-2.5">
@@ -67,19 +67,12 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({ view, onViewChange, snapshot
 
         <div className="flex items-center gap-2">
           {view === "subs" && (
-            <>
-              {studio.profiles.length > 0 && (
-                <span className="hidden shrink-0 whitespace-nowrap font-mono-num text-[11.5px] text-zinc-500 xl:inline">
-                  {studio.profiles.length} 个订阅 · {studio.totalNodes} 条线路
-                </span>
-              )}
-              <button type="button" onClick={() => setImportOpen(true)} className="lg-cta inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[12px] font-medium">
-                <Plus className="h-3.5 w-3.5" />
-                导入订阅
-              </button>
-            </>
+            <button type="button" onClick={() => setImportOpen(true)} className="lg-cta inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[12px] font-medium">
+              <Plus className="h-3.5 w-3.5" />
+              导入订阅
+            </button>
           )}
-          {editing && (
+          {editing && (studio.savingConfig || studio.savedFlash || studio.dirty) && (
             <span className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-fill px-2.5 text-[11.5px] text-zinc-400">
               {studio.savingConfig ? (
                 <>
@@ -91,22 +84,20 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({ view, onViewChange, snapshot
                   <Check className="h-3 w-3 text-emerald-400" />
                   已生效
                 </>
-              ) : studio.dirty ? (
-                <span className="text-amber-400">有未应用的修改</span>
               ) : (
-                "修改即时生效"
+                <span className="text-amber-400">有未应用的修改</span>
               )}
             </span>
           )}
           {view === "kernel" && (
-            <button type="button" onClick={() => openCompose(studio.composeProfileId)} disabled={studio.savingConfig} className={`${PILL} disabled:opacity-50`}>
+            <button type="button" aria-label="预览 YAML" onClick={() => openCompose(studio.composeProfileId)} disabled={studio.savingConfig} className={`${PILL} disabled:opacity-50`}>
               <FileCode2 className="h-3.5 w-3.5" />
-              预览 YAML
+              <span className="hidden xl:inline">预览 YAML</span>
             </button>
           )}
           {view !== "compose" && (
-            <button type="button" onClick={() => setAiOpen(true)} title="让 Claude Code、Codex 等 AI 助手帮你调整代理" className={PILL}>
-              <Bot className="h-3.5 w-3.5 text-violet-300" />
+            <button type="button" onClick={() => setAiOpen(true)} className={PILL}>
+              <Sparkles className="h-3.5 w-3.5 text-violet-400" />
               AI 接管
             </button>
           )}

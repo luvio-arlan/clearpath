@@ -223,6 +223,26 @@ pub fn repin_popover_frame_macos(
     });
 }
 
+/// 浮窗激活时应用菜单会占据菜单栏：刘海屏空间不足时系统把托盘图标挤进「≫」折叠区，故只保留快捷键必需的三组菜单。
+#[cfg(target_os = "macos")]
+pub fn compact_app_menu<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu::Menu<R>> {
+    use tauri::menu::{Menu, PredefinedMenuItem as P, Submenu};
+    let app_menu = Submenu::with_items(
+        app,
+        "Clearpath",
+        true,
+        &[&P::about(app, None, None)?, &P::separator(app)?, &P::hide(app, None)?, &P::hide_others(app, None)?, &P::separator(app)?, &P::quit(app, None)?],
+    )?;
+    let edit = Submenu::with_items(
+        app,
+        "编辑",
+        true,
+        &[&P::undo(app, None)?, &P::redo(app, None)?, &P::separator(app)?, &P::cut(app, None)?, &P::copy(app, None)?, &P::paste(app, None)?, &P::select_all(app, None)?],
+    )?;
+    let window = Submenu::with_items(app, "窗口", true, &[&P::minimize(app, None)?, &P::close_window(app, None)?])?;
+    Menu::with_items(app, &[&app_menu, &edit, &window])
+}
+
 #[cfg(not(target_os = "macos"))]
 pub fn show_floating_no_activate(window: &WebviewWindow) {
     #[cfg(windows)]
