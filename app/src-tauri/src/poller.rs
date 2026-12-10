@@ -446,6 +446,7 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
                 tray_state.poll_wake.notify_one();
                 continue;
             };
+            state::emit_to_visible_windows(&tray_app, "cockpit://live-traffic", &s.to_event());
             let rtt_opt = {
                 let latest = tray_state.latest_snapshot.read().await;
                 let Some(snap) = latest.as_ref() else {

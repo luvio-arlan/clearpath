@@ -1,40 +1,78 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildMirrorGeometry, MIN_SCALE_BPS, nearestIndex, scaleRatio, smoothSeries } from "./trafficChart.ts";
+import {
+  appendSample,
+  buildTrafficPaths,
+  MIN_SCALE_BPS,
+  mergeTrafficSeries,
+  nearestByTs,
+  nextScale,
+  niceCeil,
+  scaleRatio,
+  trafficLayout,
+  windowPeak,
+} from "./trafficChart.ts";
 import { placeFloating } from "./floating.ts";
 
-test("smoothing trims single-sample spikes but keeps their position", () => {
-  const out = smoothSeries([0, 0, 100, 0, 0]);
-  assert.equal(out[2], 50);
-  assert.ok(out[2] > out[1] && out[1] > out[0]);
-  assert.deepEqual(smoothSeries([Number.NaN, -3]), [0, 0]);
-});
+const pt = (ts: number, down = 0, up = 0) => ({ ts, down, up });
 
 test("sqrt scale lifts small values and clamps above max", () => {
   assert.equal(scaleRatio(25, 100), 0.5);
   assert.equal(scaleRatio(400, 100), 1);
   assert.equal(scaleRatio(5, 0), 0);
+  assert.equal(scaleRatio(Number.NaN, 100), 0);
 });
 
-test("download stays above the midline and upload below it", () => {
-  const samples = Array.from({ length: 12 }, (_, i) => ({ down: i * 200_000, up: i * 9_000 }));
-  const g = buildMirrorGeometry(samples, 300, 120);
-  assert.ok(g.down.every((p) => p.y <= g.mid && p.y >= 0));
-  assert.ok(g.up.every((p) => p.y >= g.mid && p.y <= 120));
+test("download stays above the midline and upload below it on a time axis", () => {
+  const samples = Array.from({ length: 12 }, (_, i) => pt(1000 + i * 1000, i * 200_000, i * 9_000));
+  const layout = trafficLayout(120);
+  const g = buildTrafficPaths(samples, (ts) => (ts - 1000) / 100, layout, nextScale(2_200_000, null), MIN_SCALE_BPS);
+  assert.ok(g.down.every((p) => p.y <= layout.mid && p.y >= 0));
+  assert.ok(g.up.every((p) => p.y >= layout.mid && p.y <= 120));
   assert.ok(g.downArea.endsWith("Z") && g.upArea.endsWith("Z"));
-  assert.equal(g.xs[0], 2);
-  assert.equal(g.xs[11], 298);
+  assert.equal(g.down[0].x, 0);
+  assert.equal(g.down[11].x, 110);
 });
 
-test("idle noise below the scale floor stays flat", () => {
-  const g = buildMirrorGeometry([{ down: 0, up: 0 }, { down: 1024, up: 512 }, { down: 0, up: 0 }], 100, 100);
-  const peak = g.mid - Math.min(...g.down.map((p) => p.y));
-  assert.ok(peak < (g.mid - 4) * Math.sqrt(1024 / MIN_SCALE_BPS) + 0.01);
+test("append drops out-of-order samples, trims the window and recovers from clock rollback", () => {
+  let s = appendSample([], pt(1000, 5, 1), 3000);
+  s = appendSample(s, pt(2000, -4, Number.NaN), 3000);
+  assert.deepEqual(s[1], pt(2000, 0, 0));
+  const same = appendSample(s, pt(1500), 3000);
+  assert.equal(same, s);
+  s = appendSample(s, pt(5000), 3000);
+  assert.deepEqual(s.map((p) => p.ts), [2000, 5000]);
+  assert.deepEqual(appendSample(s, pt(-60_000), 3000).map((p) => p.ts), [-60_000]);
 });
 
-test("nearest index picks the closest sample", () => {
-  assert.equal(nearestIndex([0, 10, 20], 14), 1);
-  assert.equal(nearestIndex([], 3), -1);
+test("merge keeps the live stream and fills only uncovered gaps from poll history", () => {
+  const live = [pt(10_000), pt(11_000), pt(12_000), pt(30_000), pt(31_000)];
+  const history = [pt(2_000, 1), pt(11_500, 2), pt(20_000, 3), pt(29_000, 4), pt(40_000, 5)];
+  const merged = mergeTrafficSeries(history, live);
+  assert.deepEqual(merged.map((p) => p.ts), [2_000, 10_000, 11_000, 12_000, 20_000, 30_000, 31_000, 40_000]);
+  assert.equal(mergeTrafficSeries(history, []), history);
+  assert.equal(mergeTrafficSeries([], live), live);
+});
+
+test("scale rounds to 1/2/5 steps and only shrinks after the peak falls well below it", () => {
+  assert.equal(niceCeil(1300), 2000);
+  assert.equal(niceCeil(4_100_000), 5_000_000);
+  assert.equal(niceCeil(0), 1);
+  assert.equal(nextScale(0, null), niceCeil(MIN_SCALE_BPS));
+  const big = nextScale(4_000_000, null);
+  assert.equal(big, 5_000_000);
+  assert.equal(nextScale(2_000_000, big), big);
+  assert.ok(nextScale(300_000, big) < big);
+  assert.equal(nextScale(9_000_000, big), 10_000_000);
+});
+
+test("window peak and nearest sample look only at the requested range", () => {
+  const s = [pt(0, 900), pt(1000, 50), pt(2000, 70), pt(3000, 20)];
+  assert.equal(windowPeak(s, 1000, "down"), 70);
+  assert.equal(nearestByTs(s, 1400), 1);
+  assert.equal(nearestByTs(s, 1600), 2);
+  assert.equal(nearestByTs(s, 99_999), 3);
+  assert.equal(nearestByTs([], 3), -1);
 });
 
 test("floating menu flips above when the anchor is near the bottom", () => {

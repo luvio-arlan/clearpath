@@ -100,6 +100,13 @@ export interface TelemetryPoint {
   localUpBps: number;
 }
 
+/** `cockpit://live-traffic`：Mihomo `/traffic` 的 1Hz 本机实时速率。 */
+export interface LiveTrafficEvent {
+  ts: number;
+  downBps: number;
+  upBps: number;
+}
+
 export interface HistoryBucket {
   ts: number;
   avgRttMs?: number | null;

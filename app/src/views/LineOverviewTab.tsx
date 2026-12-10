@@ -7,10 +7,12 @@ import { DOWN_COLOR, TrafficChart, UP_COLOR } from "../components/TrafficChart";
 import { useElementHeight } from "../hooks/useElementHeight";
 import { useEngine } from "../hooks/useEngine";
 import { useExitProfile } from "../hooks/useExitProfile";
+import { useLiveTraffic } from "../hooks/useLiveTraffic";
 import { normalizeMode } from "../lib/engine";
 import { describeShieldTile } from "../lib/exitProfile";
 import { LATENCY_DOT, latencyGrade } from "../lib/latency";
 import { formatBytes, formatSpeed } from "../lib/format";
+import { LIVE_GAP_MS, mergeTrafficSeries } from "../lib/trafficChart";
 import type { SubscriptionLive } from "../types/subscription";
 import type { TelemetrySnapshot } from "../types/telemetry";
 
@@ -32,9 +34,13 @@ const swatch = (color: string) => <span className="h-1.5 w-1.5 shrink-0 rounded-
 const TrafficCard: React.FC<{ snapshot: TelemetrySnapshot; isDirect: boolean }> = ({ snapshot, isDirect }) => {
   const [chartRef, chartHeight] = useElementHeight<HTMLDivElement>(96);
   const shield = snapshot.localShield;
-  const down = formatSpeed(shield.localDownBps);
-  const up = formatSpeed(shield.localUpBps);
-  const data = useMemo(() => snapshot.history.map((pt) => ({ ts: pt.ts, down: pt.localDownBps, up: pt.localUpBps })), [snapshot.history]);
+  const live = useLiveTraffic();
+  const history = useMemo(() => snapshot.history.map((pt) => ({ ts: pt.ts, down: pt.localDownBps, up: pt.localUpBps })), [snapshot.history]);
+  const data = useMemo(() => mergeTrafficSeries(history, live), [history, live]);
+  const tip = live[live.length - 1];
+  const fresh = tip && shield.mihomoConnected && Date.now() - tip.ts <= LIVE_GAP_MS ? tip : null;
+  const down = formatSpeed(fresh ? fresh.down : shield.localDownBps);
+  const up = formatSpeed(fresh ? fresh.up : shield.localUpBps);
   const session = shield.localDownTotal > 0 ? `本次累计 ↓${formatBytes(shield.localDownTotal)} · ↑${formatBytes(shield.localUpTotal)}` : undefined;
   const rtt = snapshot.rttMs;
   const latency = isDirect ? { value: "直连", unit: undefined } : rtt == null || !shield.mihomoConnected ? { value: "--", unit: undefined } : { value: String(Math.round(rtt)), unit: "ms" };

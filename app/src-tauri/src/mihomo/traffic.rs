@@ -1,6 +1,6 @@
 use super::ipc;
 use http_body_util::BodyExt;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 use tokio::sync::{watch, Notify};
@@ -11,10 +11,29 @@ const RECONNECT_MAX: Duration = Duration::from_secs(30);
 #[derive(Clone, Copy, Debug)]
 pub struct LiveTrafficSample {
     pub updated_at: Instant,
+    pub wall_ms: i64,
     pub up_bps: u64,
     pub down_bps: u64,
     pub up_total: u64,
     pub down_total: u64,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveTrafficEvent {
+    pub ts: i64,
+    pub down_bps: u64,
+    pub up_bps: u64,
+}
+
+impl LiveTrafficSample {
+    pub fn to_event(self) -> LiveTrafficEvent {
+        LiveTrafficEvent {
+            ts: self.wall_ms,
+            down_bps: self.down_bps,
+            up_bps: self.up_bps,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -74,6 +93,7 @@ fn update_live_traffic_line(line: &str) {
     if let Ok(frame) = serde_json::from_str::<MihomoTrafficFrame>(&trimmed[start..=end]) {
         let sample = LiveTrafficSample {
             updated_at: Instant::now(),
+            wall_ms: chrono::Utc::now().timestamp_millis(),
             up_bps: frame.up,
             down_bps: frame.down,
             up_total: frame.up_total,
@@ -196,6 +216,9 @@ mod tests {
         assert!(connected);
         let sample = latest_live_traffic().unwrap();
         assert_eq!((sample.up_bps, sample.down_bps), (12, 34));
+        let ev = serde_json::to_value(sample.to_event()).unwrap();
+        assert_eq!((ev["upBps"].as_u64(), ev["downBps"].as_u64()), (Some(12), Some(34)));
+        assert!(ev["ts"].as_i64().unwrap() > 0);
     }
 
 }
