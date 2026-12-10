@@ -3,6 +3,7 @@
     allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
+mod ai_bridge;
 mod carrier_probe;
 mod commands;
 mod demo;
@@ -82,6 +83,10 @@ pub(crate) fn persist_on_exit(state: &CockpitState) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if std::env::args().skip(1).any(|a| a == "--mcp") {
+        ai_bridge::mcp::run_stdio();
+        return;
+    }
     storage::log::install_panic_hook();
     storage::log::record("info", concat!("clearpath v", env!("CARGO_PKG_VERSION"), " starting"));
     let app = tauri::Builder::default()
@@ -104,6 +109,7 @@ pub fn run() {
             tray::setup_tray_and_windows(app, Arc::clone(&state))?;
             engine::spawn(app.handle().clone(), Arc::clone(&state));
             poller::spawn_background_loops(app.handle().clone(), state);
+            ai_bridge::spawn(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -159,7 +165,12 @@ pub fn run() {
             commands::engine_set_system_proxy,
             commands::proxy_catalog,
             commands::proxy_select,
-            commands::proxy_test
+            commands::proxy_test,
+            commands::proxy_rules,
+            commands::ai_bridge_status,
+            commands::ai_bridge_set_enabled,
+            commands::ai_bridge_install,
+            commands::ai_bridge_uninstall
         ])
         .build(tauri::generate_context!());
     let app = match app {

@@ -14,7 +14,7 @@ pub(crate) fn split_ipinfo_org(raw: Option<&str>) -> (Option<String>, Option<Str
     (None, Some(text.to_string()))
 }
 
-type DirectParsed = (Option<String>, String, Option<String>);
+pub(crate) type DirectParsed = (Option<String>, String, Option<String>);
 
 fn direct_location(ip: Option<String>, country: &str, prov: &str, city: &str, isp_raw: &str) -> Option<DirectParsed> {
     let isp = (!isp_raw.is_empty()).then(|| isp_raw.to_string());
@@ -44,6 +44,14 @@ fn trimmed<'a>(val: &'a Value, key: &str) -> &'a str {
 }
 
 pub(crate) fn parse_direct_speedtest(val: &Value) -> Option<DirectParsed> {
+    let ip = Some(trimmed(val, "ip")).filter(|s| !s.is_empty()).map(str::to_string);
+    direct_location(ip, trimmed(val, "country"), trimmed(val, "province"), trimmed(val, "city"), trimmed(val, "isp"))
+}
+
+pub(crate) fn parse_direct_qq(val: &Value) -> Option<DirectParsed> {
+    if val.get("ret").and_then(Value::as_i64) != Some(0) {
+        return None;
+    }
     let ip = Some(trimmed(val, "ip")).filter(|s| !s.is_empty()).map(str::to_string);
     direct_location(ip, trimmed(val, "country"), trimmed(val, "province"), trimmed(val, "city"), trimmed(val, "isp"))
 }
@@ -203,6 +211,9 @@ mod tests {
         let (ip2, loc2, _) = parse_direct_ipip(&ipip).unwrap();
         assert_eq!(ip2.as_deref(), Some("113.108.1.1"));
         assert_eq!(loc2, "广东 深圳 · 联通");
+        let qq = json!({ "ret": 0, "ip": "36.112.1.1", "country": "中国", "province": "北京", "city": "北京", "isp": "" });
+        assert_eq!(parse_direct_qq(&qq).map(|d| d.1).as_deref(), Some("北京"));
+        assert_eq!(parse_direct_qq(&json!({ "ret": -1 })), None);
         assert_eq!(split_ipinfo_org(Some("AS41378 Kirino LLC")), (Some("AS41378".into()), Some("Kirino LLC".into())));
         assert_eq!(split_ipinfo_org(Some("AS Corp")), (None, Some("AS Corp".into())));
     }

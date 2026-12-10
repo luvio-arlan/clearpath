@@ -16,10 +16,15 @@ export interface EngineView {
 }
 
 export const ENGINE_MODE_OPTIONS = [
-  { id: "rule", label: "智能", title: "智能分流：海外与 AI 走代理，国内网站直连（推荐）" },
-  { id: "global", label: "全局", title: "全部流量经当前线路" },
-  { id: "direct", label: "直连", title: "全部直连，不经过任何线路" },
+  { id: "rule", label: "规则", title: "规则模式：按分流规则走，国内直连、海外与 AI 走代理（推荐）" },
+  { id: "global", label: "全局", title: "全局模式：全部流量经当前线路" },
+  { id: "direct", label: "直连", title: "直连模式：全部直连，不经过任何线路" },
 ] as const satisfies ReadonlyArray<{ id: EngineMode; label: string; title: string }>;
+
+const MODE_LOCKED_PHASES: ReadonlySet<EnginePhase> = new Set(["unsupported", "installing"]);
+
+export const canSwitchMode = (phase: EnginePhase, pending: EngineStep | null): boolean =>
+  !MODE_LOCKED_PHASES.has(phase) && pending !== "stop" && pending !== "install";
 
 const ON_PHASES: ReadonlySet<EnginePhase> = new Set(["starting", "running", "recovering"]);
 
@@ -79,9 +84,9 @@ interface DescribeOptions {
 }
 
 const MODE_COPY: Record<EngineMode, string> = {
-  rule: "海外与 AI 走代理，国内直连",
-  global: "全部流量经代理加密转发",
-  direct: "全部流量直连，不经代理",
+  rule: "规则模式 · 国内直连，海外与 AI 走代理",
+  global: "全局模式 · 全部流量经代理转发",
+  direct: "直连模式 · 全部流量不经代理",
 };
 
 export function describeEngine(status: EngineStatus, opts: DescribeOptions): EngineView {
@@ -188,7 +193,7 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
         ...base,
         detail: status.updateAvailable
           ? "有新版服务 · 打开开关自动同步"
-          : `打开开关即可使用：${modeCopy}`,
+          : `开启后按${modeCopy}`,
         hint: status.updateAvailable
           ? "开启代理时将顺带升级网络服务（需授权一次）并立即启动"
           : `线路：${profile}`,

@@ -25,6 +25,7 @@ import { UpdateMeterBar } from "../components/UpdatePrimitives";
 import { GlassTransparencyControl } from "../components/GlassTransparencyControl";
 import { EngineServiceSection } from "../components/engine/EngineServiceSection";
 import { FormRow, FormSection, IconTile, SegmentedControl, Switch } from "../components/ui/Controls";
+import { AiBridgePanel } from "../components/AiBridgePanel";
 import type {
   AppSettings,
   AppSettingsPatch,
@@ -51,6 +52,7 @@ interface SettingsTabProps {
   onCheckUpdate: () => void;
   onInstallUpdate: () => void;
   onOpenUpdateOverlay: () => void;
+  onToast: (msg: string) => void;
 }
 
 export const SettingsTab: React.FC<SettingsTabProps> = ({
@@ -68,6 +70,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   onCheckUpdate,
   onInstallUpdate,
   onOpenUpdateOverlay,
+  onToast,
 }) => {
   const [abuseKeyInput, setAbuseKeyInput] = useState("");
   const [ipqsKeyInput, setIpqsKeyInput] = useState("");
@@ -358,6 +361,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           </FormRow>
         ))}
       </FormSection>
+
+      <section>
+        <h2 className="mb-1.5 px-3.5 text-[12px] font-semibold text-zinc-400">AI 接管</h2>
+        <AiBridgePanel onToast={onToast} />
+      </section>
 
       <FormSection title="自动导入" footer="AI 助手写入此目录的交接文件会被自动认领并导入为节点。">
         <FormRow title="收件箱目录" icon={<IconTile tone="bg-sky-500"><FolderSync className="h-[15px] w-[15px]" /></IconTile>}>

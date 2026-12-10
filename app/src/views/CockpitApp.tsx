@@ -8,7 +8,6 @@ import {
   Route,
   Settings,
   ShieldCheck,
-  SlidersHorizontal,
   Terminal,
   Users,
   Wifi,
@@ -25,6 +24,7 @@ import { WelcomeCard } from "../components/WelcomeCard";
 import { lineHeadline } from "../lib/lines";
 import { cleanLabel } from "../lib/display";
 import { OverviewTab } from "./OverviewTab";
+import type { ProxyView } from "./ProxyTab";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import { summarizeAudit } from "../lib/diagnostic";
 import pkg from "../../package.json";
@@ -39,19 +39,17 @@ const loadAuditTab = () => import("./AuditTab");
 const loadShieldTab = () => import("./ShieldTab");
 const loadIpCareTab = () => import("./IpCareTab");
 const loadWifiDoctorTab = () => import("./WifiDoctorTab");
-const loadProfilesTab = () => import("./ProfilesTab");
 const loadSettingsTab = () => import("./SettingsTab");
-const loadLineOverviewTab = () => import("./LineOverviewTab");
+const loadProxyTab = () => import("./ProxyTab");
 const NetworkTab = lazy(() => loadNetworkTab().then((m) => ({ default: m.NetworkTab })));
 const UsersTab = lazy(() => loadUsersTab().then((m) => ({ default: m.UsersTab })));
 const AuditTab = lazy(() => loadAuditTab().then((m) => ({ default: m.AuditTab })));
 const ShieldTab = lazy(() => loadShieldTab().then((m) => ({ default: m.ShieldTab })));
 const IpCareTab = lazy(() => loadIpCareTab().then((m) => ({ default: m.IpCareTab })));
 const WifiDoctorTab = lazy(() => loadWifiDoctorTab().then((m) => ({ default: m.WifiDoctorTab })));
-const ProfilesTab = lazy(() => loadProfilesTab().then((m) => ({ default: m.ProfilesTab })));
 const SettingsTab = lazy(() => loadSettingsTab().then((m) => ({ default: m.SettingsTab })));
-const LineOverviewTab = lazy(() => loadLineOverviewTab().then((m) => ({ default: m.LineOverviewTab })));
-const prefetchTabs = () => [loadNetworkTab, loadUsersTab, loadAuditTab, loadShieldTab, loadIpCareTab, loadWifiDoctorTab, loadProfilesTab, loadSettingsTab].forEach((load) => void load().catch(() => {}));
+const ProxyTab = lazy(() => loadProxyTab().then((m) => ({ default: m.ProxyTab })));
+const prefetchTabs = () => [loadNetworkTab, loadUsersTab, loadAuditTab, loadShieldTab, loadIpCareTab, loadWifiDoctorTab, loadProxyTab, loadSettingsTab].forEach((load) => void load().catch(() => {}));
 
 type NavKey = "overview" | "proxy" | "network" | "profiles" | "wifi" | "users" | "audit" | "shield" | "ipcare" | "settings";
 
@@ -66,9 +64,8 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
     title: "监控",
     items: [
       { id: "overview", label: "节点总览", icon: Gauge },
-      { id: "proxy", label: "代理线路", icon: Route },
+      { id: "proxy", label: "代理", icon: Route },
       { id: "network", label: "链路测速", icon: Activity },
-      { id: "profiles", label: "订阅配置", icon: SlidersHorizontal },
       { id: "users", label: "用户订阅", icon: Users },
     ],
   },
@@ -96,13 +93,13 @@ const NAV_GROUPS_NO_USERS: Array<{ title: string; items: NavItem[] }> = [
   NAV_GROUPS[2],
 ];
 
-const ALL_NAV_IDS: NavKey[] = NAV_GROUPS.flatMap((g) => g.items.map((i) => i.id));
+const ALL_NAV_IDS: NavKey[] = [...NAV_GROUPS.flatMap((g) => g.items.map((i) => i.id)), "profiles"];
 const HOST_ONLY: ReadonlySet<NavKey> = new Set(["proxy", "network", "users", "audit", "ipcare"]);
 const NAV_GROUPS_LINE = NAV_GROUPS.map((g, idx) => ({
   title: idx === 0 ? "代理" : g.title,
   items: g.items
     .filter((i) => !HOST_ONLY.has(i.id))
-    .map((i) => (i.id === "overview" ? { ...i, label: "线路总览" } : i)),
+    .map((i) => (i.id === "overview" ? { ...i, label: "代理", icon: Route } : i)),
 }));
 
 export const CockpitApp: React.FC = () => {
@@ -110,7 +107,16 @@ export const CockpitApp: React.FC = () => {
     const t = new URLSearchParams(window.location.search).get("tab") as NavKey | null;
     return t && ALL_NAV_IDS.includes(t) ? t : "overview";
   })();
-  const [nav, setNav] = useState<NavKey>(initialTab);
+  const [nav, setNavRaw] = useState<NavKey>(initialTab === "profiles" ? "proxy" : initialTab);
+  const [proxyView, setProxyView] = useState<ProxyView>(initialTab === "profiles" ? "subs" : "overview");
+  const setNav = useCallback((key: NavKey) => {
+    if (key === "profiles") {
+      setProxyView("subs");
+      setNavRaw("proxy");
+    } else {
+      setNavRaw(key);
+    }
+  }, []);
   const [addModalOpen, setAddModalOpenRaw] = useState(false);
   const [addModalLoaded, setAddModalLoaded] = useState(false);
   const setAddModalOpen = useCallback((open: boolean) => {
@@ -218,7 +224,7 @@ export const CockpitApp: React.FC = () => {
   const pageTitle = visibleNavGroups.flatMap((g) => g.items).find((i) => i.id === nav)?.label ?? "Clearpath";
   useEffect(() => {
     if ((nav === "users" && snapshot && !showUsersTab) || (hostless && HOST_ONLY.has(nav))) setNav("overview");
-  }, [nav, snapshot, showUsersTab, hostless]);
+  }, [nav, snapshot, showUsersTab, hostless, setNav]);
 
   useEffect(() => {
     let active = true;
@@ -237,7 +243,7 @@ export const CockpitApp: React.FC = () => {
       active = false;
       unlisten?.();
     };
-  }, []);
+  }, [setNav]);
 
   return (
     <div className="cockpit-shell flex h-screen w-screen overflow-hidden">
@@ -408,20 +414,15 @@ export const CockpitApp: React.FC = () => {
 
         <div className="cockpit-scroll flex-1 overflow-y-auto px-6 pb-6 pt-2">
           <Suspense fallback={null}>
-            {nav === "overview" && hostless && snapshot && (
-              <LineOverviewTab
+            {((nav === "overview" && hostless) || nav === "proxy") && (
+              <ProxyTab
+                view={proxyView}
+                onViewChange={setProxyView}
                 snapshot={snapshot}
                 live={live}
                 isProbing={isProbing}
                 onProbe={runFullProbe}
-              />
-            )}
-            {nav === "proxy" && snapshot && (
-              <LineOverviewTab
-                snapshot={snapshot}
-                live={live}
-                isProbing={isProbing}
-                onProbe={runFullProbe}
+                onToast={showToast}
               />
             )}
             {nav === "overview" && !hostless && nodes.length === 0 && (
@@ -449,12 +450,6 @@ export const CockpitApp: React.FC = () => {
                 onRunProbe={runFullProbe}
                 onProbeCarriers={runCarrierProbe}
                 onLoadHistory24h={loadHistory24h}
-              />
-            )}
-            {nav === "profiles" && (
-              <ProfilesTab
-                mihomoConnected={Boolean(snapshot?.localShield.mihomoConnected)}
-                onToast={showToast}
               />
             )}
             {nav === "wifi" && (
@@ -526,6 +521,7 @@ export const CockpitApp: React.FC = () => {
                 onCheckUpdate={() => updater.checkForUpdates(false)}
                 onInstallUpdate={updater.installUpdate}
                 onOpenUpdateOverlay={updater.openOverlay}
+                onToast={showToast}
               />
             )}
           </Suspense>

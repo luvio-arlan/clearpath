@@ -1,7 +1,7 @@
 import React from "react";
 import { AlertTriangle, ArrowUpCircle, Power, ShieldCheck } from "lucide-react";
 import { SegmentedControl, Switch } from "../ui/Controls";
-import { describeEngine, ENGINE_MODE_OPTIONS, normalizeMode, type EngineTone } from "../../lib/engine";
+import { canSwitchMode, describeEngine, ENGINE_MODE_OPTIONS, normalizeMode, type EngineTone } from "../../lib/engine";
 import { api } from "../../lib/tauri";
 import type { useEngine } from "../../hooks/useEngine";
 
@@ -80,7 +80,7 @@ export const EngineToggleRow: React.FC<EngineToggleRowProps> = ({ engine, verify
         </div>
       </div>
 
-      {view.showMode && (
+      {(hero ? canSwitchMode(status.phase, pending) : view.showMode) && (
         <SegmentedControl
           label="出站模式"
           size="sm"

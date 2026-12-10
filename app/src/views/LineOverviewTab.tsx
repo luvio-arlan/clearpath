@@ -6,7 +6,6 @@ import { LinePicker } from "../components/engine/LinePicker";
 import { SubscriptionFooter } from "../components/engine/SubscriptionQuota";
 import { SparklineChart } from "../components/SparklineChart";
 import { useElementHeight } from "../hooks/useElementHeight";
-import { useMediaQuery } from "../hooks/useMediaQuery";
 import { useEngine } from "../hooks/useEngine";
 import { useExitProfile } from "../hooks/useExitProfile";
 import { normalizeMode } from "../lib/engine";
@@ -41,7 +40,7 @@ const TrafficCard: React.FC<{ snapshot: TelemetrySnapshot }> = ({ snapshot }) =>
     [snapshot.history]
   );
   return (
-    <section className="glass-card flex h-[118px] shrink-0 flex-col rounded-2xl px-4 pb-1.5 pt-2.5">
+    <section className="glass-card flex min-h-[112px] flex-1 flex-col rounded-2xl px-4 pb-1.5 pt-2.5">
       <div className="flex items-baseline justify-between gap-2 text-[11px]">
         <span className="text-zinc-500">实时流量</span>
         <span className="truncate font-mono-num text-zinc-500">
@@ -64,7 +63,6 @@ interface LineOverviewTabProps {
 
 export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({ snapshot, live, isProbing, onProbe }) => {
   const engine = useEngine(onProbe);
-  const roomForChart = useMediaQuery("(min-height: 740px)");
   const mode = normalizeMode(engine.status.mode);
   const exitProfile = useExitProfile(`${engine.status.phase}|${mode}|${live?.proxyName ?? ""}`);
 
@@ -91,13 +89,16 @@ export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({ snapshot, live
   };
 
   return (
-    <div className="flex h-full min-h-[540px] flex-col gap-3">
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
       <EngineToggleRow engine={engine} variant="hero" verifying={busy && engine.status.phase === "running"} />
 
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,0.9fr)_minmax(0,1.3fr)] gap-3">
-        <section className="glass-card flex min-h-0 flex-col rounded-2xl p-3">
-          <LinePicker footer={live ? <SubscriptionFooter live={live} /> : null} />
-        </section>
+        <div className="flex min-h-0 min-w-0 flex-col gap-3">
+          <section className="glass-card flex min-h-[220px] shrink grow-0 basis-auto flex-col overflow-hidden rounded-2xl p-3">
+            <LinePicker footer={live ? <SubscriptionFooter live={live} /> : null} />
+          </section>
+          <TrafficCard snapshot={snapshot} />
+        </div>
 
         <div className="flex min-h-0 min-w-0 flex-col gap-3">
           <section className="glass-card flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl px-4 pb-4 pt-3">
@@ -108,8 +109,6 @@ export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({ snapshot, live
               onRefresh={handleRefresh}
             />
           </section>
-
-          {roomForChart && <TrafficCard snapshot={snapshot} />}
 
           <div className="grid shrink-0 grid-cols-3 gap-3">
             <Stat

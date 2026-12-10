@@ -12,7 +12,7 @@ use crate::local_probe::{fetch_exit_ipv4, leak_v4_client, probe_ipv6_leak};
 use crate::subscription::parser::region_label;
 use chrono::Utc;
 use parse::{
-    classify_ip_kind, compute_exit_purity, parse_direct_ipip, parse_direct_speedtest,
+    classify_ip_kind, compute_exit_purity, parse_direct_ipip, parse_direct_qq, parse_direct_speedtest,
     parse_google_client_subnet, resolve_google_exit, split_ipinfo_org,
 };
 use reqwest::Client;
@@ -196,25 +196,28 @@ async fn fetch_google_subnet(client: &Client) -> Option<String> {
     parse_google_client_subnet(&read_bounded_json(resp).await?)
 }
 
+async fn direct_lookup(client: &Client, url: &str, parse: fn(&Value) -> Option<parse::DirectParsed>) -> Option<parse::DirectParsed> {
+    let resp = client.get(url).send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    read_bounded_json(resp).await.as_ref().and_then(parse)
+}
+
+// 国内 IP 归属接口常被 WAF 按来源拦截，多源并发取首个成功；延迟独立取国内站点复用连接往返。
 async fn probe_direct_raw() -> Option<(Option<String>, String, Option<String>, u32)> {
     let client = direct_probe_client()?;
-    let t1 = Instant::now();
-    if let Ok(resp) = client.get("https://forge.speedtest.cn/api/location/info").send().await {
-        if resp.status().is_success() {
-            if let Some((ip, loc, isp)) = read_bounded_json(resp).await.as_ref().and_then(parse_direct_speedtest) {
-                return Some((ip, loc, isp, elapsed_ms(t1)));
-            }
-        }
+    let (ipip, qq, speedtest, site) = tokio::join!(
+        direct_lookup(client, "https://myip.ipip.net/json", parse_direct_ipip),
+        direct_lookup(client, "https://r.inews.qq.com/api/ip2city", parse_direct_qq),
+        direct_lookup(client, "https://forge.speedtest.cn/api/location/info", parse_direct_speedtest),
+        timed_head(client, "https://www.baidu.com/", "date"),
+    );
+    let latency = site.2;
+    match ipip.or(qq).or(speedtest) {
+        Some((ip, loc, isp)) => Some((ip, loc, isp, latency.unwrap_or(0))),
+        None => latency.map(|ms| (None, "国内站点可达".to_string(), None, ms)),
     }
-    let t2 = Instant::now();
-    if let Ok(resp) = client.get("https://myip.ipip.net/json").send().await {
-        if resp.status().is_success() {
-            if let Some((ip, loc, isp)) = read_bounded_json(resp).await.as_ref().and_then(parse_direct_ipip) {
-                return Some((ip, loc, isp, elapsed_ms(t2)));
-            }
-        }
-    }
-    None
 }
 
 fn build_detail(ip: &str, intel: &IpapiData, dnsbl: Option<(u32, u32)>, fb: &Fallback) -> ExitIpDetail {
@@ -414,7 +417,7 @@ fn assemble(p: &Probe, overseas: Option<ExitIpDetail>, ai_exit: Option<ExitIpDet
             (false, Some(o)) if p.mode == "global" => format!("全局经代理 · {}", o.region_label),
             _ => loc,
         };
-        DirectExitInfo { ip, location, isp, latency_ms: Some(ms), is_direct }
+        DirectExitInfo { ip, location, isp, latency_ms: (ms > 0).then_some(ms), is_direct }
     });
 
     let error = (overseas.is_none() && direct.is_none()).then(|| "无法探测当前网络出口，请检查网络连接".to_string());

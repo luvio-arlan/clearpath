@@ -19,7 +19,7 @@ export const RoutingEditor: React.FC<RoutingEditorProps> = ({ config, profiles, 
   const patch = (partial: Partial<CustomConfig>) => onCommit({ ...config, ...partial });
 
   return (
-    <div className="mx-auto max-w-[760px] space-y-4 pb-4">
+    <div className="mx-auto flex max-w-[820px] flex-col gap-4 pb-4">
       <ChainSection
         chains={config.chains}
         nodeNames={nodeNames}

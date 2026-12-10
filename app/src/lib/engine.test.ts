@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  canSwitchMode,
   describeEngine,
+  ENGINE_MODE_OPTIONS,
   engineToggleSteps,
   errorAction,
   formatUptime,
@@ -63,10 +65,10 @@ test("running explains what the mode does in plain words and keeps uptime in the
   assert.equal(v.tone, "ok");
   assert.equal(v.headline, "已安全连接");
   assert.ok(v.checked && v.showMode && !v.locked);
-  assert.equal(v.detail, "海外与 AI 走代理，国内直连");
+  assert.equal(v.detail, "规则模式 · 国内直连，海外与 AI 走代理");
   assert.match(v.hint, /家宽 · 已连接 12 分钟/);
   assert.equal(describeEngine(status({ phase: "running" }), { now: NOW, verifying: true }).detail, "正在验证出口与防泄露…");
-  assert.equal(describeEngine(status({ phase: "running", mode: "global" }), { now: NOW }).detail, "全部流量经代理加密转发");
+  assert.equal(describeEngine(status({ phase: "running", mode: "global" }), { now: NOW }).detail, "全局模式 · 全部流量经代理转发");
 
   const direct = describeEngine(status({ phase: "running", mode: "direct" }), { now: NOW });
   assert.equal(direct.tone, "warn");
@@ -74,11 +76,11 @@ test("running explains what the mode does in plain words and keeps uptime in the
   assert.match(direct.detail, /不经代理/);
 
   const sysOnly = describeEngine(status({ phase: "running", tunEnabled: false, systemProxy: true }), { now: NOW });
-  assert.equal(sysOnly.detail, "系统代理 · 海外与 AI 走代理，国内直连");
+  assert.equal(sysOnly.detail, "系统代理 · 规则模式 · 国内直连，海外与 AI 走代理");
 
   const idle = describeEngine(status({ phase: "stopped" }), { now: NOW });
   assert.equal(idle.headline, "代理未开启");
-  assert.equal(idle.detail, "打开开关即可使用：海外与 AI 走代理，国内直连");
+  assert.equal(idle.detail, "开启后按规则模式 · 国内直连，海外与 AI 走代理");
 
   const portOnly = describeEngine(status({ phase: "running", tunEnabled: false, systemProxy: false }), { now: NOW });
   assert.equal(portOnly.tone, "warn");
@@ -135,4 +137,14 @@ test("helpers normalize inputs, keep actionable conflict messages, and build she
   assert.equal(shortError("x".repeat(60)), `${"x".repeat(43)}…`);
   assert.match(terminalProxyCommand(7897, "macos"), /^export https_proxy=http:\/\/127\.0\.0\.1:7897/);
   assert.match(terminalProxyCommand(7898, "windows"), /^\$env:HTTPS_PROXY="http:\/\/127\.0\.0\.1:7898"/);
+});
+
+test("mode can be pre-selected while stopped but not during install or stop", () => {
+  assert.ok(canSwitchMode("stopped", null));
+  assert.ok(canSwitchMode("notInstalled", null));
+  assert.ok(canSwitchMode("running", "start"));
+  assert.ok(!canSwitchMode("installing", null));
+  assert.ok(!canSwitchMode("unsupported", null));
+  assert.ok(!canSwitchMode("running", "stop"));
+  assert.ok(ENGINE_MODE_OPTIONS.map((o) => o.label).join("/") === "规则/全局/直连");
 });

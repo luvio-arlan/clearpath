@@ -34,7 +34,7 @@ import type {
   MihomoApplyResult,
   SubscriptionProfile,
 } from "../types/subscription";
-import type { EngineMode, EngineStatus, ExitProfileSnapshot, ProxyCatalog } from "../types/engine";
+import type { AiBridgeStatus, EngineMode, EngineStatus, ExitProfileSnapshot, LiveRule, ProxyCatalog } from "../types/engine";
 
 export const isTauriRuntime = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -118,6 +118,11 @@ export const api = {
   proxyCatalog: (): Promise<ProxyCatalog> => invoke("proxy_catalog"),
   proxySelect: (group: string, name: string): Promise<ProxyCatalog> => invoke("proxy_select", { group, name }),
   proxyTest: (group: string): Promise<ProxyCatalog> => invoke("proxy_test", { group }),
+  proxyRules: (): Promise<LiveRule[] | null> => invoke("proxy_rules"),
+  aiBridgeStatus: (): Promise<AiBridgeStatus> => invoke("ai_bridge_status"),
+  aiBridgeSetEnabled: (enabled: boolean): Promise<AiBridgeStatus> => invoke("ai_bridge_set_enabled", { enabled }),
+  aiBridgeInstall: (agent: string): Promise<string> => invoke("ai_bridge_install", { agent }),
+  aiBridgeUninstall: (agent: string): Promise<string> => invoke("ai_bridge_uninstall", { agent }),
 };
 
 export async function subscribeEvent<T>(

@@ -355,6 +355,14 @@ pub fn try_merge_clash_yaml(
             }
         }
     }
+    if cfg.cn_direct {
+        let mut cn = Vec::new();
+        for rule in super::rules::CN_DIRECT_RULES {
+            push_rule(&mut cn, rule.to_string());
+        }
+        let at = super::rules::terminal_index(&leading_rules).unwrap_or(leading_rules.len());
+        leading_rules.splice(at..at, cn);
+    }
     let groups = root.get(str_key("proxy-groups")).and_then(Value::as_sequence);
     let primary = groups.and_then(|g| pick_primary_group(g));
     let direct_groups = groups.map(|g| direct_only_groups(g)).unwrap_or_default();
@@ -473,6 +481,10 @@ rules:
         let custom_pos = rules.iter().position(|r| *r == "DOMAIN-SUFFIX,claude.ai,AI").unwrap();
         let match_pos = rules.iter().position(|r| *r == "MATCH,Proxy").unwrap();
         assert!(custom_pos < match_pos);
+        let geosite_pos = rules.iter().position(|r| *r == "GEOSITE,CN,DIRECT").unwrap();
+        assert!(geosite_pos < match_pos, "国内直连在合并模式下必须落在 MATCH 之前");
+        let off = CustomConfig { cn_direct: false, ..cfg };
+        assert!(!try_merge_clash_yaml(raw, &off).unwrap().yaml.contains("GEOSITE,CN,DIRECT"));
     }
 
     #[test]

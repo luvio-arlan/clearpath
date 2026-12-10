@@ -15,7 +15,7 @@ import {
   summarizeAi,
   type ToneBadge,
 } from "../../lib/exitProfile";
-import type { ExitAiService, ExitProfileSnapshot } from "../../types/engine";
+import type { ExitAiService, ExitIpDetail, ExitProfileSnapshot } from "../../types/engine";
 
 type Tone = ToneBadge["tone"];
 
@@ -79,6 +79,32 @@ const AiRow: React.FC<{ svc: ExitAiService; fallbackCc: string | null | undefine
       <span className={`text-right font-mono-num text-[12px] ${latTone === "emerald" ? "text-zinc-300" : TEXT[latTone]}`}>
         {svc.latencyMs != null ? `${svc.latencyMs}ms` : "--"}
       </span>
+    </div>
+  );
+};
+
+const AiExitCard: React.FC<{ exit: ExitIpDetail; pending: boolean }> = ({ exit, pending }) => {
+  const purity = describePurity(exit.purityScore, exit.purityLevel);
+  const kind = describeIpKind(exit);
+  return (
+    <div className="mt-1 flex h-[52px] items-center gap-3 rounded-[12px] bg-fill px-3">
+      <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="shrink-0 text-[11px] text-zinc-500">AI 真实出口</span>
+          <RegionMark cc={exit.countryCode} flag={exit.flag} />
+          <CopyIp ip={exit.ip} title="AI 服务看到的出口 IP" className="font-mono-num text-[13px] font-semibold text-zinc-50" />
+        </div>
+        <div className="mt-0.5 truncate text-[11px] text-zinc-400">
+          {[exit.regionLabel, exit.asn, exit.org].filter(Boolean).join(" · ") || "归属查询中"}
+        </div>
+      </div>
+      <Pill badge={kind} />
+      <div className="w-[52px] shrink-0 text-right">
+        <div className={`font-mono-num text-[17px] font-semibold leading-none ${TEXT[purity.tone]} ${pending ? "animate-pulse" : ""}`}>
+          {exit.purityScore ?? "--"}
+        </div>
+        <div className="mt-1 text-[11px] text-zinc-500">纯净度</div>
+      </div>
     </div>
   );
 };
@@ -208,9 +234,12 @@ export const ExitProfilePanel: React.FC<ExitProfilePanelProps> = ({ profile, loa
 
       <div>
         <div className="flex h-6 items-center justify-between gap-2">
-          <span className="text-[11.5px] font-medium text-zinc-500">AI 服务 · 实测出口</span>
+          <span className="truncate text-[11.5px] font-medium text-zinc-500">
+            {profile.aiExit ? "AI 服务 · 走独立分流出口" : overseas ? "AI 服务 · 与当前出口一致" : "AI 服务 · 实测出口"}
+          </span>
           <Pill badge={ai} />
         </div>
+        {profile.aiExit && <AiExitCard exit={profile.aiExit} pending={profile.partial} />}
         {profile.aiServices.map((svc) => (
           <AiRow key={svc.key} svc={svc} fallbackCc={overseas?.countryCode} />
         ))}

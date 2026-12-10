@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { AlertTriangle, X } from "lucide-react";
 
 type PresencePhase = "closed" | "entering" | "entered" | "exiting";
@@ -99,7 +100,7 @@ export const AnimatedModal: React.FC<AnimatedModalProps> = ({
 
   const isVisible = phase === "entered";
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -121,7 +122,8 @@ export const AnimatedModal: React.FC<AnimatedModalProps> = ({
       >
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };
 

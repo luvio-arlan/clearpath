@@ -4,7 +4,7 @@ mod traffic;
 
 use crate::models::LocalShieldStatus;
 use crate::platform::clash_verge_config_dir;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 pub use ipc::is_managed_active;
@@ -73,6 +73,8 @@ struct MihomoConnectionsResp {
 
 #[derive(Deserialize)]
 struct MihomoRuleEntry {
+    #[serde(default, rename = "type")]
+    rule_type: String,
     #[serde(default)]
     payload: String,
     #[serde(default)]
@@ -396,6 +398,24 @@ pub async fn flush_connections_and_caches() {
         ipc::send_json(hyper::Method::POST, "/cache/fakeip/flush", bytes::Bytes::new()),
         ipc::send_json(hyper::Method::POST, "/cache/dns/flush", bytes::Bytes::new()),
     );
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveRule {
+    pub rule_type: String,
+    pub payload: String,
+    pub proxy: String,
+}
+
+pub async fn live_rules() -> Option<Vec<LiveRule>> {
+    let (resp, _) = ipc::get_typed::<MihomoRulesResp>("/rules").await.ok()?;
+    Some(
+        resp.rules
+            .into_iter()
+            .map(|r| LiveRule { rule_type: r.rule_type, payload: r.payload, proxy: r.proxy })
+            .collect(),
+    )
 }
 
 pub async fn live_mode() -> Option<String> {

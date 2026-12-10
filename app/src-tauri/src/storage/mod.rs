@@ -359,6 +359,7 @@ fn persist_cached<T: serde::Serialize>(path: &Path, cache: &Mutex<T>, snapshot: 
     Ok(())
 }
 
+pub mod ai_bridge;
 pub mod log;
 mod nodes;
 mod schema;

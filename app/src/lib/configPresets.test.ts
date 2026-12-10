@@ -32,3 +32,22 @@ test("config presets round-trip cleanly and preserve user rules, chains, and byp
   assert.equal(detectConfigPreset({ ...clean, ipv6: true }), "custom");
   assert.equal(summarizeExpertOverrides(clean), "端口 :7899 · 1 条规则 · 附加 YAML");
 });
+
+test("presets only touch guard fields and keep the user's DNS, fingerprint and TUN stack", () => {
+  const tuned = {
+    ...DEFAULT_CUSTOM_CONFIG,
+    ipv6: true,
+    directDns: ["https://doh.pub/dns-query"],
+    proxyDns: ["https://dns.google/dns-query"],
+    clientFingerprint: "safari",
+    tunStack: "gvisor",
+    findProcessMode: "off",
+  };
+  const clean = applyConfigPreset(tuned, "clean");
+  assert.equal(clean.ipv6, false);
+  assert.deepEqual(clean.directDns, tuned.directDns);
+  assert.deepEqual(clean.proxyDns, tuned.proxyDns);
+  assert.equal(clean.clientFingerprint, "safari");
+  assert.equal(clean.tunStack, "gvisor");
+  assert.equal(clean.findProcessMode, "off");
+});

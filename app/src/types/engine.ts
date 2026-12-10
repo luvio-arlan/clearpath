@@ -117,3 +117,26 @@ export interface ExitProfileSnapshot {
   partial: boolean;
   error: string | null;
 }
+
+export interface LiveRule {
+  ruleType: string;
+  payload: string;
+  proxy: string;
+}
+
+export interface AiAgentInfo {
+  id: string;
+  name: string;
+  detected: boolean;
+  installed: boolean;
+  configPath: string;
+}
+
+export interface AiBridgeStatus {
+  enabled: boolean;
+  listening: boolean;
+  command: string;
+  args: string[];
+  tools: string[];
+  agents: AiAgentInfo[];
+}

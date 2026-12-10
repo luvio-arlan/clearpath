@@ -21,6 +21,16 @@ pub(super) fn validate_rule_line(rule: &str) -> bool {
         && !parts[2].trim().is_empty()
 }
 
+pub(super) const CN_DIRECT_RULES: [&str; 4] =
+    ["DOMAIN-SUFFIX,cn,DIRECT", "GEOSITE,CN,DIRECT", "GEOIP,PRIVATE,DIRECT,no-resolve", "GEOIP,CN,DIRECT,no-resolve"];
+
+pub(super) fn terminal_index(rules: &[String]) -> Option<usize> {
+    rules.iter().position(|r| {
+        let upper = r.trim_start().to_ascii_uppercase();
+        upper.starts_with("MATCH,") || upper.starts_with("FINAL,")
+    })
+}
+
 pub(super) fn build_rules(cfg: &CustomConfig, plan: &BypassPlan, fallback_target: &str) -> Vec<String> {
     let mut rules: Vec<String> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
@@ -41,17 +51,19 @@ pub(super) fn build_rules(cfg: &CustomConfig, plan: &BypassPlan, fallback_target
             push(&mut rules, trimmed.to_string());
         }
     }
-    let guard_from = rules.len();
+    let user_match = terminal_index(&rules);
+    let guard_from = user_match.unwrap_or(rules.len());
     if cfg.cn_direct {
-        push(&mut rules, "DOMAIN-SUFFIX,cn,DIRECT".to_string());
-        push(&mut rules, "GEOSITE,CN,DIRECT".to_string());
-        push(&mut rules, "GEOIP,PRIVATE,DIRECT,no-resolve".to_string());
-        push(&mut rules, "GEOIP,CN,DIRECT,no-resolve".to_string());
+        let mut cn = Vec::new();
+        for rule in CN_DIRECT_RULES {
+            push(&mut cn, rule.to_string());
+        }
+        rules.splice(guard_from..guard_from, cn);
     }
-    if !rules.iter().any(|r| r.to_ascii_uppercase().starts_with("MATCH,")) {
+    if user_match.is_none() {
         rules.push(format!("MATCH,{fallback_target}"));
+        super::ai_guard::insert_guard(&mut rules, guard_from, &HashSet::new(), fallback_target);
     }
-    super::ai_guard::insert_guard(&mut rules, guard_from, &HashSet::new(), fallback_target);
     rules
 }
 
@@ -73,6 +85,12 @@ mod tests {
 
         let user_match = CustomConfig { custom_rules: vec!["MATCH,DIRECT".into()], ..CustomConfig::default() };
         assert_eq!(build_rules(&user_match, &BypassPlan::default(), "PROXY").iter().filter(|r| r.starts_with("MATCH,")).count(), 1);
+        let cn_after_user_match = CustomConfig { custom_rules: vec!["MATCH,PROXY".into()], cn_direct: true, ..CustomConfig::default() };
+        let built = build_rules(&cn_after_user_match, &BypassPlan::default(), "PROXY");
+        let geosite = built.iter().position(|r| r == "GEOSITE,CN,DIRECT");
+        let terminal = built.iter().position(|r| r == "MATCH,PROXY");
+        assert!(geosite.zip(terminal).is_some_and(|(g, m)| g < m), "{built:?}");
+        assert_eq!(built.last().map(String::as_str), Some("MATCH,PROXY"));
         assert!(validate_rule_line("AND,((NETWORK,UDP),(DST-PORT,443)),REJECT"));
         assert!(!validate_rule_line("MATCH,"));
     }

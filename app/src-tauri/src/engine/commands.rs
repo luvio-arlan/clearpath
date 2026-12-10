@@ -450,6 +450,11 @@ pub async fn proxy_select(
 }
 
 #[tauri::command]
+pub async fn proxy_rules() -> Result<Option<Vec<crate::mihomo::LiveRule>>, String> {
+    Ok(crate::mihomo::live_rules().await)
+}
+
+#[tauri::command]
 pub async fn proxy_test(group: String) -> Result<ProxyCatalog, String> {
     Ok(proxies::test_group(&group).await)
 }
