@@ -189,7 +189,7 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
           )}
         </div>
         <div ref={chartRef} className="mt-2 min-h-0 flex-1">
-          <TrafficChart data={throughput.data} spanMs={throughput.spanMs} height={chartHeight} />
+          <TrafficChart data={throughput.data} spanMs={throughput.spanMs} grow={throughput.grow} height={chartHeight} />
         </div>
       </section>
 

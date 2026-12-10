@@ -247,7 +247,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
 
         <div ref={chartRef} className="relative mt-2 min-h-0 flex-1">
           <div className="absolute inset-0">
-            <TrafficChart data={throughput.data} spanMs={throughput.spanMs} height={Math.max(96, chartHeight)} />
+            <TrafficChart data={throughput.data} spanMs={throughput.spanMs} grow={throughput.grow} height={Math.max(96, chartHeight)} />
           </div>
         </div>
 

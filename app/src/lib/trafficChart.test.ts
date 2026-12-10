@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendSample, MIN_SCALE_BPS, mergeTrafficSeries } from "./trafficChart.ts";
+import { appendSample, currentSession, MIN_SCALE_BPS, mergeTrafficSeries, SESSION_GAP_MS } from "./trafficChart.ts";
 import {
   axisValue,
   binPairs,
@@ -128,4 +128,14 @@ test("floating menu flips above when the anchor is near the bottom", () => {
   assert.equal(above.side, "top");
   assert.equal(above.top, 540 - 6 - 200);
   assert.ok(above.left + above.width <= 792);
+});
+
+test("live chart keeps only the latest connection so a restart redraws from the left", () => {
+  const pt = (ts: number) => ({ ts, down: 1, up: 1 });
+  const old = [pt(0), pt(1_000), pt(2_000)];
+  const fresh = [pt(2_000 + SESSION_GAP_MS + 1), pt(3_000 + SESSION_GAP_MS + 1)];
+  assert.deepEqual(currentSession([...old, ...fresh]), fresh);
+  const hiccup = [...old, pt(8_000), pt(9_000)];
+  assert.equal(currentSession(hiccup), hiccup);
+  assert.deepEqual(currentSession([]), []);
 });

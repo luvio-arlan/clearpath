@@ -1,6 +1,6 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
-import { appendSample, LIVE_GAP_MS, mergeTrafficSeries, type TrafficPoint } from "../lib/trafficChart";
+import { appendSample, currentSession, LIVE_GAP_MS, mergeTrafficSeries, type TrafficPoint } from "../lib/trafficChart";
 import type { LiveTrafficEvent, TelemetryPoint } from "../types/telemetry";
 
 const KEEP_MS = 10 * 60_000;
@@ -69,23 +69,24 @@ function subscribe(fn: () => void) {
 
 const read = () => series;
 
-/** 本机 1Hz 实时速率（模块级缓冲，后端环形缓冲回填最近 10 分钟，与 VPS 节点选择无关）。 */
+/** 本机 1Hz 实时速率（模块级缓冲，后端环形缓冲回填最近 10 分钟，与 VPS 节点选择无关），只含本次连接。 */
 export function useLiveTraffic(): TrafficPoint[] {
-  return useSyncExternalStore(subscribe, read, read);
+  const all = useSyncExternalStore(subscribe, read, read);
+  return useMemo(() => currentSession(all), [all]);
 }
 
 /** 吞吐曲线数据源：本机走 1Hz 实时流（60s 滚动窗）；VPS 走节点轮询历史（窗口覆盖全部样本）。 */
 export function useThroughput(
   history: TelemetryPoint[] | undefined,
   local: boolean
-): { data: TrafficPoint[]; spanMs: number; tip: TrafficPoint | null } {
+): { data: TrafficPoint[]; spanMs: number; grow: boolean; tip: TrafficPoint | null } {
   const live = useLiveTraffic();
   return useMemo(() => {
     if (local) {
       const last = live[live.length - 1];
-      return { data: live, spanMs: 60_000, tip: last && Date.now() - last.ts <= LIVE_GAP_MS ? last : null };
+      return { data: live, spanMs: 60_000, grow: true, tip: last && Date.now() - last.ts <= LIVE_GAP_MS ? last : null };
     }
     const data = (history ?? []).flatMap((pt) => (pt.xuiConnected === false ? [] : [{ ts: pt.ts, down: pt.vpsDownBps, up: pt.vpsUpBps }]));
-    return { data, spanMs: data.length > 1 ? Math.max(60_000, data[data.length - 1].ts - data[0].ts) : 60_000, tip: null };
+    return { data, spanMs: data.length > 1 ? Math.max(60_000, data[data.length - 1].ts - data[0].ts) : 60_000, grow: false, tip: null };
   }, [history, live, local]);
 }

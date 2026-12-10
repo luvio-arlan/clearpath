@@ -44,7 +44,7 @@ pub async fn detect_foreign_tunnel() -> Option<String> {
 }
 
 pub fn conflict_message(iface: &str) -> String {
-    format!("检测到其他客户端的 TUN（{iface}）正在接管流量。请先关闭它的 TUN / 增强模式，再开启代理。")
+    format!("请先关闭其他代理软件（它的虚拟网卡 {iface} 正在接管流量）")
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -91,12 +91,8 @@ pub async fn detect_port_conflict(port: u16) -> Option<String> {
 
 pub fn port_conflict_message(port: u16, owner: Option<&str>) -> String {
     match owner {
-        Some(proc_name) => format!(
-            "本地混合端口 127.0.0.1:{port} 已被「{proc_name}」占用。请先完全退出其他代理客户端（或在「订阅配置」更换混合端口），避免端口与 TUN 流量脑裂。"
-        ),
-        None => format!(
-            "本地混合端口 127.0.0.1:{port} 已被其他进程占用（常见原因：Clash Verge 等客户端仅关闭了 TUN 但主程序仍在运行）。请先完全退出该客户端或在「订阅配置」更换混合端口。"
-        ),
+        Some(proc_name) => format!("请先关闭其他代理软件（端口 {port} 正被「{proc_name}」占用）"),
+        None => format!("请先关闭其他代理软件（端口 {port} 正被占用）"),
     }
 }
 
@@ -123,6 +119,10 @@ mod tests {
         assert_eq!(parse_lsof_command("p123\n"), None);
         assert!(port_conflict_message(7897, Some("verge-mihomo")).contains("verge-mihomo"));
         assert!(port_conflict_message(7897, None).contains("7897"));
+        for msg in [port_conflict_message(7897, None), conflict_message("utun1024")] {
+            assert!(msg.starts_with("请先关闭其他代理软件"));
+            assert!(!msg.contains("订阅"), "端口冲突不应触发「去导入」");
+        }
     }
 
     #[tokio::test]

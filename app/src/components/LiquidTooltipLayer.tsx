@@ -1,10 +1,11 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { computeTooltipLayout, type TooltipLayout } from "../lib/tooltipPosition";
+import { computeTooltipLayout, tooltipAnchor, type TooltipLayout } from "../lib/tooltipPosition";
 
 interface ActiveTip {
   el: HTMLElement;
   text: string;
+  pointer: { x: number; y: number } | null;
 }
 
 const SHOW_DELAY_MS = 220;
@@ -21,6 +22,7 @@ export const LiquidTooltipLayer: React.FC = () => {
     let hoveredEl: HTMLElement | null = null;
     let showTimer: number | null = null;
     let lastDismissedAt = 0;
+    let pointer: { x: number; y: number } | null = null;
 
     const clearShowTimer = () => {
       if (showTimer !== null) {
@@ -86,13 +88,18 @@ export const LiquidTooltipLayer: React.FC = () => {
       showTimer = window.setTimeout(() => {
         showTimer = null;
         if (hoveredEl === el && el.isConnected) {
-          setTip({ el, text });
+          setTip({ el, text, pointer });
         }
       }, delay);
     };
 
+    const onPointerMove = (e: PointerEvent) => {
+      pointer = { x: e.clientX, y: e.clientY };
+    };
+
     const onPointerOver = (e: PointerEvent) => {
       if (e.pointerType === "touch") return;
+      pointer = { x: e.clientX, y: e.clientY };
       const target = findTipTarget(e.target);
       if (target) scheduleShow(target);
       else if (hoveredEl) dismiss(true);
@@ -107,6 +114,7 @@ export const LiquidTooltipLayer: React.FC = () => {
     };
 
     const onFocusIn = (e: FocusEvent) => {
+      pointer = null;
       const target = findTipTarget(e.target);
       if (target && target.matches(":focus-visible")) scheduleShow(target);
     };
@@ -119,6 +127,7 @@ export const LiquidTooltipLayer: React.FC = () => {
       if (e.key === "Escape") dismiss(false);
     };
 
+    document.addEventListener("pointermove", onPointerMove, { capture: true, passive: true });
     document.addEventListener("pointerover", onPointerOver, true);
     document.addEventListener("pointerout", onPointerOut, true);
     document.addEventListener("focusin", onFocusIn, true);
@@ -131,6 +140,7 @@ export const LiquidTooltipLayer: React.FC = () => {
     return () => {
       clearShowTimer();
       if (hoveredEl) restoreTitle(hoveredEl);
+      document.removeEventListener("pointermove", onPointerMove, true);
       document.removeEventListener("pointerover", onPointerOver, true);
       document.removeEventListener("pointerout", onPointerOut, true);
       document.removeEventListener("focusin", onFocusIn, true);
@@ -155,7 +165,7 @@ export const LiquidTooltipLayer: React.FC = () => {
     const tipRect = tipRef.current.getBoundingClientRect();
     setLayout(
       computeTooltipLayout(
-        anchorRect,
+        tooltipAnchor(anchorRect, tip.pointer),
         tipRect.width,
         tipRect.height,
         window.innerWidth,

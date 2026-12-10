@@ -130,10 +130,9 @@ test("helpers normalize inputs, keep actionable conflict messages, and build she
   assert.equal(errorAction(null), null);
   assert.equal(shortError("内核拒绝了该配置：line 3 ..."), "内核拒绝了该配置");
   assert.equal(shortError("本地端口 7897 已被 Clash Verge 占用"), "本地端口 7897 已被 Clash Verge 占用");
-  assert.equal(
-    shortError("本地混合端口 127.0.0.1:7897 已被「verge-mihomo」占用"),
-    "本地混合端口 127.0.0.1:7897 已被「verge-mihomo」占用"
-  );
+  const portBusy = "请先关闭其他代理软件（端口 7897 正被「verge-mihomo」占用）";
+  assert.equal(shortError(portBusy), portBusy);
+  assert.equal(errorAction(portBusy), null);
   assert.equal(shortError("x".repeat(60)), `${"x".repeat(43)}…`);
   assert.match(terminalProxyCommand(7897, "macos"), /^export https_proxy=http:\/\/127\.0\.0\.1:7897/);
   assert.match(terminalProxyCommand(7898, "windows"), /^\$env:HTTPS_PROXY="http:\/\/127\.0\.0\.1:7898"/);

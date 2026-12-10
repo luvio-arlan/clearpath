@@ -47,6 +47,8 @@ export interface TimeSeriesChartProps<T extends { ts: number }> {
   fixedMax?: number;
   /** 设置后为实时滚动窗口；不设则静态铺满全部数据。 */
   spanMs?: number;
+  /** 实时窗口未填满时从左侧起画、按固定时间刻度向右生长，填满后再滚动。 */
+  grow?: boolean;
   gapMs?: number;
   formatValue: (v: number) => string;
   formatTime?: (ts: number) => string;
@@ -106,6 +108,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
   const uid = useId().replace(/:/g, "");
   const wrapRef = useRef<HTMLDivElement>(null);
   const layerRef = useRef<SVGSVGElement>(null);
+  const clipRef = useRef<HTMLDivElement>(null);
   const paths = useRef(new Map<string, SVGElement>());
   const [width, setWidth] = useState(320);
   const [hover, setHover] = useState<Hover | null>(null);
@@ -135,6 +138,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
   const st = useRef({
     props,
     end: Number.NaN,
+    view: Number.NaN,
     builtEnd: Number.NaN,
     origin: 0,
     px: 1,
@@ -164,14 +168,15 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
     const spanFor = (d: T[]) => {
       const cur = s.props.spanMs;
       const full = s.end - d[0].ts;
+      if (cur && s.props.grow) return cur;
       return cur ? Math.min(cur, Math.max(MIN_SPAN_MS, full)) : Math.max(1_000, full);
     };
 
     const build = (span: number) => {
       const { data: d, series: list, gapMs, bands: bandList } = s.props;
       const px = plotW / span;
-      const origin = s.end - span - padPx / px;
-      const until = s.end + (canvasW - padPx - plotW) / px;
+      const origin = s.view - span - padPx / px;
+      const until = s.view + (canvasW - padPx - plotW) / px;
       let i0 = 0;
       while (i0 < d.length - 1 && d[i0 + 1].ts < origin) i0++;
       let i1 = d.length - 1;
@@ -195,11 +200,11 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
       });
       s.origin = origin;
       s.px = px;
-      s.builtEnd = s.end;
+      s.builtEnd = s.view;
       s.dirty = false;
     };
 
-    const placeDots = (cx: number) => {
+    const placeDots = (cx: number, headX: number) => {
       for (const ser of s.props.series) {
         const g = paths.current.get(`${ser.id}:dot`);
         if (!g) continue;
@@ -209,7 +214,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
           if (y != null) break;
         }
         g.style.opacity = y == null ? "0" : "1";
-        if (y != null) g.setAttribute("transform", `translate(${(PAD_X + plotW).toFixed(2)} ${y.toFixed(2)})`);
+        if (y != null) g.setAttribute("transform", `translate(${(PAD_X + headX).toFixed(2)} ${y.toFixed(2)})`);
       }
     };
 
@@ -257,11 +262,15 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
       if (!Number.isFinite(s.end)) return;
 
       const span = spanFor(d);
-      const stale = Math.abs(s.end - s.builtEnd) * s.px > padPx / 2 || !Number.isFinite(s.builtEnd);
+      s.view = live && s.props.grow ? Math.max(s.end, first + span) : s.end;
+      const stale = Math.abs(s.view - s.builtEnd) * s.px > padPx / 2 || !Number.isFinite(s.builtEnd);
       if (s.dirty || rescale || stale || s.px !== plotW / span) build(span);
-      const shift = plotW - (s.end - s.origin) * s.px;
+      const shift = plotW - (s.view - s.origin) * s.px;
+      const headX = Math.max(0, plotW - (s.view - s.end) * s.px);
       if (layerRef.current) layerRef.current.style.transform = `translate3d(${shift.toFixed(3)}px,0,0)`;
-      if (live) placeDots((s.end - s.origin) * s.px);
+      // 生长阶段右侧尚未到达的样本（滞后缓冲）不能提前露出
+      if (clipRef.current) clipRef.current.style.clipPath = headX < plotW ? `inset(0 ${(plotW - headX).toFixed(2)}px 0 0)` : "";
+      if (live) placeDots((s.end - s.origin) * s.px, headX);
 
       if (moving) s.raf = requestAnimationFrame(frame);
     };
@@ -284,17 +293,17 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
     const s = st.current;
     s.dirty = true;
     s.kick();
-  }, [data, bands, seriesKey, scale, props.fixedMax, props.floor, spanMs]);
+  }, [data, bands, seriesKey, scale, props.fixedMax, props.floor, props.grow, spanMs]);
 
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const s = st.current;
-    if (data.length < 2 || !Number.isFinite(s.end)) return;
+    if (data.length < 2 || !Number.isFinite(s.view)) return;
     const rect = e.currentTarget.getBoundingClientRect();
-    const ts = s.end - (plotW - (e.clientX - rect.left - PAD_X)) / s.px;
+    const ts = s.view - (plotW - (e.clientX - rect.left - PAD_X)) / s.px;
     const idx = nearestByTs(data, ts);
     const row = data[idx];
-    const x = PAD_X + plotW - (s.end - row.ts) * s.px;
-    if (x < PAD_X - 1 || x > PAD_X + plotW + 1) {
+    const x = PAD_X + plotW - (s.view - row.ts) * s.px;
+    if (x < PAD_X - 1 || x > PAD_X + plotW + 1 || row.ts > s.end + 1) {
       setHover(null);
       return;
     }
@@ -329,7 +338,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
           {!mirror && <line x1={PAD_X} x2={plotRight} y1={f.base} y2={f.base} stroke="var(--chart-grid)" />}
         </svg>
 
-        <div className="pointer-events-none absolute inset-y-0 overflow-hidden" style={{ left: PAD_X, width: plotW }}>
+        <div ref={clipRef} className="pointer-events-none absolute inset-y-0 overflow-hidden" style={{ left: PAD_X, width: plotW }}>
           <svg ref={layerRef} width={canvasW} height={h} viewBox={`0 0 ${canvasW} ${h}`} className="absolute left-0 top-0 block" style={{ willChange: "transform" }}>
             <defs>
               {series.map((ser) => {

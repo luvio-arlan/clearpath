@@ -9,6 +9,8 @@ export const MIN_SCALE_BPS = 48 * 1024;
 /** 实时流相邻样本超过该间隔视为断流，由轮询历史补齐。 */
 export const LIVE_GAP_MS = 3_500;
 const CLOCK_RESET_MS = 10_000;
+/** 断流超过该时长视为内核重启后的新一次连接：实时图只画本次连接，从左侧重新生长。 */
+export const SESSION_GAP_MS = 15_000;
 
 const clean = (v: number) => (Number.isFinite(v) && v > 0 ? v : 0);
 
@@ -38,4 +40,11 @@ export function mergeTrafficSeries(history: TrafficPoint[], live: TrafficPoint[]
   const extra = history.filter((p) => Number.isFinite(p.ts) && !runs.some(([a, b]) => p.ts >= a - margin && p.ts <= b + margin));
   if (extra.length === 0) return live;
   return [...extra, ...live].sort((a, b) => a.ts - b.ts);
+}
+
+/** 只保留最近一次连接的样本（后端环形缓冲可能还留着上次连接的数据）。 */
+export function currentSession(series: TrafficPoint[], gapMs = SESSION_GAP_MS): TrafficPoint[] {
+  let i = series.length - 1;
+  while (i > 0 && series[i].ts - series[i - 1].ts <= gapMs) i--;
+  return i <= 0 ? series : series.slice(i);
 }

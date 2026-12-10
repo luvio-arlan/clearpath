@@ -3,6 +3,16 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v2.3.1 — 2026-12-10
+
+### 实时流量图
+- 本机速率曲线改为从左侧起画、按真实时间向右生长，画满 60 秒后再平滑滚动；不再把刚连上的几秒数据挤在最右边。
+- 内核重启或重新连接后（断流超过 15 秒），曲线只画本次连接，不再残留上一次连接的旧数据和中间的空白。
+
+### 提示更友好
+- 端口或 TUN 被占用时直接提示「请先关闭其他代理软件」，并附上被占用的端口；不再误显示「去导入」按钮。
+- 整行 / 整卡片的悬停提示改为贴着鼠标弹出，不再浮到相邻一行上。
+
 ## v2.3.0 — 2026-12-10
 
 ### 切页即开
