@@ -4,6 +4,7 @@ import type { ProxyChain } from "../../types/subscription";
 import { cleanLabel } from "../../lib/display";
 import { sharedEntryHost } from "../../lib/bypass";
 import { FormSection, IconTile, Switch } from "../ui/Controls";
+import { Select } from "../ui/Select";
 
 export interface ChainNode {
   name: string;
@@ -43,26 +44,27 @@ interface HopProps {
 }
 
 const Hop: React.FC<HopProps> = ({ title, role, value, other, nodes, onChange }) => (
-  <label className="flex min-w-0 flex-1 flex-col gap-2">
+  <div className="flex min-w-0 flex-1 flex-col gap-2">
     <span className="flex items-baseline gap-1.5 whitespace-nowrap px-1">
       <span className="text-[13px] font-semibold text-zinc-200">{title}</span>
       <span className="truncate text-[12px] text-zinc-500">{role}</span>
     </span>
-    <select aria-label={title} value={value} onChange={(e) => onChange(e.target.value)} className="ui-field !h-10 min-w-0 truncate text-[13.5px]">
-      <option value="">选择{title}</option>
-      {nodes
+    <Select
+      aria-label={title}
+      size="lg"
+      value={value}
+      placeholder={`选择${title}`}
+      onChange={onChange}
+      onClear={() => onChange("")}
+      menuMinWidth={260}
+      options={nodes
         .filter((n) => n.name !== other)
         .map((n) => {
           const loop = Boolean(other && sharedEntryHost(n.name, other, nodes));
-          return (
-            <option key={n.name} value={n.name} disabled={loop}>
-              {cleanLabel(n.name)}
-              {loop ? "（同一入口）" : ""}
-            </option>
-          );
+          return { value: n.name, label: cleanLabel(n.name), disabled: loop, hint: loop ? "同一入口" : undefined };
         })}
-    </select>
-  </label>
+    />
+  </div>
 );
 
 export const ChainSection: React.FC<ChainSectionProps> = ({ chains, nodes, suggestions, onChange }) => {

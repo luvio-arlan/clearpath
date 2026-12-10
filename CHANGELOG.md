@@ -3,6 +3,27 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v2.1.0 — 2026-12-10
+
+### 规则页：看得见出口
+- 「规则走向」按策略组汇总每条去向的最终出口 IP、地区、IP 性质与纯净度；点选去向即可筛出对应规则。只有真实探测过的线路才显示 IP，其余标注「未实测」，代理未开启时提示「开启代理后实测」。
+- 输入网址测试命中：显示命中第几条规则、走哪个策略组、从哪个 IP 出去，并在规则列表中高亮定位。
+- 直连只显示地区与运营商，拦截显示为中性的「不出站」，去掉了重叠的悬停提示。
+
+### 代理概览重排
+- 实时流量改为上下行镜像曲线，带悬停读数；下载、上传、延迟三项大号数值置于图表上方。
+- 出口与 AI 检测合并为一张卡片：出口 IP、纯净度环、AI 出口与各服务延迟、Google / GitHub / 国内连通性，减少小字。
+
+### 统一下拉与浮层
+- 新增通用下拉框，替换原生 `<select>`：自动避让窗口边缘、键盘可操作、双皮肤一致；中转 / 落地等可选项支持「清除选择」。
+- 浮层、提示、Toast、弹窗共用一套进出场动效与缓动令牌，支持「减少动态效果」。
+- 修复页面顶部文字发虚：滚动区仅在实际可滚动时显示渐隐遮罩，动画结束后不再保留合成层。
+- 「预览 YAML」从标题栏移到「配置」页底部的「预览最终配置」。
+
+### 开发体验
+- `app/src-tauri/Cargo.toml` 增加 `default-run`，`pnpm --dir app tauri dev` 不再报 `could not determine which binary to run`。
+- README 概览截图更新为新版界面。
+
 ## v2.0.0 — 2026-12-10
 
 ### 代理页重新设计

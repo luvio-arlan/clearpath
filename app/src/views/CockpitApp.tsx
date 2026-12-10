@@ -16,6 +16,7 @@ import { useTelemetry } from "../hooks/useTelemetry";
 import { useUpdater } from "../hooks/useUpdater";
 import { useExitSnapshot } from "../hooks/useExitProfile";
 import { useEngineStatus } from "../hooks/useEngine";
+import { useScrollFade } from "../hooks/useScrollFade";
 import { normalizeMode } from "../lib/engine";
 import { StatusBadge } from "../components/StatusBadge";
 import { QrModal } from "../components/QrModal";
@@ -210,6 +211,7 @@ export const CockpitApp: React.FC = () => {
     return tags;
   }, [nodes, exitIp, aiIp]);
   const followedIp = useRef<string | null>(null);
+  const scrollRef = useScrollFade<HTMLDivElement>();
   useEffect(() => {
     if (!exitIp || followedIp.current === exitIp) return;
     followedIp.current = exitIp;
@@ -424,7 +426,7 @@ export const CockpitApp: React.FC = () => {
           </div>
         </header>
 
-        <div className="cockpit-scroll flex-1 overflow-y-auto px-6 pb-6 pt-2">
+        <div ref={scrollRef} className="cockpit-scroll flex-1 overflow-y-auto px-6 pb-6 pt-2">
           <Suspense fallback={null}>
             {nav === "proxy" && (
               <ProxyTab

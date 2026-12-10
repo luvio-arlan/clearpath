@@ -227,13 +227,20 @@ export function buildPreviewComposedConfig(
     "rules:",
     ...(cfg.blockQuic ? ['  - "AND,((NETWORK,UDP),(DST-PORT,443)),REJECT"'] : []),
     ...cfg.customRules.map((r) => `  - ${JSON.stringify(r)}`),
+    '  - "DOMAIN-SUFFIX,openai.com,🤖 AI 专线"',
+    '  - "DOMAIN-SUFFIX,chatgpt.com,🤖 AI 专线"',
+    '  - "DOMAIN-SUFFIX,anthropic.com,🤖 AI 专线"',
+    '  - "DOMAIN-SUFFIX,claude.ai,🤖 AI 专线"',
+    '  - "GEOSITE,netflix,🎬 流媒体"',
+    '  - "GEOSITE,category-ads-all,REJECT"',
+    '  - "GEOSITE,cn,DIRECT"',
     ...(cfg.cnDirect ? ['  - "GEOIP,CN,DIRECT,no-resolve"'] : []),
     '  - "MATCH,🚀 节点选择"',
   ];
   return {
     yaml: lines.join("\n"),
     proxyCount: nodes.length,
-    ruleCount: (cfg.blockQuic ? 1 : 0) + cfg.customRules.length + (cfg.cnDirect ? 1 : 0) + 1,
+    ruleCount: (cfg.blockQuic ? 1 : 0) + cfg.customRules.length + (cfg.cnDirect ? 1 : 0) + 8,
     issues,
     savedPath: null,
   };

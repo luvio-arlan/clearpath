@@ -77,6 +77,7 @@ export const AnimatedModal: React.FC<AnimatedModalProps> = ({
     (focusable()[0] ?? panel).focus();
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (document.querySelector('.float-motion[data-state="open"]')) return;
         e.preventDefault();
         e.stopImmediatePropagation();
         closeRef.current();

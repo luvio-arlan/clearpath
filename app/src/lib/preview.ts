@@ -546,6 +546,7 @@ export function buildPreviewCatalog(): ProxyCatalog {
     groups: [
       { name: "🚀 节点选择", now: "⚡ 自动测速", leaf: "🇯🇵 东京 03 | IPLC", nodes: mainNodes },
       { name: "🤖 AI 专线", now: "🇺🇸 圣何塞 02 | 原生", leaf: "🇺🇸 圣何塞 02 | 原生", nodes: aiNodes },
+      { name: "🎬 流媒体", now: "🇭🇰 香港 01 | IPLC", leaf: "🇭🇰 香港 01 | IPLC", nodes: mainNodes.slice(2, 8) },
     ],
   };
 }
@@ -556,7 +557,7 @@ export function buildPreviewExitProfile(): ExitProfileSnapshot {
     checkedAt: new Date(now).toISOString(),
     checkedAtMs: now,
     mode: "rule",
-    activeProxy: "🇺🇸 圣何塞 02 | 原生",
+    activeProxy: "🇯🇵 东京 03 | IPLC",
     overseas: {
       ip: "203.0.113.88",
       flag: "🇺🇸",

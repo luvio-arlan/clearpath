@@ -17,6 +17,7 @@
   --nav-sel: rgb(255 255 255 / 0.1);
   --float-bg: rgb(40 40 44 / calc(0.84 - var(--glass-t) * 0.3));
   --float-edge: rgb(255 255 255 / 0.13);
+  --menu-bg: rgb(44 44 48 / 0.97);
   --float-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.6), 0 20px 50px -14px rgb(0 0 0 / 0.65);
   --hud-tint: rgb(30 30 33 / calc(0.72 - var(--glass-t) * 0.4));
   --switch-off: rgb(120 120 128 / 0.34);
@@ -41,6 +42,7 @@
   --nav-sel: rgb(0 0 0 / 0.065);
   --float-bg: rgb(252 252 253 / calc(0.86 - var(--glass-t) * 0.3));
   --float-edge: rgb(255 255 255 / 0.8);
+  --menu-bg: rgb(253 253 254 / 0.97);
   --float-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.1), 0 20px 50px -14px rgb(0 0 0 / 0.22);
   --hud-tint: rgb(250 250 252 / calc(0.7 - var(--glass-t) * 0.4));
   --switch-off: rgb(120 120 128 / 0.18);
@@ -117,9 +119,20 @@ html[data-runtime="browser"][data-theme="titanium"] {
   display: none;
 }
 
-.cockpit-scroll {
-  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 18px, #000 calc(100% - 12px), transparent);
-  mask-image: linear-gradient(180deg, transparent 0, #000 18px, #000 calc(100% - 12px), transparent);
+/* 仅在真正可滚动的一侧渐隐：常驻 mask 会把首行标题压淡，并让整块文字走离屏合成而发虚。 */
+.cockpit-scroll[data-fade="bottom"] {
+  -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 14px), transparent);
+  mask-image: linear-gradient(180deg, #000 calc(100% - 14px), transparent);
+}
+
+.cockpit-scroll[data-fade="top"] {
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 14px);
+  mask-image: linear-gradient(180deg, transparent 0, #000 14px);
+}
+
+.cockpit-scroll[data-fade="both"] {
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent);
+  mask-image: linear-gradient(180deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent);
 }
 
 .glass-card {
@@ -182,6 +195,7 @@ html[data-runtime="browser"][data-theme="titanium"] {
 }
 
 .modal-panel.glass-card,
+.float-surface,
 .liquid-tooltip,
 [role="tooltip"],
 .liquid-toast {
@@ -354,4 +368,57 @@ html[data-runtime="browser"] .hover-lens-shell {
 .ui-field:focus {
   border-color: transparent;
   box-shadow: 0 0 0 3px var(--sys-focus);
+}
+
+/* 菜单类浮层承载可点选文字，底色近不透明，避免背后内容透出干扰阅读。 */
+.float-surface.float-menu {
+  background: var(--menu-bg) !important;
+}
+
+.ui-select {
+  background: var(--sys-well);
+  border: 0.5px solid var(--sys-hairline);
+  color: var(--lg-ink);
+  outline: none;
+  transition: background-color 150ms ease, box-shadow 150ms ease, border-color 150ms ease;
+}
+
+.ui-select:hover:not(:disabled) {
+  background: var(--sys-fill);
+}
+
+.ui-select:focus-visible,
+.ui-select[data-open] {
+  border-color: transparent;
+  box-shadow: 0 0 0 3px var(--sys-focus);
+}
+
+.ui-select:disabled {
+  opacity: 0.45;
+}
+
+.ui-select-chevron {
+  transition: transform var(--motion-enter) var(--ease-out);
+}
+
+.ui-select[data-open] .ui-select-chevron {
+  transform: rotate(180deg);
+}
+
+.float-item {
+  color: var(--lg-ink);
+  cursor: default;
+  scroll-margin: 5px;
+}
+
+.float-item[data-active] {
+  background: var(--sys-fill);
+}
+
+.float-item[aria-disabled] {
+  opacity: 0.4;
+}
+
+.float-item-hint {
+  color: var(--c-label-4);
 }

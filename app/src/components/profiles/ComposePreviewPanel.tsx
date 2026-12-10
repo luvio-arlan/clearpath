@@ -9,6 +9,7 @@ import {
   Send,
 } from "lucide-react";
 import type { ComposedConfigResult, SubscriptionProfile } from "../../types/subscription";
+import { Select } from "../ui/Select";
 
 interface ComposePreviewPanelProps {
   profiles: SubscriptionProfile[];
@@ -45,21 +46,18 @@ export const ComposePreviewPanel: React.FC<ComposePreviewPanelProps> = ({
     <div className="space-y-4">
       <div className="glass-card flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4">
         <div className="flex flex-wrap items-center gap-2.5">
-          <label className="flex items-center gap-2 text-[12px] text-zinc-400">
-            <span className="shrink-0">基础订阅</span>
-            <select
-              value={composeProfileId}
-              onChange={(e) => onSelectProfile(e.target.value)}
-              className="ui-field min-w-[200px] text-[12px]"
-            >
-              <option value="">仅生成自定义覆写模板（无节点）</option>
-              {profiles.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}（{p.nodeCount} 节点）
-                </option>
-              ))}
-            </select>
-          </label>
+          <Select
+            aria-label="基础订阅"
+            prefix="基础订阅"
+            className="w-[300px]"
+            menuMinWidth={300}
+            value={composeProfileId}
+            onChange={onSelectProfile}
+            options={[
+              { value: "", label: "仅生成覆写模板", hint: "无节点" },
+              ...profiles.map((p) => ({ value: p.id, label: p.name, hint: `${p.nodeCount} 节点` })),
+            ]}
+          />
           <button
             type="button"
             onClick={onRecompose}

@@ -3,6 +3,7 @@ import { Plus, Router, Wifi, X } from "lucide-react";
 import type { BypassEntry, CustomConfig } from "../../types/subscription";
 import { bypassKey, describeBypass, mergeBypass, parseBypassInput } from "../../lib/bypass";
 import { FormSection, IconTile, Switch } from "../ui/Controls";
+import { Select } from "../ui/Select";
 
 interface BypassSectionProps {
   config: CustomConfig;
@@ -10,6 +11,11 @@ interface BypassSectionProps {
 }
 
 type DnsChoice = "system" | "direct" | "custom";
+const DNS_CHOICES: ReadonlyArray<{ value: DnsChoice; label: string }> = [
+  { value: "system", label: "本地 DNS" },
+  { value: "direct", label: "国内 DNS" },
+  { value: "custom", label: "指定 DNS" },
+];
 
 interface BuiltinToggleProps {
   title: string;
@@ -143,19 +149,15 @@ export const BypassSection: React.FC<BypassSectionProps> = ({ config, onChange }
               <div className="truncate text-[12px] text-zinc-500">{describeBypass(e)}</div>
             </div>
             {isDomain && (
-              <select
+              <Select<DnsChoice>
                 aria-label={`${e.value} 解析方式`}
+                size="sm"
+                className="w-[112px] shrink-0"
+                menuMinWidth={140}
                 value={choice}
-                onChange={(ev) => {
-                  const next = ev.target.value as DnsChoice;
-                  patchEntry(key, { dns: next === "system" ? [] : next === "direct" ? config.directDns : ["10.0.0.53"] });
-                }}
-                className="ui-field h-7 w-[112px] shrink-0 text-[11.5px]"
-              >
-                <option value="system">本地 DNS</option>
-                <option value="direct">国内 DNS</option>
-                <option value="custom">指定 DNS</option>
-              </select>
+                onChange={(next) => patchEntry(key, { dns: next === "system" ? [] : next === "direct" ? config.directDns : ["10.0.0.53"] })}
+                options={DNS_CHOICES}
+              />
             )}
             {isDomain && choice === "custom" && (
               <input

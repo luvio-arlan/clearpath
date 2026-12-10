@@ -81,3 +81,13 @@ export function useExitProfile(triggerKey: string) {
   const refresh = useCallback(() => probe(true), []);
   return { ...current, refresh };
 }
+
+/** 规则页等旁路视图：复用同一份缓存，没有结果时才补探一次，不参与 triggerKey 节流。 */
+export function useExitState() {
+  const current = useSyncExternalStore(subscribe, snapshot);
+  useEffect(() => {
+    if (!state.profile && !state.loading) void probe(false);
+  }, []);
+  const refresh = useCallback(() => probe(true), []);
+  return { ...current, refresh };
+}

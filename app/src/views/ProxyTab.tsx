@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronLeft, FileCode2, Loader2, Plus, Sparkles } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, FileCode2, Loader2, Plus, Sparkles } from "lucide-react";
 import type { SubscriptionLive, SubscriptionProfile } from "../types/subscription";
 import type { TelemetrySnapshot } from "../types/telemetry";
 import { useProfileStudio } from "../hooks/useProfileStudio";
@@ -89,12 +89,6 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({ view, onViewChange, toolbarS
             )}
           </span>
         )}
-        {view === "config" && (
-          <button type="button" aria-label="预览 YAML" title="预览 YAML" onClick={() => openCompose(studio.composeProfileId)} disabled={studio.savingConfig} className={`${PILL} disabled:opacity-50`}>
-            <FileCode2 className="h-3.5 w-3.5" />
-            <span className="hidden xl:inline">预览 YAML</span>
-          </button>
-        )}
         {view !== "compose" && (
           <button type="button" onClick={() => setAiOpen(true)} className={PILL}>
             <Sparkles className="h-3.5 w-3.5 text-violet-400" />
@@ -106,7 +100,7 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({ view, onViewChange, toolbarS
   );
 
   return (
-    <div className={view === "overview" || view === "rules" ? "flex h-full min-h-[600px] flex-col gap-3" : "flex flex-col gap-4"}>
+    <div className={view === "overview" || view === "rules" ? "flex h-full min-h-[520px] flex-col gap-3" : "flex flex-col gap-4"}>
       {toolbarSlot && createPortal(toolbar, toolbarSlot)}
 
       {view === "overview" && snapshot && <LineOverviewTab snapshot={snapshot} live={live} isProbing={isProbing} onProbe={onProbe} />}
@@ -155,6 +149,21 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({ view, onViewChange, toolbarS
             onResetDraft={() => studio.setConfig(studio.savedConfig)}
           />
           <RoutingEditor config={studio.config} profiles={studio.profiles} onCommit={(next) => void studio.persistConfig(next)} />
+          <button
+            type="button"
+            onClick={() => openCompose(studio.composeProfileId)}
+            disabled={studio.savingConfig}
+            className="glass-card glass-card-hover flex h-[60px] w-full items-center gap-3 rounded-2xl px-4 text-left transition disabled:opacity-50"
+          >
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-fill text-zinc-300">
+              <FileCode2 className="h-4 w-4" />
+            </span>
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate text-[13.5px] font-semibold text-zinc-100">预览最终配置</span>
+              <span className="truncate text-[12px] text-zinc-500">合成后的 Clash YAML，可复制或导出</span>
+            </span>
+            <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" />
+          </button>
         </div>
       )}
 

@@ -3,11 +3,12 @@ members = [".", "../helper"]
 default-members = [".", "../helper"]
 
 [workspace.package]
-version = "2.0.0"
+version = "2.1.0"
 
 [package]
 name = "native-isp-cockpit"
 version.workspace = true
+default-run = "native-isp-cockpit"
 description = "Clearpath — Open-source cross-platform network observability cockpit, menu bar HUD, Wi-Fi diagnostics, and Linux server telemetry tool"
 authors = ["luvio-arlan"]
 license = "MIT"
