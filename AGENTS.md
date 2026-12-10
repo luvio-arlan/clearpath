@@ -41,7 +41,7 @@
 | `stability/` (`mod`/`models`/`report`/`standby`) | 节点稳定性采样分级、断流事件、可用率汇总与休眠识别 |
 | `storage/` (`mod`/`nodes`/`secrets`/`schema`/`log`/`stability`/`subscriptions`) | 唯一允许阻塞 `std::fs` 层：`0600` 原子写入、`SaveGate` 世代防乱序、`schema.json` 降级只读保护、有界脱敏日志 |
 
-**前端（`app/src/`）**：`lib/tauri.ts` 为唯一 IPC 门面；主视图在 `views/`（代理页 `ProxyTab` 只分「概览 / 订阅 / 规则 / 配置」四区，工具栏经 portal 挂进页面标题栏；主窗口侧栏 `CockpitApp` 分「本机代理 / VPS 节点（节点列表只作用于该组页面，按出口 IP 标注并跟随）/ 本机诊断 / 系统」；出口画像经 `hooks/useExitProfile.ts` 模块级缓存共享，勿在组件内另起探测；托盘弹窗：`PopoverHud` 路由 → `HudPanel` / `TrayContextMenu` / `TrayHoverCard`，窗口尺寸常量在 `tray/layout.rs` 须与渲染高度同步）；样式在 `styles/{tokens,palette,liquid-glass,titanium,motion}.css`；纯领域逻辑与 `*.test.ts` 在 `lib/`；体积预算在 `app/budget.json`。
+**前端（`app/src/`）**：`lib/tauri.ts` 为唯一 IPC 门面；主视图在 `views/`（代理页 `ProxyTab` 只分「概览 / 订阅 / 规则 / 配置」四区，工具栏经 portal 挂进页面标题栏；主窗口侧栏 `CockpitApp` 分「本机代理 / VPS 节点（节点列表只作用于该组页面，按出口 IP 标注并跟随）/ 本机诊断 / 系统」；出口画像经 `hooks/useExitProfile.ts` 模块级缓存共享，勿在组件内另起探测；本机实时速率走 1Hz `cockpit://live-traffic` → `hooks/useLiveTraffic.ts`（与轮询历史经 `lib/trafficChart.ts` `mergeTrafficSeries` 补齐）；托盘弹窗：`PopoverHud` 路由 → `HudPanel` / `TrayContextMenu` / `TrayHoverCard`，窗口尺寸常量在 `tray/layout.rs` 须与渲染高度同步）；样式在 `styles/{tokens,palette,liquid-glass,titanium,motion}.css`；纯领域逻辑与 `*.test.ts` 在 `lib/`；体积预算在 `app/budget.json`。
 
 ## 机械化质量门禁（AI-Native Garden）
 
@@ -68,6 +68,8 @@
    - **零重复入口**：同一视图内同一动作只保留一个控件；同类切换统一用 `components/ui/Controls.tsx` 的 `SegmentedControl`，不手写分段按钮；下拉一律用 `components/ui/Select.tsx`（禁原生 `<select>`），浮层定位复用 `lib/floating.ts` `placeFloating` / `hooks/useAnchoredPosition.ts`，进出场用 `motion.css` 的 `float-motion` 与 `--motion-*` 令牌（动画终态须 `transform: none`，否则 WebKit 文字发虚）；规则→出口映射复用 `lib/ruleExits.ts` 与 `components/profiles/RouteExit.tsx`；卡片标题、图标按钮、延迟、状态点与地区标记复用 `components/ui/Primitives.tsx` / `RegionMark.tsx`。
    - **界面零 emoji**：订阅节点 / 分组名中的国旗与表情只在展示层经 `lib/display.ts`（`cleanLabel` / `flagToCc` / `groupIntent`）剥离并换成单色 `RegionMark` 与线性图标；后端名称保持原样（`store-selected` 以名称为键）。
    - **固定尺寸窗口须与内容同步**：托盘浮窗尺寸常量（`tray/layout.rs`）按实测内容高度（根字号 13px）设定，改动浮窗内容必须同步更新常量与单测，留白不得超过一个间距单位。
+   - **托盘浮窗不得激活应用**：浮窗是 `platform/window.rs` `make_popover_nonactivating` 转成的非激活 NSPanel，禁止对它调用 `activateIgnoringOtherApps` / `set_focus`。应用一激活，应用菜单就占据菜单栏，刘海屏上 MenuBarAgent 会把用户拖到左侧的状态栏图标挤回「≫」。macOS 26+ 菜单栏排查用 `log show --predicate 'process == "MenuBarAgent"'`（`com.apple.menubar:drag/reveal`）。
+   - **曲线与实时图表**：采样间隔可能不均（1Hz 实时 + 2s/15s 轮询），平滑曲线只用 `lib/chartPath.ts` 单调三次插值，禁用均匀 Catmull-Rom（会回卷打圈）；滚动图只对合成层 `translate3d`，路径仅在新样本或刻度变化时重建，不得逐帧 React 重渲染。
    - 新增或修复缺陷必补对应单测/集成测（`app/src/lib/*.test.ts` 或 `app/src-tauri/tests/`），提交前必须全量跑通 `bash scripts/check.sh`。
 
 ## 常见改动入口
