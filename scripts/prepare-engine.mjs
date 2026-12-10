@@ -17,6 +17,10 @@ export const sidecarName = (name, triple) => `${name}-${triple}${exeSuffix(tripl
 export const sha256 = (buf) => createHash("sha256").update(buf).digest("hex");
 export const assetUrl = (lock, asset) => `${lock.source}/releases/download/${lock.version}/${asset}`;
 
+// Git Bash 的 GNU tar 把 `D:\...` 当成远程主机，Windows 上固定用系统自带的 bsdtar。
+export const tarCommand = (platform = process.platform, env = process.env) =>
+  platform === "win32" ? path.win32.join(env.SystemRoot || "C:\\Windows", "System32", "tar.exe") : "tar";
+
 export function parseArgs(argv) {
   const opts = { target: null, dev: false, skipHelper: false };
   for (let i = 0; i < argv.length; i += 1) {
@@ -60,7 +64,7 @@ function extractCore(asset, archive, cacheDir) {
   if (!asset.endsWith(".zip")) throw new Error(`unsupported archive: ${asset}`);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "clearpath-core-"));
   try {
-    execFileSync("tar", ["-xf", path.join(cacheDir, asset), "-C", dir]);
+    execFileSync(tarCommand(), ["-xf", path.join(cacheDir, asset), "-C", dir]);
     const exes = fs.readdirSync(dir).filter((f) => f.endsWith(".exe"));
     if (exes.length !== 1) throw new Error(`expected one .exe in ${asset}, found ${exes.length}`);
     return fs.readFileSync(path.join(dir, exes[0]));

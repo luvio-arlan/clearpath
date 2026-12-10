@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assetUrl, LOCK, lockEntry, parseArgs, sha256, sidecarName } from "./prepare-engine.mjs";
+import { assetUrl, LOCK, lockEntry, parseArgs, sha256, sidecarName, tarCommand } from "./prepare-engine.mjs";
 
 const RELEASE_TRIPLES = ["aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-pc-windows-msvc"];
 
@@ -26,4 +26,10 @@ test("arguments are strict", () => {
   assert.deepEqual(parseArgs(["--target", "x86_64-apple-darwin", "--dev"]), { target: "x86_64-apple-darwin", dev: true, skipHelper: false });
   assert.deepEqual(parseArgs(["--target=", "--skip-helper"]), { target: null, dev: false, skipHelper: true });
   assert.throws(() => parseArgs(["--release"]), /unknown argument/);
+});
+
+test("Windows extraction uses the system bsdtar, not Git Bash's GNU tar", () => {
+  assert.equal(tarCommand("win32", { SystemRoot: "C:\\Windows" }), "C:\\Windows\\System32\\tar.exe");
+  assert.equal(tarCommand("win32", {}), "C:\\Windows\\System32\\tar.exe");
+  assert.equal(tarCommand("darwin", {}), "tar");
 });
