@@ -48,6 +48,30 @@ function runStep(step: EngineStep, prev: EngineStatus, profileId?: string | null
 
 const message = (e: unknown): string => (typeof e === "string" ? e : e instanceof Error ? e.message : "操作失败");
 
+/** 只订阅本机引擎状态（不带每秒计时），供侧栏与顶栏判断代理是否由澄径接管。 */
+export function useEngineStatus(): EngineStatus {
+  const [status, setStatus] = useState<EngineStatus>(() => (isTauriRuntime() ? INITIAL : PREVIEW_INITIAL));
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let active = true;
+    let unlisten: (() => void) | null = null;
+    api.engineStatus().then((s) => active && setStatus(s)).catch(() => {});
+    subscribeEvent<EngineStatus>("engine://state", (next) => {
+      if (active) setStatus(next);
+    })
+      .then((fn) => {
+        if (active) unlisten = fn;
+        else fn();
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, []);
+  return status;
+}
+
 export function useEngine(onEngaged?: () => void) {
   const [status, setStatus] = useState<EngineStatus>(() => (isTauriRuntime() ? INITIAL : PREVIEW_INITIAL));
   const [pending, setPending] = useState<EngineStep | null>(null);

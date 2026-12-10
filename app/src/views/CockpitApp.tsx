@@ -15,6 +15,8 @@ import {
 import { useTelemetry } from "../hooks/useTelemetry";
 import { useUpdater } from "../hooks/useUpdater";
 import { useExitSnapshot } from "../hooks/useExitProfile";
+import { useEngineStatus } from "../hooks/useEngine";
+import { normalizeMode } from "../lib/engine";
 import { StatusBadge } from "../components/StatusBadge";
 import { QrModal } from "../components/QrModal";
 import { ConfirmModal, useAnimatedPresence } from "../components/AnimatedModal";
@@ -215,12 +217,11 @@ export const CockpitApp: React.FC = () => {
     const hit = nodes.find((n) => n.host === exitIp);
     if (hit && hit.id !== activeNode.id) selectNode(hit.id);
   }, [exitIp, nodes, activeNode.id, selectNode]);
-  const isDirectMode = Boolean(
-    snapshot?.localShield.mihomoConnected && snapshot.localShield.mode === "direct"
-  );
   const showUsersTab = (snapshot?.clients.length ?? 0) > 1;
   const vpsItems = hostless ? [] : VPS_NAV.filter((i) => i.id !== "users" || showUsersTab);
-  const engineOn = Boolean(snapshot?.localShield.mihomoConnected);
+  const engine = useEngineStatus();
+  const engineOn = engine.phase === "running";
+  const isDirectMode = engineOn && normalizeMode(engine.mode) === "direct";
   const pageTitle = ALL_ITEMS.find((i) => i.id === nav)?.label ?? "Clearpath";
   useEffect(() => {
     if ((nav === "users" && snapshot && !showUsersTab) || (hostless && HOST_ONLY.has(nav))) setNav("proxy");

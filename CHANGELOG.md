@@ -3,6 +3,11 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v1.12.1 — 2026-12-10
+
+### 修复
+- 侧栏「代理」状态点与代理页顶栏改为读取澄径自身引擎状态：此前同时运行 Clash Verge 等客户端时，未开启代理也会显示「代理运行中」。
+
 ## v1.12.0 — 2026-12-10
 
 ### 侧栏重新分栏
