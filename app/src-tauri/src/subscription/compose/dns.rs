@@ -59,7 +59,9 @@ pub(super) fn write_dns(out: &mut String, cfg: &CustomConfig, plan: &BypassPlan)
         out.push_str("  fake-ip-filter-mode: blacklist\n");
         out.push_str("  fake-ip-filter:\n");
         let mut seen = HashSet::new();
-        for item in FAKE_IP_FILTERS.iter().copied().chain(plan.fake_ip_filter.iter().map(String::as_str)) {
+        // 国内域名拿真实 IP：缓存 IP 的 App（微信等）切换线路或关代理后不会残留假地址
+        let cn = cfg.cn_direct.then_some("geosite:cn");
+        for item in FAKE_IP_FILTERS.iter().copied().chain(cn).chain(plan.fake_ip_filter.iter().map(String::as_str)) {
             if seen.insert(item) {
                 out.push_str(&format!("    - {}\n", yaml_str(item)));
             }
@@ -101,5 +103,15 @@ mod tests {
         for bad in ["", "ftp://x", "https://", "a b", "dns.example"] {
             assert!(!valid_dns_entry(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn cn_direct_keeps_mainland_domains_out_of_fake_ip() {
+        let mut on = String::new();
+        write_dns(&mut on, &CustomConfig::default(), &BypassPlan::default());
+        assert!(on.contains("    - \"geosite:cn\"\n"), "{on}");
+        let mut off = String::new();
+        write_dns(&mut off, &CustomConfig { cn_direct: false, ..CustomConfig::default() }, &BypassPlan::default());
+        assert!(!off.contains("\"geosite:cn\""), "{off}");
     }
 }

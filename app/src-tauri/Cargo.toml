@@ -3,7 +3,7 @@ members = [".", "../helper"]
 default-members = [".", "../helper"]
 
 [workspace.package]
-version = "2.3.1"
+version = "2.3.3"
 
 [package]
 name = "native-isp-cockpit"
@@ -48,7 +48,6 @@ tauri-plugin-autostart = "2"
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["NSArray", "NSGeometry"] }
 objc2-core-foundation = { version = "0.3", features = ["CFCGTypes"] }
 objc2-app-kit = { version = "0.3", features = [
   "NSApplication",

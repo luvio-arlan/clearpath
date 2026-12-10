@@ -259,7 +259,7 @@ export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string
       </div>
 
       <section className={`flex min-h-0 flex-col gap-3 ${SH}:gap-2`}>
-        <SectionHead title={running ? "规则走向" : "规则走向 · 开启代理后生效"} hint="从上往下逐条匹配，命中即停：白名单 → 我的规则 → 订阅规则 → 国内直连 → 兜底">
+        <SectionHead title={running ? "规则走向" : "规则走向 · 开启代理后生效"} hint="从上往下逐条匹配，命中即停：白名单 → 国内 App → 我的规则 → 订阅规则 → 国内直连 → 兜底">
           <span className="font-mono-num text-[12px] text-zinc-500">{effective.length} 条</span>
           <IconButton label="刷新规则与出口" onClick={() => { void load(); void exitState.refresh(); }} icon={<RefreshCw className={`h-3.5 w-3.5 ${loadingLive || exitState.loading ? "animate-spin" : ""}`} />} />
         </SectionHead>

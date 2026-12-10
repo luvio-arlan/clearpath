@@ -24,6 +24,22 @@ pub(super) fn validate_rule_line(rule: &str) -> bool {
 pub(super) const CN_DIRECT_RULES: [&str; 4] =
     ["DOMAIN-SUFFIX,cn,DIRECT", "GEOSITE,CN,DIRECT", "GEOIP,PRIVATE,DIRECT,no-resolve", "GEOIP,CN,DIRECT,no-resolve"];
 
+// 微信等国内 App 会按出口 IP 下发接入点并直连腾讯境外 IP（AS132203，非 CN GeoIP），
+// 一旦经代理拉过列表就长期绕境外中转；按进程整体直连才能根治。macOS 匹配 .app 包内全部子进程。
+pub(super) const CN_APP_RULES: [&str; 2] = [
+    r"PROCESS-PATH-REGEX,(?i)/(WeChat|QQ|企业微信|WeCom|TencentMeeting|腾讯会议|QQMusic|DingTalk|钉钉|Lark|Feishu|飞书|NeteaseMusic|网易云音乐|BaiduNetdisk[^/]*|百度网盘)\.app/,DIRECT",
+    r"PROCESS-NAME-REGEX,(?i)^(Weixin|WeChat[A-Za-z]*|QQ|WXWork|wemeetapp|QQMusic|DingTalk|Feishu|Lark|cloudmusic|BaiduNetdisk)\.exe$,DIRECT",
+];
+
+/// 只拦截境外 UDP 443：国内站点的 QUIC 本就直连，拦掉只会让客户端白等回退。
+pub(super) fn quic_block_rule(cfg: &CustomConfig) -> &'static str {
+    if cfg.cn_direct {
+        "AND,((NETWORK,UDP),(DST-PORT,443),(NOT,((OR,((GEOSITE,CN),(GEOIP,CN,no-resolve)))))),REJECT"
+    } else {
+        "AND,((NETWORK,UDP),(DST-PORT,443)),REJECT"
+    }
+}
+
 pub(super) fn terminal_index(rules: &[String]) -> Option<usize> {
     rules.iter().position(|r| {
         let upper = r.trim_start().to_ascii_uppercase();
@@ -42,8 +58,13 @@ pub(super) fn build_rules(cfg: &CustomConfig, plan: &BypassPlan, fallback_target
     for rule in &plan.rules {
         push(&mut rules, rule.clone());
     }
+    if cfg.cn_direct {
+        for rule in CN_APP_RULES {
+            push(&mut rules, rule.to_string());
+        }
+    }
     if cfg.block_quic {
-        push(&mut rules, "AND,((NETWORK,UDP),(DST-PORT,443)),REJECT".to_string());
+        push(&mut rules, quic_block_rule(cfg).to_string());
     }
     for custom in &cfg.custom_rules {
         let trimmed = custom.trim();
@@ -93,5 +114,19 @@ mod tests {
         assert_eq!(built.last().map(String::as_str), Some("MATCH,PROXY"));
         assert!(validate_rule_line("AND,((NETWORK,UDP),(DST-PORT,443)),REJECT"));
         assert!(!validate_rule_line("MATCH,"));
+    }
+
+    #[test]
+    fn cn_apps_go_direct_first_and_quic_block_spares_mainland() {
+        let cfg = CustomConfig { custom_rules: vec!["PROCESS-NAME,WeChat,PROXY".into()], ..CustomConfig::default() };
+        let built = build_rules(&cfg, &BypassPlan::default(), "PROXY");
+        assert_eq!(&built[..2], &CN_APP_RULES.map(String::from)[..]);
+        assert!(built[2].contains("(NOT,((OR,((GEOSITE,CN),(GEOIP,CN,no-resolve)))))") && built[2].ends_with(",REJECT"));
+        assert!(CN_APP_RULES.iter().chain([&built[2].as_str()]).all(|r| validate_rule_line(r)));
+        assert!(CN_APP_RULES.iter().all(|r| r.split(',').count() == 3), "正则里不得出现逗号");
+
+        let off = build_rules(&CustomConfig { cn_direct: false, ..CustomConfig::default() }, &BypassPlan::default(), "PROXY");
+        assert!(!off.iter().any(|r| r.starts_with("PROCESS-")));
+        assert_eq!(off[0], "AND,((NETWORK,UDP),(DST-PORT,443)),REJECT");
     }
 }

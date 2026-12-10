@@ -1,5 +1,9 @@
 # Mihomo routing rules reference (GEOIP must carry ,no-resolve under Fake-IP)
-AND,((NETWORK,UDP),(DST-PORT,443)),REJECT
+# 国内 App 按进程整体直连：微信等会直连腾讯境外 IP（非 CN GeoIP），只靠 GEOIP 会被兜底送进代理
+PROCESS-PATH-REGEX,(?i)/(WeChat|QQ|企业微信|WeCom|TencentMeeting|腾讯会议|QQMusic|DingTalk|钉钉|Lark|Feishu|飞书|NeteaseMusic|网易云音乐|BaiduNetdisk[^/]*|百度网盘)\.app/,DIRECT
+PROCESS-NAME-REGEX,(?i)^(Weixin|WeChat[A-Za-z]*|QQ|WXWork|wemeetapp|QQMusic|DingTalk|Feishu|Lark|cloudmusic|BaiduNetdisk)\.exe$,DIRECT
+# 只拦境外 QUIC，国内 UDP 443 照常直连
+AND,((NETWORK,UDP),(DST-PORT,443),(NOT,((OR,((GEOSITE,CN),(GEOIP,CN,no-resolve)))))),REJECT
 DOMAIN-SUFFIX,cn,DIRECT
 GEOSITE,CN,DIRECT
 GEOIP,PRIVATE,DIRECT,no-resolve

@@ -190,11 +190,11 @@ export const CustomConfigEditor: React.FC<CustomConfigEditorProps> = ({ config, 
 
       <FormSection title="常用偏好">
         <FormRow
-          title="国内网站直连"
-          subtitle="国内网站不绕路，打开更快"
+          title="国内直连"
+          subtitle="国内网站与微信等 App 不绕路"
           icon={<IconTile tone="bg-sky-500"><Globe2 className="h-[15px] w-[15px]" /></IconTile>}
         >
-          <Switch label="国内网站直连" checked={config.cnDirect} onChange={(cnDirect) => patchLive({ cnDirect })} />
+          <Switch label="国内直连" checked={config.cnDirect} onChange={(cnDirect) => patchLive({ cnDirect })} />
         </FormRow>
         <FormRow
           title="局域网共享"

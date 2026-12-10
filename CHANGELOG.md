@@ -3,6 +3,19 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v2.3.3 — 2026-12-10
+
+> 包含未单独发布的 v2.3.1 全部改动（见下一节）。
+
+### 国内流量真正直连
+- 微信、QQ、企业微信、腾讯会议、钉钉、飞书、QQ 音乐、网易云音乐、百度网盘按进程整体直连，规则排在最前面。修复微信长连接落到腾讯境外节点（不属于 CN GeoIP）后被送进代理绕路、收消息慢的问题。升级后完全退出一次微信再打开，它会重新拿到国内接入点。
+- Fake-IP 模式下，国内域名改用国内 DNS 解析真实 IP，不再分配假地址；缓存 IP 的 App 切换线路或关闭代理后不会残留失效地址。
+- 「拦截 QUIC」只拦境外 UDP 443，国内站点的 QUIC 照常直连，不再白等回退到 TCP。
+- 「国内网站直连」改名为「国内直连」，同时覆盖网站与 App；规则走向说明同步更新。
+
+### 清理
+- 移除未使用的依赖 `objc2-foundation` 与无引用的 `useMediaQuery` hook。
+
 ## v2.3.1 — 2026-12-10
 
 ### 实时流量图

@@ -483,7 +483,7 @@ mod tests {
         assert!(res.yaml.contains("name: \"US-1 #2\""));
         assert!(res.yaml.contains("- \"US-1 #2\""));
         assert!(res.yaml.contains("GEOIP,CN,DIRECT,no-resolve"));
-        assert!(res.yaml.contains("AND,((NETWORK,UDP),(DST-PORT,443)),REJECT"));
+        assert!(res.yaml.contains("AND,((NETWORK,UDP),(DST-PORT,443),(NOT,((OR,((GEOSITE,CN),(GEOIP,CN,no-resolve)))))),REJECT"));
         assert!(res.yaml.contains("unified-delay: true\n"));
         assert!(res.yaml.contains("url: http://www.gstatic.com/generate_204\n"));
         assert!(res.yaml.contains("  - name: GLOBAL\n    type: select\n    proxies:\n      - \"🚀 节点选择\"\n"));

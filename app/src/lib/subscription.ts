@@ -225,7 +225,8 @@ export function buildPreviewComposedConfig(
         `  - { name: ${JSON.stringify(n.name)}, type: ${n.protocol}, server: ${n.server}, port: ${n.port} }`
     ),
     "rules:",
-    ...(cfg.blockQuic ? ['  - "AND,((NETWORK,UDP),(DST-PORT,443)),REJECT"'] : []),
+    ...(cfg.cnDirect ? ['  - "PROCESS-PATH-REGEX,(?i)/(WeChat|QQ|企业微信|DingTalk|Feishu)\\\\.app/,DIRECT"'] : []),
+    ...(cfg.blockQuic ? [`  - "${cfg.cnDirect ? "AND,((NETWORK,UDP),(DST-PORT,443),(NOT,((OR,((GEOSITE,CN),(GEOIP,CN,no-resolve)))))),REJECT" : "AND,((NETWORK,UDP),(DST-PORT,443)),REJECT"}"`] : []),
     ...cfg.customRules.map((r) => `  - ${JSON.stringify(r)}`),
     '  - "DOMAIN-SUFFIX,openai.com,🤖 AI 专线"',
     '  - "DOMAIN-SUFFIX,chatgpt.com,🤖 AI 专线"',
@@ -240,7 +241,7 @@ export function buildPreviewComposedConfig(
   return {
     yaml: lines.join("\n"),
     proxyCount: nodes.length,
-    ruleCount: (cfg.blockQuic ? 1 : 0) + cfg.customRules.length + (cfg.cnDirect ? 1 : 0) + 8,
+    ruleCount: (cfg.blockQuic ? 1 : 0) + cfg.customRules.length + (cfg.cnDirect ? 2 : 0) + 8,
     issues,
     savedPath: null,
   };

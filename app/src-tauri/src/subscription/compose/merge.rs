@@ -333,8 +333,13 @@ pub fn try_merge_clash_yaml(
     for r in &plan.rules {
         push_rule(&mut leading_rules, r.clone());
     }
+    if cfg.cn_direct {
+        for rule in super::rules::CN_APP_RULES {
+            push_rule(&mut leading_rules, rule.to_string());
+        }
+    }
     if cfg.block_quic {
-        push_rule(&mut leading_rules, "AND,((NETWORK,UDP),(DST-PORT,443)),REJECT".to_string());
+        push_rule(&mut leading_rules, super::rules::quic_block_rule(&cfg).to_string());
     }
     for custom in &cfg.custom_rules {
         let trimmed = custom.trim();
@@ -478,8 +483,11 @@ rules:
         assert!(custom_pos < match_pos);
         let geosite_pos = rules.iter().position(|r| *r == "GEOSITE,CN,DIRECT").unwrap();
         assert!(geosite_pos < match_pos, "国内直连在合并模式下必须落在 MATCH 之前");
+        let app_pos = rules.iter().position(|r| *r == super::super::rules::CN_APP_RULES[0]).unwrap();
+        assert!(app_pos < custom_pos, "国内 App 进程直连须先于订阅与自定义规则");
         let off = CustomConfig { cn_direct: false, ..cfg };
-        assert!(!try_merge_clash_yaml(raw, &off).unwrap().yaml.contains("GEOSITE,CN,DIRECT"));
+        let off_yaml = try_merge_clash_yaml(raw, &off).unwrap().yaml;
+        assert!(!off_yaml.contains("GEOSITE,CN,DIRECT") && !off_yaml.contains("PROCESS-PATH-REGEX"));
     }
 
     #[test]
