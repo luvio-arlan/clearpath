@@ -129,6 +129,53 @@ pub fn invalidate_window_shadow(window: &WebviewWindow) {
 }
 
 #[cfg(target_os = "macos")]
+objc2::define_class!(
+    #[unsafe(super(objc2_app_kit::NSPanel, objc2_app_kit::NSWindow, objc2_app_kit::NSResponder, objc2::runtime::NSObject))]
+    #[thread_kind = objc2::MainThreadOnly]
+    #[name = "ClearpathPopoverPanel"]
+    struct PopoverPanel;
+
+    impl PopoverPanel {
+        #[unsafe(method(canBecomeKeyWindow))]
+        fn can_become_key_window(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method(canBecomeMainWindow))]
+        fn can_become_main_window(&self) -> bool {
+            false
+        }
+    }
+);
+
+/// 浮窗激活整个应用会让应用菜单占据菜单栏，刘海屏下系统把用户拖到左侧的托盘图标挤回「≫」。
+/// 把同一窗口实例转为非激活 NSPanel：可成为 key 接收输入，但不激活应用。
+#[cfg(target_os = "macos")]
+pub fn make_popover_nonactivating(window: &WebviewWindow) {
+    use objc2::runtime::AnyObject;
+    use objc2::ClassType;
+    use objc2_app_kit::{NSPanel, NSWindowStyleMask};
+
+    let win = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        let Ok(ptr) = win.ns_window() else { return };
+        if ptr.is_null() {
+            return;
+        }
+        let obj = unsafe { &*(ptr as *const AnyObject) };
+        let panel_class = PopoverPanel::class();
+        if obj.class() == panel_class || panel_class.instance_size() > obj.class().instance_size() {
+            return;
+        }
+        unsafe { AnyObject::set_class(obj, panel_class) };
+        let panel = unsafe { &*(ptr as *const NSPanel) };
+        panel.setStyleMask(panel.styleMask() | NSWindowStyleMask::NonactivatingPanel);
+        panel.setHidesOnDeactivate(false);
+        panel.setBecomesKeyOnlyIfNeeded(false);
+    });
+}
+
+#[cfg(target_os = "macos")]
 pub fn present_popover_macos(
     window: &WebviewWindow,
     logical_x: f64,
@@ -138,9 +185,7 @@ pub fn present_popover_macos(
     interactive: bool,
 ) {
     use objc2::MainThreadMarker;
-    use objc2_app_kit::{
-        NSApplication, NSScreen, NSStatusWindowLevel, NSWindow, NSWindowCollectionBehavior,
-    };
+    use objc2_app_kit::{NSScreen, NSStatusWindowLevel, NSWindow, NSWindowCollectionBehavior};
     use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 
     let win = window.clone();
@@ -172,9 +217,6 @@ pub fn present_popover_macos(
         ns_win.setFrame_display(rect, true);
         if interactive {
             ns_win.makeKeyAndOrderFront(None);
-            #[allow(deprecated)]
-            NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
-            ns_win.setFrame_display(rect, true);
         } else {
             ns_win.orderFrontRegardless();
         }

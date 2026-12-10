@@ -7,9 +7,10 @@ export const DOWN_COLOR = "#10b981";
 export const UP_COLOR = "#38bdf8";
 
 const SPAN_MS = 60_000;
+/** 数据不足一屏时时间窗随数据增长，曲线从左缘铺满，攒满 SPAN_MS 后转为平移滚动。 */
+const MIN_SPAN_MS = 3_000;
 /** 渲染比数据晚两个采样周期：可见段的贝塞尔控制点都已确定，新样本到达时曲线不抖。 */
 const LAG_MS = 2_000;
-const BUFFER_MS = 6_000;
 const FOLLOW_MS = 180;
 const SCALE_MS = 260;
 const PAD_X = 2;
@@ -65,14 +66,15 @@ export const TrafficChart: React.FC<TrafficChartProps> = React.memo(({ data, hei
   const h = Math.max(40, height);
   const layout = useMemo(() => trafficLayout(h), [h]);
   const plotW = Math.max(1, width - PAD_X * 2);
-  const pxPerMs = plotW / SPAN_MS;
-  const canvasW = Math.ceil((SPAN_MS + LAG_MS + BUFFER_MS * 2) * pxPerMs);
+  const padPx = Math.ceil(plotW * 0.1);
+  const canvasW = Math.ceil(plotW * 1.6) + padPx;
 
   const st = useRef({
     data,
     end: Number.NaN,
     builtEnd: Number.NaN,
     origin: 0,
+    px: plotW / SPAN_MS,
     lastFrame: 0,
     frozen: false,
     dirty: true,
@@ -90,21 +92,23 @@ export const TrafficChart: React.FC<TrafficChartProps> = React.memo(({ data, hei
     const reduce = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     s.dirty = true;
 
-    const build = () => {
+    const build = (span: number) => {
       const d = s.data;
-      const origin = s.end - SPAN_MS - BUFFER_MS;
-      const until = s.end + LAG_MS + BUFFER_MS;
+      const px = plotW / span;
+      const origin = s.end - span - padPx / px;
+      const until = s.end + (canvasW - padPx - plotW) / px;
       let i0 = 0;
       while (i0 < d.length - 1 && d[i0 + 1].ts < origin) i0++;
       let i1 = d.length - 1;
       while (i1 > 0 && d[i1 - 1].ts > until) i1--;
-      const paths = buildTrafficPaths(d.slice(i0, i1 + 1), (ts) => (ts - origin) * pxPerMs, layout, s.downMax, s.upMax);
+      const paths = buildTrafficPaths(d.slice(i0, i1 + 1), (ts) => (ts - origin) * px, layout, s.downMax, s.upMax);
       downAreaRef.current?.setAttribute("d", paths.downArea);
       upAreaRef.current?.setAttribute("d", paths.upArea);
       downLineRef.current?.setAttribute("d", paths.downLine);
       upLineRef.current?.setAttribute("d", paths.upLine);
       s.paths = paths;
       s.origin = origin;
+      s.px = px;
       s.builtEnd = s.end;
       s.dirty = false;
     };
@@ -148,10 +152,12 @@ export const TrafficChart: React.FC<TrafficChartProps> = React.memo(({ data, hei
       }
       if (!Number.isFinite(s.end)) return;
 
-      if (s.dirty || rescale || !s.paths || Math.abs(s.end - s.builtEnd) > BUFFER_MS / 2) build();
-      const shift = plotW - (s.end - s.origin) * pxPerMs;
+      const span = Math.min(SPAN_MS, Math.max(MIN_SPAN_MS, s.end - d[0].ts));
+      const stale = !s.paths || Math.abs(s.end - s.builtEnd) * s.px > padPx / 2;
+      if (s.dirty || rescale || stale || s.px !== plotW / span) build(span);
+      const shift = plotW - (s.end - s.origin) * s.px;
       if (layerRef.current) layerRef.current.style.transform = `translate3d(${shift.toFixed(3)}px,0,0)`;
-      const cx = (s.end - s.origin) * pxPerMs;
+      const cx = (s.end - s.origin) * s.px;
       placeDot(downDotRef.current, s.paths ? curveYAt(s.paths.down, cx) : null);
       placeDot(upDotRef.current, s.paths ? curveYAt(s.paths.up, cx) : null);
 
@@ -169,7 +175,7 @@ export const TrafficChart: React.FC<TrafficChartProps> = React.memo(({ data, hei
       s.raf = 0;
       s.kick = () => {};
     };
-  }, [layout, plotW, pxPerMs]);
+  }, [layout, plotW, padPx, canvasW]);
 
   useEffect(() => {
     const s = st.current;
@@ -183,9 +189,9 @@ export const TrafficChart: React.FC<TrafficChartProps> = React.memo(({ data, hei
     const d = s.data;
     if (d.length < 2 || !Number.isFinite(s.end)) return;
     const rect = e.currentTarget.getBoundingClientRect();
-    const ts = s.end - (plotW - (e.clientX - rect.left - PAD_X)) / pxPerMs;
+    const ts = s.end - (plotW - (e.clientX - rect.left - PAD_X)) / s.px;
     const p = d[nearestByTs(d, ts)];
-    const x = PAD_X + plotW - (s.end - p.ts) * pxPerMs;
+    const x = PAD_X + plotW - (s.end - p.ts) * s.px;
     if (x < PAD_X - 1 || x > PAD_X + plotW + 1) {
       setHover(null);
       return;

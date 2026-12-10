@@ -654,7 +654,10 @@ pub fn setup_tray_and_windows(app: &App, state: Arc<CockpitState>) -> tauri::Res
     if let Some(pop_win) = app.get_webview_window("popover") {
         let _ = pop_win.set_shadow(true);
         #[cfg(target_os = "macos")]
-        let _ = pop_win.set_visible_on_all_workspaces(true);
+        {
+            let _ = pop_win.set_visible_on_all_workspaces(true);
+            crate::platform::window::make_popover_nonactivating(&pop_win);
+        }
         let handle = app.handle().clone();
         pop_win.on_window_event(move |event| {
             if let WindowEvent::Focused(false) = event {
