@@ -117,7 +117,7 @@ export const CustomConfigEditor: React.FC<CustomConfigEditorProps> = ({ config, 
   const onCount = guards.filter((g) => g.on).length;
 
   return (
-    <div className="mx-auto flex w-full max-w-[820px] flex-col gap-5 pb-4">
+    <>
       <section className="glass-card flex flex-col gap-3.5 rounded-2xl px-4 py-4">
         <div className="flex items-center gap-3.5">
           <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white shadow-sm ${v.tone}`}>
@@ -257,6 +257,6 @@ export const CustomConfigEditor: React.FC<CustomConfigEditorProps> = ({ config, 
         onSave={onSave}
         onResetDraft={onResetDraft}
       />
-    </div>
+    </>
   );
 };

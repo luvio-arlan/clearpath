@@ -20,7 +20,7 @@ export const RoutingEditor: React.FC<RoutingEditorProps> = ({ config, profiles, 
   const patch = (partial: Partial<CustomConfig>) => onCommit({ ...config, ...partial });
 
   return (
-    <div className="mx-auto flex w-full max-w-[820px] flex-col gap-5 pb-4">
+    <>
       <ChainSection
         chains={config.chains}
         nodes={nodes}
@@ -28,6 +28,6 @@ export const RoutingEditor: React.FC<RoutingEditorProps> = ({ config, profiles, 
         onChange={(chains) => patch({ chains })}
       />
       <BypassSection config={config} onChange={patch} />
-    </div>
+    </>
   );
 };

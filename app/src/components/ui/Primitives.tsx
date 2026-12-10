@@ -11,7 +11,8 @@ import {
   Zap,
 } from "lucide-react";
 import type { GroupIntent } from "../../lib/display";
-import { delayTone, formatDelay, type DelayTone } from "../../lib/lines";
+import { formatDelay } from "../../lib/lines";
+import { LATENCY_DOT, LATENCY_LABEL, latencyGrade } from "../../lib/latency";
 
 export { RegionMark } from "./RegionMark";
 
@@ -89,21 +90,14 @@ export const PillButton: React.FC<ButtonProps> = ({ children, icon, title, onCli
   </button>
 );
 
-const DELAY_DOT: Record<DelayTone, string> = {
-  good: "bg-emerald-400",
-  fair: "bg-amber-400",
-  slow: "bg-orange-500",
-  fail: "bg-rose-400",
-  unknown: "bg-zinc-500/60",
-};
-
-/** 延迟：小圆点表达质量，数字保持中性色等宽，避免整行彩色胶囊。 */
+/** 延迟：小圆点表达分档，数字保持中性色等宽，避免整行彩色胶囊。 */
 export const Latency: React.FC<{ ms: number | null | undefined; pending?: boolean; className?: string }> = ({ ms, pending, className = "" }) => {
-  const tone = delayTone(ms);
+  const grade = latencyGrade(ms);
+  const timeout = ms != null && ms <= 0;
   return (
-    <span className={`inline-flex shrink-0 items-center justify-end gap-1.5 font-mono-num text-[12px] ${className}`}>
-      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${DELAY_DOT[tone]} ${pending ? "line-pill-pending" : ""}`} />
-      <span className={`w-[38px] text-right ${tone === "fail" ? "text-rose-300" : tone === "unknown" ? "text-zinc-500" : "text-zinc-300"}`}>
+    <span title={LATENCY_LABEL[grade]} className={`inline-flex shrink-0 items-center justify-end gap-1.5 font-mono-num text-[12px] ${className}`}>
+      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${LATENCY_DOT[grade]} ${pending ? "line-pill-pending" : ""}`} />
+      <span className={`min-w-[38px] text-right ${timeout ? "text-rose-300" : grade === "unknown" ? "text-zinc-500" : "text-zinc-300"}`}>
         {formatDelay(ms)}
       </span>
     </span>

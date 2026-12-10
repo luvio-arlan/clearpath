@@ -24,7 +24,6 @@ import { UpdateBanner } from "../components/UpdateBanner";
 import { WindowControls } from "../components/WindowControls";
 import { NodeRailList } from "../components/NodeRailList";
 import { WelcomeCard } from "../components/WelcomeCard";
-import { lineHeadline } from "../lib/lines";
 import { cleanLabel } from "../lib/display";
 import { OverviewTab } from "./OverviewTab";
 import type { ProxyView } from "./ProxyTab";
@@ -106,6 +105,7 @@ export const CockpitApp: React.FC = () => {
     if (open) setAddModalLoaded(true);
     setAddModalOpenRaw(open);
   }, []);
+  const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null);
   const [qrState, setQrState] = useState<{ title: string; url: string } | null>(null);
   const [pendingDeleteNode, setPendingDeleteNode] = useState<{ id: string; name: string } | null>(
     null
@@ -198,7 +198,6 @@ export const CockpitApp: React.FC = () => {
 
   const live = snapshot?.subscription ?? null;
   const hostless = nodes.length === 0 && Boolean(live);
-  const head = nav === "proxy" && live ? lineHeadline(live) : null;
   const exit = useExitSnapshot();
   const exitIp = exit?.overseas?.ip ?? null;
   const aiIp = exit?.aiExit?.ip ?? null;
@@ -387,15 +386,6 @@ export const CockpitApp: React.FC = () => {
         >
           <div className="pointer-events-none flex min-w-0 items-center gap-3">
             <h1 className="shrink-0 whitespace-nowrap text-[20px] font-semibold tracking-[-0.02em] text-zinc-100">{pageTitle}</h1>
-            {nav === "proxy" && head && (
-              <>
-                <span className="min-w-0 truncate text-[13px] text-zinc-500">{head.title}</span>
-                <StatusBadge
-                  status={isDirectMode ? "degraded" : engineOn ? "optimal" : "idle"}
-                  label={isDirectMode ? "直连模式" : engineOn ? "代理运行中" : "未开启"}
-                />
-              </>
-            )}
             {HOST_ONLY.has(nav) && (
               <>
                 <span className="min-w-0 truncate text-[13px] text-zinc-500">{cleanLabel(activeNode.name)}</span>
@@ -414,6 +404,7 @@ export const CockpitApp: React.FC = () => {
               </>
             )}
           </div>
+          {nav === "proxy" && <div ref={setToolbarSlot} className="flex min-w-0 flex-1 items-center gap-2 pl-4" />}
 
           <div data-no-drag className="titlebar-nodrag flex items-center gap-2">
             <UpdateBanner
@@ -439,6 +430,7 @@ export const CockpitApp: React.FC = () => {
               <ProxyTab
                 view={proxyView}
                 onViewChange={setProxyView}
+                toolbarSlot={toolbarSlot}
                 snapshot={snapshot}
                 live={live}
                 isProbing={isProbing}

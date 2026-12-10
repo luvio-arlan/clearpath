@@ -7,6 +7,7 @@ import { useTransientFlag } from "../hooks/useTransientFlag";
 import { copyText } from "../lib/clipboard";
 import { buildNodeSwitchLabelMap, formatNodeSwitchLabel, formatSpeedInline } from "../lib/format";
 import { api } from "../lib/tauri";
+import { latencyGrade, LATENCY_TEXT } from "../lib/latency";
 import { lineHeadline } from "../lib/lines";
 import type { ThemeId } from "../lib/theme";
 import type { AppSettings, AppSettingsPatch, NodeConfig, TelemetrySnapshot } from "../types/telemetry";
@@ -147,7 +148,7 @@ export const TrayContextMenu: React.FC<TrayContextMenuProps> = ({
           </button>
           )}
           <span className="inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-well px-2 font-mono-num text-[11.5px] text-zinc-300">
-            <span className="font-medium text-emerald-400">
+            <span className={`font-medium ${LATENCY_TEXT[latencyGrade(snapshot?.rttMs)]}`}>
               {snapshot?.rttMs != null ? `${Math.round(snapshot.rttMs)}ms` : "离线"}
             </span>
             <span className="text-zinc-500">·</span>

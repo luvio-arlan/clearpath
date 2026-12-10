@@ -10,6 +10,7 @@ import { useEngine } from "../hooks/useEngine";
 import { useExitProfile } from "../hooks/useExitProfile";
 import { normalizeMode } from "../lib/engine";
 import { describeShieldTile } from "../lib/exitProfile";
+import { LATENCY_DOT, latencyGrade } from "../lib/latency";
 import { formatBytes, formatSpeed, formatSpeedInline } from "../lib/format";
 import type { SubscriptionLive } from "../types/subscription";
 import type { TelemetrySnapshot } from "../types/telemetry";
@@ -113,7 +114,16 @@ export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({ snapshot, live
           <div className="grid shrink-0 grid-cols-3 gap-3">
             <Stat
               label="延迟 / 抖动"
-              value={isDirect ? "直连" : snapshot.rttMs != null ? `${Math.round(snapshot.rttMs)}ms` : "--"}
+              value={
+                isDirect || snapshot.rttMs == null ? (
+                  isDirect ? "直连" : "--"
+                ) : (
+                  <>
+                    <span className={`h-2 w-2 shrink-0 rounded-full ${LATENCY_DOT[latencyGrade(snapshot.rttMs)]}`} />
+                    {Math.round(snapshot.rttMs)}ms
+                  </>
+                )
+              }
               detail={
                 isDirect
                   ? "未经过代理线路"

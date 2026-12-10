@@ -41,7 +41,7 @@
 | `stability/` (`mod`/`models`/`report`/`standby`) | 节点稳定性采样分级、断流事件、可用率汇总与休眠识别 |
 | `storage/` (`mod`/`nodes`/`secrets`/`schema`/`log`/`stability`/`subscriptions`) | 唯一允许阻塞 `std::fs` 层：`0600` 原子写入、`SaveGate` 世代防乱序、`schema.json` 降级只读保护、有界脱敏日志 |
 
-**前端（`app/src/`）**：`lib/tauri.ts` 为唯一 IPC 门面；主视图在 `views/`（主窗口侧栏 `CockpitApp` 分「本机代理 / VPS 节点（节点列表只作用于该组页面，按出口 IP 标注并跟随）/ 本机诊断 / 系统」；出口画像经 `hooks/useExitProfile.ts` 模块级缓存共享，勿在组件内另起探测；托盘弹窗：`PopoverHud` 路由 → `HudPanel` / `TrayContextMenu` / `TrayHoverCard`，窗口尺寸常量在 `tray/layout.rs` 须与渲染高度同步）；样式在 `styles/{tokens,palette,liquid-glass,titanium,motion}.css`；纯领域逻辑与 `*.test.ts` 在 `lib/`；体积预算在 `app/budget.json`。
+**前端（`app/src/`）**：`lib/tauri.ts` 为唯一 IPC 门面；主视图在 `views/`（代理页 `ProxyTab` 只分「概览 / 订阅 / 规则 / 配置」四区，工具栏经 portal 挂进页面标题栏；主窗口侧栏 `CockpitApp` 分「本机代理 / VPS 节点（节点列表只作用于该组页面，按出口 IP 标注并跟随）/ 本机诊断 / 系统」；出口画像经 `hooks/useExitProfile.ts` 模块级缓存共享，勿在组件内另起探测；托盘弹窗：`PopoverHud` 路由 → `HudPanel` / `TrayContextMenu` / `TrayHoverCard`，窗口尺寸常量在 `tray/layout.rs` 须与渲染高度同步）；样式在 `styles/{tokens,palette,liquid-glass,titanium,motion}.css`；纯领域逻辑与 `*.test.ts` 在 `lib/`；体积预算在 `app/budget.json`。
 
 ## 机械化质量门禁（AI-Native Garden）
 
@@ -58,7 +58,7 @@
    - TypeScript（`app/tsconfig.json`）：`strict` + `noUnusedLocals` + `noUnusedParameters` + `noImplicitReturns` + `noFallthroughCasesInSwitch`。
    - 产物预算（[app/budget.json](./app/budget.json) + [scripts/check-budget.mjs](./scripts/check-budget.mjs)）：按 `PopoverHud` / `CockpitApp` 懒加载闭包与总字节严格卡关。
 3. **日常编码纪律**：
-   - 最小完整 diff，先复用既有原语（`ssh::run_output_bounded`、`storage::SaveGate`、`useTransientFlag`、`describeRttMethod` 等）。
+   - 最小完整 diff，先复用既有原语（`ssh::run_output_bounded`、`storage::SaveGate`、`useTransientFlag`、`describeRttMethod`、延迟分档 `lib/latency.ts` `latencyGrade` 等）。
    - 精简代码注释（实现文件注释占比 `<= 5%`，只保留防踩坑的非显而易见约束）。
    - 所有 UI 遵循「大号核心数值 + 简短标签 + 必要时 1 行说明」、徽章 `shrink-0 whitespace-nowrap`、零死控件与 Titanium 对比度 `>= 4.5:1`。
 4. **排版与对齐（新增或改 UI 必须满足，提交前在 `pnpm --dir app dev` 预览默认 1140×780 与最小 940×640 两档）**：

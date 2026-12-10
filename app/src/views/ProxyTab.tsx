@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { createPortal } from "react-dom";
 import { Check, ChevronLeft, FileCode2, Loader2, Plus, Sparkles } from "lucide-react";
 import type { SubscriptionLive, SubscriptionProfile } from "../types/subscription";
 import type { TelemetrySnapshot } from "../types/telemetry";
@@ -14,14 +15,13 @@ import { SubscriptionListPanel } from "../components/profiles/SubscriptionListPa
 import { ComposePreviewPanel } from "../components/profiles/ComposePreviewPanel";
 import { LineOverviewTab } from "./LineOverviewTab";
 
-export type ProxyView = "overview" | "subs" | "rules" | "routing" | "kernel" | "compose";
+export type ProxyView = "overview" | "subs" | "rules" | "config" | "compose";
 
 const VIEWS = [
   { id: "overview", label: "概览" },
   { id: "subs", label: "订阅" },
   { id: "rules", label: "规则" },
-  { id: "routing", label: "中转与直连" },
-  { id: "kernel", label: "内核" },
+  { id: "config", label: "配置" },
 ] as const;
 
 const PILL = "lg-glass-pill inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[12px] font-medium text-zinc-200";
@@ -29,6 +29,7 @@ const PILL = "lg-glass-pill inline-flex h-8 shrink-0 items-center gap-1.5 whites
 interface ProxyTabProps {
   view: ProxyView;
   onViewChange: (view: ProxyView) => void;
+  toolbarSlot: HTMLElement | null;
   snapshot: TelemetrySnapshot | null;
   live: SubscriptionLive | null;
   isProbing: boolean;
@@ -36,12 +37,12 @@ interface ProxyTabProps {
   onToast: (msg: string) => void;
 }
 
-export const ProxyTab: React.FC<ProxyTabProps> = ({ view, onViewChange, snapshot, live, isProbing, onProbe, onToast }) => {
+export const ProxyTab: React.FC<ProxyTabProps> = ({ view, onViewChange, toolbarSlot, snapshot, live, isProbing, onProbe, onToast }) => {
   const studio = useProfileStudio(onToast);
   const [importOpen, setImportOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<SubscriptionProfile | null>(null);
-  const editing = view === "rules" || view === "routing" || view === "kernel";
+  const editing = view === "rules" || view === "config";
   const mihomoConnected = Boolean(snapshot?.localShield.mihomoConnected);
 
   const openCompose = (profileId: string) => {
@@ -50,59 +51,63 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({ view, onViewChange, snapshot
     void studio.runCompose(profileId, studio.config, studio.profiles);
   };
 
+  const toolbar = (
+    <>
+      {view === "compose" ? (
+        <div className="flex items-center gap-2.5">
+          <button type="button" onClick={() => onViewChange("config")} className={PILL}>
+            <ChevronLeft className="h-3.5 w-3.5" />
+            返回
+          </button>
+          <span className="text-[14px] font-semibold text-zinc-100">导出 Clash YAML</span>
+        </div>
+      ) : (
+        <SegmentedControl label="代理视图" value={view} options={VIEWS} onChange={onViewChange} />
+      )}
+
+      <div className="ml-auto flex items-center gap-2">
+        {view === "subs" && (
+          <button type="button" onClick={() => setImportOpen(true)} className="lg-cta inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[12px] font-medium">
+            <Plus className="h-3.5 w-3.5" />
+            导入订阅
+          </button>
+        )}
+        {editing && (studio.savingConfig || studio.savedFlash || studio.dirty) && (
+          <span className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-fill px-2.5 text-[11.5px] text-zinc-400">
+            {studio.savingConfig ? (
+              <>
+                <Loader2 className="h-3 w-3 animate-spin text-emerald-400" />
+                热重载中
+              </>
+            ) : studio.savedFlash ? (
+              <>
+                <Check className="h-3 w-3 text-emerald-400" />
+                已生效
+              </>
+            ) : (
+              <span className="text-amber-400">有未应用的修改</span>
+            )}
+          </span>
+        )}
+        {view === "config" && (
+          <button type="button" aria-label="预览 YAML" title="预览 YAML" onClick={() => openCompose(studio.composeProfileId)} disabled={studio.savingConfig} className={`${PILL} disabled:opacity-50`}>
+            <FileCode2 className="h-3.5 w-3.5" />
+            <span className="hidden xl:inline">预览 YAML</span>
+          </button>
+        )}
+        {view !== "compose" && (
+          <button type="button" onClick={() => setAiOpen(true)} className={PILL}>
+            <Sparkles className="h-3.5 w-3.5 text-violet-400" />
+            AI 接管
+          </button>
+        )}
+      </div>
+    </>
+  );
+
   return (
     <div className={view === "overview" || view === "rules" ? "flex h-full min-h-[600px] flex-col gap-3" : "flex flex-col gap-4"}>
-      <div className="flex h-8 shrink-0 items-center justify-between gap-3">
-        {view === "compose" ? (
-          <div className="flex items-center gap-2.5">
-            <button type="button" onClick={() => onViewChange("kernel")} className={PILL}>
-              <ChevronLeft className="h-3.5 w-3.5" />
-              返回
-            </button>
-            <span className="text-[14px] font-semibold text-zinc-100">导出 Clash YAML</span>
-          </div>
-        ) : (
-          <SegmentedControl label="代理视图" value={view} options={VIEWS} onChange={onViewChange} />
-        )}
-
-        <div className="flex items-center gap-2">
-          {view === "subs" && (
-            <button type="button" onClick={() => setImportOpen(true)} className="lg-cta inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[12px] font-medium">
-              <Plus className="h-3.5 w-3.5" />
-              导入订阅
-            </button>
-          )}
-          {editing && (studio.savingConfig || studio.savedFlash || studio.dirty) && (
-            <span className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-fill px-2.5 text-[11.5px] text-zinc-400">
-              {studio.savingConfig ? (
-                <>
-                  <Loader2 className="h-3 w-3 animate-spin text-emerald-400" />
-                  热重载中
-                </>
-              ) : studio.savedFlash ? (
-                <>
-                  <Check className="h-3 w-3 text-emerald-400" />
-                  已生效
-                </>
-              ) : (
-                <span className="text-amber-400">有未应用的修改</span>
-              )}
-            </span>
-          )}
-          {view === "kernel" && (
-            <button type="button" aria-label="预览 YAML" onClick={() => openCompose(studio.composeProfileId)} disabled={studio.savingConfig} className={`${PILL} disabled:opacity-50`}>
-              <FileCode2 className="h-3.5 w-3.5" />
-              <span className="hidden xl:inline">预览 YAML</span>
-            </button>
-          )}
-          {view !== "compose" && (
-            <button type="button" onClick={() => setAiOpen(true)} className={PILL}>
-              <Sparkles className="h-3.5 w-3.5 text-violet-400" />
-              AI 接管
-            </button>
-          )}
-        </div>
-      </div>
+      {toolbarSlot && createPortal(toolbar, toolbarSlot)}
 
       {view === "overview" && snapshot && <LineOverviewTab snapshot={snapshot} live={live} isProbing={isProbing} onProbe={onProbe} />}
 
@@ -122,7 +127,7 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({ view, onViewChange, snapshot
           engineRunning={studio.engine.status.phase === "running"}
           importingNodes={studio.importingNodes}
           onOpenImport={() => setImportOpen(true)}
-          onOpenConfig={() => onViewChange("kernel")}
+          onOpenConfig={() => onViewChange("config")}
           onSelectProfile={studio.selectProfile}
           onActivateProfile={(p) => void studio.handleActivateProfile(p)}
           onRefreshProfile={(p) => void studio.handleRefresh(p)}
@@ -138,18 +143,19 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({ view, onViewChange, snapshot
 
       {view === "rules" && <RulesPanel studio={studio} onToast={onToast} />}
 
-      {view === "routing" && <RoutingEditor config={studio.config} profiles={studio.profiles} onCommit={(next) => void studio.persistConfig(next)} />}
-
-      {view === "kernel" && (
-        <CustomConfigEditor
-          config={studio.config}
-          saving={studio.savingConfig}
-          dirty={studio.dirty}
-          onChange={studio.setConfig}
-          onCommit={(next) => void studio.persistConfig(next)}
-          onSave={() => studio.persistConfig(studio.config, { toast: true })}
-          onResetDraft={() => studio.setConfig(studio.savedConfig)}
-        />
+      {view === "config" && (
+        <div className="mx-auto flex w-full max-w-[820px] flex-col gap-5 pb-4">
+          <CustomConfigEditor
+            config={studio.config}
+            saving={studio.savingConfig}
+            dirty={studio.dirty}
+            onChange={studio.setConfig}
+            onCommit={(next) => void studio.persistConfig(next)}
+            onSave={() => studio.persistConfig(studio.config, { toast: true })}
+            onResetDraft={() => studio.setConfig(studio.savedConfig)}
+          />
+          <RoutingEditor config={studio.config} profiles={studio.profiles} onCommit={(next) => void studio.persistConfig(next)} />
+        </div>
       )}
 
       {view === "compose" && (

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildSections, catalogGroups, delayTone, describeQuota, expireLabel, formatDelay, groupCopy, lineHeadline, resolveActiveGroup, stripFlag } from "./lines.ts";
+import { buildSections, catalogGroups, describeQuota, expireLabel, formatDelay, groupCopy, lineHeadline, resolveActiveGroup, stripFlag } from "./lines.ts";
 import type { ProxyCatalog, ProxyNode } from "../types/engine.ts";
 import type { SubscriptionLive } from "../types/subscription.ts";
 
@@ -20,8 +20,7 @@ const NODES = [
   node("🇯🇵 大阪 02", "日本", 60),
 ];
 
-test("delays read as tones and short labels", () => {
-  assert.deepEqual([null, 0, 120, 260, 900].map(delayTone), ["unknown", "fail", "good", "fair", "slow"]);
+test("delays read as short labels", () => {
   assert.deepEqual([null, 0, 86.4].map(formatDelay), ["—", "超时", "86ms"]);
   assert.equal(stripFlag("🇯🇵 东京 01"), "东京 01");
   assert.equal(stripFlag("🇺🇸"), "🇺🇸");

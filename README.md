@@ -11,37 +11,46 @@
   </p>
 </div>
 
-<p align="center"><img src="./docs/images/cockpit-titanium-overview.webp" width="100%" alt="Clearpath 总览" /></p>
+<p align="center"><img src="./docs/images/cockpit-titanium-overview.webp" width="100%" alt="Clearpath 2.0 代理概览" /></p>
 
 > [!NOTE]
 > 个人开源技术分享项目，用于本机诊断、自定义客户端配置管理与自有主机运维观测；支持用户自由导入并管理自有配置，不提供任何网络接入、服务器或商业服务。使用前请阅读[合规声明](#开源定位与法律合规声明)。
+
+## 2.0 有什么不同
+
+- **代理一页看全**：顶栏只留「概览 · 订阅 · 规则 · 配置」四个分区；中转链、直连名单与内核参数合并进「配置」，改动即热重载。
+- **延迟一套标准**：线路、AI 服务、托盘与浮窗统一分档，小圆点表达质量、数字保持中性。
+
+  | ≤ 250 ms | 251–400 ms | 401–500 ms | > 500 ms / 超时 |
+  | :---: | :---: | :---: | :---: |
+  | 🟢 流畅 | 🔵 良好 | 🟡 偏慢 | 🔴 较差 |
+
+- **出口与 AI 实测**：ChatGPT / Claude / Gemini 逐个回显服务端看到的出口 IP、纯净度与复用连接延迟；订阅规则会让 AI 走直连时自动改走代理。
 
 ## 它解决什么
 
 | 链路分段 | 常见元凶 | Clearpath 怎么看 |
 | :--- | :--- | :--- |
+| **本机客户端配置** | 订阅格式各异、分流与 DNS 难调、多客户端 TUN 冲突 | 内置 Mihomo 内核一键 TUN 接管；导入自有 Clash / Sing-box / V2Ray / Surge 订阅，按地区测速切换线路，直连名单一处配置四处生效 |
+| **AI 服务出口** | AI 域名被规则误判直连、出口被识别为机房、Gemini 区域漂移 | 实测服务端回显的出口 IP 与延迟，静态求值首条命中规则并插入代理护栏 |
 | **本机 Wi-Fi** | 掉回 2.4 GHz、同频拥堵、Bufferbloat | 串行射频体检 + RPM 负载延迟，一键安全调优 |
 | **本机网络栈** | 虚拟网卡干扰测速、DNS / IPv6 不一致 | 绑定物理网卡测真实 RTT，出口与 IPv6 一致性核验 |
 | **远端 Linux 主机** | `fq` 回退、sysctl 被覆盖、DNS `rotate` 超时、IP 进黑名单 | SSH 只读内核体检、回程探测、DNSBL + 多源 GeoIP |
-| **本机客户端配置** | 订阅格式各异、分流与 DNS 难调、多客户端 TUN 冲突 | 内置 Mihomo 内核一键 TUN 接管；导入自有订阅即可使用，按地区测速切换线路，直连名单一处配置四处生效 |
-| **AI 服务出口** | AI 域名被规则误判直连、出口被识别为机房、Gemini 区域漂移 | ChatGPT / Claude / Gemini 逐个实测服务端看到的出口 IP 与复用连接响应延迟；订阅规则会让 AI 走直连时自动改走代理 |
 
-与 Clash Verge 等客户端共存：只回收自己设置的系统代理，未运行时绝不触碰本机网络。发现异常后一键复制**脱敏诊断包**，交给 AI 或自己复盘。远端零 Agent、面板只走 SSH 隧道（断开即暂停，绝不降级明文），所有数据只存本机、无遥测。
-
-界面遵循 macOS 原生质感：等宽数字、单色地区代码与线性图标，订阅里的国旗与表情前缀只在展示层隐藏，不改动你的配置。
+与 Clash Verge 等客户端共存：只回收自己设置的系统代理，未运行时绝不触碰本机网络。远端零 Agent、面板只走 SSH 隧道（断开即暂停，绝不降级明文）；所有数据只存本机、无遥测，异常时一键复制**脱敏诊断包**。
 
 ## 截图
 
-| 曜石黑 | 链路稳定性 |
+| 钛银白 · 代理概览 | 曜石黑 · 代理概览 |
 | :---: | :---: |
-| <img src="./docs/images/cockpit-obsidian-overview.webp" alt="曜石黑总览" /> | <img src="./docs/images/cockpit-network.webp" alt="链路稳定性" /> |
-| <img src="./docs/images/cockpit-wifi.webp" alt="Wi-Fi 诊断" /> | <img src="./docs/images/cockpit-settings.webp" alt="系统设置" /> |
+| <img src="./docs/images/cockpit-titanium-overview.webp" alt="钛银白代理概览" /> | <img src="./docs/images/cockpit-obsidian-overview.webp" alt="曜石黑代理概览" /> |
+| <img src="./docs/images/cockpit-network.webp" alt="链路稳定性" /> | <img src="./docs/images/cockpit-wifi.webp" alt="Wi-Fi 诊断" /> |
 
 <p align="center"><img src="./docs/images/cockpit-hud-duo.webp" width="80%" alt="状态栏浮窗" /></p>
 
 ## 快速开始
 
-**安装**：从 [Releases](https://github.com/luvio-arlan/clearpath/releases/latest) 下载 macOS `.dmg` 或 Windows `.exe`，支持应用内验签更新；未配置主机时先展示演示数据。
+**安装**：从 [Releases](https://github.com/luvio-arlan/clearpath/releases/latest) 下载 macOS `.dmg` 或 Windows `.exe`，应用内验签更新；未配置主机时先展示演示数据。
 
 **源码构建**（Node 22+、pnpm、Rust 1.90+、[Tauri v2 依赖](https://v2.tauri.app/start/prerequisites/)）：
 
@@ -50,7 +59,7 @@ git clone https://github.com/luvio-arlan/clearpath.git && cd clearpath
 pnpm --dir app install && pnpm --dir app tauri dev
 ```
 
-如需在开发环境调试 TUN 引擎，先运行 `node scripts/prepare-engine.mjs --dev`：脚本下载锁定版本的 Mihomo 内核并校验 SHA-256，再构建本地网络服务组件。
+调试 TUN 引擎前先运行 `node scripts/prepare-engine.mjs --dev`：下载锁定版本的 Mihomo 内核并校验 SHA-256，再构建本地网络服务组件。
 
 **调优自己的 Linux 主机**（幂等）：
 

@@ -1,11 +1,10 @@
 import React from "react";
 import { Check, Copy, Globe2, RefreshCw } from "lucide-react";
 import { AiBrandIcon } from "../AiBrandIcon";
-import { CardHeader, PillButton, RegionMark, StatusDot, TONE_TEXT as TEXT } from "../ui/Primitives";
+import { CardHeader, Latency, PillButton, RegionMark, StatusDot, TONE_TEXT as TEXT } from "../ui/Primitives";
 import { useTransientFlag } from "../../hooks/useTransientFlag";
 import { copyText } from "../../lib/clipboard";
 import {
-  aiLatencyTone,
   buildRiskBadges,
   describeAiStatus,
   describeExitSource,
@@ -57,9 +56,8 @@ const CopyIp: React.FC<{ ip: string; title: string; className: string; iconCls?:
 const AiRow: React.FC<{ svc: ExitAiService; fallbackCc: string | null | undefined }> = ({ svc, fallbackCc }) => {
   const st = describeAiStatus(svc.status);
   const cc = svc.region ?? (svc.status === "clean" ? fallbackCc : null);
-  const latTone = aiLatencyTone(svc.latencyMs);
   return (
-    <div title={svc.detail} className="grid h-10 grid-cols-[20px_minmax(0,1fr)_auto_44px] items-center gap-3">
+    <div title={svc.detail} className="grid h-10 grid-cols-[20px_minmax(0,1fr)_auto_auto] items-center gap-3">
       <AiBrandIcon brand={svc.key} className="h-[18px] w-[18px]" />
       <span className="flex min-w-0 items-center gap-2">
         <span className="truncate text-[12.5px] font-medium text-zinc-100">{svc.name}</span>
@@ -76,9 +74,7 @@ const AiRow: React.FC<{ svc: ExitAiService; fallbackCc: string | null | undefine
           <span className="font-mono-num text-[12px] text-zinc-500">—</span>
         )}
       </span>
-      <span className={`text-right font-mono-num text-[12px] ${latTone === "emerald" ? "text-zinc-300" : TEXT[latTone]}`}>
-        {svc.latencyMs != null ? `${svc.latencyMs}ms` : "--"}
-      </span>
+      <Latency ms={svc.latencyMs} className="min-w-[52px]" />
     </div>
   );
 };

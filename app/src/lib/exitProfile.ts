@@ -120,8 +120,3 @@ export function summarizeAi(services: ExitProfileSnapshot["aiServices"]): ToneBa
   if (ok === services.length) return { label: "全部可用", tone: "emerald" };
   return { label: `${ok}/${services.length} 可用`, tone: "amber" };
 }
-
-export function aiLatencyTone(ms: number | null | undefined): ToneBadge["tone"] {
-  if (ms == null) return "zinc";
-  return ms < 350 ? "emerald" : ms < 800 ? "amber" : "rose";
-}

@@ -2,7 +2,6 @@ import type { ProxyCatalog, ProxyGroup, ProxyNode } from "../types/engine.ts";
 import type { SubscriptionLive, SubscriptionUserInfo } from "../types/subscription.ts";
 import { cleanLabel, flagToCc, groupIntent, type GroupIntent } from "./display.ts";
 
-export type DelayTone = "good" | "fair" | "slow" | "fail" | "unknown";
 export type LineSort = "default" | "delay";
 
 export const LINE_SORT_OPTIONS = [
@@ -19,12 +18,6 @@ const INTENT_HINT: Partial<Record<GroupIntent, string>> = {
 };
 
 export const stripFlag = cleanLabel;
-
-export function delayTone(ms: number | null | undefined): DelayTone {
-  if (ms == null) return "unknown";
-  if (ms <= 0) return "fail";
-  return ms < 200 ? "good" : ms < 400 ? "fair" : "slow";
-}
 
 export function formatDelay(ms: number | null | undefined): string {
   if (ms == null) return "—";

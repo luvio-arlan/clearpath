@@ -518,7 +518,7 @@ const PREVIEW_LINES: ProxyNode[] = [
   line("🇭🇰 香港 03 | 家宽", "🇭🇰", "香港", 0),
   line("🇯🇵 东京 01", "🇯🇵", "日本", 92),
   line("🇯🇵 东京 03 | IPLC", "🇯🇵", "日本", 74),
-  line("🇯🇵 大阪 02", "🇯🇵", "日本", 118),
+  line("🇯🇵 大阪 02", "🇯🇵", "日本", 286),
   line("🇸🇬 新加坡 01", "🇸🇬", "新加坡", 136),
   line("🇸🇬 新加坡 02 | 原生", "🇸🇬", "新加坡", 151),
   line("🇺🇸 洛杉矶 01", "🇺🇸", "美国", 172),
@@ -599,7 +599,7 @@ export function buildPreviewExitProfile(): ExitProfileSnapshot {
     },
     aiSameAsOverseas: false,
     aiServices: [
-      { key: "chatgpt", name: "ChatGPT", status: "clean", region: "US", exitIp: "198.51.100.24", exitSource: "cloudflare", latencyMs: 184, detail: "HTTP 200 · trace=US · warp=off" },
+      { key: "chatgpt", name: "ChatGPT", status: "clean", region: "US", exitIp: "198.51.100.24", exitSource: "cloudflare", latencyMs: 405, detail: "HTTP 200 · trace=US · warp=off" },
       { key: "claude", name: "Claude", status: "clean", region: "US", exitIp: "198.51.100.24", exitSource: "cloudflare", latencyMs: 168, detail: "API HTTP 404 · trace=US · warp=off" },
       { key: "gemini", name: "Gemini", status: "clean", region: "US", exitIp: "203.0.113.88", exitSource: "google", latencyMs: 152, detail: "HTTP 200 · 出口正常可访问" },
     ],

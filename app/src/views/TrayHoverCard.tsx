@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, ShieldAlert, ShieldCheck, ShieldOff } from "lucide-
 import { RegionMark } from "../components/ui/RegionMark";
 import { StatusBadge } from "../components/StatusBadge";
 import { formatSpeedInline } from "../lib/format";
+import { latencyGrade, LATENCY_TEXT } from "../lib/latency";
 import { lineHeadline } from "../lib/lines";
 import type { NodeConfig, TelemetrySnapshot } from "../types/telemetry";
 
@@ -10,14 +11,6 @@ interface TrayHoverCardProps {
   activeNode: NodeConfig;
   isDemo: boolean;
   snapshot: TelemetrySnapshot | null;
-}
-
-function rttToneClass(rttMs: number | null | undefined): string {
-  if (rttMs == null) return "text-zinc-400";
-  if (rttMs <= 160) return "text-emerald-400";
-  if (rttMs <= 260) return "text-sky-400";
-  if (rttMs <= 380) return "text-amber-400";
-  return "text-rose-400";
 }
 
 export const TrayHoverCard: React.FC<TrayHoverCardProps> = ({
@@ -73,7 +66,7 @@ export const TrayHoverCard: React.FC<TrayHoverCardProps> = ({
         <div className="lg-hover-tile rounded-xl px-2.5 py-2">
           <div className="text-[11px] text-zinc-400">延迟</div>
           <div
-            className={`mt-0.5 font-mono-num text-[14px] font-semibold leading-tight ${rttToneClass(snapshot?.rttMs)}`}
+            className={`mt-0.5 font-mono-num text-[14px] font-semibold leading-tight ${LATENCY_TEXT[latencyGrade(snapshot?.rttMs)]}`}
           >
             {snapshot?.rttMs != null ? `${Math.round(snapshot.rttMs)}ms` : "离线"}
           </div>

@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useMemo, useState } from "react";
 import { Activity, Check, ChevronRight, Copy, LayoutDashboard, Route, ShieldAlert, ShieldCheck, Zap } from "lucide-react";
+import { LATENCY_DOT, latencyGrade } from "../lib/latency";
 import { RegionMark } from "../components/ui/RegionMark";
 import { EngineToggleRow } from "../components/engine/EngineToggleRow";
 import { SparklineChart } from "../components/SparklineChart";
@@ -208,7 +209,18 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
       <div className="grid grid-cols-3 gap-2">
         <Tile
           label="延迟 / 抖动"
-          value={snapshot?.rttMs != null ? `${Math.round(snapshot.rttMs)}ms` : hostless && live && !live.mihomoConnected ? "--" : "离线"}
+          value={
+            snapshot?.rttMs != null ? (
+              <>
+                <span className={`mr-0.5 h-1.5 w-1.5 shrink-0 rounded-full ${LATENCY_DOT[latencyGrade(snapshot.rttMs)]}`} />
+                {Math.round(snapshot.rttMs)}ms
+              </>
+            ) : hostless && live && !live.mihomoConnected ? (
+              "--"
+            ) : (
+              "离线"
+            )
+          }
           detail={hostless && live && !live.mihomoConnected ? "未开启" : `±${snapshot?.jitterMs ?? 0}ms · 丢包 ${snapshot?.packetLossPct ?? 0}%`}
         />
         {hostless ? (

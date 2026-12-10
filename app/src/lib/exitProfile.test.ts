@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  aiLatencyTone,
   buildRiskBadges,
   describeAiStatus,
   describeExitSource,
@@ -111,11 +110,4 @@ test("per-service AI exits carry provenance and a plain summary", () => {
   assert.equal(summarizeAi([svc("clean"), svc("unavailable")]).tone, "amber");
   assert.equal(summarizeAi([svc("clean"), svc("blocked")]).tone, "rose");
   assert.equal(summarizeAi([]).tone, "zinc");
-});
-
-test("AI latency tone grades warm round-trips", () => {
-  assert.equal(aiLatencyTone(180), "emerald");
-  assert.equal(aiLatencyTone(520), "amber");
-  assert.equal(aiLatencyTone(1200), "rose");
-  assert.equal(aiLatencyTone(null), "zinc");
 });
