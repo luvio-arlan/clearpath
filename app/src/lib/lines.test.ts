@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildSections, catalogGroups, describeQuota, expireLabel, formatDelay, groupCopy, lineHeadline, resolveActiveGroup, stripFlag } from "./lines.ts";
+import { buildSections, catalogGroups, leafDelay, describeQuota, expireLabel, formatDelay, groupCopy, lineHeadline, resolveActiveGroup, stripFlag } from "./lines.ts";
 import type { ProxyCatalog, ProxyNode } from "../types/engine.ts";
 import type { SubscriptionLive } from "../types/subscription.ts";
 
@@ -101,4 +101,13 @@ test("group copy hides emoji and explains built-in strategies", () => {
   assert.equal(groupCopy("DIRECT").title, "直连");
   assert.equal(groupCopy("🤖 AI 专线").title, "AI 专线");
   assert.equal(groupCopy("🤖 AI 专线").intent, "ai");
+});
+
+test("leafDelay reads the real outbound line, independent of VPS node selection", () => {
+  const auto = { name: "Auto", now: "San Jose", leaf: "San Jose", nodes: [node("San Jose", "美国", 245), node("LA", "美国", 180)] };
+  const c: ProxyCatalog = { connected: true, group: "Proxy", now: "Auto", leaf: "San Jose", nodes: [node("Auto", "", null, "group")], groups: [auto] };
+  assert.equal(leafDelay(c), 245);
+  assert.equal(leafDelay({ ...c, leaf: "LA" }), 180);
+  assert.equal(leafDelay({ ...c, connected: false }), null);
+  assert.equal(leafDelay({ ...c, groups: [{ ...auto, nodes: [node("San Jose", "美国", 0)] }] }), null);
 });

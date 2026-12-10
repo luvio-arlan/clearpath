@@ -1,16 +1,17 @@
-import React, { Suspense, lazy, useMemo, useState } from "react";
+import React, { Suspense, lazy, useState } from "react";
 import { Activity, Check, ChevronRight, Copy, LayoutDashboard, Route, ShieldAlert, ShieldCheck, Zap } from "lucide-react";
 import { LATENCY_DOT, latencyGrade } from "../lib/latency";
 import { RegionMark } from "../components/ui/RegionMark";
 import { EngineToggleRow } from "../components/engine/EngineToggleRow";
-import { SparklineChart } from "../components/SparklineChart";
+import { TrafficChart } from "../components/charts/TrafficChart";
 import { StatusBadge } from "../components/StatusBadge";
 import { SegmentedControl } from "../components/ui/Controls";
 import { useElementHeight } from "../hooks/useElementHeight";
+import { useThroughput } from "../hooks/useLiveTraffic";
 import { useEngine } from "../hooks/useEngine";
 import { useTransientFlag } from "../hooks/useTransientFlag";
 import { copyText } from "../lib/clipboard";
-import { daysUntilReset, formatBytes, formatSpeed, formatSpeedInline } from "../lib/format";
+import { daysUntilReset, formatBytes, formatSpeed } from "../lib/format";
 import { lineHeadline } from "../lib/lines";
 import { summarizeQuota } from "../lib/quota";
 import { api } from "../lib/tauri";
@@ -90,28 +91,14 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
   const isDirect = Boolean(shield?.mihomoConnected && shield.mode === "direct");
   const useLocal = hostless || (channel === "local" && Boolean(shield?.mihomoConnected));
   const vpsOffline = !useLocal && Boolean(xui?.panelTransport && xui.panelTransport !== "none") && !xui?.connected;
+  const throughput = useThroughput(snapshot?.history, useLocal);
   const down = vpsOffline
     ? { value: "离线", unit: "" }
-    : formatSpeed((useLocal ? shield?.localDownBps : xui?.netDownBps) ?? 0);
+    : formatSpeed(throughput.tip?.down ?? (useLocal ? shield?.localDownBps : xui?.netDownBps) ?? 0);
   const up = vpsOffline
     ? { value: "--", unit: "" }
-    : formatSpeed((useLocal ? shield?.localUpBps : xui?.netUpBps) ?? 0);
+    : formatSpeed(throughput.tip?.up ?? (useLocal ? shield?.localUpBps : xui?.netUpBps) ?? 0);
 
-  const chartData = useMemo(
-    () =>
-      (snapshot?.history ?? []).flatMap((pt) =>
-        !useLocal && pt.xuiConnected === false
-          ? []
-          : [
-              {
-                ts: pt.ts,
-                primary: useLocal ? pt.localDownBps : pt.vpsDownBps,
-                secondary: useLocal ? pt.localUpBps : pt.vpsUpBps,
-              },
-            ]
-      ),
-    [snapshot?.history, useLocal]
-  );
 
   const clients = snapshot?.clients ?? [];
   const quota = summarizeQuota(activeNode, clients, xui);
@@ -202,7 +189,7 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
           )}
         </div>
         <div ref={chartRef} className="mt-2 min-h-0 flex-1">
-          <SparklineChart data={chartData} height={chartHeight} compact formatValue={formatSpeedInline} />
+          <TrafficChart data={throughput.data} spanMs={throughput.spanMs} height={chartHeight} />
         </div>
       </section>
 

@@ -15,6 +15,7 @@ import type {
   IpIntelKeysPatch,
   IpIntelKeysStatus,
   LeakCheckResult,
+  LiveTrafficEvent,
   LocalWifiReport,
   NodeConfig,
   PlatformInfo,
@@ -49,6 +50,7 @@ export const api = {
   deleteNode: (nodeId: string): Promise<NodeConfig[]> => invoke("delete_node", { nodeId }),
   reorderNodes: (nodeIds: string[]): Promise<NodeConfig[]> => invoke("reorder_nodes", { nodeIds }),
   getLatestTelemetry: (): Promise<TelemetrySnapshot | null> => invoke("get_latest_telemetry"),
+  getLiveTrafficHistory: (): Promise<LiveTrafficEvent[]> => invoke("get_live_traffic_history"),
   getCachedDiagnostics: (): Promise<CachedDiagnostics> => invoke("get_cached_diagnostics"),
   getHistory24h: (nodeId?: string): Promise<HistoryBucket[]> =>
     invoke("get_history_24h", { nodeId: nodeId ?? null }),

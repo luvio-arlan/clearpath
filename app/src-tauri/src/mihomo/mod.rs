@@ -9,7 +9,8 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 pub use ipc::is_managed_active;
 pub use traffic::{
-    ensure_traffic_stream, latest_live_traffic, reconnect_traffic_stream, subscribe_live_traffic,
+    ensure_traffic_stream, latest_live_traffic, live_traffic_history, reconnect_traffic_stream,
+    subscribe_live_traffic, LiveTrafficEvent,
 };
 
 pub fn set_managed_controller(controller: Option<(String, String)>) {

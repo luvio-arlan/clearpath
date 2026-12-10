@@ -41,7 +41,7 @@
 | `stability/` (`mod`/`models`/`report`/`standby`) | 节点稳定性采样分级、断流事件、可用率汇总与休眠识别 |
 | `storage/` (`mod`/`nodes`/`secrets`/`schema`/`log`/`stability`/`subscriptions`) | 唯一允许阻塞 `std::fs` 层：`0600` 原子写入、`SaveGate` 世代防乱序、`schema.json` 降级只读保护、有界脱敏日志 |
 
-**前端（`app/src/`）**：`lib/tauri.ts` 为唯一 IPC 门面；主视图在 `views/`（代理页 `ProxyTab` 只分「概览 / 订阅 / 规则 / 配置」四区，工具栏经 portal 挂进页面标题栏；主窗口侧栏 `CockpitApp` 分「本机代理 / VPS 节点（节点列表只作用于该组页面，按出口 IP 标注并跟随）/ 本机诊断 / 系统」；出口画像经 `hooks/useExitProfile.ts` 模块级缓存共享，勿在组件内另起探测；本机实时速率走 1Hz `cockpit://live-traffic` → `hooks/useLiveTraffic.ts`（与轮询历史经 `lib/trafficChart.ts` `mergeTrafficSeries` 补齐）；托盘弹窗：`PopoverHud` 路由 → `HudPanel` / `TrayContextMenu` / `TrayHoverCard`，窗口尺寸常量在 `tray/layout.rs` 须与渲染高度同步）；样式在 `styles/{tokens,palette,liquid-glass,titanium,motion}.css`；纯领域逻辑与 `*.test.ts` 在 `lib/`；体积预算在 `app/budget.json`。
+**前端（`app/src/`）**：`lib/tauri.ts` 为唯一 IPC 门面；主视图在 `views/`（代理页 `ProxyTab` 只分「概览 / 订阅 / 规则 / 配置」四区，工具栏经 portal 挂进页面标题栏；主窗口侧栏 `CockpitApp` 分「本机代理 / VPS 节点（节点列表只作用于该组页面，按出口 IP 标注并跟随）/ 本机诊断 / 系统」；出口画像 `hooks/useExitProfile.ts`、引擎状态 `hooks/useEngine.ts`、线路目录 `hooks/useLines.ts` 均为模块级共享缓存，勿在组件内另起探测；本机实时速率走 1Hz `cockpit://live-traffic` + 启动回填 `get_live_traffic_history` → `hooks/useLiveTraffic.ts`（`useThroughput` 统一吞吐数据源）；曲线统一走 `components/charts/`；托盘弹窗：`PopoverHud` 路由 → `HudPanel` / `TrayContextMenu` / `TrayHoverCard`，窗口尺寸常量在 `tray/layout.rs` 须与渲染高度同步）；样式在 `styles/{tokens,palette,liquid-glass,titanium,motion}.css`；纯领域逻辑与 `*.test.ts` 在 `lib/`；体积预算在 `app/budget.json`。
 
 ## 机械化质量门禁（AI-Native Garden）
 
@@ -52,7 +52,7 @@
    - 性能与跨平台：`NO_BLOCKING_FS_IN_HOT_ASYNC`（仅 `storage/` 与 `platform/fs_sec.rs` 允许 `std::fs`）、`NO_RAW_COMMAND_NEW`（仅 `platform/process.rs`）、`NO_RAW_HTTP_CLIENT`（仅 `platform/http.rs`，放宽 h2 响应头上限）、`NO_HARDCODED_OS_PATH`、`NO_GLOBAL_TELEMETRY_BROADCAST`、`WINDOWS_CI_PARITY`。
    - 主题令牌：`NO_UNDEFINED_CSS_VAR`（`var(--x)` 必须在 `app/src` 内定义，防止回退为黑色描边）。
    - 契约与体量：`IPC_CONTRACT_PARITY` / `IPC_DEAD_COMMAND`、双向 `EVENT_CONTRACT_PARITY`、`IPC_BOUNDARY`、`TS_ESCAPE_HATCH`、`FILE_SIZE`（`.ts`/`.tsx`/`.css`/`.rs` `<= 680` 行）、`VERSION_PARITY`、`CHANGELOG_PARITY`、`TEST_DISCOVERY`、`BUDGET_CONFIG_REQUIRED`。
-   - 双皮肤与排版：`TITANIUM_SURFACE_PARITY`（扫描 `app/src/**/*.css`）、`SMALL_TEXT_RATCHET`（子 11px 文本只降不升）、`NO_STRETCHED_STACK`（满高 `flex-col` 容器禁用 `justify-between/around/evenly`）。
+   - 双皮肤与排版：`TITANIUM_SURFACE_PARITY`（扫描 `app/src/**/*.css`）、`CHART_ENGINE_ONLY`（曲线只走统一引擎）、`SMALL_TEXT_RATCHET`（子 11px 文本只降不升）、`NO_STRETCHED_STACK`（满高 `flex-col` 容器禁用 `justify-between/around/evenly`）。
 2. **编译器与 Linter 强约束**：
    - Rust（`app/src-tauri/Cargo.toml`，MSRV `1.90`）：`warnings = "deny"`，`clippy::unwrap_used / expect_used / panic = "deny"`（仅 `#[cfg(test)]` 放行）。
    - TypeScript（`app/tsconfig.json`）：`strict` + `noUnusedLocals` + `noUnusedParameters` + `noImplicitReturns` + `noFallthroughCasesInSwitch`。
@@ -69,7 +69,8 @@
    - **界面零 emoji**：订阅节点 / 分组名中的国旗与表情只在展示层经 `lib/display.ts`（`cleanLabel` / `flagToCc` / `groupIntent`）剥离并换成单色 `RegionMark` 与线性图标；后端名称保持原样（`store-selected` 以名称为键）。
    - **固定尺寸窗口须与内容同步**：托盘浮窗尺寸常量（`tray/layout.rs`）按实测内容高度（根字号 13px）设定，改动浮窗内容必须同步更新常量与单测，留白不得超过一个间距单位。
    - **托盘浮窗不得激活应用**：浮窗是 `platform/window.rs` `make_popover_nonactivating` 转成的非激活 NSPanel，禁止对它调用 `activateIgnoringOtherApps` / `set_focus`。应用一激活，应用菜单就占据菜单栏，刘海屏上 MenuBarAgent 会把用户拖到左侧的状态栏图标挤回「≫」。macOS 26+ 菜单栏排查用 `log show --predicate 'process == "MenuBarAgent"'`（`com.apple.menubar:drag/reveal`）。
-   - **曲线与实时图表**：采样间隔可能不均（1Hz 实时 + 2s/15s 轮询），平滑曲线只用 `lib/chartPath.ts` 单调三次插值，禁用均匀 Catmull-Rom（会回卷打圈）；滚动图只对合成层 `translate3d`，路径仅在新样本或刻度变化时重建，不得逐帧 React 重渲染。
+   - **曲线与图表（唯一引擎）**：所有曲线只用 `components/charts/TimeSeriesChart`（或其预设 `charts/TrafficChart` / `charts/StabilityChart`），纯几何放 `lib/timeSeries.ts`（`CHART_ENGINE_ONLY` 阻断手写曲线路径与直接引用 `lib/chartPath.ts`）。规范：x 轴一律按真实时间（禁止按下标均分）；单调三次插值（禁均匀 Catmull-Rom）；`null` 断线、`undefined` 未观测可虚线桥接，超过 `gapMs` 断流不连直线；纵轴标签放右侧留边，绝不压在曲线上；刻度 nice 档位 + 滞回；实时图设 `spanMs` 滚动（合成层 `translate3d`，路径只在新样本或刻度变化时重建，不得逐帧 React 重渲染），历史图不设 `spanMs` 静态铺满，海量桶先 `binPairs` 分箱再画。
+   - **本机与 VPS 数据不串**：代理页只显示本机视角（Mihomo 1Hz 流 + 后端 10 分钟环形缓冲 `get_live_traffic_history`，延迟取当前出站线路实测），不得读取按 VPS 节点存储的 `snapshot.history` / `rttMs`；引擎状态、线路目录、出口画像均为模块级共享缓存，切页即时出数、不重复探测。
    - 新增或修复缺陷必补对应单测/集成测（`app/src/lib/*.test.ts` 或 `app/src-tauri/tests/`），提交前必须全量跑通 `bash scripts/check.sh`。
 
 ## 常见改动入口

@@ -8,7 +8,9 @@ import type {
   TelemetrySnapshot,
 } from "../types/telemetry";
 import { describeRttMethod } from "../lib/format";
-import { SparklineChart } from "../components/SparklineChart";
+import { TimeSeriesChart, type ChartSeries } from "../components/charts/TimeSeriesChart";
+import { SegmentedControl } from "../components/ui/Controls";
+import { binPairs, type PairPoint } from "../lib/timeSeries";
 import { CarrierQualityCard } from "../components/CarrierQualityCard";
 import { StabilityMonitorCard } from "../components/StabilityMonitorCard";
 
@@ -32,6 +34,17 @@ function formatClock(ts: number): string {
 
 const formatMs = (v: number): string => `${Math.round(v)} ms`;
 
+const BIN_24H_MS = 10 * 60_000;
+const RANGE_OPTIONS = [
+  { id: "2m", label: "实时 2m" },
+  { id: "24h", label: "24h 趋势" },
+] as const;
+const RTT_LIVE: ChartSeries<PairPoint>[] = [{ id: "rtt", label: "RTT", color: "#38bdf8", value: (p) => p.a, area: true, width: 1.8 }];
+const RTT_24H: ChartSeries<PairPoint>[] = [
+  { id: "avg", label: "均值", color: "#38bdf8", value: (p) => p.a, area: true, width: 1.8 },
+  { id: "p95", label: "P95", color: "#f59e0b", value: (p) => p.b, width: 1.3, opacity: 0.8 },
+];
+
 export const NetworkTab: React.FC<NetworkTabProps> = React.memo(({
   node,
   snapshot,
@@ -53,18 +66,22 @@ export const NetworkTab: React.FC<NetworkTabProps> = React.memo(({
     return () => window.clearInterval(timer);
   }, [windowRange, node.id, onLoadHistory24h]);
 
-  const rttSeries = useMemo(() => {
+  const rttSeries = useMemo<PairPoint[]>(() => {
     if (windowRange === "24h") {
-      return history24h.flatMap((b) =>
-        b.samples > 0 && b.avgRttMs != null && Number.isFinite(b.avgRttMs)
-          ? [{ ts: b.ts, primary: b.avgRttMs, secondary: b.p95RttMs ?? undefined }]
-          : []
-      );
+      const rows = history24h.map((b) => ({
+        ts: b.ts,
+        a: b.samples > 0 && b.avgRttMs != null && Number.isFinite(b.avgRttMs) ? b.avgRttMs : null,
+        b: b.samples > 0 && b.p95RttMs != null && Number.isFinite(b.p95RttMs) ? b.p95RttMs : null,
+      }));
+      return binPairs(rows, BIN_24H_MS);
     }
-    return (snapshot?.history ?? []).flatMap((pt) =>
-      pt.rttMs != null && Number.isFinite(pt.rttMs) ? [{ ts: pt.ts, primary: pt.rttMs }] : []
-    );
+    return (snapshot?.history ?? []).map((pt) => ({
+      ts: pt.ts,
+      a: pt.rttMs != null && Number.isFinite(pt.rttMs) ? pt.rttMs : null,
+      b: null,
+    }));
   }, [windowRange, history24h, snapshot?.history]);
+  const rttChart = windowRange === "24h" ? RTT_24H : RTT_LIVE;
 
   const stats = useMemo(() => {
     if (windowRange === "24h") {
@@ -141,42 +158,25 @@ export const NetworkTab: React.FC<NetworkTabProps> = React.memo(({
               </span>
             </div>
 
-            <div className="flex items-center gap-0.5 rounded-xl border border-hairline bg-well p-0.5 text-[11px]">
-              <button
-                onClick={() => setWindowRange("2m")}
-                className={`rounded-lg px-2 py-0.5 font-medium transition ${
-                  windowRange === "2m"
-                    ? "bg-thumb text-zinc-100"
-                    : "text-zinc-500 hover:text-zinc-300"
-                }`}
-              >
-                实时 2m
-              </button>
-              <button
-                onClick={() => setWindowRange("24h")}
-                className={`rounded-lg px-2 py-0.5 font-medium transition ${
-                  windowRange === "24h"
-                    ? "bg-thumb text-zinc-100"
-                    : "text-zinc-500 hover:text-zinc-300"
-                }`}
-              >
-                24h 趋势
-              </button>
-            </div>
+            <SegmentedControl label="延迟时间窗" size="sm" value={windowRange} options={RANGE_OPTIONS} onChange={setWindowRange} />
           </div>
         </div>
 
         <div className="mt-4">
-          <SparklineChart
-            data={rttSeries}
-            height={150}
-            primaryColor="#38bdf8"
-            secondaryColor="#f59e0b"
-            primaryLabel={windowRange === "24h" ? "均值" : "RTT"}
-            secondaryLabel="P95"
-            formatValue={formatMs}
-            formatTime={windowRange === "24h" ? formatClock : undefined}
-          />
+          {rttSeries.filter((p) => p.a != null).length > 1 ? (
+            <TimeSeriesChart
+              data={rttSeries}
+              series={rttChart}
+              height={150}
+              floor={50}
+              spanMs={windowRange === "2m" ? 120_000 : undefined}
+              formatValue={formatMs}
+              formatTime={windowRange === "24h" ? formatClock : undefined}
+              timeAxis={windowRange === "24h"}
+            />
+          ) : (
+            <div className="flex h-[150px] items-center justify-center text-[12px] text-zinc-500">正在累积延迟样本…</div>
+          )}
         </div>
       </div>
 

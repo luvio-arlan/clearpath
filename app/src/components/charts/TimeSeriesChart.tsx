@@ -1,0 +1,430 @@
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { curveYAt, type ChartPoint } from "../../lib/chartPath";
+import {
+  axisValue,
+  buildRuns,
+  buildSeriesGeometry,
+  COARSE_STEPS,
+  FINE_STEPS,
+  medianInterval,
+  nearestByTs,
+  nextScale,
+  scaleRatio,
+  windowPeak,
+  type ChartScale,
+  type SeriesValue,
+} from "../../lib/timeSeries";
+
+export interface ChartSeries<T> {
+  id: string;
+  label: string;
+  color: string;
+  value: (row: T) => SeriesValue;
+  format?: (v: number) => string;
+  width?: number;
+  area?: boolean;
+  opacity?: number;
+  /** mirror 布局：above 在中线以上，below 在中线以下。 */
+  side?: "above" | "below";
+  /** 跨未观测样本画虚线。 */
+  bridge?: boolean;
+}
+
+export interface ChartBand {
+  from: number;
+  to: number;
+  fill: string;
+  edge?: string;
+}
+
+export interface TimeSeriesChartProps<T extends { ts: number }> {
+  data: T[];
+  series: ChartSeries<T>[];
+  height: number;
+  layout?: "overlay" | "mirror";
+  scale?: ChartScale;
+  floor?: number;
+  fixedMax?: number;
+  /** 设置后为实时滚动窗口；不设则静态铺满全部数据。 */
+  spanMs?: number;
+  gapMs?: number;
+  formatValue: (v: number) => string;
+  formatTime?: (ts: number) => string;
+  axis?: boolean;
+  timeAxis?: boolean;
+  bands?: ChartBand[];
+  tooltip?: (row: T) => React.ReactNode;
+}
+
+type Group = "main" | "above" | "below";
+
+const MIN_SPAN_MS = 3_000;
+const FOLLOW_MS = 180;
+const SCALE_MS = 260;
+const PAD_X = 2;
+const GUTTER = 44;
+const AXIS_RATIOS = [1, 0.5] as const;
+
+const clock = (ts: number) => new Date(ts).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const ease = (from: number, to: number, dt: number, tau: number) => from + (to - from) * (1 - Math.exp(-dt / tau));
+
+interface Frame {
+  top: number;
+  base: number;
+  mid: number;
+  h: number;
+}
+
+function frameFor(h: number, mirror: boolean): Frame {
+  if (mirror) {
+    const mid = Math.round(4 + (h - 8) * 0.64);
+    return { top: 4, base: h - 4, mid, h };
+  }
+  return { top: 7, base: h - 2, mid: h - 2, h };
+}
+
+function yFor(f: Frame, group: Group, max: number, scale: ChartScale) {
+  if (group === "above") return (v: number) => f.mid - scaleRatio(v, max, scale) * (f.mid - f.top);
+  if (group === "below") return (v: number) => f.mid + scaleRatio(v, max, scale) * (f.base - f.mid);
+  return (v: number) => f.base - scaleRatio(v, max, scale) * (f.base - f.top);
+}
+
+interface Hover {
+  idx: number;
+  x: number;
+  ys: Array<number | null>;
+}
+
+/**
+ * 全站唯一曲线引擎：时间轴、单调三次曲线、断流断线、坐标轴留边不压线。
+ * 曲线画在独立合成层上，rAF 只改 translate3d；路径仅在新样本、刻度或尺寸变化时重建。
+ */
+function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartProps<T>) {
+  const { data, series, height, layout = "overlay", scale = "linear", spanMs, bands, tooltip, formatValue, formatTime, timeAxis } = props;
+  const mirror = layout === "mirror";
+  const axis = props.axis ?? !mirror;
+  const uid = useId().replace(/:/g, "");
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const layerRef = useRef<SVGSVGElement>(null);
+  const paths = useRef(new Map<string, SVGElement>());
+  const [width, setWidth] = useState(320);
+  const [hover, setHover] = useState<Hover | null>(null);
+  const [axisMax, setAxisMax] = useState<number | null>(null);
+
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const update = () => {
+      const w = Math.round(el.clientWidth);
+      if (w > 0) setWidth((prev) => (prev === w ? prev : w));
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const h = Math.max(32, height);
+  const f = frameFor(h, mirror);
+  const plotW = Math.max(1, width - PAD_X * 2 - (axis ? GUTTER : 0));
+  const padPx = Math.ceil(plotW * 0.1);
+  const canvasW = spanMs ? Math.ceil(plotW * 1.6) + padPx : plotW + padPx * 2;
+  const groups: Group[] = mirror ? ["above", "below"] : ["main"];
+  const groupOf = (s: ChartSeries<T>): Group => (mirror ? (s.side ?? "above") : "main");
+
+  const st = useRef({
+    props,
+    end: Number.NaN,
+    builtEnd: Number.NaN,
+    origin: 0,
+    px: 1,
+    lag: 0,
+    lastFrame: 0,
+    frozen: false,
+    dirty: true,
+    max: {} as Partial<Record<Group, number>>,
+    target: {} as Partial<Record<Group, number>>,
+    geo: new Map<string, ChartPoint[][]>(),
+    raf: 0,
+    kick: () => {},
+  });
+  st.current.props = props;
+
+  const setPath = (key: string, attr: string, value: string) => paths.current.get(key)?.setAttribute(attr, value);
+  const pathRef = (key: string) => (el: SVGElement | null) => {
+    if (el) paths.current.set(key, el);
+    else paths.current.delete(key);
+  };
+
+  useLayoutEffect(() => {
+    const s = st.current;
+    const reduce = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    s.dirty = true;
+
+    const spanFor = (d: T[]) => {
+      const cur = s.props.spanMs;
+      const full = s.end - d[0].ts;
+      return cur ? Math.min(cur, Math.max(MIN_SPAN_MS, full)) : Math.max(1_000, full);
+    };
+
+    const build = (span: number) => {
+      const { data: d, series: list, gapMs, bands: bandList } = s.props;
+      const px = plotW / span;
+      const origin = s.end - span - padPx / px;
+      const until = s.end + (canvasW - padPx - plotW) / px;
+      let i0 = 0;
+      while (i0 < d.length - 1 && d[i0 + 1].ts < origin) i0++;
+      let i1 = d.length - 1;
+      while (i1 > 0 && d[i1 - 1].ts > until) i1--;
+      const slice = d.slice(i0, i1 + 1);
+      const toX = (ts: number) => (ts - origin) * px;
+      const gap = gapMs ?? Math.max(3_500, medianInterval(d) * 3.5);
+      for (const ser of list) {
+        const g = groupOf(ser);
+        const geo = buildSeriesGeometry(buildRuns(slice, ser.value, gap), toX, yFor(f, g, s.max[g] ?? 1, s.props.scale ?? "linear"), g === "main" ? f.base : f.mid);
+        s.geo.set(ser.id, geo.runs);
+        setPath(`${ser.id}:line`, "d", geo.line);
+        setPath(`${ser.id}:area`, "d", geo.area);
+        setPath(`${ser.id}:bridge`, "d", geo.bridges);
+      }
+      (bandList ?? []).forEach((b, i) => {
+        const x0 = toX(b.from);
+        const x1 = Math.max(x0 + 3, toX(b.to));
+        setPath(`band:${i}`, "d", `M ${x0.toFixed(1)} ${f.top} H ${x1.toFixed(1)} V ${f.base} H ${x0.toFixed(1)} Z`);
+        setPath(`edge:${i}`, "d", `M ${x0.toFixed(1)} ${f.base - 1} H ${x1.toFixed(1)}`);
+      });
+      s.origin = origin;
+      s.px = px;
+      s.builtEnd = s.end;
+      s.dirty = false;
+    };
+
+    const placeDots = (cx: number) => {
+      for (const ser of s.props.series) {
+        const g = paths.current.get(`${ser.id}:dot`);
+        if (!g) continue;
+        let y: number | null = null;
+        for (const run of s.geo.get(ser.id) ?? []) {
+          y = curveYAt(run, cx);
+          if (y != null) break;
+        }
+        g.style.opacity = y == null ? "0" : "1";
+        if (y != null) g.setAttribute("transform", `translate(${(PAD_X + plotW).toFixed(2)} ${y.toFixed(2)})`);
+      }
+    };
+
+    const frame = (t: number) => {
+      s.raf = 0;
+      const { data: d, series: list, spanMs: live, fixedMax, floor } = s.props;
+      if (d.length < 2) return;
+      const first = d[0].ts;
+      const latest = d[d.length - 1].ts;
+      const now = Date.now();
+      if (s.dirty && live) {
+        const med = medianInterval(d);
+        s.lag = Math.min(med * 2, med + 4_000);
+      }
+      const target = live && !reduce ? Math.min(now - s.lag, latest) : latest;
+      const dt = s.lastFrame ? Math.min(64, Math.max(0, t - s.lastFrame)) : 16;
+      s.lastFrame = t;
+
+      if (s.dirty) {
+        const from = live ? latest - live - s.lag : first;
+        for (const g of groups) {
+          const peak = Math.max(0, ...list.filter((ser) => groupOf(ser) === g).map((ser) => windowPeak(d, from, ser.value)));
+          s.target[g] = fixedMax ?? nextScale(peak, s.target[g] ?? null, floor ?? 1, mirror ? COARSE_STEPS : FINE_STEPS);
+        }
+        const top = s.target[groups[0]] ?? null;
+        setAxisMax((prev) => (prev === top ? prev : top));
+      }
+
+      let moving = false;
+      let rescale = false;
+      if (!s.frozen) {
+        if (!Number.isFinite(s.end) || reduce || !live || Math.abs(target - s.end) > (live ?? 0)) s.end = target;
+        else s.end = ease(s.end, target, dt, FOLLOW_MS);
+        moving = Boolean(live) && (target - s.end > 0.5 || now - s.lag < latest);
+        for (const g of groups) {
+          const cur = s.max[g];
+          const tgt = s.target[g] ?? 1;
+          if (cur === tgt) continue;
+          const next = cur == null || reduce || Math.abs(tgt - cur) / tgt < 0.004 ? tgt : ease(cur, tgt, dt, SCALE_MS);
+          s.max[g] = next;
+          rescale = true;
+          if (next !== tgt) moving = true;
+        }
+      }
+      if (!Number.isFinite(s.end)) return;
+
+      const span = spanFor(d);
+      const stale = Math.abs(s.end - s.builtEnd) * s.px > padPx / 2 || !Number.isFinite(s.builtEnd);
+      if (s.dirty || rescale || stale || s.px !== plotW / span) build(span);
+      const shift = plotW - (s.end - s.origin) * s.px;
+      if (layerRef.current) layerRef.current.style.transform = `translate3d(${shift.toFixed(3)}px,0,0)`;
+      if (live) placeDots((s.end - s.origin) * s.px);
+
+      if (moving) s.raf = requestAnimationFrame(frame);
+    };
+
+    s.kick = () => {
+      if (s.raf) return;
+      s.lastFrame = 0;
+      s.raf = requestAnimationFrame(frame);
+    };
+    frame(performance.now());
+    return () => {
+      cancelAnimationFrame(s.raf);
+      s.raf = 0;
+      s.kick = () => {};
+    };
+  }, [h, mirror, plotW, padPx, canvasW]);
+
+  const seriesKey = series.map((x) => `${x.id}:${x.side ?? ""}`).join("|");
+  useEffect(() => {
+    const s = st.current;
+    s.dirty = true;
+    s.kick();
+  }, [data, bands, seriesKey, scale, props.fixedMax, props.floor, spanMs]);
+
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const s = st.current;
+    if (data.length < 2 || !Number.isFinite(s.end)) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ts = s.end - (plotW - (e.clientX - rect.left - PAD_X)) / s.px;
+    const idx = nearestByTs(data, ts);
+    const row = data[idx];
+    const x = PAD_X + plotW - (s.end - row.ts) * s.px;
+    if (x < PAD_X - 1 || x > PAD_X + plotW + 1) {
+      setHover(null);
+      return;
+    }
+    if (spanMs) s.frozen = true;
+    const ys = series.map((ser) => {
+      const v = ser.value(row);
+      const g = groupOf(ser);
+      return typeof v === "number" && Number.isFinite(v) ? yFor(f, g, s.max[g] ?? 1, scale)(v) : null;
+    });
+    setHover((prev) => (prev?.idx === idx && prev.x === x ? prev : { idx, x, ys }));
+  };
+
+  const onPointerLeave = () => {
+    const s = st.current;
+    s.frozen = false;
+    setHover(null);
+    s.kick();
+  };
+
+  const row = hover ? data[hover.idx] : null;
+  const timeLabel = formatTime ?? clock;
+  const plotRight = PAD_X + plotW;
+  const gridYs = mirror ? [f.mid] : AXIS_RATIOS.map((r) => f.base - r * (f.base - f.top));
+
+  return (
+    <div className="w-full select-none">
+      <div ref={wrapRef} className="relative w-full" style={{ height: h }} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
+        <svg width={width} height={h} className="pointer-events-none absolute inset-0">
+          {gridYs.map((y) => (
+            <line key={y} x1={PAD_X} x2={plotRight} y1={y} y2={y} stroke="var(--chart-grid)" strokeDasharray={mirror ? undefined : "3 4"} />
+          ))}
+          {!mirror && <line x1={PAD_X} x2={plotRight} y1={f.base} y2={f.base} stroke="var(--chart-grid)" />}
+        </svg>
+
+        <div className="pointer-events-none absolute inset-y-0 overflow-hidden" style={{ left: PAD_X, width: plotW }}>
+          <svg ref={layerRef} width={canvasW} height={h} viewBox={`0 0 ${canvasW} ${h}`} className="absolute left-0 top-0 block" style={{ willChange: "transform" }}>
+            <defs>
+              {series.map((ser) => {
+                const below = groupOf(ser) === "below";
+                return (
+                  <linearGradient key={ser.id} id={`${uid}-${ser.id}`} x1="0" x2="0" gradientUnits="userSpaceOnUse" y1={below ? f.mid : f.top} y2={below ? f.base : groupOf(ser) === "above" ? f.mid : f.base}>
+                    <stop offset="0%" stopColor={ser.color} stopOpacity={below ? 0.02 : 0.28} />
+                    <stop offset="100%" stopColor={ser.color} stopOpacity={below ? 0.24 : 0.02} />
+                  </linearGradient>
+                );
+              })}
+            </defs>
+            {(bands ?? []).map((b, i) => (
+              <g key={i}>
+                <path ref={pathRef(`band:${i}`)} fill={b.fill} />
+                {b.edge && <path ref={pathRef(`edge:${i}`)} fill="none" stroke={b.edge} strokeWidth="2.5" />}
+              </g>
+            ))}
+            {series.map((ser) => ser.area && <path key={`${ser.id}-a`} ref={pathRef(`${ser.id}:area`)} fill={`url(#${uid}-${ser.id})`} />)}
+            {series.map((ser) => ser.bridge && (
+              <path key={`${ser.id}-b`} ref={pathRef(`${ser.id}:bridge`)} fill="none" stroke={ser.color} strokeWidth="1.4" strokeDasharray="3 4" opacity="0.45" />
+            ))}
+            {series.map((ser) => (
+              <path
+                key={`${ser.id}-l`}
+                ref={pathRef(`${ser.id}:line`)}
+                fill="none"
+                stroke={ser.color}
+                strokeWidth={ser.width ?? 1.6}
+                strokeLinejoin="round"
+                strokeLinecap="round"
+                opacity={ser.opacity ?? 1}
+              />
+            ))}
+          </svg>
+        </div>
+
+        <svg width={width} height={h} className="pointer-events-none absolute inset-0 overflow-visible">
+          {spanMs &&
+            series.map((ser, i) => (
+              <g key={ser.id} ref={pathRef(`${ser.id}:dot`)} style={{ opacity: 0 }}>
+                {i === 0 && <circle r="5.5" fill={ser.color} opacity="0.18" />}
+                <circle r={i === 0 ? 2.6 : 2.2} fill={ser.color} />
+              </g>
+            ))}
+          {hover && (
+            <g>
+              <line x1={hover.x} x2={hover.x} y1={f.top} y2={f.base} stroke="var(--chart-cursor)" strokeWidth="1" strokeDasharray="2 3" />
+              {hover.ys.map((y, i) =>
+                y == null ? null : <circle key={series[i].id} cx={hover.x} cy={y} r="3.2" fill="var(--chart-dot-fill)" stroke={series[i].color} strokeWidth="1.8" />
+              )}
+            </g>
+          )}
+        </svg>
+
+        {axis && axisMax != null && (
+          <div className="pointer-events-none absolute inset-y-0 right-0 font-mono-num text-[11px] text-[var(--chart-axis)]" style={{ width: GUTTER }}>
+            {AXIS_RATIOS.map((r) => (
+              <span key={r} className="absolute right-0 -translate-y-1/2 whitespace-nowrap" style={{ top: f.base - r * (f.base - f.top) }}>
+                {formatValue(axisValue(r, axisMax, scale))}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {row && hover && (
+          <div
+            className="liquid-tooltip pointer-events-none absolute top-0 z-10 flex items-center gap-2.5 whitespace-nowrap rounded-[10px] px-2.5 py-1 font-mono-num text-[11px]"
+            style={hover.x > plotW / 2 ? { right: width - hover.x + 8 } : { left: hover.x + 8 }}
+          >
+            <span className="text-zinc-400">{timeLabel(row.ts)}</span>
+            {tooltip
+              ? tooltip(row)
+              : series.map((ser) => {
+                  const v = ser.value(row);
+                  return (
+                    <span key={ser.id} className="flex items-center gap-1.5 text-zinc-100">
+                      <span className="h-1.5 w-1.5 rounded-full" style={{ background: ser.color }} />
+                      {ser.label} {typeof v === "number" && Number.isFinite(v) ? (ser.format ?? formatValue)(v) : "--"}
+                    </span>
+                  );
+                })}
+          </div>
+        )}
+      </div>
+
+      {timeAxis && !spanMs && data.length > 1 && (
+        <div className="mt-1 flex items-center justify-between font-mono-num text-[11px] text-zinc-500" style={{ paddingLeft: PAD_X, paddingRight: PAD_X + (axis ? GUTTER : 0) }}>
+          <span>{timeLabel(data[0].ts)}</span>
+          {data.length > 2 && <span>{timeLabel(Math.round((data[0].ts + data[data.length - 1].ts) / 2))}</span>}
+          <span>{timeLabel(data[data.length - 1].ts)}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export const TimeSeriesChart = React.memo(TimeSeriesChartInner) as typeof TimeSeriesChartInner;

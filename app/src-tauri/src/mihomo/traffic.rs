@@ -1,12 +1,15 @@
 use super::ipc;
 use http_body_util::BodyExt;
 use serde::{Deserialize, Serialize};
-use std::sync::OnceLock;
+use std::collections::VecDeque;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::{watch, Notify};
 
 const RECONNECT_MIN: Duration = Duration::from_secs(2);
 const RECONNECT_MAX: Duration = Duration::from_secs(30);
+const RING_KEEP_MS: i64 = 10 * 60_000;
+const RING_CLOCK_RESET_MS: i64 = 10_000;
 
 #[derive(Clone, Copy, Debug)]
 pub struct LiveTrafficSample {
@@ -51,6 +54,33 @@ struct MihomoTrafficFrame {
 static LIVE_TRAFFIC_TX: OnceLock<watch::Sender<Option<LiveTrafficSample>>> = OnceLock::new();
 static TRAFFIC_STREAM_STARTED: OnceLock<()> = OnceLock::new();
 static RECONNECT_NOTIFY: OnceLock<Notify> = OnceLock::new();
+static LIVE_RING: OnceLock<Mutex<VecDeque<LiveTrafficEvent>>> = OnceLock::new();
+
+fn live_ring() -> &'static Mutex<VecDeque<LiveTrafficEvent>> {
+    LIVE_RING.get_or_init(|| Mutex::new(VecDeque::new()))
+}
+
+/// 本机流量环形缓冲：与 VPS 节点选择无关，代理页打开即可回填最近 10 分钟。
+fn push_ring(ring: &mut VecDeque<LiveTrafficEvent>, ev: LiveTrafficEvent) {
+    if let Some(last) = ring.back() {
+        if ev.ts <= last.ts {
+            if last.ts - ev.ts > RING_CLOCK_RESET_MS {
+                ring.clear();
+            } else {
+                return;
+            }
+        }
+    }
+    while ring.front().is_some_and(|p| p.ts < ev.ts - RING_KEEP_MS) {
+        ring.pop_front();
+    }
+    ring.push_back(ev);
+}
+
+pub fn live_traffic_history() -> Vec<LiveTrafficEvent> {
+    let ring = live_ring().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    ring.iter().copied().collect()
+}
 
 fn reconnect_notify() -> &'static Notify {
     RECONNECT_NOTIFY.get_or_init(Notify::new)
@@ -99,6 +129,10 @@ fn update_live_traffic_line(line: &str) {
             up_total: frame.up_total,
             down_total: frame.down_total,
         };
+        push_ring(
+            &mut live_ring().lock().unwrap_or_else(std::sync::PoisonError::into_inner),
+            sample.to_event(),
+        );
         live_traffic_tx().send_replace(Some(sample));
     }
 }
@@ -219,6 +253,21 @@ mod tests {
         let ev = serde_json::to_value(sample.to_event()).unwrap();
         assert_eq!((ev["upBps"].as_u64(), ev["downBps"].as_u64()), (Some(12), Some(34)));
         assert!(ev["ts"].as_i64().unwrap() > 0);
+        assert!(live_traffic_history().iter().any(|e| e.down_bps == 34));
     }
 
+    #[test]
+    fn ring_keeps_ten_minutes_drops_out_of_order_and_resets_on_clock_rollback() {
+        let ev = |ts: i64| LiveTrafficEvent { ts, down_bps: 1, up_bps: 1 };
+        let mut ring = VecDeque::new();
+        for ts in [0, 1_000, 2_000] {
+            push_ring(&mut ring, ev(ts));
+        }
+        push_ring(&mut ring, ev(1_500));
+        assert_eq!(ring.len(), 3);
+        push_ring(&mut ring, ev(RING_KEEP_MS + 1_500));
+        assert_eq!(ring.front().map(|e| e.ts), Some(2_000));
+        push_ring(&mut ring, ev(5_000));
+        assert_eq!(ring.iter().map(|e| e.ts).collect::<Vec<_>>(), vec![5_000]);
+    }
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import { engineToggleSteps, isEngineOn, normalizeMode, type EngineStep } from "../lib/engine";
 import type { EngineMode, EngineStatus } from "../types/engine";
@@ -48,32 +48,57 @@ function runStep(step: EngineStep, prev: EngineStatus, profileId?: string | null
 
 const message = (e: unknown): string => (typeof e === "string" ? e : e instanceof Error ? e.message : "操作失败");
 
+// 模块级共享：所有视图读同一份引擎状态，切页即时出数；未拿到首个真实状态前 known=false，
+// 视图不要据此显示「代理未开启」或触发出口重测。
+let shared: EngineStatus = isTauriRuntime() ? INITIAL : PREVIEW_INITIAL;
+let known = !isTauriRuntime();
+let engineListening = false;
+const engineListeners = new Set<() => void>();
+let lastFetch = 0;
+
+function publish(next: EngineStatus) {
+  shared = next;
+  known = true;
+  engineListeners.forEach((fn) => fn());
+}
+
+function fetchStatus(force = false) {
+  if (!isTauriRuntime()) return;
+  const now = Date.now();
+  if (!force && known && now - lastFetch < 1500) return;
+  lastFetch = now;
+  api.engineStatus().then(publish).catch(() => {});
+}
+
+function subscribeEngine(fn: () => void) {
+  engineListeners.add(fn);
+  if (!engineListening && isTauriRuntime()) {
+    engineListening = true;
+    subscribeEvent<EngineStatus>("engine://state", publish).catch(() => {
+      engineListening = false;
+    });
+    const onVisible = () => document.visibilityState === "visible" && fetchStatus();
+    window.addEventListener("focus", () => fetchStatus());
+    document.addEventListener("visibilitychange", onVisible);
+  }
+  return () => {
+    engineListeners.delete(fn);
+  };
+}
+
+const readEngine = () => shared;
+const readKnown = () => known;
+
 /** 只订阅本机引擎状态（不带每秒计时），供侧栏与顶栏判断代理是否由澄径接管。 */
 export function useEngineStatus(): EngineStatus {
-  const [status, setStatus] = useState<EngineStatus>(() => (isTauriRuntime() ? INITIAL : PREVIEW_INITIAL));
-  useEffect(() => {
-    if (!isTauriRuntime()) return;
-    let active = true;
-    let unlisten: (() => void) | null = null;
-    api.engineStatus().then((s) => active && setStatus(s)).catch(() => {});
-    subscribeEvent<EngineStatus>("engine://state", (next) => {
-      if (active) setStatus(next);
-    })
-      .then((fn) => {
-        if (active) unlisten = fn;
-        else fn();
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-      unlisten?.();
-    };
-  }, []);
+  const status = useSyncExternalStore(subscribeEngine, readEngine, readEngine);
+  useEffect(() => fetchStatus(), []);
   return status;
 }
 
 export function useEngine(onEngaged?: () => void) {
-  const [status, setStatus] = useState<EngineStatus>(() => (isTauriRuntime() ? INITIAL : PREVIEW_INITIAL));
+  const status = useSyncExternalStore(subscribeEngine, readEngine, readEngine);
+  const ready = useSyncExternalStore(subscribeEngine, readKnown, readKnown);
   const [pending, setPending] = useState<EngineStep | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -81,37 +106,11 @@ export function useEngine(onEngaged?: () => void) {
   statusRef.current = status;
   const engagedRef = useRef(onEngaged);
   engagedRef.current = onEngaged;
+  const setStatus = publish;
 
-  const refresh = useCallback(() => {
-    if (!isTauriRuntime()) return;
-    api.engineStatus().then(setStatus).catch(() => {});
-  }, []);
+  const refresh = useCallback(() => fetchStatus(true), []);
 
-  useEffect(() => {
-    if (!isTauriRuntime()) return;
-    let active = true;
-    let unlisten: (() => void) | null = null;
-    refresh();
-    subscribeEvent<EngineStatus>("engine://state", (next) => {
-      if (active) setStatus(next);
-    })
-      .then((fn) => {
-        if (active) unlisten = fn;
-        else fn();
-      })
-      .catch(() => {});
-    const onVisible = () => {
-      if (document.visibilityState === "visible") refresh();
-    };
-    window.addEventListener("focus", refresh);
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      active = false;
-      unlisten?.();
-      window.removeEventListener("focus", refresh);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, [refresh]);
+  useEffect(() => fetchStatus(), []);
 
   const running = status.phase === "running";
   useEffect(() => {
@@ -228,6 +227,7 @@ export function useEngine(onEngaged?: () => void) {
 
   return {
     status,
+    ready,
     pending,
     error,
     now,

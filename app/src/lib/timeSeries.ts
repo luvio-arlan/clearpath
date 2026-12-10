@@ -1,0 +1,189 @@
+import { buildSmoothPath, type ChartPoint } from "./chartPath.ts";
+
+/** 统一时间序列几何：全站曲线（实时流量、链路 RTT、稳定性、IP 纯净分）共用，x 轴一律按真实时间。 */
+
+/** null = 断开（不连线）；undefined = 未观测，可用虚线桥接。 */
+export type SeriesValue = number | null | undefined;
+export type ChartScale = "linear" | "sqrt";
+
+export interface Run {
+  pts: Array<{ ts: number; v: number }>;
+  /** 与上一段之间只隔着未观测样本（可桥接）。 */
+  bridged: boolean;
+}
+
+export interface SeriesGeometry {
+  runs: ChartPoint[][];
+  line: string;
+  area: string;
+  bridges: string;
+}
+
+const finite = (v: SeriesValue): v is number => typeof v === "number" && Number.isFinite(v);
+
+export const COARSE_STEPS = [1, 2, 5, 10] as const;
+/** 带坐标轴的图用细档位：245ms 峰值落在 300 而不是 500，纵向不浪费一半高度。 */
+export const FINE_STEPS = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10] as const;
+
+/** 按档位 × 10ⁿ 向上取整（默认 1 / 2 / 5）。 */
+export function niceCeil(v: number, steps: readonly number[] = COARSE_STEPS): number {
+  if (!(v > 0)) return 1;
+  const exp = 10 ** Math.floor(Math.log10(v));
+  const f = v / exp;
+  return (steps.find((s) => f <= s + 1e-9) ?? 10) * exp;
+}
+
+/** 刻度滞回：峰值超出即放大，跌到当前刻度 30% 以下才收缩，避免曲线随尖峰进出反复缩放。 */
+export function nextScale(peak: number, prev: number | null, floor = 1, steps: readonly number[] = COARSE_STEPS): number {
+  const p = finite(peak) && peak > 0 ? peak * 1.1 : 0;
+  const want = niceCeil(Math.max(floor, p), steps);
+  if (prev != null && want < prev && p > prev * 0.3) return prev;
+  return want;
+}
+
+/** 值 → [0,1] 高度比；sqrt 让小流量也看得见、单次尖峰不压扁其余数据。 */
+export function scaleRatio(value: number, max: number, scale: ChartScale = "sqrt"): number {
+  if (!(max > 0) || !finite(value) || value <= 0) return 0;
+  const r = Math.min(value, max) / max;
+  return scale === "sqrt" ? Math.sqrt(r) : r;
+}
+
+/** scaleRatio 的反函数，用于坐标轴标签。 */
+export function axisValue(ratio: number, max: number, scale: ChartScale): number {
+  return (scale === "sqrt" ? ratio * ratio : ratio) * max;
+}
+
+/** 按时间戳二分查找最近样本。 */
+export function nearestByTs<T extends { ts: number }>(rows: T[], ts: number): number {
+  const n = rows.length;
+  if (n === 0) return -1;
+  let lo = 0;
+  let hi = n - 1;
+  while (hi - lo > 1) {
+    const m = (lo + hi) >> 1;
+    if (rows[m].ts <= ts) lo = m;
+    else hi = m;
+  }
+  return Math.abs(rows[hi].ts - ts) < Math.abs(rows[lo].ts - ts) ? hi : lo;
+}
+
+export function windowPeak<T extends { ts: number }>(rows: T[], fromTs: number, value: (r: T) => SeriesValue): number {
+  let peak = 0;
+  for (let i = rows.length - 1; i >= 0 && rows[i].ts >= fromTs; i--) {
+    const v = value(rows[i]);
+    if (finite(v) && v > peak) peak = v;
+  }
+  return peak;
+}
+
+/** 最近若干样本间隔的中位数（毫秒），用于自适应渲染滞后与断流判定。 */
+export function medianInterval<T extends { ts: number }>(rows: T[], take = 9): number {
+  const gaps: number[] = [];
+  for (let i = rows.length - 1; i > 0 && gaps.length < take; i--) {
+    const d = rows[i].ts - rows[i - 1].ts;
+    if (d > 0) gaps.push(d);
+  }
+  if (gaps.length === 0) return 1000;
+  gaps.sort((a, b) => a - b);
+  return gaps[gaps.length >> 1];
+}
+
+/** 切段：null 或时间间隔超过 gapMs 处断开；中间只有 undefined（未观测）时标记为可桥接。 */
+export function buildRuns<T extends { ts: number }>(rows: T[], value: (r: T) => SeriesValue, gapMs: number): Run[] {
+  const runs: Run[] = [];
+  let cur: Run | null = null;
+  let bridge = false;
+  for (const r of rows) {
+    if (!Number.isFinite(r.ts)) continue;
+    const v = value(r);
+    if (!finite(v)) {
+      if (cur) runs.push(cur);
+      bridge = v === undefined && (cur != null || bridge);
+      cur = null;
+      continue;
+    }
+    const last = cur?.pts[cur.pts.length - 1];
+    if (cur && last && r.ts - last.ts > gapMs) {
+      runs.push(cur);
+      cur = null;
+      bridge = false;
+    }
+    if (!cur) {
+      cur = { pts: [], bridged: bridge && runs.length > 0 };
+      bridge = false;
+    }
+    cur.pts.push({ ts: r.ts, v });
+  }
+  if (cur) runs.push(cur);
+  return runs;
+}
+
+const fmt = (n: number) => n.toFixed(1);
+
+/** 每段单调三次曲线；单点段画成零长度圆头线（可见的点）；area 闭合到 baseY。 */
+export function buildSeriesGeometry(
+  runs: Run[],
+  toX: (ts: number) => number,
+  toY: (v: number) => number,
+  baseY: number
+): SeriesGeometry {
+  const pts = runs.map((run) => run.pts.map((p) => ({ x: toX(p.ts), y: toY(p.v) })));
+  let line = "";
+  let area = "";
+  let bridges = "";
+  pts.forEach((seg, i) => {
+    if (seg.length === 0) return;
+    const head = seg[0];
+    const tail = seg[seg.length - 1];
+    if (seg.length === 1) {
+      line += ` M ${fmt(head.x)} ${fmt(head.y)} h 0.01`;
+    } else {
+      const d = buildSmoothPath(seg);
+      line += ` ${d}`;
+      area += ` ${d} L ${fmt(tail.x)} ${fmt(baseY)} L ${fmt(head.x)} ${fmt(baseY)} Z`;
+    }
+    const prev = pts[i - 1];
+    if (runs[i].bridged && prev && prev.length > 0) {
+      const p = prev[prev.length - 1];
+      bridges += ` M ${fmt(p.x)} ${fmt(p.y)} L ${fmt(head.x)} ${fmt(head.y)}`;
+    }
+  });
+  return { runs: pts, line: line.trim(), area: area.trim(), bridges: bridges.trim() };
+}
+
+export interface PairPoint {
+  ts: number;
+  a: number | null;
+  b: number | null;
+}
+
+/** 按时间分箱求均值：24h 的 1 分钟桶有 1440 个，逐点画会满屏毛刺；箱内全空则保持断开。 */
+export function binPairs(rows: PairPoint[], binMs: number): PairPoint[] {
+  const out: PairPoint[] = [];
+  let key = Number.NaN;
+  let acc = { ts: 0, n: 0, a: 0, an: 0, b: 0, bn: 0 };
+  const flush = () => {
+    if (acc.n === 0) return;
+    out.push({ ts: Math.round(acc.ts / acc.n), a: acc.an ? acc.a / acc.an : null, b: acc.bn ? acc.b / acc.bn : null });
+  };
+  for (const r of rows) {
+    const k = Math.floor(r.ts / binMs);
+    if (k !== key) {
+      flush();
+      key = k;
+      acc = { ts: 0, n: 0, a: 0, an: 0, b: 0, bn: 0 };
+    }
+    acc.ts += r.ts;
+    acc.n++;
+    if (finite(r.a)) {
+      acc.a += r.a;
+      acc.an++;
+    }
+    if (finite(r.b)) {
+      acc.b += r.b;
+      acc.bn++;
+    }
+  }
+  flush();
+  return out;
+}

@@ -1,18 +1,19 @@
-import React, { useMemo } from "react";
+import React from "react";
 import { EngineToggleRow } from "../components/engine/EngineToggleRow";
 import { ExitProfilePanel, type ShieldBadge } from "../components/engine/ExitProfilePanel";
 import { LinePicker } from "../components/engine/LinePicker";
 import { SubscriptionFooter } from "../components/engine/SubscriptionQuota";
-import { DOWN_COLOR, TrafficChart, UP_COLOR } from "../components/TrafficChart";
+import { DOWN_COLOR, TrafficChart, UP_COLOR } from "../components/charts/TrafficChart";
 import { useElementHeight } from "../hooks/useElementHeight";
 import { useEngine } from "../hooks/useEngine";
 import { useExitProfile } from "../hooks/useExitProfile";
+import { useCurrentLineDelay } from "../hooks/useLines";
 import { useLiveTraffic } from "../hooks/useLiveTraffic";
 import { normalizeMode } from "../lib/engine";
 import { describeShieldTile } from "../lib/exitProfile";
 import { LATENCY_DOT, latencyGrade } from "../lib/latency";
 import { formatBytes, formatSpeed } from "../lib/format";
-import { LIVE_GAP_MS, mergeTrafficSeries } from "../lib/trafficChart";
+import { LIVE_GAP_MS } from "../lib/trafficChart";
 import type { SubscriptionLive } from "../types/subscription";
 import type { TelemetrySnapshot } from "../types/telemetry";
 
@@ -31,19 +32,18 @@ const Metric: React.FC<{ label: string; dot: React.ReactNode; value: string; uni
 
 const swatch = (color: string) => <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: color }} />;
 
-const TrafficCard: React.FC<{ snapshot: TelemetrySnapshot; isDirect: boolean }> = ({ snapshot, isDirect }) => {
+// 本机代理视角：速率来自 Mihomo 1Hz 流（后端环形缓冲回填），延迟取当前出站线路实测，均与左侧 VPS 节点选择无关。
+const TrafficCard: React.FC<{ shield: TelemetrySnapshot["localShield"]; isDirect: boolean }> = ({ shield, isDirect }) => {
   const [chartRef, chartHeight] = useElementHeight<HTMLDivElement>(96);
-  const shield = snapshot.localShield;
-  const live = useLiveTraffic();
-  const history = useMemo(() => snapshot.history.map((pt) => ({ ts: pt.ts, down: pt.localDownBps, up: pt.localUpBps })), [snapshot.history]);
-  const data = useMemo(() => mergeTrafficSeries(history, live), [history, live]);
-  const tip = live[live.length - 1];
-  const fresh = tip && shield.mihomoConnected && Date.now() - tip.ts <= LIVE_GAP_MS ? tip : null;
-  const down = formatSpeed(fresh ? fresh.down : shield.localDownBps);
-  const up = formatSpeed(fresh ? fresh.up : shield.localUpBps);
+  const data = useLiveTraffic();
+  const lineDelay = useCurrentLineDelay();
+  const tip = data[data.length - 1];
+  const fresh = tip && Date.now() - tip.ts <= LIVE_GAP_MS ? tip : null;
+  const down = formatSpeed(fresh ? fresh.down : shield.mihomoConnected ? shield.localDownBps : 0);
+  const up = formatSpeed(fresh ? fresh.up : shield.mihomoConnected ? shield.localUpBps : 0);
   const session = shield.localDownTotal > 0 ? `本次累计 ↓${formatBytes(shield.localDownTotal)} · ↑${formatBytes(shield.localUpTotal)}` : undefined;
-  const rtt = snapshot.rttMs;
-  const latency = isDirect ? { value: "直连", unit: undefined } : rtt == null || !shield.mihomoConnected ? { value: "--", unit: undefined } : { value: String(Math.round(rtt)), unit: "ms" };
+  const rtt = isDirect ? null : lineDelay;
+  const latency = isDirect ? { value: "直连", unit: undefined } : rtt == null ? { value: "--", unit: undefined } : { value: String(Math.round(rtt)), unit: "ms" };
 
   return (
     <section className="glass-card flex min-h-[176px] flex-1 flex-col gap-3 rounded-2xl px-4 pb-3 pt-3.5 [@media(max-height:700px)]:min-h-[148px] [@media(max-height:700px)]:gap-2">
@@ -52,10 +52,10 @@ const TrafficCard: React.FC<{ snapshot: TelemetrySnapshot; isDirect: boolean }> 
         <Metric label="上传" dot={swatch(UP_COLOR)} value={up.value} unit={up.unit} title={session} />
         <Metric
           label="延迟"
-          dot={<span className={`h-1.5 w-1.5 shrink-0 rounded-full ${rtt != null && !isDirect ? LATENCY_DOT[latencyGrade(rtt)] : "bg-zinc-500"}`} />}
+          dot={<span className={`h-1.5 w-1.5 shrink-0 rounded-full ${rtt != null ? LATENCY_DOT[latencyGrade(rtt)] : "bg-zinc-500"}`} />}
           value={latency.value}
           unit={latency.unit}
-          title={shield.mihomoConnected && !isDirect ? `抖动 ±${Math.round(snapshot.jitterMs)}ms · 丢包 ${snapshot.packetLossPct}%` : undefined}
+          title={isDirect ? undefined : "当前线路最近一次实测，点「测速」刷新"}
         />
       </div>
       <div ref={chartRef} className="relative min-h-0 flex-1">
@@ -79,7 +79,7 @@ interface LineOverviewTabProps {
 export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({ snapshot, live, isProbing, onProbe }) => {
   const engine = useEngine(onProbe);
   const mode = normalizeMode(engine.status.mode);
-  const exitProfile = useExitProfile(`${engine.status.phase}|${mode}|${live?.proxyName ?? ""}`);
+  const exitProfile = useExitProfile(engine.ready ? `${engine.status.phase}|${mode}|${live?.proxyName ?? ""}` : null);
 
   const shield = snapshot.localShield;
   const isDirect = engine.status.phase === "running" && mode === "direct";
@@ -114,7 +114,7 @@ export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({ snapshot, live
           <section className="glass-card flex min-h-[200px] shrink grow-0 basis-auto flex-col overflow-hidden rounded-2xl p-3">
             <LinePicker footer={live ? <SubscriptionFooter live={live} /> : null} />
           </section>
-          <TrafficCard snapshot={snapshot} isDirect={isDirect} />
+          <TrafficCard shield={shield} isDirect={isDirect} />
         </div>
 
         <section className="glass-card flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl px-4 pb-4 pt-3 [@media(max-height:700px)]:pb-3">

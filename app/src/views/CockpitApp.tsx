@@ -26,7 +26,6 @@ import { WindowControls } from "../components/WindowControls";
 import { NodeRailList } from "../components/NodeRailList";
 import { WelcomeCard } from "../components/WelcomeCard";
 import { cleanLabel } from "../lib/display";
-import { OverviewTab } from "./OverviewTab";
 import type { ProxyView } from "./ProxyTab";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import { summarizeAudit } from "../lib/diagnostic";
@@ -44,6 +43,7 @@ const loadIpCareTab = () => import("./IpCareTab");
 const loadWifiDoctorTab = () => import("./WifiDoctorTab");
 const loadSettingsTab = () => import("./SettingsTab");
 const loadProxyTab = () => import("./ProxyTab");
+const loadOverviewTab = () => import("./OverviewTab");
 const NetworkTab = lazy(() => loadNetworkTab().then((m) => ({ default: m.NetworkTab })));
 const UsersTab = lazy(() => loadUsersTab().then((m) => ({ default: m.UsersTab })));
 const AuditTab = lazy(() => loadAuditTab().then((m) => ({ default: m.AuditTab })));
@@ -52,7 +52,8 @@ const IpCareTab = lazy(() => loadIpCareTab().then((m) => ({ default: m.IpCareTab
 const WifiDoctorTab = lazy(() => loadWifiDoctorTab().then((m) => ({ default: m.WifiDoctorTab })));
 const SettingsTab = lazy(() => loadSettingsTab().then((m) => ({ default: m.SettingsTab })));
 const ProxyTab = lazy(() => loadProxyTab().then((m) => ({ default: m.ProxyTab })));
-const prefetchTabs = () => [loadNetworkTab, loadUsersTab, loadAuditTab, loadShieldTab, loadIpCareTab, loadWifiDoctorTab, loadProxyTab, loadSettingsTab].forEach((load) => void load().catch(() => {}));
+const OverviewTab = lazy(() => loadOverviewTab().then((m) => ({ default: m.OverviewTab })));
+const prefetchTabs = () => [loadOverviewTab, loadNetworkTab, loadUsersTab, loadAuditTab, loadShieldTab, loadIpCareTab, loadWifiDoctorTab, loadProxyTab, loadSettingsTab].forEach((load) => void load().catch(() => {}));
 
 type NavKey = "overview" | "proxy" | "network" | "profiles" | "wifi" | "users" | "audit" | "shield" | "ipcare" | "settings";
 

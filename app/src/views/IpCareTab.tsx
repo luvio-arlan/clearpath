@@ -6,7 +6,7 @@ import {
 } from "lucide-react";
 import type { IpCareNodeState, IpCareReport, IpIntelKeysStatus, NodeConfig } from "../types/telemetry";
 import { GaugeRing } from "../components/GaugeRing";
-import { SparklineChart } from "../components/SparklineChart";
+import { TimeSeriesChart, type ChartSeries } from "../components/charts/TimeSeriesChart";
 import { AiBrandIcon, AiMark } from "../components/AiBrandIcon";
 import { useTransientFlag } from "../hooks/useTransientFlag";
 import { copyText } from "../lib/clipboard";
@@ -113,6 +113,11 @@ const port25BadgeMeta = (status?: string | null) => {
   };
 };
 
+const formatScore = (v: number) => `${Math.round(v)} 分`;
+const SCORE_SERIES: ChartSeries<{ ts: number; score: number }>[] = [
+  { id: "score", label: "纯净分", color: "#10b981", value: (p) => p.score, area: true, width: 1.8 },
+];
+
 const formatShortDate = (ts: number) => {
   const d = new Date(ts);
   const p = (n: number) => String(n).padStart(2, "0");
@@ -181,7 +186,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
 
   const recentHistory = useMemo(() => history.slice(-30), [history]);
   const trendSeries = useMemo(
-    () => recentHistory.map((pt) => ({ ts: pt.checkedAtMs, primary: pt.score })),
+    () => recentHistory.map((pt) => ({ ts: pt.checkedAtMs, score: pt.score })),
     [recentHistory]
   );
   const avgScore = useMemo(
@@ -581,19 +586,19 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
           </div>
           {trendSeries.length >= 2 ? (
             <div className="my-1">
-              <SparklineChart
+              <TimeSeriesChart
                 data={trendSeries}
+                series={SCORE_SERIES}
                 height={138}
-                primaryColor="#10b981"
-                primaryLabel="纯净分"
-                formatValue={(v) => `${Math.round(v)} 分`}
+                fixedMax={100}
+                formatValue={formatScore}
                 formatTime={formatShortDate}
-                compact
+                gapMs={Number.POSITIVE_INFINITY}
               />
             </div>
           ) : trendSeries.length === 1 ? (
             <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-hairline bg-well py-8 text-center">
-              <div className="font-mono-num text-[22px] font-semibold text-emerald-300">{trendSeries[0].primary} 分</div>
+              <div className="font-mono-num text-[22px] font-semibold text-emerald-300">{trendSeries[0].score} 分</div>
               <div className="mt-1 text-[11.5px] text-zinc-400">已记录首条基线，第 2 次体检后自动绘制趋势曲线</div>
             </div>
           ) : (

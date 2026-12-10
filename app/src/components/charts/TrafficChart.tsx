@@ -1,0 +1,27 @@
+import React from "react";
+import { TimeSeriesChart, type ChartSeries } from "./TimeSeriesChart";
+import { formatSpeedInline } from "../../lib/format";
+import { MIN_SCALE_BPS, type TrafficPoint } from "../../lib/trafficChart";
+
+export const DOWN_COLOR = "#10b981";
+export const UP_COLOR = "#38bdf8";
+
+const SERIES: ChartSeries<TrafficPoint>[] = [
+  { id: "down", label: "↓", color: DOWN_COLOR, value: (p) => p.down, area: true, width: 1.6, side: "above" },
+  { id: "up", label: "↑", color: UP_COLOR, value: (p) => p.up, area: true, width: 1.3, opacity: 0.9, side: "below" },
+];
+
+/** 镜像吞吐图（下行在中线之上、上行在中线之下）：代理页、节点总览、托盘 HUD 共用。 */
+export const TrafficChart: React.FC<{ data: TrafficPoint[]; height: number; spanMs?: number }> = ({ data, height, spanMs = 60_000 }) => (
+  <TimeSeriesChart
+    data={data}
+    series={SERIES}
+    height={height}
+    layout="mirror"
+    scale="sqrt"
+    floor={MIN_SCALE_BPS}
+    spanMs={spanMs}
+    formatValue={formatSpeedInline}
+  />
+);
+

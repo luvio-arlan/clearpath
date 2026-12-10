@@ -26,6 +26,11 @@ interface ActiveDrag {
 }
 
 const DRAG_THRESHOLD_PX = 5;
+// 标签由出口识别自动给出，不可手动编辑：换线路在「代理」页，AI 分流在「规则」页。
+const EXIT_TAG_HINT: Record<string, string> = {
+  出口: "自动识别：本机代理当前出口 IP 落在这台 VPS（在「代理」页切换线路即可改变）",
+  "AI 出口": "自动识别：AI 流量出口 IP 落在这台 VPS（由「规则」页的 AI 分流决定）",
+};
 const EDGE_SCROLL_PX = 24;
 
 export const NodeRailList: React.FC<NodeRailListProps> = ({
@@ -299,30 +304,37 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
                     <span className="flex items-center gap-2 text-[13px] font-medium">
                       <RegionMark flag={n.flag} />
                       <span className="truncate">{n.city}</span>
-                      {exitTags?.[n.id] ? (
-                        <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-500/15 px-1.5 text-[11px] font-medium leading-[17px] text-emerald-300">
-                          {exitTags[n.id]}
-                        </span>
-                      ) : (
-                        selected && <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
-                      )}
                     </span>
                     <span className="mt-1 block truncate pl-[34px] font-mono-num text-[11px] text-zinc-500">
                       {n.host}
                     </span>
                   </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onRequestDelete({ id: n.id, name: n.name })}
-                  title="移除节点"
-                  aria-label={`移除节点 ${n.name}`}
-                  className={`shrink-0 rounded-full p-1 text-zinc-500 transition hover:bg-rose-500/15 hover:text-rose-400 ${
-                    drag ? "pointer-events-none opacity-0" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-rose-500"
-                  }`}
-                >
-                  <Trash2 className="h-3 w-3" />
-                </button>
+                <span className="relative flex shrink-0 items-center justify-end pl-1.5">
+                  {exitTags?.[n.id] ? (
+                    <span
+                      title={EXIT_TAG_HINT[exitTags[n.id]] ?? undefined}
+                      className={`whitespace-nowrap rounded-full bg-emerald-500/15 px-1.5 text-[11px] font-medium leading-[18px] text-emerald-300 transition-opacity ${
+                        drag ? "" : "group-hover:opacity-0"
+                      }`}
+                    >
+                      {exitTags[n.id]}
+                    </span>
+                  ) : (
+                    selected && <span aria-hidden className={`h-1.5 w-1.5 rounded-full bg-emerald-400 ${drag ? "" : "group-hover:opacity-0"}`} />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onRequestDelete({ id: n.id, name: n.name })}
+                    title="移除节点"
+                    aria-label={`移除节点 ${n.name}`}
+                    className={`absolute right-0 top-1/2 -translate-y-1/2 rounded-full p-1 text-zinc-500 transition hover:bg-rose-500/15 hover:text-rose-400 ${
+                      drag ? "pointer-events-none opacity-0" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-rose-500"
+                    }`}
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </span>
               </div>
             );
           })

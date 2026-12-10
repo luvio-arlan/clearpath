@@ -1,17 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { appendSample, MIN_SCALE_BPS, mergeTrafficSeries } from "./trafficChart.ts";
 import {
-  appendSample,
-  buildTrafficPaths,
-  MIN_SCALE_BPS,
-  mergeTrafficSeries,
+  axisValue,
+  binPairs,
+  buildRuns,
+  buildSeriesGeometry,
+  medianInterval,
   nearestByTs,
   nextScale,
   niceCeil,
   scaleRatio,
-  trafficLayout,
   windowPeak,
-} from "./trafficChart.ts";
+} from "./timeSeries.ts";
 import { placeFloating } from "./floating.ts";
 
 const pt = (ts: number, down = 0, up = 0) => ({ ts, down, up });
@@ -23,15 +24,57 @@ test("sqrt scale lifts small values and clamps above max", () => {
   assert.equal(scaleRatio(Number.NaN, 100), 0);
 });
 
-test("download stays above the midline and upload below it on a time axis", () => {
+test("series geometry follows the time axis and closes areas to the baseline", () => {
   const samples = Array.from({ length: 12 }, (_, i) => pt(1000 + i * 1000, i * 200_000, i * 9_000));
-  const layout = trafficLayout(120);
-  const g = buildTrafficPaths(samples, (ts) => (ts - 1000) / 100, layout, nextScale(2_200_000, null), MIN_SCALE_BPS);
-  assert.ok(g.down.every((p) => p.y <= layout.mid && p.y >= 0));
-  assert.ok(g.up.every((p) => p.y >= layout.mid && p.y <= 120));
-  assert.ok(g.downArea.endsWith("Z") && g.upArea.endsWith("Z"));
-  assert.equal(g.down[0].x, 0);
-  assert.equal(g.down[11].x, 110);
+  const runs = buildRuns(samples, (p) => p.down, 3500);
+  const max = nextScale(2_200_000, null, MIN_SCALE_BPS);
+  const g = buildSeriesGeometry(runs, (ts) => (ts - 1000) / 100, (v) => 60 - scaleRatio(v, max) * 56, 60);
+  assert.equal(g.runs.length, 1);
+  assert.ok(g.runs[0].every((p) => p.y <= 60 && p.y >= 0));
+  assert.ok(g.area.endsWith("Z"));
+  assert.equal(g.runs[0][0].x, 0);
+  assert.equal(g.runs[0][11].x, 110);
+});
+
+test("runs break on null and long gaps, and bridge only across unobserved samples", () => {
+  type R = { ts: number; v: number | null | undefined };
+  const rows: R[] = [
+    { ts: 0, v: 1 },
+    { ts: 1, v: 2 },
+    { ts: 2, v: undefined },
+    { ts: 3, v: 3 },
+    { ts: 4, v: null },
+    { ts: 5, v: 4 },
+    { ts: 99, v: 5 },
+  ];
+  const runs = buildRuns(rows, (r) => r.v, 10);
+  assert.deepEqual(runs.map((r) => r.pts.map((p) => p.ts)), [[0, 1], [3], [5], [99]]);
+  assert.deepEqual(runs.map((r) => r.bridged), [false, true, false, false]);
+  const g = buildSeriesGeometry(runs, (ts) => ts, (v) => v, 0);
+  assert.match(g.bridges, /^M 1\.0 2\.0 L 3\.0 3\.0$/);
+  assert.ok(g.line.includes("h 0.01"), "single-sample runs stay visible as a dot");
+  assert.equal(g.line.split("M").length - 1, 4);
+});
+
+test("axis labels invert the scale and sampling cadence is detected from the median", () => {
+  assert.equal(axisValue(0.5, 400, "sqrt"), 100);
+  assert.equal(axisValue(0.5, 400, "linear"), 200);
+  assert.equal(medianInterval([pt(0), pt(1000), pt(2000), pt(17_000), pt(18_000)]), 1000);
+  assert.equal(medianInterval([pt(0)]), 1000);
+});
+
+test("24h bins average each series and keep all-empty bins as gaps", () => {
+  const rows = [
+    { ts: 0, a: 100, b: 300 },
+    { ts: 60_000, a: 200, b: null },
+    { ts: 600_000, a: null, b: null },
+    { ts: 1_200_000, a: 50, b: 80 },
+  ];
+  assert.deepEqual(binPairs(rows, 600_000), [
+    { ts: 30_000, a: 150, b: 300 },
+    { ts: 600_000, a: null, b: null },
+    { ts: 1_200_000, a: 50, b: 80 },
+  ]);
 });
 
 test("append drops out-of-order samples, trims the window and recovers from clock rollback", () => {
@@ -58,8 +101,8 @@ test("scale rounds to 1/2/5 steps and only shrinks after the peak falls well bel
   assert.equal(niceCeil(1300), 2000);
   assert.equal(niceCeil(4_100_000), 5_000_000);
   assert.equal(niceCeil(0), 1);
-  assert.equal(nextScale(0, null), niceCeil(MIN_SCALE_BPS));
-  const big = nextScale(4_000_000, null);
+  assert.equal(nextScale(0, null, MIN_SCALE_BPS), niceCeil(MIN_SCALE_BPS));
+  const big = nextScale(4_000_000, null, MIN_SCALE_BPS);
   assert.equal(big, 5_000_000);
   assert.equal(nextScale(2_000_000, big), big);
   assert.ok(nextScale(300_000, big) < big);
@@ -68,7 +111,7 @@ test("scale rounds to 1/2/5 steps and only shrinks after the peak falls well bel
 
 test("window peak and nearest sample look only at the requested range", () => {
   const s = [pt(0, 900), pt(1000, 50), pt(2000, 70), pt(3000, 20)];
-  assert.equal(windowPeak(s, 1000, "down"), 70);
+  assert.equal(windowPeak(s, 1000, (p) => p.down), 70);
   assert.equal(nearestByTs(s, 1400), 1);
   assert.equal(nearestByTs(s, 1600), 2);
   assert.equal(nearestByTs(s, 99_999), 3);

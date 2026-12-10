@@ -125,6 +125,7 @@ pub fn run() {
             commands::delete_node,
             commands::reorder_nodes,
             commands::get_latest_telemetry,
+            commands::get_live_traffic_history,
             commands::get_cached_diagnostics,
             commands::get_history_24h,
             commands::get_stability_report,

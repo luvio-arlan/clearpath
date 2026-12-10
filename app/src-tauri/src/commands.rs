@@ -251,6 +251,11 @@ pub async fn get_latest_telemetry(
 }
 
 #[tauri::command]
+pub fn get_live_traffic_history() -> Vec<crate::mihomo::LiveTrafficEvent> {
+    crate::mihomo::live_traffic_history()
+}
+
+#[tauri::command]
 pub async fn get_cached_diagnostics(
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<CachedDiagnostics, String> {

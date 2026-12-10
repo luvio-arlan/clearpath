@@ -55,6 +55,16 @@ export function resolveActiveGroup(
   return groups.find((g) => g.name === selectedGroup) ?? groups[0];
 }
 
+/** 当前实际出站叶子线路的实测延迟：在所有策略组里按名字找第一条非组节点。 */
+export function leafDelay(catalog: ProxyCatalog | null): number | null {
+  if (!catalog?.connected || !catalog.leaf) return null;
+  for (const g of [{ nodes: catalog.nodes }, ...(catalog.groups ?? [])]) {
+    const hit = g.nodes.find((n) => n.name === catalog.leaf && n.kind !== "group" && n.kind !== "direct");
+    if (hit) return hit.delayMs != null && hit.delayMs > 0 ? hit.delayMs : null;
+  }
+  return null;
+}
+
 export function buildSections(nodes: ProxyNode[], query: string, sort: LineSort) {
   const q = query.trim().toLowerCase();
   const match = (n: ProxyNode) => !q || n.name.toLowerCase().includes(q) || n.region.includes(q);

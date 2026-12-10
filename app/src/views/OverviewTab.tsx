@@ -1,22 +1,22 @@
-import React, { useMemo, useState } from "react";
+import React, { useState } from "react";
 import { AlertTriangle, ArrowDown, ArrowUp, Check, ChevronRight, Copy, QrCode } from "lucide-react";
 import type {
   IpCareReport,
   NodeConfig,
   TelemetrySnapshot,
 } from "../types/telemetry";
-import { SparklineChart } from "../components/SparklineChart";
+import { TrafficChart } from "../components/charts/TrafficChart";
 import { SegmentedControl } from "../components/ui/Controls";
 import {
   daysUntilReset,
   forecastCycleUsage,
   formatBytes,
   formatSpeed,
-  formatSpeedInline,
   formatUptime,
 } from "../lib/format";
 import { useTransientFlag } from "../hooks/useTransientFlag";
 import { useElementHeight } from "../hooks/useElementHeight";
+import { useThroughput } from "../hooks/useLiveTraffic";
 import { copyText } from "../lib/clipboard";
 import { describePanelTransport, ipCareScore } from "../lib/diagnostic";
 import { summarizeQuota } from "../lib/quota";
@@ -116,31 +116,17 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
     !useLocal &&
     Boolean(snapshot?.xui.panelTransport && snapshot.xui.panelTransport !== "none") &&
     !snapshot?.xui.connected;
-  const downBps = useLocal
+  const throughput = useThroughput(snapshot?.history, useLocal);
+  const downBps = throughput.tip ? throughput.tip.down : useLocal
     ? snapshot?.localShield.localDownBps ?? 0
     : snapshot?.xui.netDownBps ?? 0;
-  const upBps = useLocal
+  const upBps = throughput.tip ? throughput.tip.up : useLocal
     ? snapshot?.localShield.localUpBps ?? 0
     : snapshot?.xui.netUpBps ?? 0;
 
   const downFmt = vpsPanelOffline ? { value: "离线", unit: "" } : formatSpeed(downBps);
   const upFmt = vpsPanelOffline ? { value: "--", unit: "" } : formatSpeed(upBps);
 
-  const speedSeries = useMemo(
-    () =>
-      (snapshot?.history ?? []).flatMap((pt) =>
-        !useLocal && pt.xuiConnected === false
-          ? []
-          : [
-              {
-                ts: pt.ts,
-                primary: useLocal ? pt.localDownBps : pt.vpsDownBps,
-                secondary: useLocal ? pt.localUpBps : pt.vpsUpBps,
-              },
-            ]
-      ),
-    [snapshot?.history, useLocal]
-  );
 
   const xui = snapshot?.xui;
   const memPct = xui && xui.memTotal > 0 ? (xui.memUsed / xui.memTotal) * 100 : 0;
@@ -261,7 +247,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
 
         <div ref={chartRef} className="relative mt-2 min-h-0 flex-1">
           <div className="absolute inset-0">
-            <SparklineChart data={speedSeries} height={Math.max(96, chartHeight)} formatValue={formatSpeedInline} />
+            <TrafficChart data={throughput.data} spanMs={throughput.spanMs} height={Math.max(96, chartHeight)} />
           </div>
         </div>
 

@@ -79,6 +79,8 @@ const feFiles = walk(path.join(ROOT, "app/src"), [".ts", ".tsx"]);
 
 const escapeHatchRe = /\b(as\s+any|as\s+never|as\s+unknown\s+as)\b|@ts-ignore|@ts-expect-error/;
 const rawInvokeRe = /from\s+["']@tauri-apps\/api\/core["']/;
+const chartEngineRe = /from\s+["'][./]*(?:lib\/)?chartPath(?:\.ts)?["']|\b(?:buildSmoothPath|curveYAt)\(|<polyline\b|[`"'][^`"']*\b[CQSTcqst] \$\{/;
+const chartEngineHome = (r) => r.startsWith("app/src/components/charts/") || /^app\/src\/lib\/(?:timeSeries|chartPath)(?:\.test)?\.ts$/.test(r);
 const smallTextRe = /text-\[(?:[0-9](?:\.\d+)?|10(?:\.5)?)px\]/g;
 let smallTextCount = 0;
 const subscribedEvents = new Map();
@@ -113,6 +115,13 @@ for (const file of feFiles) {
         `[NO_STRETCHED_STACK] ${r}:${idx + 1}: full-height flex-col container distributes leftover height as gaps.\n` +
           `  Why: Fixed-size windows/panels then show random empty bands between cards (v1.6.0 tray popovers).\n` +
           `  Fix: Use 'gap-*' spacing; let one region absorb height ('flex-1 min-h-0') or pin the last row with 'mt-auto'.`
+      );
+    }
+    if (!chartEngineHome(r) && chartEngineRe.test(line)) {
+      failures.push(
+        `[CHART_ENGINE_ONLY] ${r}:${idx + 1}: hand-rolled curve path outside the shared chart engine.\n` +
+          `  Why: Three separate chart implementations drifted apart (index-based x jumping per poll, Catmull-Rom loops, labels over curves).\n` +
+          `  Fix: Render curves with components/charts/TimeSeriesChart (or a preset in components/charts/); put pure geometry in lib/timeSeries.ts.`
       );
     }
     if (r !== "app/src/lib/tauri.ts" && rawInvokeRe.test(line)) {

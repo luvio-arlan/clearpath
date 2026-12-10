@@ -19,7 +19,7 @@ import {
   formatUptimePct,
 } from "../lib/stability";
 import { StatusBadge } from "./StatusBadge";
-import { StabilityChart } from "./StabilityChart";
+import { StabilityChart } from "./charts/StabilityChart";
 
 interface StabilityMonitorCardProps {
   node: NodeConfig;
