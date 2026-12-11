@@ -1,16 +1,10 @@
-use sha2::{Digest, Sha256};
-use std::path::PathBuf;
+use sha2::Digest;
+
+include!("fingerprint.rs");
 
 fn main() {
-    let target = std::env::var("TARGET").unwrap_or_default();
-    let ext = if target.contains("windows") { ".exe" } else { "" };
-    let core = PathBuf::from("../src-tauri/binaries").join(format!("mihomo-{target}{ext}"));
-    println!("cargo:rerun-if-changed={}", core.display());
-    println!("cargo:rerun-if-env-changed=CLEARPATH_CORE_SHA256");
-    let digest = std::env::var("CLEARPATH_CORE_SHA256")
-        .ok()
-        .filter(|s| s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit()))
-        .or_else(|| std::fs::read(&core).ok().map(|bytes| hex::encode(Sha256::digest(bytes))))
-        .unwrap_or_default();
+    let digest = core_sha256(std::path::Path::new("../src-tauri/binaries"));
+    let build = helper_fingerprint(std::path::Path::new("src"), &digest);
     println!("cargo:rustc-env=CLEARPATH_CORE_SHA256={digest}");
+    println!("cargo:rustc-env=CLEARPATH_HELPER_BUILD={build}");
 }

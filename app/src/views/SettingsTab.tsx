@@ -13,9 +13,11 @@ import {
   Power,
   Radar,
   RefreshCw,
+  Volume2,
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { isTauriRuntime } from "../lib/tauri";
+import { playCue, setSoundsEnabled, soundsEnabled } from "../lib/sound";
 import { isWindowsPlatform } from "../lib/platform";
 import {
   FALLBACK_RELEASES_URL,
@@ -77,6 +79,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   const [ipqsKeyInput, setIpqsKeyInput] = useState("");
   const [releaseLinkFailed, setReleaseLinkFailed] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
+  const [sounds, setSounds] = useState(soundsEnabled);
   const [savingKey, setSavingKey] = useState<"abuseipdb" | "ipqs" | null>(null);
 
   if (!settings) return null;
@@ -259,6 +262,21 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               { id: "obsidian", label: "曜石黑" },
             ]}
             onChange={(theme) => onSaveSettings({ theme })}
+          />
+        </FormRow>
+        <FormRow
+          title="界面音效"
+          subtitle="点击与开关时的轻脆玻璃声"
+          icon={<IconTile tone="bg-sky-500"><Volume2 className="h-[15px] w-[15px]" /></IconTile>}
+        >
+          <Switch
+            label="界面音效"
+            checked={sounds}
+            onChange={(on) => {
+              setSoundsEnabled(on);
+              setSounds(on);
+              if (on) playCue("success");
+            }}
           />
         </FormRow>
         <GlassTransparencyControl

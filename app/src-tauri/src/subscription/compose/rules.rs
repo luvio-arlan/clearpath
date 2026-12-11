@@ -21,8 +21,17 @@ pub(super) fn validate_rule_line(rule: &str) -> bool {
         && !parts[2].trim().is_empty()
 }
 
-pub(super) const CN_DIRECT_RULES: [&str; 4] =
-    ["DOMAIN-SUFFIX,cn,DIRECT", "GEOSITE,CN,DIRECT", "GEOIP,PRIVATE,DIRECT,no-resolve", "GEOIP,CN,DIRECT,no-resolve"];
+// apple-cn / microsoft@cn / steam@cn / 游戏@cn 不在 geosite:cn 内：App Store、系统更新与游戏下载需走境内 CDN。
+pub(super) const CN_DIRECT_RULES: [&str; 8] = [
+    "DOMAIN-SUFFIX,cn,DIRECT",
+    "GEOSITE,apple-cn,DIRECT",
+    "GEOSITE,microsoft@cn,DIRECT",
+    "GEOSITE,steam@cn,DIRECT",
+    "GEOSITE,category-games@cn,DIRECT",
+    "GEOSITE,CN,DIRECT",
+    "GEOIP,PRIVATE,DIRECT,no-resolve",
+    "GEOIP,CN,DIRECT,no-resolve",
+];
 
 // 微信等国内 App 会按出口 IP 下发接入点并直连腾讯境外 IP（AS132203，非 CN GeoIP），
 // 一旦经代理拉过列表就长期绕境外中转；按进程整体直连才能根治。macOS 匹配 .app 包内全部子进程。

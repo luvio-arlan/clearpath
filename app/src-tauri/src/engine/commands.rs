@@ -181,28 +181,59 @@ pub async fn engine_status(
     Ok(state.engine.refresh(&app).await)
 }
 
+async fn install_and_wait(update: bool) -> Result<(), String> {
+    install::install(update).await?;
+    for _ in 0..30 {
+        if helper_client::request(Command::Version).await.is_ok() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn engine_install_helper(
     app: AppHandle,
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<EngineStatus, String> {
     let _op = state.engine.op_lock.try_lock().map_err(|_| BUSY)?;
+    let update = state.engine.snapshot().await.helper_version.is_some();
     state
         .engine
         .set_in_flight(&app, Some(EnginePhase::Installing))
         .await;
-    let res = install::install().await;
-    if res.is_ok() {
-        for _ in 0..30 {
-            if helper_client::request(Command::Version).await.is_ok() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(200)).await;
-        }
-    }
+    let res = install_and_wait(update).await;
     state.engine.set_in_flight(&app, None).await;
     res?;
     Ok(state.engine.refresh(&app).await)
+}
+
+/// 应用升级后网络服务过期：每个进程只自动发起一次授权，正在接管时更新完自动恢复连接。
+pub async fn auto_update(app: AppHandle, state: Arc<CockpitState>) {
+    let Ok(_op) = state.engine.op_lock.try_lock() else { return };
+    let cur = state.engine.refresh(&app).await;
+    if !(cur.update_available || cur.phase == EnginePhase::NeedsUpdate) || cur.phase.is_transient() {
+        return;
+    }
+    if !state.engine.claim_auto_update() {
+        return;
+    }
+    let resume = cur.phase.has_core();
+    storage::log::record("info", &format!("helper auto-update from {:?} (resume={resume})", cur.helper_version));
+    state.engine.set_in_flight(&app, Some(EnginePhase::Installing)).await;
+    let res = install_and_wait(true).await;
+    state.engine.set_in_flight(&app, None).await;
+    if let Err(e) = &res {
+        storage::log::record("warn", &format!("helper auto-update skipped: {e}"));
+    }
+    // 授权被取消时内核仍在运行；只有服务已被替换（或中途停掉）才需要恢复连接。
+    if resume && state.engine.refresh(&app).await.phase == EnginePhase::Stopped {
+        if let Err(e) = start_locked(&app, &state, cur.profile_id).await {
+            storage::log::record("warn", &format!("resume after helper update failed: {e}"));
+        }
+    }
+    state.engine.refresh(&app).await;
 }
 
 #[tauri::command]
@@ -230,6 +261,12 @@ pub async fn engine_start(
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<EngineStatus, String> {
     let _op = state.engine.op_lock.try_lock().map_err(|_| BUSY)?;
+    start_locked(&app, &state, profile_id).await
+}
+
+async fn start_locked(app: &AppHandle, state: &Arc<CockpitState>, profile_id: Option<String>) -> Result<EngineStatus, String> {
+    let app = app.clone();
+    let state = Arc::clone(state);
     let already_running = state.engine.refresh(&app).await.phase == EnginePhase::Running;
     let remembered = state.settings.read().await.engine_profile_id.clone();
     let ensure_takeover = !already_running;

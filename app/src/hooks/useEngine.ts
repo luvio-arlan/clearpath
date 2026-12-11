@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
+import { playCue } from "../lib/sound";
 import { engineToggleSteps, isEngineOn, normalizeMode, type EngineStep } from "../lib/engine";
 import type { EngineMode, EngineStatus } from "../types/engine";
 
@@ -53,6 +54,7 @@ const message = (e: unknown): string => (typeof e === "string" ? e : e instanceo
 let shared: EngineStatus = isTauriRuntime() ? INITIAL : PREVIEW_INITIAL;
 let known = !isTauriRuntime();
 let engineListening = false;
+let wakeListening = false;
 const engineListeners = new Set<() => void>();
 let lastFetch = 0;
 
@@ -77,9 +79,11 @@ function subscribeEngine(fn: () => void) {
     subscribeEvent<EngineStatus>("engine://state", publish).catch(() => {
       engineListening = false;
     });
-    const onVisible = () => document.visibilityState === "visible" && fetchStatus();
+  }
+  if (!wakeListening && isTauriRuntime()) {
+    wakeListening = true;
     window.addEventListener("focus", () => fetchStatus());
-    document.addEventListener("visibilitychange", onVisible);
+    document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && fetchStatus());
   }
   return () => {
     engineListeners.delete(fn);
@@ -133,12 +137,16 @@ export function useEngine(onEngaged?: () => void) {
         } catch (e) {
           setError(message(e));
           setPending(null);
+          playCue("error");
           refresh();
           return false;
         }
       }
       setPending(null);
-      if (engage && isEngineOn(statusRef.current.phase)) engagedRef.current?.();
+      if (engage && isEngineOn(statusRef.current.phase)) {
+        playCue("success");
+        engagedRef.current?.();
+      }
       return true;
     },
     [pending, refresh]

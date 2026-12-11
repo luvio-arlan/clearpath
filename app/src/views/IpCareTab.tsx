@@ -9,6 +9,7 @@ import { GaugeRing } from "../components/GaugeRing";
 import { TimeSeriesChart, type ChartSeries } from "../components/charts/TimeSeriesChart";
 import { AiBrandIcon, AiMark } from "../components/AiBrandIcon";
 import { useTransientFlag } from "../hooks/useTransientFlag";
+import { useVisibleInterval } from "../hooks/useVisibleInterval";
 import { copyText } from "../lib/clipboard";
 import { buildIpCareAppealSummary, buildIpCarePrompt, ipCareScore } from "../lib/diagnostic";
 import { formatCheckedAt } from "../lib/format";
@@ -169,11 +170,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
   const history = state?.history ?? [];
   const port25Meta = port25BadgeMeta(report?.port25Outbound);
 
-  useEffect(() => {
-    if (!report?.checkedAt) return;
-    const timer = window.setInterval(() => setNowTick(Date.now()), 60_000);
-    return () => window.clearInterval(timer);
-  }, [report?.checkedAt]);
+  useVisibleInterval(() => setNowTick(Date.now()), report?.checkedAt ? 60_000 : null);
 
   const checkedTime = formatCheckedAt(report?.checkedAt, new Date(nowTick));
   const riskBadge = riskBadgeMeta(report);

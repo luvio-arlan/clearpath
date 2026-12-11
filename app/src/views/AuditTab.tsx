@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
@@ -22,6 +22,7 @@ import { GaugeRing } from "../components/GaugeRing";
 import { AiMark } from "../components/AiBrandIcon";
 import { auditOutcome, buildAiRepairPrompt, partitionAudit, summarizeAudit } from "../lib/diagnostic";
 import { useTransientFlag } from "../hooks/useTransientFlag";
+import { useVisibleInterval } from "../hooks/useVisibleInterval";
 import { copyText } from "../lib/clipboard";
 import { api, isTauriRuntime } from "../lib/tauri";
 import { formatCheckedAt } from "../lib/format";
@@ -53,11 +54,7 @@ export const AuditTab: React.FC<AuditTabProps> = ({
 
   useLayoutEffect(() => () => { copyRequest.current++; }, [node.id]);
 
-  useEffect(() => {
-    if (!report?.checkedAt) return;
-    const timer = window.setInterval(() => setNowTick(Date.now()), 60_000);
-    return () => window.clearInterval(timer);
-  }, [report?.checkedAt]);
+  useVisibleInterval(() => setNowTick(Date.now()), report?.checkedAt ? 60_000 : null);
 
   const checkedTime = formatCheckedAt(report?.checkedAt, new Date(nowTick));
   const { checked, passed, unknown, score } = summarizeAudit(report);

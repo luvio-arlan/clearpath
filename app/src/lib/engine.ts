@@ -117,7 +117,9 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
       view = { ...base, tone: "warn", detail: "网络服务需更新 · 打开即一键更新", hint: "已安装的网络服务与当前版本不兼容" };
       break;
     case "installing":
-      view = { ...base, tone: "busy", checked: true, busy: true, locked: true, headline: "等待授权", detail: "等待系统授权…", hint: "请在系统弹窗中完成授权" };
+      view = status.helperVersion
+        ? { ...base, tone: "busy", checked: true, busy: true, locked: true, headline: "正在更新服务", detail: "同步更新网络服务…", hint: "请在系统弹窗中输入密码，完成后自动恢复连接" }
+        : { ...base, tone: "busy", checked: true, busy: true, locked: true, headline: "等待授权", detail: "等待系统授权…", hint: "请在系统弹窗中完成授权" };
       break;
     case "starting":
       view = { ...base, tone: "busy", checked: true, busy: true, locked: true, headline: "正在连接…", detail: "正在启动内核…", hint: `线路：${profile}` };

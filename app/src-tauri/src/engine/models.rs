@@ -70,7 +70,22 @@ pub enum Observation {
     Core { version: VersionInfo, core: CoreStatus },
 }
 
-pub fn derive(prev: &EngineStatus, obs: &Observation, in_flight: Option<EnginePhase>, app_version: &str) -> EngineStatus {
+#[derive(Debug, Clone, Copy)]
+pub struct AppBuild<'a> {
+    pub version: &'a str,
+    pub helper_build: &'a str,
+}
+
+// 指纹双方都有时只看指纹：版本号随每次发版变化，但 helper 与内核未变就无需再要管理员密码。
+pub fn helper_outdated(v: &VersionInfo, app: AppBuild<'_>) -> bool {
+    if !v.build.is_empty() && !app.helper_build.is_empty() {
+        v.build != app.helper_build
+    } else {
+        v.helper != app.version
+    }
+}
+
+pub fn derive(prev: &EngineStatus, obs: &Observation, in_flight: Option<EnginePhase>, app: AppBuild<'_>) -> EngineStatus {
     let mut next = EngineStatus {
         mode: prev.mode.clone(),
         tun_enabled: prev.tun_enabled,
@@ -94,7 +109,7 @@ pub fn derive(prev: &EngineStatus, obs: &Observation, in_flight: Option<EnginePh
                 CorePhase::Failed => EnginePhase::Failed,
             };
             next.helper_version = Some(version.helper.clone());
-            next.update_available = version.helper != app_version;
+            next.update_available = helper_outdated(version, app);
             next.restarts = core.restarts;
             if next.phase == EnginePhase::Running {
                 next.tun_enabled = core.tun;
@@ -128,9 +143,13 @@ pub fn transition_note(prev: &EngineStatus, next: &EngineStatus) -> Option<Strin
 mod tests {
     use super::*;
 
+    fn v(version: &str) -> AppBuild<'_> {
+        AppBuild { version, helper_build: "" }
+    }
+
     fn core(phase: CorePhase) -> Observation {
         Observation::Core {
-            version: VersionInfo { protocol: 1, helper: "1.6.3".into(), core_sha256: String::new() },
+            version: VersionInfo { protocol: 1, helper: "1.6.3".into(), ..VersionInfo::default() },
             core: CoreStatus {
                 phase,
                 restarts: 2,
@@ -145,27 +164,38 @@ mod tests {
     #[test]
     fn maps_helper_observations_to_phases_and_keeps_app_owned_fields() {
         let prev = EngineStatus { mode: "global".into(), profile_name: Some("家宽".into()), ..EngineStatus::default() };
-        let running = derive(&prev, &core(CorePhase::Running), None, "1.6.3");
+        let running = derive(&prev, &core(CorePhase::Running), None, v("1.6.3"));
         assert_eq!(running.phase, EnginePhase::Running);
         assert_eq!((running.mode.as_str(), running.profile_name.as_deref()), ("global", Some("家宽")));
         assert_eq!((running.last_error, running.started_at_ms, running.update_available), (None, Some(42), false));
 
-        let rec = derive(&prev, &core(CorePhase::Recovering), None, "1.7.0");
+        let rec = derive(&prev, &core(CorePhase::Recovering), None, v("1.7.0"));
         assert_eq!((rec.phase, rec.restarts, rec.last_error.as_deref()), (EnginePhase::Recovering, 2, Some("boom")));
         assert!(rec.update_available && rec.started_at_ms.is_none());
 
-        assert_eq!(derive(&prev, &Observation::HelperMissing, None, "x").phase, EnginePhase::NotInstalled);
-        assert_eq!(derive(&prev, &Observation::ProtocolMismatch, None, "x").phase, EnginePhase::NeedsUpdate);
+        assert_eq!(derive(&prev, &Observation::HelperMissing, None, v("x")).phase, EnginePhase::NotInstalled);
+        assert_eq!(derive(&prev, &Observation::ProtocolMismatch, None, v("x")).phase, EnginePhase::NeedsUpdate);
+    }
+
+    #[test]
+    fn fingerprint_beats_version_so_unchanged_helpers_skip_the_password_prompt() {
+        let info = |helper: &str, build: &str| VersionInfo { helper: helper.into(), build: build.into(), ..VersionInfo::default() };
+        let app = AppBuild { version: "2.4.0", helper_build: "abc" };
+        assert!(!helper_outdated(&info("2.3.3", "abc"), app));
+        assert!(helper_outdated(&info("2.4.0", "def"), app));
+        assert!(helper_outdated(&info("2.3.3", ""), app), "legacy helpers fall back to version");
+        assert!(!helper_outdated(&info("2.4.0", ""), app));
+        assert!(!helper_outdated(&info("2.4.0", "zzz"), AppBuild { version: "2.4.0", helper_build: "" }));
     }
 
     #[test]
     fn in_flight_operations_override_but_never_unsupported() {
         let prev = EngineStatus::default();
-        let starting = derive(&prev, &core(CorePhase::Failed), Some(EnginePhase::Starting), "1.6.3");
+        let starting = derive(&prev, &core(CorePhase::Failed), Some(EnginePhase::Starting), v("1.6.3"));
         assert_eq!((starting.phase, starting.last_error), (EnginePhase::Starting, None));
-        let installing = derive(&prev, &Observation::HelperMissing, Some(EnginePhase::Installing), "1.6.3");
+        let installing = derive(&prev, &Observation::HelperMissing, Some(EnginePhase::Installing), v("1.6.3"));
         assert_eq!(installing.phase, EnginePhase::Installing);
-        assert_eq!(derive(&prev, &Observation::Unsupported, Some(EnginePhase::Starting), "1").phase, EnginePhase::Unsupported);
+        assert_eq!(derive(&prev, &Observation::Unsupported, Some(EnginePhase::Starting), v("1")).phase, EnginePhase::Unsupported);
         assert!(EnginePhase::Recovering.is_transient() && !EnginePhase::Running.is_transient());
         assert!(EnginePhase::Running.has_core() && !EnginePhase::Failed.has_core());
     }

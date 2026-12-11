@@ -1,16 +1,17 @@
 use super::helper_client::{self, ClientError};
-use super::models::{derive, EnginePhase, EngineStatus, Observation};
+use super::models::{derive, AppBuild, EnginePhase, EngineStatus, Observation};
 use super::protocol::{Command, VersionInfo};
 use crate::state::{self, CockpitState};
 use crate::subscription::models::CustomConfig;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::AppHandle;
 use tokio::sync::{Mutex, Notify, RwLock};
 
 pub const STATE_EVENT: &str = "engine://state";
-const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+const APP_BUILD: AppBuild<'static> =
+    AppBuild { version: env!("CARGO_PKG_VERSION"), helper_build: env!("CLEARPATH_HELPER_BUILD") };
 
 pub struct Engine {
     status: RwLock<EngineStatus>,
@@ -18,6 +19,7 @@ pub struct Engine {
     in_flight: RwLock<Option<EnginePhase>>,
     version: RwLock<Option<VersionInfo>>,
     reload_gen: AtomicU64,
+    auto_update_tried: AtomicBool,
     pub op_lock: Mutex<()>,
     pub wake: Notify,
 }
@@ -38,6 +40,7 @@ impl Engine {
             in_flight: RwLock::new(None),
             version: RwLock::new(None),
             reload_gen: AtomicU64::new(0),
+            auto_update_tried: AtomicBool::new(false),
             op_lock: Mutex::new(()),
             wake: Notify::new(),
         }
@@ -45,6 +48,16 @@ impl Engine {
 
     pub fn bump_reload_gen(&self) -> u64 {
         self.reload_gen.fetch_add(1, Ordering::AcqRel) + 1
+    }
+
+    pub fn claim_auto_update(&self) -> bool {
+        !self.auto_update_tried.swap(true, Ordering::AcqRel)
+    }
+
+    fn wants_auto_update(&self, status: &EngineStatus) -> bool {
+        (status.update_available || status.phase == EnginePhase::NeedsUpdate)
+            && !status.phase.is_transient()
+            && !self.auto_update_tried.load(Ordering::Acquire)
     }
 
     pub fn current_reload_gen(&self) -> u64 {
@@ -96,7 +109,7 @@ impl Engine {
         let in_flight = *self.in_flight.read().await;
         let mut guard = self.status.write().await;
         let next = match &obs {
-            Some(o) => derive(&guard, o, in_flight, APP_VERSION),
+            Some(o) => derive(&guard, o, in_flight, APP_BUILD),
             None => guard.clone(),
         };
         let managed = match &obs {
@@ -215,6 +228,9 @@ pub fn spawn(app: AppHandle, cockpit: Arc<CockpitState>) {
             let status = cockpit.engine.refresh(&app).await;
             if status.phase == EnginePhase::Unsupported {
                 break;
+            }
+            if cockpit.engine.wants_auto_update(&status) {
+                tauri::async_runtime::spawn(super::commands::auto_update(app.clone(), Arc::clone(&cockpit)));
             }
             let secs = if status.phase.is_transient() {
                 1

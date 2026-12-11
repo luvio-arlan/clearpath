@@ -65,6 +65,7 @@ pub struct VersionInfo {
     pub protocol: u32,
     pub helper: String,
     pub core_sha256: String,
+    pub build: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]

@@ -10,6 +10,7 @@ import type {
   TelemetrySnapshot,
 } from "../types/telemetry";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
+import { useVisibleInterval } from "../hooks/useVisibleInterval";
 import {
   describeIncidentBadge,
   describeNodeState,
@@ -80,9 +81,8 @@ export const StabilityMonitorCard: React.FC<StabilityMonitorCardProps> = React.m
 
   useEffect(() => {
     void loadReport(node.id, range);
-    const timer = window.setInterval(() => void loadReport(node.id, range), 30_000);
-    return () => window.clearInterval(timer);
   }, [node.id, range, loadReport]);
+  useVisibleInterval(() => void loadReport(node.id, range), 30_000);
 
   useEffect(() => {
     let active = true;

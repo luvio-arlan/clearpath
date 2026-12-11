@@ -319,3 +319,22 @@ fn frontend_default_custom_config_mirrors_backend_default() {
     let frontend: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(frontend, serde_json::to_value(CustomConfig::default()).unwrap());
 }
+
+#[test]
+fn composed_geosite_tags_exist_in_bundled_geodata() {
+    use native_isp_cockpit_lib::subscription::{compose::compose_for_profile, models::CustomConfig};
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries/geodata/geosite.dat");
+    let Ok(dat) = std::fs::read(path) else { return };
+    let yaml = compose_for_profile(&CustomConfig::default(), None, None, &[]).yaml;
+    let tags: Vec<String> = yaml
+        .split("GEOSITE,")
+        .skip(1)
+        .map(|rest| rest.split([',', ')']).next().unwrap().split('@').next().unwrap().to_ascii_uppercase())
+        .collect();
+    assert!(tags.iter().any(|t| t == "APPLE-CN"), "{yaml}");
+    for tag in tags {
+        let mut needle = vec![0x0a, u8::try_from(tag.len()).unwrap()];
+        needle.extend_from_slice(tag.as_bytes());
+        assert!(dat.windows(needle.len()).any(|w| w == needle), "geosite.dat 缺少 {tag}，mihomo 会拒绝整份配置");
+    }
+}

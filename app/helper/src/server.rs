@@ -23,6 +23,7 @@ pub fn version_info() -> VersionInfo {
         protocol: PROTOCOL_VERSION,
         helper: env!("CARGO_PKG_VERSION").to_string(),
         core_sha256: crate::sys::CORE_SHA256.to_string(),
+        build: env!("CLEARPATH_HELPER_BUILD").to_string(),
     }
 }
 

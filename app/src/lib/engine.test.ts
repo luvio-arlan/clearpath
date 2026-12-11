@@ -147,3 +147,11 @@ test("mode can be pre-selected while stopped but not during install or stop", ()
   assert.ok(!canSwitchMode("running", "stop"));
   assert.ok(ENGINE_MODE_OPTIONS.map((o) => o.label).join("/") === "规则/全局/直连");
 });
+
+test("installing over an existing helper reads as a service update, first install as authorization", () => {
+  const update = describeEngine(status({ phase: "installing" }), { now: NOW });
+  assert.equal(update.headline, "正在更新服务");
+  assert.ok(update.busy && update.locked);
+  const first = describeEngine(status({ phase: "installing", helperVersion: null }), { now: NOW });
+  assert.equal(first.headline, "等待授权");
+});

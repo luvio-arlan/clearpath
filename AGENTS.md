@@ -35,6 +35,7 @@
 | `local_probe.rs` / `exit_detect.rs` / `metrics.rs` | 物理网卡 RTT、AI 端点、三态防泄露验真 / 出口识别 / 平滑健康分与 24h 历史 |
 | `exit_profile/` (`mod`/`parse`) | 两段式出口画像：连通性与 AI 实测先推送（`on_partial`），IP 信誉随后补全并按 IP 缓存；Gemini 出口经 dns.google `/24` 回显匹配 |
 | `ip_care/` (`mod`/`eval`/`exit`/`intel`/`models`) | 云主机 IP 信誉、多源 GeoIP、DoH DNSBL 与漂移评估 |
+| `engine/` + `app/helper/` | TUN 网络服务安装与特权 helper；是否需要更新只比对 `helper/fingerprint.rs` 指纹（helper 源码 + 内核 sha），不比版本号，过期时每进程自动发起一次授权并恢复连接 |
 | `wifi/` / `mihomo/` / `tray/` / `updater/` / `demo/` | 本机 Wi-Fi 串行体检与调优 / Mihomo IPC 与流量流 / 托盘与角标 / Release 巡检 / 演示快照 |
 | `subscription/` (`mod`/`parser`/`formats`/`uri`/`compose`/`models`) | Clash/Sing-box/V2Ray/Surge 订阅解析、自定义覆写校验、Clash YAML 合成导出与 Mihomo 热加载；`compose/ai_guard.rs` 静态求值首条命中规则，AI 域名会走直连时插入代理护栏 |
 | `carrier_probe.rs` / `ssh_audit.rs` | 零 Agent 三网回程探测 / Linux 内核与 DNS 只读体检 |
@@ -60,6 +61,7 @@
 3. **日常编码纪律**：
    - 最小完整 diff，先复用既有原语（`ssh::run_output_bounded`、`storage::SaveGate`、`useTransientFlag`、`describeRttMethod`、延迟分档 `lib/latency.ts` `latencyGrade` 等）。
    - 精简代码注释（实现文件注释占比 `<= 5%`，只保留防踩坑的非显而易见约束）。
+   - 界面音效由 `lib/sound.ts` 全局委托合成（无音频文件），新增可点击控件自动发声；不需要发声的区域加 `data-sound="off"`。
    - 所有 UI 遵循「大号核心数值 + 简短标签 + 必要时 1 行说明」、徽章 `shrink-0 whitespace-nowrap`、零死控件与 Titanium 对比度 `>= 4.5:1`。
 4. **排版与对齐（新增或改 UI 必须满足，提交前在 `pnpm --dir app dev` 预览默认 1140×780 与最小 940×640 两档）**：
    - **间距只用 `gap-*`**：满高窗口 / 面板用固定间距自上而下排列，剩余高度交给唯一一个伸缩区（图表、列表：`flex-1 min-h-0`），或用 `mt-auto` 把最后一行压到底；禁止用 `justify-between` 把卡片撑开（`NO_STRETCHED_STACK` 阻断）。

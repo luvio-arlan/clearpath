@@ -13,6 +13,7 @@ import { SegmentedControl } from "../components/ui/Controls";
 import { binPairs, type PairPoint } from "../lib/timeSeries";
 import { CarrierQualityCard } from "../components/CarrierQualityCard";
 import { StabilityMonitorCard } from "../components/StabilityMonitorCard";
+import { useVisibleInterval } from "../hooks/useVisibleInterval";
 
 interface NetworkTabProps {
   node: NodeConfig;
@@ -60,11 +61,9 @@ export const NetworkTab: React.FC<NetworkTabProps> = React.memo(({
   const [windowRange, setWindowRange] = useState<"2m" | "24h">("2m");
 
   useEffect(() => {
-    if (windowRange !== "24h") return;
-    onLoadHistory24h();
-    const timer = window.setInterval(onLoadHistory24h, 30_000);
-    return () => window.clearInterval(timer);
+    if (windowRange === "24h") onLoadHistory24h();
   }, [windowRange, node.id, onLoadHistory24h]);
+  useVisibleInterval(onLoadHistory24h, windowRange === "24h" ? 30_000 : null);
 
   const rttSeries = useMemo<PairPoint[]>(() => {
     if (windowRange === "24h") {
