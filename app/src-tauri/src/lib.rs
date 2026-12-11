@@ -20,6 +20,7 @@ pub mod models;
 mod panel_tunnel;
 mod platform;
 mod poller;
+mod probe_burst;
 pub mod ssh;
 mod ssh_audit;
 pub mod stability;
@@ -111,6 +112,7 @@ pub fn run() {
             platform::window::configure_main_window(app, &initial_theme);
             tray::setup_tray_and_windows(app, Arc::clone(&state))?;
             engine::spawn(app.handle().clone(), Arc::clone(&state));
+            engine::watchdog::spawn(Arc::clone(&state));
             poller::spawn_background_loops(app.handle().clone(), state);
             ai_bridge::spawn(app.handle().clone());
             Ok(())

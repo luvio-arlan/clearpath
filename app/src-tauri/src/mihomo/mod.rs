@@ -393,6 +393,12 @@ pub async fn reload_config_path(path: &std::path::Path) -> Result<&'static str, 
     Ok(source)
 }
 
+/// 只断连接与 DNS 缓存，保留 Fake-IP 映射：App 手里缓存的假地址仍能被还原。
+pub async fn reset_connections() {
+    let _ = ipc::send_json(hyper::Method::DELETE, "/connections", bytes::Bytes::new()).await;
+    let _ = ipc::send_json(hyper::Method::POST, "/cache/dns/flush", bytes::Bytes::new()).await;
+}
+
 pub async fn flush_connections_and_caches() {
     let _ = ipc::send_json(hyper::Method::DELETE, "/connections", bytes::Bytes::new()).await;
     let _ = tokio::join!(

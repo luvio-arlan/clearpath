@@ -367,7 +367,7 @@ pub async fn probe_candidates(host: &str, ip: IpAddr, ports: &[u16]) -> UplinkPr
         .into_iter()
         .chain(ports.iter().copied().filter(|p| Some(*p) != remembered));
     for port in ordered {
-        if let Some(ms) = tcping_bound(ip, port, index, Duration::from_secs(3)).await {
+        if let Some(ms) = crate::probe_burst::first_ok(|| tcping_bound(ip, port, index, Duration::from_secs(3))).await {
             if let Ok(mut guard) = GOOD_PORT.lock() {
                 guard
                     .get_or_insert_with(HashMap::new)

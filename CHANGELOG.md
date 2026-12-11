@@ -3,6 +3,18 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v2.3.5 — 2026-12-10
+
+### 断流后秒级恢复
+- 新增线路看门狗：连接期间定时实测当前线路，连续失败即判定卡顿，立即断开已挂死的连接让应用重连；线路恢复与电脑唤醒时同样清理一次。修复线路丢包或 Wi-Fi 闪断后网页、下载要「暂停」近 2 分钟才恢复的问题。
+- 清理时保留 Fake-IP 映射，已缓存地址的 App 不受影响；每次动作都会写入日志。
+
+### 延迟与抖动更准确
+- 每次测延迟改为并发发起三次握手、取最快一次，三次都失败才计为丢包。单个握手包丢失不再被系统 1 秒重传放大成「1000+ms」，抖动也不再被这类尖峰拉高。
+
+### 防泄露盾自动检测
+- 打开防泄露盾时，若结果缺失（切换线路或重连后会清空）或超过 5 分钟，自动重新检测出口 IP 与 IPv6 泄露，过程中显示「检测中…」，无需再手动点「验真测速」。
+
 ## v2.3.4 — 2026-12-10
 
 ### 网络服务更新少打扰

@@ -1,7 +1,12 @@
-import React from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, Globe2, HelpCircle, Layers, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
 import type { LeakCheckResult, LocalShieldStatus } from "../types/telemetry";
 import { formatSpeedInline } from "../lib/format";
+import { api, isTauriRuntime } from "../lib/tauri";
+import { leakNeedsCheck } from "../lib/leak";
+import { useVisibleInterval } from "../hooks/useVisibleInterval";
+
+let leakInFlight = false;
 
 interface ShieldTabProps {
   shield: LocalShieldStatus | null;
@@ -10,6 +15,19 @@ interface ShieldTabProps {
 }
 
 export const ShieldTab: React.FC<ShieldTabProps> = ({ shield, leakResult, nodeHost }) => {
+  const [checking, setChecking] = useState(false);
+  const autoCheck = useCallback(() => {
+    if (!isTauriRuntime() || leakInFlight || !leakNeedsCheck(leakResult, Date.now())) return;
+    leakInFlight = true;
+    setChecking(true);
+    // 结果经 cockpit://leak-updated 回到 useTelemetry，这里只负责触发。
+    api.runLeakCheck().catch(() => {}).finally(() => {
+      leakInFlight = false;
+      setChecking(false);
+    });
+  }, [leakResult]);
+  useEffect(autoCheck, [autoCheck]);
+  useVisibleInterval(autoCheck, 60_000);
   const exitIpv4 = leakResult?.exitIpv4 ?? shield?.exitIpv4;
   const ipv6Leak = leakResult ? leakResult.ipv6Leak : shield?.ipv6Leak;
   const matchesVps = leakResult?.matchesVpsIp ?? shield?.matchesVpsIp ?? (exitIpv4 ? exitIpv4 === nodeHost : null);
@@ -97,7 +115,7 @@ export const ShieldTab: React.FC<ShieldTabProps> = ({ shield, leakResult, nodeHo
             出口 IPv4
           </div>
           <div className="mt-2 font-mono-num text-[18px] font-semibold text-zinc-100">
-            {exitIpv4 || "未检测"}
+            {exitIpv4 || (checking ? "检测中…" : "未检测")}
           </div>
           {exitIpv4 && (
             <div className={`mt-1 text-[12px] ${matchesVps ? "text-emerald-300" : "text-amber-300"}`}>
@@ -117,7 +135,7 @@ export const ShieldTab: React.FC<ShieldTabProps> = ({ shield, leakResult, nodeHo
           <div
             className={`mt-2 text-[18px] font-semibold ${ipv6Leak ? "text-rose-300" : ipv6Leak === false ? "text-emerald-300" : "text-zinc-400"}`}
           >
-            {ipv6Leak ? "检测到泄露" : ipv6Leak === false ? "已阻断" : "未检测"}
+            {ipv6Leak ? "检测到泄露" : ipv6Leak === false ? "已阻断" : checking ? "检测中…" : "未检测"}
           </div>
         </div>
       </div>

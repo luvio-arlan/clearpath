@@ -76,14 +76,6 @@ static AI_PROBE_CLIENT: OnceLock<Client> = OnceLock::new();
 static LEAK_V4_CLIENT: OnceLock<Client> = OnceLock::new();
 static LEAK_V6_CLIENT: OnceLock<Client> = OnceLock::new();
 
-pub async fn tcping(host: &str, port: u16) -> Option<f64> {
-    let start = Instant::now();
-    match tokio::time::timeout(Duration::from_secs(3), TcpStream::connect((host, port))).await {
-        Ok(Ok(_stream)) => Some((start.elapsed().as_secs_f64() * 1000.0 * 10.0).round() / 10.0),
-        _ => None,
-    }
-}
-
 fn rtt_http_client() -> Option<&'static Client> {
     if RTT_HTTP_CLIENT.get().is_none() {
         if let Ok(c) = crate::platform::http::client_builder()
@@ -273,7 +265,7 @@ async fn probe_rtt_adaptive(node: &NodeConfig, physical_uplink_failed: bool) -> 
         }
     }
 
-    let tcp_rtt = tcping(host, node.vless_port).await;
+    let tcp_rtt = crate::probe_burst::tcping(host, node.vless_port).await;
     if let Some(ms) = tcp_rtt {
         if ms >= 15.0 && !physical_uplink_failed {
             if let Ok(mut m) = RTT_PREFER_HEAD.get_or_init(|| Mutex::new(HashMap::new())).lock() {
@@ -571,6 +563,7 @@ pub async fn probe_ai_endpoints() -> Vec<AiProbeResult> {
 
 #[cfg(test)]
 mod tests {
+
     use super::*;
 
     #[tokio::test]

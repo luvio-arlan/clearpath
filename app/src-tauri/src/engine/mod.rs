@@ -6,5 +6,6 @@ mod helper_client;
 mod install;
 pub mod models;
 mod supervisor;
+pub mod watchdog;
 
 pub use supervisor::{spawn, Engine};
