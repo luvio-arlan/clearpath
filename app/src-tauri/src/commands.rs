@@ -13,7 +13,6 @@ use crate::jobs;
 use crate::poller;
 use crate::state::{self, CockpitState};
 use crate::storage;
-use crate::tray;
 use crate::updater;
 use crate::wifi;
 use tauri_plugin_autostart::ManagerExt;
@@ -21,14 +20,14 @@ use tauri_plugin_autostart::ManagerExt;
 pub use crate::ai_bridge::commands::*;
 pub use crate::engine::commands::*;
 pub use crate::subscription::commands::*;
+pub use crate::deep_link::commands::*;
+pub use crate::webdav::*;
+pub use crate::window_commands::*;
 use crate::xui;
 use chrono::Utc;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, EventTarget, State};
 
-const NAV_TABS: [&str; 10] = [
-    "overview", "proxy", "network", "profiles", "ipcare", "wifi", "users", "audit", "shield", "settings",
-];
 const REFRESH_COALESCE_MS: i64 = 1500;
 
 #[tauri::command]
@@ -576,6 +575,9 @@ pub async fn update_settings(
     .await
     .map_err(|e| format!("保存设置失败: {e}"))??;
 
+    if let Some(enabled) = patch.global_shortcuts {
+        crate::shortcuts::apply(&app, enabled);
+    }
     if let Some(enabled) = patch.launch_at_login {
         let handle = app.clone();
         let os_res = tokio::task::spawn_blocking(move || {
@@ -639,41 +641,4 @@ pub async fn check_github_release_cmd(app: AppHandle) -> Result<GitHubReleaseInf
         );
     }
     Ok(info)
-}
-
-#[tauri::command]
-pub fn open_main_window(app: AppHandle, state: State<'_, Arc<CockpitState>>) {
-    tray::show_main_window_internal(&app, &state);
-    state.wake_on_window_shown();
-}
-
-#[tauri::command]
-pub fn open_main_tab(tab: String, app: AppHandle, state: State<'_, Arc<CockpitState>>) {
-    let target = if NAV_TABS.contains(&tab.as_str()) {
-        tab
-    } else {
-        "overview".to_string()
-    };
-    tray::show_main_window_internal(&app, &state);
-    let _ = app.emit_to(
-        EventTarget::webview_window("main"),
-        "cockpit://navigate-tab",
-        target,
-    );
-    state.wake_on_window_shown();
-}
-
-#[tauri::command]
-pub fn collapse_to_tray(app: AppHandle) {
-    tray::collapse_to_tray_internal(&app);
-}
-
-#[tauri::command]
-pub fn hide_popover(app: AppHandle) {
-    tray::hide_popover_animated(&app);
-}
-
-#[tauri::command]
-pub fn quit_app(app: AppHandle) {
-    app.exit(0);
 }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildRule, filterRules, fromLive, hasQuickRule, matchHost, normalizeHost, parseRuleLine, parseYamlGroupNames, parseYamlRules, QUICK_RULES, ruleTypeLabel, targetTone, toggleQuickRule } from "./rules.ts";
+import { buildRule, filterRules, fromLive, hasQuickRule, locateTracedRule, matchHost, normalizeHost, parseRuleLine, parseYamlGroupNames, parseYamlRules, QUICK_RULES, ruleTypeLabel, targetTone, toggleQuickRule } from "./rules.ts";
 
 test("buildRule normalizes payloads and appends no-resolve for IP rules", () => {
   assert.equal(buildRule("DOMAIN-SUFFIX", "https://OpenAI.com/chat", "PROXY"), "DOMAIN-SUFFIX,openai.com,PROXY");
@@ -82,4 +82,18 @@ test("matchHost walks rules top-down and flags unknowable sets before the hit", 
   assert.equal(matchHost(rules, "www.google.com")!.hit?.index, 0);
   assert.equal(matchHost(rules, "example.org")!.hit?.rule.type, "MATCH");
   assert.equal(matchHost([], "example.org")!.hit, null);
+});
+
+test("locateTracedRule maps the kernel's matched rule back to its row", () => {
+  const rules = [
+    fromLive({ ruleType: "GeoSite", payload: "cn", proxy: "DIRECT" }),
+    fromLive({ ruleType: "DomainSuffix", payload: "Example.com", proxy: "AI" }),
+    fromLive({ ruleType: "DomainSuffix", payload: "example.com", proxy: "Proxy" }),
+    fromLive({ ruleType: "Match", payload: "", proxy: "Proxy" }),
+  ];
+  assert.equal(locateTracedRule(rules, "GeoSite", "cn", "DIRECT"), 0);
+  assert.equal(locateTracedRule(rules, "DomainSuffix", "example.com", "Proxy"), 2);
+  assert.equal(locateTracedRule(rules, "DomainSuffix", "example.com", "Other"), 1);
+  assert.equal(locateTracedRule(rules, "Match", "", "Proxy"), 3);
+  assert.equal(locateTracedRule(rules, "", "", undefined), -1);
 });

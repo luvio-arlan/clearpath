@@ -1,4 +1,5 @@
 mod ipc;
+pub mod trace;
 pub mod proxies;
 mod traffic;
 
@@ -7,6 +8,7 @@ use crate::platform::clash_verge_config_dir;
 use serde::{Deserialize, Serialize};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
+use crate::subscription::compose::PROBE_GROUP;
 pub use ipc::is_managed_active;
 pub use traffic::{
     ensure_traffic_stream, latest_live_traffic, live_traffic_history, reconnect_traffic_stream,
@@ -290,7 +292,7 @@ fn resolve_active_proxy_name(
     conns: &[MihomoConnEntry],
 ) -> Option<String> {
     let mut counts: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
-    for conn in conns {
+    for conn in conns.iter().filter(|c| c.chains.last().map(String::as_str) != Some(PROBE_GROUP)) {
         if let Some(first) = conn.chains.first().map(String::as_str) {
             if !is_non_proxy_outbound(first) {
                 *counts.entry(first).or_insert(0) += 1;
@@ -346,6 +348,7 @@ fn resolve_active_proxy_name(
         .filter_map(|(name, entry)| {
             let kind = entry.get("type").and_then(|v| v.as_str())?;
             (name != "GLOBAL"
+                && name != PROBE_GROUP
                 && kind.eq_ignore_ascii_case("Selector")
                 && entry.get("now").and_then(|v| v.as_str()).is_some())
             .then_some(name.as_str())
@@ -423,6 +426,14 @@ pub async fn live_rules() -> Option<Vec<LiveRule>> {
             .map(|r| LiveRule { rule_type: r.rule_type, payload: r.payload, proxy: r.proxy })
             .collect(),
     )
+}
+
+/// 让内核重新下载 GeoIP / GeoSite / MMDB；下载走内核自身分流，失败时内核返回 5xx。
+pub async fn update_geo_data() -> Result<(), String> {
+    ipc::send_json_with_timeout(hyper::Method::POST, "/configs/geo", bytes::Bytes::from_static(b"{}"), std::time::Duration::from_secs(120))
+        .await
+        .map(|_| ())
+        .map_err(|e| format!("规则数据库更新失败：{e}"))
 }
 
 pub async fn live_mode() -> Option<String> {

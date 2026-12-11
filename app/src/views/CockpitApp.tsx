@@ -28,6 +28,7 @@ import { WelcomeCard } from "../components/WelcomeCard";
 import { cleanLabel } from "../lib/display";
 import type { ProxyView } from "./ProxyTab";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
+import { useDeepLinkImport } from "../hooks/useDeepLinkImport";
 import { summarizeAudit } from "../lib/diagnostic";
 import pkg from "../../package.json";
 
@@ -228,6 +229,11 @@ export const CockpitApp: React.FC = () => {
   useEffect(() => {
     if ((nav === "users" && snapshot && !showUsersTab) || (hostless && HOST_ONLY.has(nav))) setNav("proxy");
   }, [nav, snapshot, showUsersTab, hostless, setNav]);
+
+  const deepLink = useDeepLinkImport();
+  useEffect(() => {
+    if (deepLink.pending) setNav("profiles");
+  }, [deepLink.pending, setNav]);
 
   useEffect(() => {
     let active = true;
@@ -439,6 +445,8 @@ export const CockpitApp: React.FC = () => {
                 isProbing={isProbing}
                 onProbe={runFullProbe}
                 onToast={showToast}
+                pendingImport={deepLink.pending}
+                onPendingImportTaken={deepLink.clear}
               />
             )}
             {nav === "overview" && !hostless && nodes.length === 0 && (

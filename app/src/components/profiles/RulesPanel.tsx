@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Apple, ArrowRight, Ban, Check, Clapperboard, Gamepad2, ListTree, Play, Plus, RefreshCw, Search, Send, Wrench, X } from "lucide-react";
+import { Apple, Ban, Check, Clapperboard, Gamepad2, ListTree, Play, Plus, RefreshCw, Search, Send, Wrench, X } from "lucide-react";
 import { api, isTauriRuntime } from "../../lib/tauri";
 import { fixGeoipNoResolve } from "../../lib/subscription";
 import {
@@ -7,6 +7,7 @@ import {
   filterRules,
   fromLive,
   hasQuickRule,
+  locateTracedRule,
   matchHost,
   parseRuleLine,
   parseYamlGroupNames,
@@ -21,17 +22,14 @@ import {
 } from "../../lib/rules";
 import { detectAiTarget, resolveRouteExits, summarizeDestinations, type GroupLeaf, type RouteExit } from "../../lib/ruleExits";
 import { useExitState } from "../../hooks/useExitProfile";
+import { useRouteTrace } from "../../hooks/useRouteTrace";
 import type { ProfileStudio } from "../../hooks/useProfileStudio";
 import { IconTile } from "../ui/Controls";
 import { IconButton } from "../ui/Primitives";
 import { Select } from "../ui/Select";
-import { DestinationRow, ExitInline, ExitMark, routeName } from "./RouteExit";
+import { DestinationRow, ExitMark, routeName } from "./RouteExit";
+import { RouteVerdict, Target } from "./RouteVerdict";
 
-const TONE: Record<TargetTone, string> = {
-  proxy: "bg-sky-500/12 text-sky-300",
-  direct: "bg-emerald-500/12 text-emerald-300",
-  reject: "bg-fill text-zinc-400",
-};
 const TONE_NAME: Record<TargetTone, string> = { proxy: "代理", direct: "直连", reject: "拦截" };
 
 const QUICK_ICON: Record<string, { tone: string; icon: React.ReactNode }> = {
@@ -51,12 +49,6 @@ const SectionHead: React.FC<{ title: string; hint?: string; children?: React.Rea
     <h2 title={hint} className="truncate text-[13.5px] font-semibold text-zinc-100">{title}</h2>
     {children && <span className="flex shrink-0 items-center gap-2">{children}</span>}
   </div>
-);
-
-const Target: React.FC<{ target: string }> = ({ target }) => (
-  <span className={`inline-flex h-[22px] max-w-[140px] shrink-0 items-center truncate whitespace-nowrap rounded-md px-2 text-[11.5px] font-medium ${TONE[targetTone(target)]}`}>
-    {routeName(target)}
-  </span>
 );
 
 const RuleRow: React.FC<{ rule: ParsedRule; index?: number; exit?: RouteExit; onRemove?: () => void; highlight?: boolean }> = ({ rule, index, exit, onRemove, highlight }) => (
@@ -137,6 +129,13 @@ export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string
   const mine = useMemo(() => config.customRules.map(parseRuleLine).filter((r): r is ParsedRule => r !== null), [config.customRules]);
   const position = useMemo(() => new Map(effective.map((r, i) => [r, i])), [effective]);
   const verdict = useMemo(() => matchHost(effective, query), [effective, query]);
+  const routeTrace = useRouteTrace(verdict?.host ?? null, running && isTauriRuntime(), exitState.profile);
+  const traced = routeTrace.trace && routeTrace.host === verdict?.host ? routeTrace.trace : null;
+  const tracedIndex = useMemo(
+    () => (traced ? locateTracedRule(effective, traced.rule, traced.rulePayload, traced.chains[traced.chains.length - 1]) : -1),
+    [effective, traced]
+  );
+  const hitRule = tracedIndex >= 0 ? effective[tracedIndex] : traced ? undefined : verdict?.hit?.rule;
   const visible = useMemo(() => {
     const byQuery = verdict ? effective : filterRules(effective, query);
     return focus ? byQuery.filter((r) => r.target === focus) : byQuery;
@@ -144,7 +143,7 @@ export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string
   const listRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     listRef.current?.querySelector<HTMLElement>("[data-hit]")?.scrollIntoView({ block: "center", behavior: "smooth" });
-  }, [verdict?.hit?.index]);
+  }, [verdict?.hit?.index, tracedIndex]);
   const fakeIp = config.dnsEnable && config.dnsEnhancedMode === "fake-ip";
   const geoipFix = fakeIp ? fixGeoipNoResolve(config.customRules) : { rules: config.customRules, fixedCount: 0 };
   const meta = RULE_TYPES.find((t) => t.id === type) ?? RULE_TYPES[0];
@@ -276,32 +275,7 @@ export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string
               style={{ paddingLeft: 36 }}
             />
           </label>
-          {verdict && (
-            <div className="mt-3 flex flex-col gap-2.5 rounded-xl bg-fill px-3.5 py-3">
-              <div className="flex min-w-0 items-baseline justify-between gap-3">
-                <span className="truncate font-mono-num text-[14px] font-semibold text-zinc-50">{verdict.host}</span>
-                {verdict.hit && (
-                  <span className="shrink-0 whitespace-nowrap text-[12px] text-zinc-500" title={verdict.hit.rule.raw}>
-                    第 {verdict.hit.index + 1} 条 · {ruleTypeLabel(verdict.hit.rule.type)}
-                  </span>
-                )}
-              </div>
-              {verdict.hit ? (
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <Target target={verdict.hit.rule.target} />
-                  <ArrowRight className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
-                  {hitExit ? <ExitInline exit={hitExit} /> : <span className="text-[12.5px] text-zinc-500">出口未知</span>}
-                </div>
-              ) : (
-                <div className="text-[13px] text-zinc-400">没有规则能判断这个网址</div>
-              )}
-              {verdict.maybe && (!verdict.hit || verdict.maybe.index < verdict.hit.index) && (
-                <div className="truncate text-[12px] text-amber-300" title={verdict.maybe.rule.raw}>
-                  第 {verdict.maybe.index + 1} 条「{ruleTypeLabel(verdict.maybe.rule.type)} {verdict.maybe.rule.payload}」可能更早命中
-                </div>
-              )}
-            </div>
-          )}
+          {verdict && <RouteVerdict verdict={verdict} live={routeTrace} tracedIndex={tracedIndex} staticExit={hitExit} direct={exitState.profile?.direct ?? null} />}
         </div>
 
         {destinations.length > 0 && !verdict && (
@@ -332,7 +306,7 @@ export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string
           ) : (
             <div ref={listRef} className="min-h-0 flex-1 divide-y divide-hairline overflow-y-auto">
               {visible.slice(0, LIVE_LIMIT).map((r) => (
-                <RuleRow key={`${position.get(r)}-${r.raw}`} rule={r} index={position.get(r)} exit={exits.get(r.target)} highlight={verdict?.hit?.rule === r} />
+                <RuleRow key={`${position.get(r)}-${r.raw}`} rule={r} index={position.get(r)} exit={exits.get(r.target)} highlight={hitRule === r} />
               ))}
               {visible.length > LIVE_LIMIT && <div className="px-3.5 py-3 text-center text-[12px] text-zinc-500">仅显示前 {LIVE_LIMIT} 条，输入关键词定位</div>}
             </div>

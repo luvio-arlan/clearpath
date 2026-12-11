@@ -6,6 +6,7 @@
 mod ai_bridge;
 mod carrier_probe;
 mod commands;
+mod deep_link;
 mod demo;
 mod engine;
 mod exit_detect;
@@ -21,6 +22,7 @@ mod panel_tunnel;
 mod platform;
 mod poller;
 mod probe_burst;
+mod shortcuts;
 pub mod ssh;
 mod ssh_audit;
 pub mod stability;
@@ -30,7 +32,9 @@ pub mod subscription;
 mod tray;
 mod updater;
 pub mod validate;
+mod webdav;
 mod wifi;
+mod window_commands;
 use tauri::Manager;
 mod xui;
 
@@ -96,6 +100,12 @@ pub fn run() {
                 tray::show_main_window_internal(app, &state);
             }
         }))
+        .plugin(tauri_plugin_deep_link::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(shortcuts::on_shortcut)
+                .build(),
+        )
         .plugin(tauri_plugin_autostart::Builder::new().app_name("Native ISP Cockpit").build())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
@@ -108,13 +118,35 @@ pub fn run() {
             storage::initialize()?;
             let state = Arc::new(CockpitState::new());
             app.manage(Arc::clone(&state));
-            let initial_theme = state.settings.try_read()?.theme.clone();
+            let (initial_theme, hotkeys) = {
+                let s = state.settings.try_read()?;
+                (s.theme.clone(), s.global_shortcuts)
+            };
             platform::window::configure_main_window(app, &initial_theme);
             tray::setup_tray_and_windows(app, Arc::clone(&state))?;
             engine::spawn(app.handle().clone(), Arc::clone(&state));
             engine::watchdog::spawn(Arc::clone(&state));
             poller::spawn_background_loops(app.handle().clone(), state);
             ai_bridge::spawn(app.handle().clone());
+            shortcuts::apply(app.handle(), hotkeys);
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                #[cfg(not(target_os = "macos"))]
+                if let Err(e) = app.deep_link().register_all() {
+                    storage::log::record("warn", &format!("deep link registration failed: {e}"));
+                }
+                let handle = app.handle().clone();
+                app.deep_link().on_open_url(move |event| {
+                    for url in event.urls() {
+                        deep_link::handle(&handle, url.as_str());
+                    }
+                });
+                if let Ok(Some(urls)) = app.deep_link().get_current() {
+                    for url in urls {
+                        deep_link::handle(app.handle(), url.as_str());
+                    }
+                }
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -173,6 +205,14 @@ pub fn run() {
             commands::proxy_select,
             commands::proxy_test,
             commands::proxy_rules,
+            commands::trace_route,
+            commands::update_geo_data,
+            commands::take_deep_link_import,
+            commands::webdav_status,
+            commands::webdav_save,
+            commands::webdav_backup,
+            commands::webdav_restore,
+            commands::probe_node_exit,
             commands::lan_address,
             commands::ai_bridge_status,
             commands::ai_bridge_set_enabled,

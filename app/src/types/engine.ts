@@ -124,6 +124,33 @@ export interface LiveRule {
   proxy: string;
 }
 
+export interface DeepLinkImport {
+  url: string;
+  name: string | null;
+}
+
+export interface WebDavStatus {
+  url: string;
+  username: string;
+  passwordSet: boolean;
+  lastBackupAt: string | null;
+}
+
+export interface RestoreSummary {
+  subscriptions: number;
+  nodesAdded: number;
+  createdAt: string;
+}
+
+/** 内核对一个域名的真实判定；chains 为 Mihomo 原序（出站节点在前、命中的策略组在后）。 */
+export interface RouteTrace {
+  host: string;
+  outcome: "proxy" | "direct" | "reject" | "closed" | "timeout" | string;
+  rule: string;
+  rulePayload: string;
+  chains: string[];
+}
+
 export interface AiAgentInfo {
   id: string;
   name: string;

@@ -219,6 +219,7 @@ export interface AppSettings {
   glassTransparency?: number;
   engineProfileId?: string | null;
   engineStopOnQuit?: boolean;
+  globalShortcuts?: boolean;
 }
 
 export type AppSettingsPatch = Partial<Omit<AppSettings, "inboxDir" | "engineProfileId">>;

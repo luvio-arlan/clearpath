@@ -35,7 +35,7 @@ import type {
   MihomoApplyResult,
   SubscriptionProfile,
 } from "../types/subscription";
-import type { AiBridgeStatus, EngineMode, EngineStatus, ExitProfileSnapshot, LiveRule, ProxyCatalog } from "../types/engine";
+import type { AiBridgeStatus, DeepLinkImport, EngineMode, EngineStatus, ExitIpDetail, ExitProfileSnapshot, LiveRule, ProxyCatalog, RestoreSummary, RouteTrace, WebDavStatus } from "../types/engine";
 
 export const isTauriRuntime = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -121,6 +121,15 @@ export const api = {
   proxySelect: (group: string, name: string): Promise<ProxyCatalog> => invoke("proxy_select", { group, name }),
   proxyTest: (group: string): Promise<ProxyCatalog> => invoke("proxy_test", { group }),
   proxyRules: (): Promise<LiveRule[] | null> => invoke("proxy_rules"),
+  traceRoute: (host: string): Promise<RouteTrace> => invoke("trace_route", { host }),
+  probeNodeExit: (name: string, fresh = false): Promise<ExitIpDetail> => invoke("probe_node_exit", { name, fresh }),
+  updateGeoData: (): Promise<void> => invoke("update_geo_data"),
+  takeDeepLinkImport: (): Promise<DeepLinkImport | null> => invoke("take_deep_link_import"),
+  webdavStatus: (): Promise<WebDavStatus> => invoke("webdav_status"),
+  webdavSave: (url: string, username: string, password: string | null): Promise<WebDavStatus> =>
+    invoke("webdav_save", { url, username, password }),
+  webdavBackup: (): Promise<WebDavStatus> => invoke("webdav_backup"),
+  webdavRestore: (): Promise<RestoreSummary> => invoke("webdav_restore"),
   lanAddress: (): Promise<string | null> => invoke("lan_address"),
   aiBridgeStatus: (): Promise<AiBridgeStatus> => invoke("ai_bridge_status"),
   aiBridgeSetEnabled: (enabled: boolean): Promise<AiBridgeStatus> => invoke("ai_bridge_set_enabled", { enabled }),

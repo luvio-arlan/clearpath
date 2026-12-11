@@ -360,12 +360,14 @@ fn persist_cached<T: serde::Serialize>(path: &Path, cache: &Mutex<T>, snapshot: 
 }
 
 pub mod ai_bridge;
+mod backup;
 pub mod log;
 mod nodes;
 mod schema;
 mod secrets;
 mod stability;
 mod subscriptions;
+pub use backup::*;
 pub use nodes::*;
 pub use secrets::*;
 pub use stability::*;

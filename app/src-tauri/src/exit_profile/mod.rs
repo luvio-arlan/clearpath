@@ -137,7 +137,19 @@ fn non_empty(val: &Value, key: &str) -> Option<String> {
 }
 
 async fn fetch_overseas_seed() -> Option<OverseasSeed> {
-    let client = leak_v4_client()?;
+    fetch_seed_via(leak_v4_client()?).await
+}
+
+/// 经任意出站客户端（如出口探针监听）实测出口 IP 与信誉，信誉按 IP 缓存。
+pub async fn probe_exit_via(client: &Client) -> Option<ExitIpDetail> {
+    let seed = fetch_seed_via(client).await?;
+    if let Some(hit) = cached_detail(&seed.ip) {
+        return Some(hit);
+    }
+    Some(enrich_ip(&seed.ip, seed.ipquery, &seed.fallback).await)
+}
+
+async fn fetch_seed_via(client: &Client) -> Option<OverseasSeed> {
     if let Ok(resp) = client.get("https://api.ipquery.io/?format=json").send().await {
         if resp.status().is_success() {
             if let Some(val) = read_bounded_json(resp).await {

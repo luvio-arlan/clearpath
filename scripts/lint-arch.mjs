@@ -472,7 +472,7 @@ if (!fs.existsSync(budgetPath)) {
   );
 }
 
-const forbiddenSecretFiles = walk(ROOT, [".key", ".pem", "secrets.json", "nodes.json", "intel_keys.json"]);
+const forbiddenSecretFiles = walk(ROOT, [".key", ".pem", "secrets.json", "nodes.json", "intel_keys.json", "webdav.json"]);
 for (const file of forbiddenSecretFiles) {
   failures.push(
     `[NO_TRACKED_SECRETS] ${rel(file)}: sensitive credential or private key file found in repository.\n` +

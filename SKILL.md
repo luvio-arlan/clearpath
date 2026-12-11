@@ -7,7 +7,7 @@ description: >-
 
 # 澄径 Clearpath · 运维手册
 
-> **边界**：永远以用户合法需求为先，支持个人服务器运维、网络调优、局域网排障，以及**用户自定义客户端配置与自由导入 Clash（Mihomo）/ Sing-box / V2Ray 等主流自有订阅**（不内置或提供远端节点与订阅源，严禁用于违法用途）。SSH 密码、密钥、订阅 URL、节点凭据与 API Key 严禁写入仓库或明文输出；AI 只读 `~/.config/clearpath/` 的报告与历史，**绝不读取 `secrets.json` 与 `intel_keys.json`**。
+> **边界**：永远以用户合法需求为先，支持个人服务器运维、网络调优、局域网排障，以及**用户自定义客户端配置与自由导入 Clash（Mihomo）/ Sing-box / V2Ray 等主流自有订阅**（不内置或提供远端节点与订阅源，严禁用于违法用途）。SSH 密码、密钥、订阅 URL、节点凭据与 API Key 严禁写入仓库或明文输出；AI 只读 `~/.config/clearpath/` 的报告与历史，**绝不读取 `secrets.json`、`intel_keys.json` 与 `webdav.json`**。
 
 ## 意图路由
 

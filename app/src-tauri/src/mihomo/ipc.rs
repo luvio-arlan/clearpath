@@ -443,9 +443,18 @@ pub(super) async fn send_json(
     endpoint: &str,
     payload: bytes::Bytes,
 ) -> Result<&'static str, String> {
+    send_json_with_timeout(method, endpoint, payload, DEFAULT_REQ_TIMEOUT).await
+}
+
+pub(super) async fn send_json_with_timeout(
+    method: hyper::Method,
+    endpoint: &str,
+    payload: bytes::Bytes,
+    req_timeout: Duration,
+) -> Result<&'static str, String> {
     let (body, pooled, source) = tokio::time::timeout(
-        Duration::from_secs(8),
-        discover(method, endpoint, Some(payload), DEFAULT_REQ_TIMEOUT, true),
+        req_timeout + Duration::from_secs(5),
+        discover(method, endpoint, Some(payload), req_timeout, true),
     )
     .await
     .map_err(|_| "连接本地代理内核超时")??;

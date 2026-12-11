@@ -17,6 +17,7 @@ import {
 } from "../../lib/configPresets";
 import { FormRow, FormSection, IconTile, Switch } from "../ui/Controls";
 import { ExpertSettingsModal } from "./ExpertSettingsModal";
+import { GeoDataRow } from "./GeoDataRow";
 import { ConfirmModal } from "../AnimatedModal";
 
 const PRESET_VISUAL: Record<ConfigPresetId, { tone: string; icon: React.ReactNode }> = {
@@ -87,9 +88,10 @@ interface CustomConfigEditorProps {
   onCommit: (next: CustomConfig) => void;
   onSave: () => Promise<boolean>;
   onResetDraft: () => void;
+  onToast: (msg: string) => void;
 }
 
-export const CustomConfigEditor: React.FC<CustomConfigEditorProps> = ({ config, saving, dirty, onChange, onCommit, onSave, onResetDraft }) => {
+export const CustomConfigEditor: React.FC<CustomConfigEditorProps> = ({ config, saving, dirty, onChange, onCommit, onSave, onResetDraft, onToast }) => {
   const [expertOpen, setExpertOpen] = useState(false);
   const [safeOpen, setSafeOpen] = useState(false);
   const [lanIp, setLanIp] = useState<string | null>(null);
@@ -223,6 +225,7 @@ export const CustomConfigEditor: React.FC<CustomConfigEditorProps> = ({ config, 
           )}
           <Switch label="允许局域网接入" checked={config.allowLan} onChange={(allowLan) => patchLive({ allowLan })} />
         </FormRow>
+        <GeoDataRow onToast={onToast} />
         <button
           type="button"
           onClick={() => setExpertOpen(true)}

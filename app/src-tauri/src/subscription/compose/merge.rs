@@ -1,6 +1,7 @@
 use super::super::bypass::{self, BypassPlan};
 use super::super::models::{ComposedConfigResult, ConfigValidationIssue, CustomConfig};
-use super::{chain_loop_issue, same_entry_host, validate_custom_config, SELECT_GROUP};
+use super::super::parser::InternalProxy;
+use super::{chain, validate_custom_config, SELECT_GROUP};
 use serde_yaml::{Mapping, Value};
 use std::collections::HashSet;
 
@@ -200,6 +201,7 @@ fn build_overlay_value(cfg: &CustomConfig, plan: &BypassPlan) -> Option<Value> {
 pub fn try_merge_clash_yaml(
     raw_clash: &str,
     cfg_input: &CustomConfig,
+    pool: &[InternalProxy],
 ) -> Option<ComposedConfigResult> {
     let mut doc = serde_yaml::from_str::<Value>(raw_clash).ok()?;
     let root = doc.as_mapping_mut()?;
@@ -242,66 +244,14 @@ pub fn try_merge_clash_yaml(
         root.remove(str_key(key));
     }
 
-    let mut chain_names = Vec::new();
     if let Some(seq) = root.get_mut(str_key("proxies")).and_then(Value::as_sequence_mut) {
-        let mut names = HashSet::with_capacity(seq.len());
-        for item in seq.iter_mut() {
-            if let Some(map) = item.as_mapping_mut() {
-                if let Some(n) = map_str(map, "name") {
-                    names.insert(n.to_string());
-                }
-                if proxy_uses_tls(map) && !map.contains_key(str_key("client-fingerprint")) {
-                    map.insert(str_key("client-fingerprint"), str_key(&cfg.client_fingerprint));
-                }
+        for map in seq.iter_mut().filter_map(Value::as_mapping_mut) {
+            if proxy_uses_tls(map) && !map.contains_key(str_key("client-fingerprint")) {
+                map.insert(str_key("client-fingerprint"), str_key(&cfg.client_fingerprint));
             }
         }
-        let mut to_append = Vec::new();
-        for chain in cfg.chains.iter().filter(|c| c.enabled) {
-            let relay_ok = names.contains(&chain.relay);
-            let landing = seq.iter().find(|v| {
-                relay_ok
-                    && v.as_mapping()
-                        .and_then(|m| map_str(m, "name"))
-                        == Some(chain.landing.as_str())
-            });
-            let Some(mut cloned) = landing.cloned() else {
-                issues.push(ConfigValidationIssue {
-                    severity: "warn".into(),
-                    code: "CHAIN_NODE_MISSING".into(),
-                    line: None,
-                    message: format!(
-                        "链式中转 {} → {} 引用的节点不在当前订阅中，已跳过",
-                        chain.relay, chain.landing
-                    ),
-                });
-                continue;
-            };
-            let server_of = |v: &Value| v.as_mapping().and_then(|m| map_str(m, "server")).unwrap_or_default().to_string();
-            let relay_server = seq
-                .iter()
-                .find(|v| v.as_mapping().and_then(|m| map_str(m, "name")) == Some(chain.relay.as_str()))
-                .map(server_of)
-                .unwrap_or_default();
-            if same_entry_host(&relay_server, &server_of(&cloned)) {
-                issues.push(chain_loop_issue(&chain.relay, &chain.landing));
-                continue;
-            }
-            let base = format!("⛓ {} → {}", chain.relay, chain.landing);
-            let mut candidate = base.clone();
-            let mut idx = 2usize;
-            while !names.insert(candidate.clone()) {
-                candidate = format!("{base} #{idx}");
-                idx += 1;
-            }
-            if let Some(map) = cloned.as_mapping_mut() {
-                map.insert(str_key("name"), str_key(&candidate));
-                map.insert(str_key("dialer-proxy"), str_key(&chain.relay));
-            }
-            chain_names.push(candidate);
-            to_append.push(cloned);
-        }
-        seq.extend(to_append);
     }
+    let chain_names = chain::apply_chains_value(root, &cfg, pool, &mut issues);
 
     if !chain_names.is_empty() {
         if let Some(groups) = root
@@ -387,6 +337,7 @@ pub fn try_merge_clash_yaml(
     );
 
     pin_global_group(root);
+    chain::apply_probe_value(root, cfg.mixed_port);
 
     if let Some(overlay_val) = build_overlay_value(&cfg, &plan) {
         if let Some(over_map) = overlay_val.as_mapping() {
@@ -451,7 +402,7 @@ rules:
             extra_yaml: "dns:\n  cache-algorithm: arc\nexternal-controller: 0.0.0.0:9999\n".into(),
             ..CustomConfig::default()
         };
-        let res = try_merge_clash_yaml(raw, &cfg).unwrap();
+        let res = try_merge_clash_yaml(raw, &cfg, &[]).unwrap();
         assert!(res.issues.is_empty(), "{:?}", res.issues);
         let parsed: Value = serde_yaml::from_str(&res.yaml).unwrap();
         assert_eq!(parsed["mixed-port"].as_u64(), Some(7897));
@@ -461,7 +412,8 @@ rules:
         assert_eq!(parsed["dns"]["cache-algorithm"].as_str(), Some("arc"));
         assert_eq!(parsed["dns"]["direct-nameserver-follow-policy"].as_bool(), Some(true));
         let groups = parsed["proxy-groups"].as_sequence().unwrap();
-        assert_eq!(groups.len(), 3);
+        assert_eq!(groups.len(), 4);
+        assert_eq!(groups[3]["name"].as_str(), Some(super::super::PROBE_GROUP));
         assert_eq!(groups[1]["name"].as_str(), Some("AI"));
         assert_eq!(groups[2]["name"].as_str(), Some("GLOBAL"));
         assert_eq!(
@@ -486,7 +438,7 @@ rules:
         let app_pos = rules.iter().position(|r| *r == super::super::rules::CN_APP_RULES[0]).unwrap();
         assert!(app_pos < custom_pos, "国内 App 进程直连须先于订阅与自定义规则");
         let off = CustomConfig { cn_direct: false, ..cfg };
-        let off_yaml = try_merge_clash_yaml(raw, &off).unwrap().yaml;
+        let off_yaml = try_merge_clash_yaml(raw, &off, &[]).unwrap().yaml;
         assert!(!off_yaml.contains("GEOSITE,CN,DIRECT") && !off_yaml.contains("PROCESS-PATH-REGEX"));
     }
 
@@ -505,7 +457,7 @@ proxy-groups:
 rules:
   - MATCH,PROXY
 "#;
-        let res = try_merge_clash_yaml(raw, &CustomConfig::default()).unwrap();
+        let res = try_merge_clash_yaml(raw, &CustomConfig::default(), &[]).unwrap();
         let parsed: Value = serde_yaml::from_str(&res.yaml).unwrap();
         let groups = parsed["proxy-groups"].as_sequence().unwrap();
         let globals: Vec<&Value> = groups.iter().filter(|g| g["name"].as_str() == Some("GLOBAL")).collect();
@@ -530,7 +482,7 @@ rules:
   - DOMAIN-KEYWORD,claude,PROXY
   - MATCH,DirectOnly
 "#;
-        let res = try_merge_clash_yaml(raw, &CustomConfig::default()).unwrap();
+        let res = try_merge_clash_yaml(raw, &CustomConfig::default(), &[]).unwrap();
         let parsed: Value = serde_yaml::from_str(&res.yaml).unwrap();
         let rules: Vec<&str> = parsed["rules"].as_sequence().unwrap().iter().filter_map(Value::as_str).collect();
         let guard = rules.iter().position(|r| *r == "DOMAIN-SUFFIX,openai.com,PROXY").unwrap();
@@ -543,7 +495,7 @@ rules:
     #[test]
     fn merge_mode_falls_back_when_no_groups_or_rules() {
         let raw = "proxies:\n  - { name: A, type: ss, server: 1.1.1.1, port: 443, cipher: aes-128-gcm, password: p }\n";
-        assert!(try_merge_clash_yaml(raw, &CustomConfig::default()).is_none());
+        assert!(try_merge_clash_yaml(raw, &CustomConfig::default(), &[]).is_none());
     }
 
     #[test]
@@ -566,7 +518,7 @@ rules:
             }],
             ..CustomConfig::default()
         };
-        let parsed: Value = serde_yaml::from_str(&try_merge_clash_yaml(raw, &cfg).unwrap().yaml).unwrap();
+        let parsed: Value = serde_yaml::from_str(&try_merge_clash_yaml(raw, &cfg, &[]).unwrap().yaml).unwrap();
         let group = |name: &str| {
             parsed["proxy-groups"]
                 .as_sequence()
@@ -582,7 +534,7 @@ rules:
         assert_eq!(group("Streaming"), "R");
 
         let looped = raw.replace("203.0.113.2", "203.0.113.1");
-        let res = try_merge_clash_yaml(&looped, &cfg).unwrap();
+        let res = try_merge_clash_yaml(&looped, &cfg, &[]).unwrap();
         assert!(!res.yaml.contains("dialer-proxy"));
         assert!(res.issues.iter().any(|i| i.code == "CHAIN_SAME_ENTRY"));
     }

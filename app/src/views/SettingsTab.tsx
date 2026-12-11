@@ -29,6 +29,8 @@ import { GlassTransparencyControl } from "../components/GlassTransparencyControl
 import { EngineServiceSection } from "../components/engine/EngineServiceSection";
 import { FormRow, FormSection, IconTile, SegmentedControl, Switch } from "../components/ui/Controls";
 import { AiBridgeModal } from "../components/AiBridgePanel";
+import { BackupSection } from "../components/settings/BackupSection";
+import { ShortcutSection } from "../components/settings/ShortcutSection";
 import type {
   AppSettings,
   AppSettingsPatch,
@@ -318,6 +320,14 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
       </FormSection>
 
       <EngineServiceSection os={platformInfo.os} settings={settings} onSaveSettings={onSaveSettings} />
+
+      <ShortcutSection
+        enabled={Boolean(settings.globalShortcuts)}
+        mac={platformInfo.os === "macos"}
+        onChange={(globalShortcuts) => void onSaveSettings({ globalShortcuts })}
+      />
+
+      <BackupSection onToast={onToast} />
 
       <FormSection
         title="IP 养护与情报源"

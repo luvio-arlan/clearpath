@@ -1,9 +1,11 @@
 pub mod bypass;
+pub mod chain_pool;
 pub mod compose;
 mod formats;
 pub mod live;
 pub mod models;
 pub mod parser;
+mod plain;
 pub mod uri;
 
 use chrono::Utc;
@@ -514,14 +516,10 @@ pub mod commands {
                 Some(pid) => {
                     let raw = storage::load_profile_raw(&pid)?;
                     let parsed = parse_subscription_content(&raw)?;
-                    Ok(compose::compose_for_profile(
-                        &cfg,
-                        Some(&raw),
-                        Some(&parsed.format),
-                        &parsed.proxies,
-                    ))
+                    let pool = chain_pool::load_chain_pool(&cfg, Some(&pid), &parsed.proxies);
+                    Ok(compose::compose_for_profile(&cfg, Some(&raw), Some(&parsed.format), &parsed.proxies, &pool))
                 }
-                None => Ok(compose::compose_clash_yaml(&cfg, &[])),
+                None => Ok(compose::compose_clash_yaml(&cfg, &[], &[])),
             }
         })
         .await
@@ -545,15 +543,11 @@ pub mod commands {
                 Some(pid) => {
                     let raw = storage::load_profile_raw(&pid)?;
                     let parsed = parse_subscription_content(&raw)?;
-                    let c = compose::compose_for_profile(
-                        &cfg,
-                        Some(&raw),
-                        Some(&parsed.format),
-                        &parsed.proxies,
-                    );
+                    let pool = chain_pool::load_chain_pool(&cfg, Some(&pid), &parsed.proxies);
+                    let c = compose::compose_for_profile(&cfg, Some(&raw), Some(&parsed.format), &parsed.proxies, &pool);
                     (format!("clearpath-{pid}"), c)
                 }
-                None => ("clearpath-custom".to_string(), compose::compose_clash_yaml(&cfg, &[])),
+                None => ("clearpath-custom".to_string(), compose::compose_clash_yaml(&cfg, &[], &[])),
             };
             if composed.issues.iter().any(|i| i.severity == "error") {
                 return Err("自定义配置存在错误项，请先修正校验报错后再导出".to_string());

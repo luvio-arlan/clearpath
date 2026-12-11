@@ -284,11 +284,11 @@ fn subscription_pipeline_validates_bounds_and_composes_safe_clash_yaml() {
     assert_eq!(cfg.mode, "rule");
     assert_eq!(cfg.mixed_port, 7897);
 
-    let bad = compose_clash_yaml(&cfg, &parsed.proxies);
+    let bad = compose_clash_yaml(&cfg, &parsed.proxies, &[]);
     assert!(bad.issues.iter().any(|i| i.code == "GEOIP_NO_RESOLVE"));
 
     cfg.custom_rules = vec!["GEOIP,CN,DIRECT,no-resolve".into()];
-    let good = compose_clash_yaml(&cfg, &parsed.proxies);
+    let good = compose_clash_yaml(&cfg, &parsed.proxies, &[]);
     assert!(good.issues.is_empty());
     assert_eq!(good.proxy_count, 2);
     assert!(good.yaml.contains("US-A #2"));
@@ -325,7 +325,7 @@ fn composed_geosite_tags_exist_in_bundled_geodata() {
     use native_isp_cockpit_lib::subscription::{compose::compose_for_profile, models::CustomConfig};
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries/geodata/geosite.dat");
     let Ok(dat) = std::fs::read(path) else { return };
-    let yaml = compose_for_profile(&CustomConfig::default(), None, None, &[]).yaml;
+    let yaml = compose_for_profile(&CustomConfig::default(), None, None, &[], &[]).yaml;
     let tags: Vec<String> = yaml
         .split("GEOSITE,")
         .skip(1)

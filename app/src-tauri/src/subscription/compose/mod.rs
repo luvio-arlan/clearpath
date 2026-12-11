@@ -1,4 +1,5 @@
 mod ai_guard;
+pub mod chain;
 mod dns;
 pub mod merge;
 mod rules;
@@ -10,6 +11,7 @@ use super::parser::InternalProxy;
 use rules::validate_rule_line;
 use std::collections::HashSet;
 
+pub use chain::{probe_port, PROBE_GROUP, RELAY_POOL};
 pub use dns::valid_dns_entry;
 pub use tun::default_mtu;
 
@@ -275,61 +277,6 @@ fn deduplicate_proxies(proxies: &[InternalProxy], fingerprint: &str) -> Vec<(Str
     out
 }
 
-pub(super) fn same_entry_host(a: &str, b: &str) -> bool {
-    let norm = |s: &str| s.trim().trim_start_matches('[').trim_end_matches(']').trim_end_matches('.').to_ascii_lowercase();
-    let a = norm(a);
-    !a.is_empty() && a == norm(b)
-}
-
-pub(super) fn chain_loop_issue(relay: &str, landing: &str) -> ConfigValidationIssue {
-    ConfigValidationIssue {
-        severity: "warn".into(),
-        code: "CHAIN_SAME_ENTRY".into(),
-        line: None,
-        message: format!("链式中转 {relay} → {landing} 的两条线路从同一台服务器进入，串联只会绕回原机，已跳过"),
-    }
-}
-
-fn build_chains<'a>(
-    cfg: &'a CustomConfig,
-    deduped: &[(String, String)],
-    issues: &mut Vec<ConfigValidationIssue>,
-) -> (Vec<(String, String)>, HashSet<&'a str>) {
-    let mut taken: HashSet<String> = deduped.iter().map(|(n, _)| n.clone()).collect();
-    let mut out = Vec::new();
-    let mut parts = HashSet::new();
-    for chain in cfg.chains.iter().filter(|c| c.enabled) {
-        let relay = deduped.iter().find(|(n, _)| n == &chain.relay);
-        let Some((_, landing_yaml)) = deduped.iter().find(|(n, _)| n == &chain.landing).filter(|_| relay.is_some()) else {
-            if !deduped.is_empty() {
-                issues.push(ConfigValidationIssue {
-                    severity: "warn".into(),
-                    code: "CHAIN_NODE_MISSING".into(),
-                    line: None,
-                    message: format!("链式中转 {} → {} 引用的节点不在当前订阅中，已跳过", chain.relay, chain.landing),
-                });
-            }
-            continue;
-        };
-        let server = |yaml: &str| proxy_field_value(yaml, "server").unwrap_or_default();
-        if relay.is_some_and(|(_, relay_yaml)| same_entry_host(&server(relay_yaml), &server(landing_yaml))) {
-            issues.push(chain_loop_issue(&chain.relay, &chain.landing));
-            continue;
-        }
-        parts.extend([chain.relay.as_str(), chain.landing.as_str()]);
-        let base = format!("⛓ {} → {}", chain.relay, chain.landing);
-        let mut name = base.clone();
-        let mut seq = 2usize;
-        while !taken.insert(name.clone()) {
-            name = format!("{base} #{seq}");
-            seq += 1;
-        }
-        let renamed = set_proxy_field(landing_yaml, "name", &name, false);
-        out.push((name, set_proxy_field(&renamed, "dialer-proxy", &chain.relay, true)));
-    }
-    (out, parts)
-}
-
 /// 全局段（端口、性能参数、TUN、嗅探、DNS）——精简合成与保留订阅分组两种模式共用。
 pub(super) fn write_base(out: &mut String, cfg: &CustomConfig, plan: &bypass::BypassPlan) {
     out.push_str(&format!("mixed-port: {}\n", cfg.mixed_port));
@@ -344,6 +291,7 @@ pub(super) fn write_base(out: &mut String, cfg: &CustomConfig, plan: &bypass::By
     out.push_str(&format!("keep-alive-interval: {}\n", cfg.keep_alive_interval));
     out.push_str(&format!("find-process-mode: {}\n", cfg.find_process_mode));
     out.push_str("profile:\n  store-selected: true\n  store-fake-ip: true\n");
+    out.push_str("geo-auto-update: true\ngeo-update-interval: 24\n");
     tun::write_tun(out, cfg, plan);
     if cfg.sniffer_enable {
         out.push_str("\nsniffer:\n  enable: true\n  force-dns-mapping: true\n  parse-pure-ip: true\n  override-destination: false\n  sniff:\n    HTTP:\n      ports: [80, 8080-8880]\n      override-destination: true\n    TLS:\n      ports: [443, 8443]\n    QUIC:\n      ports: [443, 8443]\n  skip-domain:\n    - Mijia Cloud\n    - +.push.apple.com\n");
@@ -354,20 +302,24 @@ pub(super) fn write_base(out: &mut String, cfg: &CustomConfig, plan: &bypass::By
 pub fn compose_clash_yaml(
     cfg_input: &CustomConfig,
     proxies: &[InternalProxy],
+    pool: &[InternalProxy],
 ) -> ComposedConfigResult {
     let mut cfg = cfg_input.clone();
     cfg.normalize();
     let mut issues = validate_custom_config(&cfg, proxies.len());
-    let deduped = deduplicate_proxies(proxies, &cfg.client_fingerprint);
-    let (chained, chain_parts) = build_chains(&cfg, &deduped, &mut issues);
+    let own: HashSet<&str> = proxies.iter().map(|p| p.name.as_str()).collect();
+    let all: Vec<InternalProxy> = proxies.iter().chain(pool.iter().filter(|p| !own.contains(p.name.as_str()))).cloned().collect();
+    let deduped = deduplicate_proxies(&all, &cfg.client_fingerprint);
+    let chain::Chained { proxies: chained, parts: chain_parts, pool: relay_pool } = chain::build_chains(&cfg, &deduped, &mut issues);
     let plan = bypass::compile(&cfg);
     let auto_members: Vec<&str> = chained
         .iter()
         .map(|(n, _)| n.as_str())
-        .chain(deduped.iter().map(|(n, _)| n.as_str()).filter(|n| !chain_parts.contains(n)))
+        .chain(deduped.iter().map(|(n, _)| n.as_str()).filter(|n| !chain_parts.contains(*n)))
         .collect();
 
     let mut out = String::with_capacity(4096 + deduped.len() * 180);
+    let mut listeners = String::new();
     out.push_str("# Generated by Clearpath Custom Config Studio (Mihomo v1.19+ compatible)\n");
     write_base(&mut out, &cfg, &plan);
 
@@ -410,8 +362,12 @@ pub fn compose_clash_yaml(
         for name in &auto_members {
             out.push_str(&format!("      - {}\n", yaml_str(name)));
         }
+        chain::write_pool_group(&mut out, &relay_pool);
+        let probe: Vec<&str> = deduped.iter().chain(&chained).map(|(n, _)| n.as_str()).collect();
+        chain::write_probe(&mut out, &mut listeners, &probe, cfg.mixed_port);
         out.push_str(&format!("  - name: GLOBAL\n    type: select\n    proxies:\n      - {}\n", yaml_str(SELECT_GROUP)));
     }
+    out.push_str(&listeners);
 
     let rules = rules::build_rules(&cfg, &plan, if deduped.is_empty() { "DIRECT" } else { SELECT_GROUP });
     out.push_str("\nrules:\n");
@@ -435,17 +391,18 @@ pub fn compose_for_profile(
     raw_content: Option<&str>,
     format: Option<&str>,
     proxies: &[InternalProxy],
+    pool: &[InternalProxy],
 ) -> ComposedConfigResult {
     let mut cfg = cfg_input.clone();
     cfg.normalize();
     if cfg.compose_mode == "merge" && format == Some("clash") {
         if let Some(raw) = raw_content {
-            if let Some(merged) = merge::try_merge_clash_yaml(raw, &cfg) {
+            if let Some(merged) = merge::try_merge_clash_yaml(raw, &cfg, pool) {
                 return merged;
             }
         }
     }
-    compose_clash_yaml(&cfg, proxies)
+    compose_clash_yaml(&cfg, proxies, pool)
 }
 
 #[cfg(test)]
@@ -477,7 +434,7 @@ mod tests {
         )
         .unwrap();
         let cfg = CustomConfig::default();
-        let res = compose_clash_yaml(&cfg, &parsed.proxies);
+        let res = compose_clash_yaml(&cfg, &parsed.proxies, &[]);
         assert_eq!(res.proxy_count, 2);
         assert!(res.issues.is_empty());
         assert!(res.yaml.contains("name: \"US-1 #2\""));
@@ -502,7 +459,7 @@ mod tests {
             ],
             ..CustomConfig::default()
         };
-        let res = compose_clash_yaml(&cfg, &parsed.proxies);
+        let res = compose_clash_yaml(&cfg, &parsed.proxies, &[]);
         assert_eq!(res.proxy_count, 4);
         let doc: serde_yaml::Value = serde_yaml::from_str(&res.yaml).unwrap();
         let proxies = doc["proxies"].as_sequence().unwrap();
@@ -523,7 +480,7 @@ mod tests {
             chains: vec![super::super::models::ProxyChain { relay: "A到B".into(), landing: "A直出".into(), enabled: true }],
             ..CustomConfig::default()
         };
-        let res = compose_clash_yaml(&loop_cfg, &looped.proxies);
+        let res = compose_clash_yaml(&loop_cfg, &looped.proxies, &[]);
         assert_eq!(res.proxy_count, 3);
         assert!(!res.yaml.contains("dialer-proxy"));
         assert!(res.issues.iter().any(|i| i.code == "CHAIN_SAME_ENTRY"));
@@ -546,7 +503,7 @@ mod tests {
             }],
             ..CustomConfig::default()
         };
-        let res = compose_clash_yaml(&cfg, &[]);
+        let res = compose_clash_yaml(&cfg, &[], &[]);
         assert!(res.yaml.contains("  route-exclude-address:\n    - 10.0.0.0/8\n"));
         assert!(res.yaml.contains("    - \"+.corp.com\"\n"));
         assert!(res.yaml.contains("    \"+.corp.com\":\n      - \"10.0.0.53\"\n"));
@@ -563,7 +520,7 @@ mod tests {
         )
         .unwrap();
         let cfg = CustomConfig { client_fingerprint: "safari".into(), ..CustomConfig::default() };
-        let yaml = compose_clash_yaml(&cfg, &parsed.proxies).yaml;
+        let yaml = compose_clash_yaml(&cfg, &parsed.proxies, &[]).yaml;
         assert!(!yaml.contains("global-client-fingerprint"));
         let doc: serde_yaml::Value = serde_yaml::from_str(&yaml).unwrap();
         let by_name = |n: &str| {

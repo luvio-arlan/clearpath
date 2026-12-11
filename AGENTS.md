@@ -10,7 +10,7 @@
   - 支持围绕用户自有订阅完成解析校验、配置合并（如 `references/clash-verge-merge.yaml`）、DNS 覆写（`references/clash-verge-dns.yaml`）、自定义分流规则（`references/mihomo-rules.yaml`，Fake-IP 下 `GEOIP` 须带 `,no-resolve`）及本地客户端接入。
   - 所有订阅源与配置均由用户自行提供并在本机管理；不得用于违法用途。
 - **对外文案红线**：`README.md`、Release Notes、包元信息（`package.json` / `Cargo.toml`）及一切公开文档与脚本注释中，**严禁**出现内置或推荐第三方节点/订阅源、商业导流/返佣推荐，或引导违法用途的表述；对外说明客户端配置与订阅导入能力时保持中立、客观的技术表述。
-- **非商业与凭据安全边界**：纯开源代码与本地桌面工具，不内置远端节点、订阅源、商业接口或遥测上报；严禁将用户订阅 URL、节点凭据、真实 IP、SSH 密钥、API Key 或签名私钥提交仓库或明文输出；AI 助手只读 `~/.config/clearpath/` 报告与历史，**绝不读取 `secrets.json` 与 `intel_keys.json`**。
+- **非商业与凭据安全边界**：纯开源代码与本地桌面工具，不内置远端节点、订阅源、商业接口或遥测上报；严禁将用户订阅 URL、节点凭据、真实 IP、SSH 密钥、API Key 或签名私钥提交仓库或明文输出；AI 助手只读 `~/.config/clearpath/` 报告与历史，**绝不读取 `secrets.json`、`intel_keys.json` 与 `webdav.json`**。
 - **合规声明常驻**：`README.md` 必须保留完整的「开源定位与法律合规声明」。
 ## 唯一门禁与快速入口
 

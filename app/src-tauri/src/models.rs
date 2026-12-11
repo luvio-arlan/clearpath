@@ -313,6 +313,8 @@ pub struct AppSettings {
     pub glass_transparency: u8,
     pub engine_profile_id: Option<String>,
     pub engine_stop_on_quit: bool,
+    #[serde(default)]
+    pub global_shortcuts: bool,
 }
 
 fn default_true() -> bool {
@@ -346,6 +348,7 @@ impl Default for AppSettings {
             glass_transparency: DEFAULT_GLASS_TRANSPARENCY,
             engine_profile_id: None,
             engine_stop_on_quit: false,
+            global_shortcuts: false,
         }
     }
 }
@@ -380,6 +383,7 @@ pub struct AppSettingsPatch {
     pub theme: Option<String>,
     pub glass_transparency: Option<u8>,
     pub engine_stop_on_quit: Option<bool>,
+    pub global_shortcuts: Option<bool>,
 }
 
 impl AppSettingsPatch {
@@ -416,6 +420,7 @@ impl AppSettingsPatch {
             settings.glass_transparency = transparency.min(MAX_GLASS_TRANSPARENCY);
         }
         settings.engine_stop_on_quit = self.engine_stop_on_quit.unwrap_or(settings.engine_stop_on_quit);
+        settings.global_shortcuts = self.global_shortcuts.unwrap_or(settings.global_shortcuts);
     }
 }
 

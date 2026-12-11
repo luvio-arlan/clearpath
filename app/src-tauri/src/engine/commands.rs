@@ -71,8 +71,9 @@ fn compose_for_engine(
         let gen = storage::CUSTOM_CONFIG_SAVE.bump();
         let _ = storage::CUSTOM_CONFIG_SAVE.save_if_latest(gen, || storage::save_custom_config(&cfg));
     }
+    let pool = crate::subscription::chain_pool::load_chain_pool(&cfg, Some(&id), &parsed.proxies);
     let composed =
-        compose::compose_for_profile(&cfg, Some(&raw), Some(&parsed.format), &parsed.proxies);
+        compose::compose_for_profile(&cfg, Some(&raw), Some(&parsed.format), &parsed.proxies, &pool);
     if let Some(issue) = composed.issues.iter().find(|i| i.severity == "error") {
         return Err(format!("自定义配置有误：{}", issue.message));
     }
@@ -94,6 +95,7 @@ fn helper_error(e: ClientError) -> String {
 async fn clear_cached_leak(app: &AppHandle, state: &CockpitState) {
     state.engine.bump_net_epoch();
     crate::subscription::live::invalidate_delay_cache();
+    crate::mihomo::trace::invalidate_exit_cache();
     {
         let mut guard = state.latest_leak.write().await;
         if guard.take().is_some() {
@@ -490,6 +492,25 @@ pub async fn proxy_select(
 #[tauri::command]
 pub async fn proxy_rules() -> Result<Option<Vec<crate::mihomo::LiveRule>>, String> {
     Ok(crate::mihomo::live_rules().await)
+}
+
+#[tauri::command]
+pub async fn update_geo_data() -> Result<(), String> {
+    crate::mihomo::update_geo_data().await
+}
+
+#[tauri::command]
+pub async fn trace_route(host: String) -> Result<crate::mihomo::trace::RouteTrace, String> {
+    crate::mihomo::trace::trace_host(&host).await
+}
+
+#[tauri::command]
+pub async fn probe_node_exit(name: String, fresh: Option<bool>) -> Result<crate::exit_profile::ExitIpDetail, String> {
+    let name = crate::validate::label(&name);
+    if name.is_empty() {
+        return Err("节点名称为空".into());
+    }
+    crate::mihomo::trace::probe_node_exit(&name, fresh.unwrap_or(false)).await
 }
 
 #[tauri::command]

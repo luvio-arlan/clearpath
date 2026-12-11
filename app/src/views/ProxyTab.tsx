@@ -1,7 +1,8 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronLeft, ChevronRight, FileCode2, Loader2, Plus, Sparkles } from "lucide-react";
 import type { SubscriptionLive, SubscriptionProfile } from "../types/subscription";
+import type { DeepLinkImport } from "../types/engine";
 import type { TelemetrySnapshot } from "../types/telemetry";
 import { useProfileStudio } from "../hooks/useProfileStudio";
 import { SegmentedControl } from "../components/ui/Controls";
@@ -35,11 +36,20 @@ interface ProxyTabProps {
   isProbing: boolean;
   onProbe: () => void;
   onToast: (msg: string) => void;
+  pendingImport?: DeepLinkImport | null;
+  onPendingImportTaken?: () => void;
 }
 
-export const ProxyTab: React.FC<ProxyTabProps> = ({ view, onViewChange, toolbarSlot, snapshot, live, isProbing, onProbe, onToast }) => {
+export const ProxyTab: React.FC<ProxyTabProps> = ({ view, onViewChange, toolbarSlot, snapshot, live, isProbing, onProbe, onToast, pendingImport, onPendingImportTaken }) => {
   const studio = useProfileStudio(onToast);
   const [importOpen, setImportOpen] = useState(false);
+  const [prefill, setPrefill] = useState<DeepLinkImport | null>(null);
+  useEffect(() => {
+    if (!pendingImport) return;
+    setPrefill(pendingImport);
+    setImportOpen(true);
+    onPendingImportTaken?.();
+  }, [pendingImport, onPendingImportTaken]);
   const [aiOpen, setAiOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<SubscriptionProfile | null>(null);
   const editing = view === "rules" || view === "config";
@@ -147,6 +157,7 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({ view, onViewChange, toolbarS
             onCommit={(next) => void studio.persistConfig(next)}
             onSave={() => studio.persistConfig(studio.config, { toast: true })}
             onResetDraft={() => studio.setConfig(studio.savedConfig)}
+            onToast={onToast}
           />
           <RoutingEditor config={studio.config} profiles={studio.profiles} onCommit={(next) => void studio.persistConfig(next)} />
           <button
@@ -187,7 +198,15 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({ view, onViewChange, toolbarS
         />
       )}
 
-      <ImportSubscriptionModal open={importOpen} onClose={() => setImportOpen(false)} onImport={studio.handleImport} />
+      <ImportSubscriptionModal
+        open={importOpen}
+        prefill={prefill}
+        onClose={() => {
+          setImportOpen(false);
+          setPrefill(null);
+        }}
+        onImport={studio.handleImport}
+      />
       <AiBridgeModal open={aiOpen} onClose={() => setAiOpen(false)} onToast={onToast} />
       <ConfirmModal
         open={Boolean(pendingDelete)}

@@ -1,6 +1,6 @@
 import React, { useMemo } from "react";
 import type { CustomConfig, SubscriptionProfile } from "../../types/subscription";
-import { suggestChains } from "../../lib/bypass";
+import { suggestChains, suggestCrossChains } from "../../lib/bypass";
 import { ChainSection, type ChainNode } from "./ChainSection";
 import { BypassSection } from "./BypassSection";
 
@@ -13,10 +13,12 @@ interface RoutingEditorProps {
 export const RoutingEditor: React.FC<RoutingEditorProps> = ({ config, profiles, onCommit }) => {
   const nodes = useMemo(() => {
     const byName = new Map<string, ChainNode>();
-    for (const n of profiles.flatMap((p) => p.nodes)) if (!byName.has(n.name)) byName.set(n.name, { name: n.name, server: n.server });
+    for (const p of profiles) {
+      for (const n of p.nodes) if (!byName.has(n.name)) byName.set(n.name, { name: n.name, server: n.server, source: profiles.length > 1 ? p.name : undefined });
+    }
     return [...byName.values()];
   }, [profiles]);
-  const suggestions = useMemo(() => profiles.flatMap((p) => suggestChains(p.nodes)), [profiles]);
+  const suggestions = useMemo(() => [...profiles.flatMap((p) => suggestChains(p.nodes)), ...suggestCrossChains(profiles)], [profiles]);
   const patch = (partial: Partial<CustomConfig>) => onCommit({ ...config, ...partial });
 
   return (

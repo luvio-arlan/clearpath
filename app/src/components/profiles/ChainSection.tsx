@@ -2,14 +2,17 @@ import React, { useMemo, useState } from "react";
 import { AlertTriangle, ArrowRight, Globe2, Laptop, Link2, Plus, ShieldCheck, Sparkles, X } from "lucide-react";
 import type { ProxyChain } from "../../types/subscription";
 import { cleanLabel } from "../../lib/display";
-import { sharedEntryHost } from "../../lib/bypass";
+import { RELAY_POOL, sharedEntryHost } from "../../lib/bypass";
 import { FormSection, IconTile, Switch } from "../ui/Controls";
 import { Select } from "../ui/Select";
 
 export interface ChainNode {
   name: string;
   server: string;
+  source?: string;
 }
+
+const hopLabel = (name: string) => (name === RELAY_POOL ? "自动择优中转" : cleanLabel(name));
 
 interface ChainSectionProps {
   chains: ProxyChain[];
@@ -40,10 +43,11 @@ interface HopProps {
   value: string;
   other: string;
   nodes: ChainNode[];
+  pool?: boolean;
   onChange: (v: string) => void;
 }
 
-const Hop: React.FC<HopProps> = ({ title, role, value, other, nodes, onChange }) => (
+const Hop: React.FC<HopProps> = ({ title, role, value, other, nodes, pool, onChange }) => (
   <div className="flex min-w-0 flex-1 flex-col gap-2">
     <span className="flex items-baseline gap-1.5 whitespace-nowrap px-1">
       <span className="text-[13px] font-semibold text-zinc-200">{title}</span>
@@ -57,12 +61,15 @@ const Hop: React.FC<HopProps> = ({ title, role, value, other, nodes, onChange })
       onChange={onChange}
       onClear={() => onChange("")}
       menuMinWidth={260}
-      options={nodes
-        .filter((n) => n.name !== other)
-        .map((n) => {
-          const loop = Boolean(other && sharedEntryHost(n.name, other, nodes));
-          return { value: n.name, label: cleanLabel(n.name), disabled: loop, hint: loop ? "同一入口" : undefined };
-        })}
+      options={[
+        ...(pool ? [{ value: RELAY_POOL, label: "自动择优中转", hint: "断线自动切换" }] : []),
+        ...nodes
+          .filter((n) => n.name !== other)
+          .map((n) => {
+            const loop = Boolean(other && sharedEntryHost(n.name, other, nodes));
+            return { value: n.name, label: cleanLabel(n.name), disabled: loop, hint: loop ? "同一入口" : n.source };
+          }),
+      ]}
     />
   </div>
 );
@@ -70,7 +77,7 @@ const Hop: React.FC<HopProps> = ({ title, role, value, other, nodes, onChange })
 export const ChainSection: React.FC<ChainSectionProps> = ({ chains, nodes, suggestions, onChange }) => {
   const [relay, setRelay] = useState("");
   const [landing, setLanding] = useState("");
-  const names = useMemo(() => new Set(nodes.map((n) => n.name)), [nodes]);
+  const names = useMemo(() => new Set([RELAY_POOL, ...nodes.map((n) => n.name)]), [nodes]);
   const pending = useMemo(() => suggestions.filter((s) => !chains.some((c) => sameLanding(c, s))), [suggestions, chains]);
   const loopHost = relay && landing ? sharedEntryHost(relay, landing, nodes) : null;
   const canAdd = Boolean(relay && landing && relay !== landing && !loopHost);
@@ -80,7 +87,7 @@ export const ChainSection: React.FC<ChainSectionProps> = ({ chains, nodes, sugge
   const status = loopHost
     ? { tone: "text-amber-300", icon: <AlertTriangle className="h-4 w-4 shrink-0" />, text: `两条线路都从 ${loopHost} 进入，串联只会绕回原机` }
     : canAdd
-      ? { tone: "text-emerald-300", icon: <ShieldCheck className="h-4 w-4 shrink-0" />, text: `网站与 AI 将看到「${cleanLabel(landing)}」的 IP` }
+      ? { tone: "text-emerald-300", icon: <ShieldCheck className="h-4 w-4 shrink-0" />, text: `网站与 AI 将看到「${cleanLabel(landing)}」的 IP${relay === RELAY_POOL ? "，中转断线自动切换" : ""}` }
       : { tone: "text-zinc-400", icon: <ShieldCheck className="h-4 w-4 shrink-0 text-zinc-500" />, text: "网站与 AI 只看到落地线路的 IP" };
 
   return (
@@ -91,7 +98,7 @@ export const ChainSection: React.FC<ChainSectionProps> = ({ chains, nodes, sugge
       <div className="ui-row flex items-end gap-3 px-4 pb-4 pt-3.5">
         <Endpoint icon={<Laptop className="h-[18px] w-[18px]" />} label="本机" />
         <span className="flex h-10 items-center"><Arrow /></span>
-        <Hop title="中转" role="负责提速" value={relay} other={landing} nodes={nodes} onChange={setRelay} />
+        <Hop title="中转" role="负责提速" value={relay} other={landing} nodes={nodes} pool onChange={setRelay} />
         <span className="flex h-10 items-center"><Arrow /></span>
         <Hop title="落地" role="决定出口 IP" value={landing} other={relay} nodes={nodes} onChange={setLanding} />
         <span className="flex h-10 items-center"><Arrow /></span>
@@ -122,7 +129,7 @@ export const ChainSection: React.FC<ChainSectionProps> = ({ chains, nodes, sugge
           <IconTile tone="bg-emerald-500"><Sparkles className="h-[15px] w-[15px]" /></IconTile>
           <span className="min-w-0 flex-1 truncate text-[13px] text-zinc-100">
             发现 {pending.length} 组可串联：
-            <span className="text-zinc-400">{pending.map((s) => `${cleanLabel(s.relay)} → ${cleanLabel(s.landing)}`).join("、")}</span>
+            <span className="text-zinc-400">{pending.map((s) => `${hopLabel(s.relay)} → ${cleanLabel(s.landing)}`).join("、")}</span>
           </span>
           <button type="button" onClick={() => add(pending)} className="lg-glass-pill inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-xl px-4 text-[13px] font-medium text-zinc-100">
             一键串联
@@ -141,7 +148,7 @@ export const ChainSection: React.FC<ChainSectionProps> = ({ chains, nodes, sugge
             </IconTile>
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 items-center gap-1.5 text-[13.5px] text-zinc-100">
-                <span className="truncate">{cleanLabel(c.relay)}</span>
+                <span className="truncate">{hopLabel(c.relay)}</span>
                 <ArrowRight className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
                 <span className="truncate font-semibold">{cleanLabel(c.landing)}</span>
               </div>

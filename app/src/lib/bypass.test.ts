@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { canonicalCidr, mergeBypass, parseBypassInput, parseBypassLine, sharedEntryHost, suggestChains } from "./bypass.ts";
+import { canonicalCidr, mergeBypass, parseBypassInput, parseBypassLine, sharedEntryHost, suggestChains, suggestCrossChains, RELAY_POOL } from "./bypass.ts";
 
 const kv = (text: string) => {
   const r = parseBypassLine(text);
@@ -76,5 +76,15 @@ describe("relay → landing chain suggestion", () => {
     assert.equal(sharedEntryHost("A 直出", "B 落地", nodes), null);
     assert.equal(sharedEntryHost("A 直出", "gone", nodes), null);
     assert.deepEqual(suggestChains([{ name: "A 中转", server: "1.1.1.1" }, { name: "B 落地", server: "1.1.1.1" }]), []);
+  });
+});
+
+describe("cross-subscription static IP landing", () => {
+  it("chains small static-IP subscriptions behind the airport relay pool", () => {
+    const airport = { nodes: ["HK1", "HK2", "JP1", "SG1", "US1"].map((name) => ({ name })) };
+    const staticIp = { nodes: [{ name: "198.51.100.8:1080" }] };
+    assert.deepEqual(suggestCrossChains([airport, staticIp]), [{ relay: RELAY_POOL, landing: "198.51.100.8:1080", enabled: true }]);
+    assert.deepEqual(suggestCrossChains([staticIp]), []);
+    assert.deepEqual(suggestCrossChains([airport, { nodes: [{ name: "HK 中转" }, { name: "US 落地" }] }]), []);
   });
 });

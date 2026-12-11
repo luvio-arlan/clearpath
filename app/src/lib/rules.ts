@@ -83,9 +83,24 @@ export function parseRuleLine(raw: string): ParsedRule | null {
   return { type, payload: parts[1] ?? "", target: parts[2] ?? "", raw: line };
 }
 
+/** Mihomo API 的驼峰规则类型（DomainSuffix / RuleSet / IPCIDR）归一成配置写法。 */
+export function normalizeRuleType(raw: string): string {
+  return raw.toUpperCase().replace(/^IPCIDR$/, "IP-CIDR").replace(/^IPCIDR6$/, "IP-CIDR6").replace(/^DOMAINSUFFIX$/, "DOMAIN-SUFFIX").replace(/^DOMAINKEYWORD$/, "DOMAIN-KEYWORD").replace(/^RULESET$/, "RULE-SET").replace(/^PROCESSNAME$/, "PROCESS-NAME").replace(/^DSTPORT$/, "DST-PORT");
+}
+
 export function fromLive(rule: LiveRule): ParsedRule {
-  const type = rule.ruleType.toUpperCase().replace(/^IPCIDR$/, "IP-CIDR").replace(/^DOMAINSUFFIX$/, "DOMAIN-SUFFIX").replace(/^DOMAINKEYWORD$/, "DOMAIN-KEYWORD").replace(/^RULESET$/, "RULE-SET");
+  const type = normalizeRuleType(rule.ruleType);
   return { type, payload: rule.payload, target: rule.proxy, raw: `${type},${rule.payload},${rule.proxy}` };
+}
+
+/** 把内核实测连接的 rule / rulePayload / 命中策略组对回规则列表中的位置。 */
+export function locateTracedRule(rules: ParsedRule[], rule: string, payload: string, target: string | undefined): number {
+  if (!rule) return -1;
+  const type = normalizeRuleType(rule);
+  const p = payload.toLowerCase();
+  const same = (r: ParsedRule) => r.type === type && r.payload.toLowerCase() === p;
+  const exact = rules.findIndex((r) => same(r) && (!target || r.target === target));
+  return exact >= 0 ? exact : rules.findIndex(same);
 }
 
 export function buildRule(type: string, payload: string, target: string): string | null {
@@ -161,8 +176,11 @@ export function parseYamlGroupNames(yaml: string): string[] {
     const m = inGroups ? line.match(/^\s*-\s+name:\s*(.+)$/) ?? line.match(/^\s*-\s+\{\s*name:\s*([^,}]+)/) : null;
     if (m) names.push(yamlScalar(m[1]));
   }
-  return names.filter((n) => n !== "GLOBAL");
+  return names.filter((n) => !HIDDEN_GROUPS.has(n));
 }
+
+// 合成时生成的内部组：GLOBAL、出口探针、择优中转（与后端 compose 常量一致），不作为规则走向展示。
+const HIDDEN_GROUPS = new Set(["GLOBAL", "🔍 出口探针", "⛓ 中转择优"]);
 
 export interface HostVerdict {
   host: string;

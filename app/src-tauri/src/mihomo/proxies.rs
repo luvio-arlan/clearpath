@@ -1,5 +1,5 @@
 use super::ipc;
-use crate::subscription::{compose::SELECT_GROUP, parser};
+use crate::subscription::{compose::{PROBE_GROUP, SELECT_GROUP}, parser};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::collections::HashSet;
@@ -73,7 +73,7 @@ fn pick_group(map: &Map<String, Value>) -> Option<String> {
     }
     let mut selectors: Vec<(&String, usize)> = map
         .iter()
-        .filter(|(name, e)| name.as_str() != "GLOBAL" && is_selector(e))
+        .filter(|(name, e)| name.as_str() != "GLOBAL" && name.as_str() != PROBE_GROUP && is_selector(e))
         .map(|(name, e)| (name, e.get("all").and_then(Value::as_array).map_or(0, Vec::len)))
         .collect();
     selectors.sort_by_key(|(name, size)| {
@@ -161,7 +161,7 @@ fn build_group(map: &Map<String, Value>, name: &str, primary: bool) -> Option<Pr
 
 fn ordered_selector_names(map: &Map<String, Value>, primary: &str) -> Vec<String> {
     let mut out = vec![primary.to_string()];
-    let mut seen = HashSet::from([primary.to_string(), "GLOBAL".to_string()]);
+    let mut seen = HashSet::from([primary.to_string(), "GLOBAL".to_string(), PROBE_GROUP.to_string()]);
     if let Some(global_all) = map.get("GLOBAL").and_then(|g| g.get("all")).and_then(Value::as_array) {
         for name in global_all.iter().filter_map(Value::as_str) {
             if !seen.contains(name) && map.get(name).is_some_and(is_selector) {

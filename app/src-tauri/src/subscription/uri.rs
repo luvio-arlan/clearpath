@@ -579,7 +579,7 @@ pub fn parse_proxy_uri(line: &str) -> Option<ParsedUriProxy> {
     } else if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
         parse_socks_or_http(trimmed, "http")
     } else {
-        None
+        super::plain::to_socks_uri(trimmed).and_then(|uri| parse_socks_or_http(&uri, "socks5"))
     }
 }
 

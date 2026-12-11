@@ -5,6 +5,8 @@ import { AnimatedModal } from "../AnimatedModal";
 
 interface ImportSubscriptionModalProps {
   open: boolean;
+  /** 来自 clash:// 一键导入链接，只预填，仍需用户点导入。 */
+  prefill?: { url: string; name: string | null } | null;
   onClose: () => void;
   onImport: (req: ImportSubscriptionRequest) => Promise<void>;
 }
@@ -13,6 +15,7 @@ type ImportTab = "url" | "paste" | "file";
 
 export const ImportSubscriptionModal: React.FC<ImportSubscriptionModalProps> = ({
   open,
+  prefill,
   onClose,
   onImport,
 }) => {
@@ -42,8 +45,12 @@ export const ImportSubscriptionModal: React.FC<ImportSubscriptionModalProps> = (
     } else {
       setTab("url");
       setError(null);
+      if (prefill) {
+        setUrl(prefill.url);
+        setName(prefill.name ?? "");
+      }
     }
-  }, [open, reset]);
+  }, [open, reset, prefill]);
 
   const handleClose = () => {
     reset();
