@@ -3,6 +3,20 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v2.4.2 — 2026-12-11
+
+### 延迟与抖动测量更准确
+- 物理网卡 TCP 探测改为 80ms 错峰发射，并在冷启动或延迟突增高于基线时自动补测一次热连接，过滤 Wi-Fi / 蜂窝热点单次射频唤醒毛刺。
+- 托盘浮窗、悬浮卡与主面板统一展示最近 5 样本滚动中位数延迟（与健康分口径对齐）；抖动改为最近 16 样本上 25% 截尾均值，单次毛刺不再把抖动拉爆。
+
+### 防泄露盾自动验真
+- 应用启动、切换节点、系统唤醒、内核启停/热重载、切换代理模式（非直连）或切换线路后自动在后台完成防泄露验真，结果即时回填托盘浮窗与悬浮卡，不再长期停在「未检测」。
+- 出口 IPv4 探测改为多源并发竞速，避免单个接口超时拖慢整体检测，约 1 秒内出结果；验真进行中明确提示「检测中」。
+
+### 主机体检与内核调优基线
+- 远程 SSH 体检新增 4 项常见镜像覆写陷阱检测：默认路由激进 `initcwnd`、`nf_conntrack_tcp_loose`（防 UFW 误丢正常业务包）、`tcp_reordering` 阈值与小内存 Socket 缓冲上限。
+- 同步更新 1GB 主机 `sysctl` 基线（主动 PMTU 探测、conntrack 宽容与缓冲保护）及断流快速定界排障手册。
+
 ## v2.4.1 — 2026-12-11
 
 ### 网络服务
