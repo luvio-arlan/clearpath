@@ -342,36 +342,9 @@ pub async fn run_leak_check_cmd(
     app: AppHandle,
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<LeakCheckResult, String> {
-    let (started_demo, target_node_id, host) = {
-        let demo = state.settings.read().await.demo_mode;
-        let nodes = state.nodes.read().await;
-        let active_id = state.active_node_id.read().await;
-        let found = if demo {
-            None
-        } else {
-            active_id
-                .as_deref()
-                .and_then(|id| nodes.iter().find(|n| n.id == id))
-        };
-        match found {
-            Some(node) => (demo, Some(node.id.clone()), Some(node.host.clone())),
-            None => (demo, None, None),
-        }
-    };
-    state.engine.wait_settled(crate::engine::SETTLE_LIMIT).await;
-    let epoch = state.engine.net_epoch();
-    let result = local_probe::run_leak_check(target_node_id.as_deref(), host.as_deref()).await;
-    let still_applicable = {
-        let demo_now = state.settings.read().await.demo_mode;
-        let active_now = state.active_node_id.read().await;
-        state.engine.net_epoch() == epoch && demo_now == started_demo && (demo_now || *active_now == target_node_id)
-    };
-    if still_applicable {
-        let mut cache = state.latest_leak.write().await;
-        *cache = Some(result.clone());
-        let _ = app.emit("cockpit://leak-updated", Some(&result));
-    }
-    Ok(result)
+    jobs::run_leak_check_once(&app, &state, false)
+        .await
+        .ok_or_else(|| "防泄露检测未完成".into())
 }
 
 #[tauri::command]
@@ -412,7 +385,7 @@ pub async fn probe_exit_profile_cmd(
         leaf = crate::mihomo::proxies::catalog().await.leaf;
     };
     if let Some(overseas) = result.overseas.as_ref() {
-        let (target_node_id, matches_vps_ip) = {
+        let (started_demo, target_node_id, matches_vps_ip) = {
             let demo = state.settings.read().await.demo_mode;
             let nodes = state.nodes.read().await;
             let active_id = state.active_node_id.read().await;
@@ -420,19 +393,27 @@ pub async fn probe_exit_profile_cmd(
                 .then(|| active_id.as_deref().and_then(|id| nodes.iter().find(|n| n.id == id)))
                 .flatten();
             match node {
-                Some(n) => (Some(n.id.clone()), Some(n.host == overseas.ip)),
-                None => (None, None),
+                Some(n) => (demo, Some(n.id.clone()), Some(n.host == overseas.ip)),
+                None => (demo, None, None),
             }
         };
         let leak = LeakCheckResult {
-            node_id: target_node_id,
+            node_id: target_node_id.clone(),
             exit_ipv4: Some(overseas.ip.clone()),
             ipv6_leak: result.ipv6_leak,
             matches_vps_ip,
             checked_at: result.checked_at.clone(),
         };
-        *state.latest_leak.write().await = Some(leak.clone());
-        let _ = app.emit("cockpit://leak-updated", Some(&leak));
+        let epoch = state.engine.net_epoch();
+        jobs::apply_leak_result(
+            &app,
+            &state,
+            leak,
+            started_demo,
+            target_node_id.as_deref(),
+            epoch,
+        )
+        .await;
     }
     state::emit_to_visible_windows(&app, "cockpit://exit-profile-updated", &Some(&result));
     Ok(result)

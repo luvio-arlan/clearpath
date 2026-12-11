@@ -108,7 +108,7 @@ export const TrayHoverCard: React.FC<TrayHoverCardProps> = ({
             ) : (
               <>
                 <ShieldOff className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
-                <span className="text-zinc-400">待机</span>
+                <span className="text-zinc-400">{mihomoUp ? "检测中" : "待机"}</span>
               </>
             )}
           </div>

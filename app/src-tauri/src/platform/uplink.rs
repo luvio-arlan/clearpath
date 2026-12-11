@@ -251,6 +251,8 @@ static UPLINK: Mutex<Option<(Instant, UplinkRoute)>> = Mutex::new(None);
 static UPLINK: Mutex<Option<(Instant, Option<NonZeroU32>)>> = Mutex::new(None);
 #[cfg(any(target_os = "macos", windows))]
 static GOOD_PORT: Mutex<Option<HashMap<String, u16>>> = Mutex::new(None);
+#[cfg(any(target_os = "macos", windows))]
+static LAST_RTT: Mutex<Option<HashMap<String, f64>>> = Mutex::new(None);
 
 #[cfg(target_os = "macos")]
 async fn uplink_route() -> UplinkRoute {
@@ -339,6 +341,9 @@ pub fn reset_cache() {
     if let Ok(mut g) = GOOD_PORT.lock() {
         *g = None;
     }
+    if let Ok(mut g) = LAST_RTT.lock() {
+        *g = None;
+    }
 }
 
 #[cfg(any(target_os = "macos", windows))]
@@ -347,6 +352,28 @@ pub fn forget_host(host: &str) {
         if let Some(ports) = cache.as_mut() {
             ports.remove(host);
         }
+    }
+    if let Ok(mut cache) = LAST_RTT.lock() {
+        if let Some(rtts) = cache.as_mut() {
+            rtts.remove(host);
+        }
+    }
+}
+
+#[cfg(any(target_os = "macos", windows, test))]
+fn should_reprobe_spike(ms: f64, baseline: Option<f64>) -> bool {
+    match baseline {
+        None => ms > 280.0,
+        Some(base) => ms > base * 1.35 && (ms - base) >= 50.0,
+    }
+}
+
+#[cfg(any(target_os = "macos", windows, test))]
+fn update_rtt_baseline(prev: Option<f64>, measured: f64) -> f64 {
+    match prev {
+        None => measured,
+        Some(base) if measured < base => base * 0.55 + measured * 0.45,
+        Some(base) => base * 0.85 + measured * 0.15,
     }
 }
 
@@ -363,17 +390,34 @@ pub async fn probe_candidates(host: &str, ip: IpAddr, ports: &[u16]) -> UplinkPr
         .ok()
         .and_then(|g| g.as_ref().and_then(|m| m.get(host).copied()))
         .filter(|p| ports.contains(p));
+    let baseline = LAST_RTT
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().and_then(|m| m.get(host).copied()));
     let ordered = remembered
         .into_iter()
         .chain(ports.iter().copied().filter(|p| Some(*p) != remembered));
     for port in ordered {
-        if let Some(ms) = crate::probe_burst::first_ok(|| tcping_bound(ip, port, index, Duration::from_secs(3))).await {
+        if let Some(first_ms) = crate::probe_burst::first_ok(|| tcping_bound(ip, port, index, Duration::from_secs(3))).await {
+            let measured = if should_reprobe_spike(first_ms, baseline) {
+                match tcping_bound(ip, port, index, Duration::from_secs(2)).await {
+                    Some(warm_ms) => first_ms.min(warm_ms),
+                    None => first_ms,
+                }
+            } else {
+                first_ms
+            };
             if let Ok(mut guard) = GOOD_PORT.lock() {
                 guard
                     .get_or_insert_with(HashMap::new)
                     .insert(host.to_string(), port);
             }
-            return UplinkProbe::Reachable(ms);
+            if let Ok(mut guard) = LAST_RTT.lock() {
+                guard
+                    .get_or_insert_with(HashMap::new)
+                    .insert(host.to_string(), update_rtt_baseline(baseline, measured));
+            }
+            return UplinkProbe::Reachable(measured);
         }
     }
     UplinkProbe::AllPortsFailed
@@ -433,5 +477,16 @@ mod tests {
             "Ethernet",
             "Red Hat VirtIO Ethernet Adapter"
         ));
+    }
+
+    #[test]
+    fn spike_reprobe_catches_cold_or_radio_wakeup_spikes_only() {
+        assert!(should_reprobe_spike(390.0, None));
+        assert!(!should_reprobe_spike(210.0, None));
+        assert!(should_reprobe_spike(420.0, Some(200.0)));
+        assert!(!should_reprobe_spike(235.0, Some(200.0)));
+        assert!(!should_reprobe_spike(55.0, Some(30.0)));
+        assert!(update_rtt_baseline(Some(200.0), 420.0) < 240.0);
+        assert!(update_rtt_baseline(Some(300.0), 200.0) < 260.0);
     }
 }

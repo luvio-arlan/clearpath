@@ -136,7 +136,7 @@ pub fn downsample_buckets(buckets: &[HistoryBucket], group_ms: i64) -> Vec<Histo
 }
 
 pub fn compute_smoothed_rtt(history: &[TelemetryPoint], latest: Option<f64>) -> Option<f64> {
-    let mut recent: Vec<f64> = history.iter().rev().take(7).filter_map(|p| p.rtt_ms).collect();
+    let mut recent: Vec<f64> = history.iter().rev().take(5).filter_map(|p| p.rtt_ms).collect();
     if recent.is_empty() {
         return latest;
     }
@@ -145,7 +145,7 @@ pub fn compute_smoothed_rtt(history: &[TelemetryPoint], latest: Option<f64>) -> 
         return None;
     }
     recent.sort_by(|a, b| a.total_cmp(b));
-    Some(recent[recent.len() / 2])
+    Some((recent[recent.len() / 2] * 10.0).round() / 10.0)
 }
 
 pub fn health_status_for_score(score: u32) -> String {
@@ -232,24 +232,24 @@ pub fn compute_rtt_metrics(history: &VecDeque<TelemetryPoint>, epoch_ts: i64) ->
         return (0.0, 0.0);
     }
     let total = history.len() as f64;
-    let mut missing = 0.0;
-    let mut prev_rtt: Option<f64> = None;
-    let mut diffs = 0.0;
-    let mut pairs = 0usize;
-    for pt in history {
-        let Some(ms) = pt.rtt_ms else {
-            missing += 1.0;
-            continue;
-        };
-        if pt.ts >= epoch_ts {
-            if let Some(prev) = prev_rtt.replace(ms) {
-                diffs += (ms - prev).abs();
-                pairs += 1;
-            }
-        }
-    }
+    let missing = history.iter().filter(|pt| pt.rtt_ms.is_none()).count() as f64;
+    let recent: Vec<f64> = history
+        .iter()
+        .rev()
+        .filter(|pt| pt.ts >= epoch_ts)
+        .filter_map(|pt| pt.rtt_ms)
+        .take(16)
+        .collect();
+    let mut diffs: Vec<f64> = recent.windows(2).map(|w| (w[0] - w[1]).abs()).collect();
+    let jitter = if diffs.is_empty() {
+        0.0
+    } else {
+        diffs.sort_by(|a, b| a.total_cmp(b));
+        let keep = diffs.len() - (diffs.len() / 4);
+        let mean = diffs[..keep].iter().sum::<f64>() / keep.max(1) as f64;
+        (mean * 10.0).round() / 10.0
+    };
     let loss_pct = ((missing / total) * 100.0 * 10.0).round() / 10.0;
-    let jitter = ((diffs / pairs.max(1) as f64) * 10.0).round() / 10.0;
     (jitter, loss_pct)
 }
 
@@ -654,5 +654,15 @@ mod tests {
         assert!(*scores.iter().max().unwrap() - *scores.iter().min().unwrap() <= 4);
         let lite_xui = XuiStatus { panel_transport: "none".into(), ..Default::default() };
         assert_eq!(compute_health_score(Some(140.0), 0.0, &lite_xui, &shield).0, 100);
+    }
+
+    #[test]
+    fn jitter_trims_isolated_spike_but_reports_real_oscillation() {
+        let spiked: VecDeque<_> = [200.0, 204.0, 198.0, 680.0, 202.0, 206.0, 200.0, 205.0, 199.0, 203.0]
+            .into_iter().enumerate().map(|(i, v)| pt(i as i64, Some(v))).collect();
+        assert!(compute_rtt_metrics(&spiked, 0).0 <= 10.0);
+        let noisy: VecDeque<_> = [200.0, 320.0, 195.0, 340.0, 210.0, 330.0, 190.0, 325.0, 205.0, 335.0]
+            .into_iter().enumerate().map(|(i, v)| pt(i as i64, Some(v))).collect();
+        assert!(compute_rtt_metrics(&noisy, 0).0 >= 110.0);
     }
 }

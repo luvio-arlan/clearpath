@@ -92,10 +92,11 @@ fn helper_error(e: ClientError) -> String {
     }
 }
 
-async fn clear_cached_leak(app: &AppHandle, state: &CockpitState) {
+async fn clear_cached_leak(app: &AppHandle, state: &Arc<CockpitState>, recheck: bool) {
     state.engine.bump_net_epoch();
     crate::subscription::live::invalidate_delay_cache();
     crate::mihomo::trace::invalidate_exit_cache();
+    *state.last_auto_leak_at.write().await = None;
     {
         let mut guard = state.latest_leak.write().await;
         if guard.take().is_some() {
@@ -113,9 +114,12 @@ async fn clear_cached_leak(app: &AppHandle, state: &CockpitState) {
             &Option::<crate::exit_profile::ExitProfileSnapshot>::None,
         );
     }
+    if recheck {
+        crate::jobs::spawn_auto_leak_check_if_needed(app.clone(), Arc::clone(state), 1);
+    }
 }
 
-async fn reload_running_locked(app: &AppHandle, state: &CockpitState) -> Result<(), String> {
+async fn reload_running_locked(app: &AppHandle, state: &Arc<CockpitState>) -> Result<(), String> {
     let cur = state.engine.snapshot().await;
     let remembered = state.settings.read().await.engine_profile_id.clone();
     let req_id = cur.profile_id.clone();
@@ -148,7 +152,7 @@ async fn reload_running_locked(app: &AppHandle, state: &CockpitState) -> Result<
         proxies::sync_global_to_primary().await;
     }
     crate::panel_tunnel::reset_all().await;
-    clear_cached_leak(app, state).await;
+    clear_cached_leak(app, state, composed.cfg.mode != "direct").await;
     state.poll_wake.notify_one();
     Ok(())
 }
@@ -350,7 +354,7 @@ async fn start_locked(app: &AppHandle, state: &Arc<CockpitState>, profile_id: Op
         storage::SETTINGS_SAVE.save_if_latest(gen, || storage::save_settings(&snapshot))
     })
     .await;
-    clear_cached_leak(&app, &state).await;
+    clear_cached_leak(&app, &state, composed.cfg.mode != "direct").await;
     let status = state.engine.refresh(&app).await;
     if composed.cfg.mode == "global" {
         proxies::sync_global_to_primary().await;
@@ -377,7 +381,7 @@ pub async fn engine_stop(
         return Err(resp.error.unwrap_or_else(|| "停止失败".into()));
     }
     crate::panel_tunnel::reset_all().await;
-    clear_cached_leak(&app, &state).await;
+    clear_cached_leak(&app, &state, false).await;
     state.poll_wake.notify_one();
     Ok(state.engine.refresh(&app).await)
 }
@@ -409,7 +413,7 @@ pub async fn engine_set_mode(
             reload_running_locked(&app, &state).await?;
         } else {
             crate::panel_tunnel::reset_all().await;
-            clear_cached_leak(&app, &state).await;
+            clear_cached_leak(&app, &state, true).await;
             state.poll_wake.notify_one();
         }
     }
@@ -464,7 +468,7 @@ pub async fn engine_set_system_proxy(
     .map_err(|e| e.to_string())??;
     if prev.phase == EnginePhase::Running {
         sys_proxy::set(enabled, cfg.mixed_port, &sys_proxy_bypass(&cfg.bypass)).await?;
-        clear_cached_leak(&app, &state).await;
+        clear_cached_leak(&app, &state, prev.mode != "direct").await;
         state.poll_wake.notify_one();
     }
     state.engine.sync_config(&app, &cfg).await;
@@ -484,7 +488,7 @@ pub async fn proxy_select(
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<ProxyCatalog, String> {
     let catalog = proxies::select(&group, &name).await?;
-    clear_cached_leak(&app, &state).await;
+    clear_cached_leak(&app, &state, true).await;
     state.poll_wake.notify_one();
     Ok(catalog)
 }

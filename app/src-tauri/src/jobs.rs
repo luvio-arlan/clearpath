@@ -1,18 +1,25 @@
 use crate::carrier_probe;
 use crate::demo;
 use crate::ip_care;
-use crate::models::{AuditReport, AuditStatusEvent, CarrierQualitySnapshot, IpCareNodeState, IpCareStatusEvent};
+use crate::local_probe;
+use crate::mihomo;
+use crate::models::{
+    AuditReport, AuditStatusEvent, CarrierQualitySnapshot, IpCareNodeState, IpCareStatusEvent,
+    LeakCheckResult,
+};
 use crate::ssh_audit;
 use crate::state::{self, CockpitState};
 use crate::storage;
 use chrono::Utc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_notification::NotificationExt;
 
 const IP_CARE_HISTORY_MAX: usize = 30;
 pub(crate) const IP_CARE_DAILY_INTERVAL_MS: i64 = 24 * 60 * 60 * 1000;
+const LEAK_FRESH_MS: i64 = 5 * 60 * 1000;
+const AUTO_LEAK_RETRY_COOLDOWN: Duration = Duration::from_secs(30);
 
 pub async fn poll_carriers_once(
     app: &AppHandle,
@@ -379,6 +386,145 @@ pub fn spawn_auto_ip_care_if_needed(
     });
 }
 
+pub(crate) fn leak_result_fresh(
+    leak: Option<&LeakCheckResult>,
+    expected_node: Option<&str>,
+    now_ms: i64,
+) -> bool {
+    let Some(r) = leak else {
+        return false;
+    };
+    if r.node_id.as_deref() != expected_node || r.exit_ipv4.is_none() || r.ipv6_leak.is_none() {
+        return false;
+    }
+    chrono::DateTime::parse_from_rfc3339(&r.checked_at)
+        .ok()
+        .is_some_and(|dt| now_ms.saturating_sub(dt.timestamp_millis()) < LEAK_FRESH_MS)
+}
+
+pub async fn apply_leak_result(
+    app: &AppHandle,
+    state: &CockpitState,
+    result: LeakCheckResult,
+    started_demo: bool,
+    target_node_id: Option<&str>,
+    epoch: u64,
+) -> bool {
+    let still_applicable = {
+        let demo_now = state.settings.read().await.demo_mode;
+        let active_now = state.active_node_id.read().await;
+        state.engine.net_epoch() == epoch
+            && demo_now == started_demo
+            && (demo_now || active_now.as_deref() == target_node_id)
+    };
+    if !still_applicable {
+        return false;
+    }
+    *state.latest_leak.write().await = Some(result.clone());
+    let _ = app.emit("cockpit://leak-updated", Some(&result));
+    let patched = {
+        let mut snap_guard = state.latest_snapshot.write().await;
+        let expected_snap_node = target_node_id.unwrap_or(demo::DEMO_NODE_ID);
+        snap_guard
+            .as_mut()
+            .filter(|s| s.node_id == expected_snap_node)
+            .map(|snap| {
+                snap.local_shield.exit_ipv4 = result.exit_ipv4.clone();
+                snap.local_shield.ipv6_leak = result.ipv6_leak;
+                snap.local_shield.matches_vps_ip = result.matches_vps_ip;
+                snap.clone()
+            })
+    };
+    if let Some(snap) = patched {
+        state::emit_to_visible_windows(app, "cockpit://telemetry", &snap);
+    }
+    true
+}
+
+pub async fn run_leak_check_once(
+    app: &AppHandle,
+    state: &CockpitState,
+    is_auto: bool,
+) -> Option<LeakCheckResult> {
+    let _guard = if is_auto {
+        match state.leak_lock.try_lock() {
+            Ok(g) => g,
+            Err(_) => return None,
+        }
+    } else {
+        state.leak_lock.lock().await
+    };
+
+    state.engine.wait_settled(crate::engine::SETTLE_LIMIT).await;
+    let (started_demo, target_node_id, host) = {
+        let demo = state.settings.read().await.demo_mode;
+        let nodes = state.nodes.read().await;
+        let active_id = state.active_node_id.read().await;
+        let found = if demo {
+            None
+        } else {
+            active_id
+                .as_deref()
+                .and_then(|id| nodes.iter().find(|n| n.id == id))
+        };
+        match found {
+            Some(node) => (demo, Some(node.id.clone()), Some(node.host.clone())),
+            None => (demo, None, None),
+        }
+    };
+
+    if is_auto {
+        if started_demo && !state.nodes.read().await.is_empty() {
+            return None;
+        }
+        let now_ms = Utc::now().timestamp_millis();
+        if leak_result_fresh(
+            state.latest_leak.read().await.as_ref(),
+            target_node_id.as_deref(),
+            now_ms,
+        ) {
+            return None;
+        }
+        if state
+            .last_auto_leak_at
+            .read()
+            .await
+            .is_some_and(|at| at.elapsed() < AUTO_LEAK_RETRY_COOLDOWN)
+        {
+            return None;
+        }
+        let shield = mihomo::probe_local_shield(false, false).await;
+        if !shield.mihomo_connected || shield.mode.eq_ignore_ascii_case("direct") {
+            return None;
+        }
+        *state.last_auto_leak_at.write().await = Some(Instant::now());
+    }
+
+    let epoch = state.engine.net_epoch();
+    let result = local_probe::run_leak_check(target_node_id.as_deref(), host.as_deref()).await;
+    if !is_auto || result.exit_ipv4.is_some() {
+        apply_leak_result(
+            app,
+            state,
+            result.clone(),
+            started_demo,
+            target_node_id.as_deref(),
+            epoch,
+        )
+        .await;
+    }
+    Some(result)
+}
+
+pub fn spawn_auto_leak_check_if_needed(app: AppHandle, state: Arc<CockpitState>, delay_secs: u64) {
+    tauri::async_runtime::spawn(async move {
+        if delay_secs > 0 {
+            tokio::time::sleep(Duration::from_secs(delay_secs)).await;
+        }
+        let _ = run_leak_check_once(&app, &state, true).await;
+    });
+}
+
 pub(crate) fn ip_care_due(state: Option<&IpCareNodeState>, now: i64) -> bool {
     state.and_then(|s| s.latest.as_ref()).is_none_or(|r| {
         now.saturating_sub(r.checked_at_ms) >= IP_CARE_DAILY_INTERVAL_MS
@@ -402,5 +548,26 @@ mod tests {
         assert!(ip_care_due(None, 1000));
         assert!(!ip_care_due(Some(&checked), 6000));
         assert!(ip_care_due(Some(&checked), 1000 + IP_CARE_DAILY_INTERVAL_MS));
+    }
+
+    #[test]
+    fn leak_freshness_requires_matching_node_valid_result_and_ttl() {
+        let now = Utc::now().timestamp_millis();
+        let fresh = LeakCheckResult {
+            node_id: Some("n1".into()),
+            exit_ipv4: Some("203.0.113.10".into()),
+            ipv6_leak: Some(false),
+            matches_vps_ip: Some(true),
+            checked_at: Utc::now().to_rfc3339(),
+        };
+        assert!(leak_result_fresh(Some(&fresh), Some("n1"), now));
+        assert!(!leak_result_fresh(Some(&fresh), Some("n2"), now));
+        assert!(!leak_result_fresh(Some(&fresh), Some("n1"), now + LEAK_FRESH_MS + 1));
+        assert!(!leak_result_fresh(
+            Some(&LeakCheckResult { exit_ipv4: None, ipv6_leak: None, ..fresh }),
+            Some("n1"),
+            now
+        ));
+        assert!(!leak_result_fresh(None, Some("n1"), now));
     }
 }

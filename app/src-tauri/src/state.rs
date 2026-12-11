@@ -9,6 +9,7 @@ use crate::storage;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::time::Instant;
 use tauri::{AppHandle, Emitter, EventTarget, Manager};
 use tokio::sync::{Mutex as AsyncMutex, Notify, RwLock};
 
@@ -48,6 +49,8 @@ pub struct CockpitState {
     pub ip_care_lock: AsyncMutex<()>,
     pub wifi_diag_lock: AsyncMutex<()>,
     pub exit_profile_lock: AsyncMutex<()>,
+    pub leak_lock: AsyncMutex<()>,
+    pub last_auto_leak_at: RwLock<Option<Instant>>,
     pub poll_wake: Arc<Notify>,
     pub carrier_wake: Arc<Notify>,
     pub last_rtt_method: RwLock<HashMap<String, crate::local_probe::RttMethod>>,
@@ -110,6 +113,8 @@ impl CockpitState {
             ip_care_lock: AsyncMutex::new(()),
             wifi_diag_lock: AsyncMutex::new(()),
             exit_profile_lock: AsyncMutex::new(()),
+            leak_lock: AsyncMutex::new(()),
+            last_auto_leak_at: RwLock::new(None),
             poll_wake: Arc::new(Notify::new()),
             carrier_wake: Arc::new(Notify::new()),
             last_rtt_method: RwLock::new(HashMap::new()),

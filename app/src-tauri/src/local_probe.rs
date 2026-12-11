@@ -390,23 +390,39 @@ pub(crate) async fn bounded_body(
     Ok(body)
 }
 
+pub(crate) fn parse_ipv4_answer(body: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(body).ok()?;
+    for line in text.lines() {
+        let candidate = line.trim().strip_prefix("ip=").unwrap_or_else(|| line.trim());
+        if candidate.parse::<std::net::Ipv4Addr>().is_ok() {
+            return Some(candidate.to_string());
+        }
+    }
+    None
+}
+
 pub(crate) async fn fetch_exit_ipv4(client: &Client) -> Option<String> {
-    const PROVIDERS: [&str; 3] = [
-        "https://api.ipify.org",
+    const PROVIDERS: [&str; 4] = [
         "https://ipinfo.io/ip",
+        "https://cloudflare.com/cdn-cgi/trace",
+        "https://api.ipify.org",
         "https://ifconfig.me/ip",
     ];
+    let mut set = tokio::task::JoinSet::new();
     for url in PROVIDERS {
-        if let Ok(resp) = client.get(url).send().await {
-            if resp.status().is_success() {
-                if let Ok(body) = bounded_body(resp, 4096).await {
-                    let text = String::from_utf8_lossy(&body);
-                    let trimmed = text.trim();
-                    if !trimmed.is_empty() && trimmed.parse::<std::net::Ipv4Addr>().is_ok() {
-                        return Some(trimmed.to_string());
-                    }
-                }
+        let c = client.clone();
+        set.spawn(async move {
+            let resp = c.get(url).send().await.ok()?;
+            if !resp.status().is_success() {
+                return None;
             }
+            let body = bounded_body(resp, 4096).await.ok()?;
+            parse_ipv4_answer(&body)
+        });
+    }
+    while let Some(res) = set.join_next().await {
+        if let Ok(Some(ip)) = res {
+            return Some(ip);
         }
     }
     None
@@ -568,6 +584,9 @@ mod tests {
 
     #[tokio::test]
     async fn leak_answers_distinguish_valid_addresses_and_unknowns() {
+        assert_eq!(parse_ipv4_answer(b" 198.51.100.7\n"), Some("198.51.100.7".into()));
+        assert_eq!(parse_ipv4_answer(b"fl=1\nip=203.0.113.9\nloc=US\n"), Some("203.0.113.9".into()));
+        assert_eq!(parse_ipv4_answer(b"2001:db8::1\n"), None);
         assert_eq!(ipv6_answer(b" ::1\n"), Some(true));
         assert_eq!(ipv6_answer(b"Error: unavailable"), None);
         assert_eq!(matches_vps(None, Some("localhost")).await, None);

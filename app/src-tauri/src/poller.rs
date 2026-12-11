@@ -2,7 +2,7 @@ use crate::demo;
 use crate::inbox;
 use crate::jobs::{
     ip_care_due, poll_carriers_once, run_ip_care_once, spawn_auto_audit_if_needed,
-    spawn_auto_ip_care_if_needed,
+    spawn_auto_ip_care_if_needed, spawn_auto_leak_check_if_needed,
 };
 use crate::local_probe;
 use crate::metrics::{compute_health_score_with_streak, compute_smoothed_rtt, since_epoch};
@@ -103,6 +103,7 @@ pub async fn activate_node_state(app: &AppHandle, state: &Arc<CockpitState>, nod
             && leak_guard.as_ref().and_then(|l| l.node_id.as_deref()) == node_id.as_deref();
         if !matches && leak_guard.is_some() {
             *leak_guard = None;
+            *state.last_auto_leak_at.write().await = None;
             let _ = app.emit("cockpit://leak-updated", Option::<crate::models::LeakCheckResult>::None);
         }
     }
@@ -129,6 +130,7 @@ pub async fn activate_node_state(app: &AppHandle, state: &Arc<CockpitState>, nod
     if cached_ip_care.is_none() && node_id.is_some() && !demo {
         spawn_auto_ip_care_if_needed(app.clone(), Arc::clone(state), node_id, 2);
     }
+    spawn_auto_leak_check_if_needed(app.clone(), Arc::clone(state), 1);
 }
 
 pub fn spawn_forced_poll(app: &AppHandle, state: &Arc<CockpitState>) {
@@ -195,7 +197,7 @@ pub async fn process_inbox(app: &AppHandle, state: &Arc<CockpitState>) -> bool {
 
 pub async fn poll_once(
     app: &AppHandle,
-    state: &CockpitState,
+    state: &Arc<CockpitState>,
     skip_if_busy: bool,
     force_slow: bool,
 ) {
@@ -318,11 +320,11 @@ pub async fn poll_once(
             (outcome.effective_state, outcome.update_event, persist)
         };
 
-        let (history_vec, jitter_ms, packet_loss_pct, health_score, health_status, persist_snap) =
+        let (history_vec, display_rtt, jitter_ms, packet_loss_pct, health_score, health_status, persist_snap) =
             if local_offline {
                 let store = state.history.read().await;
                 let (hist, j, loss, score, status) = store.peek_snapshot_metrics(&node.id);
-                (hist, j, loss, score, status, None)
+                (hist, None, j, loss, score, status, None)
             } else {
                 let mut store = state.history.write().await;
                 let (hist, j, loss) = store.record_real(
@@ -356,7 +358,7 @@ pub async fn poll_once(
                 let persist = store
                     .take_persist_snapshot(false)
                     .map(|buckets| (storage::HISTORY_SAVE.bump(), buckets));
-                (hist, j, loss, score, status, persist)
+                (hist, smoothed_rtt, j, loss, score, status, persist)
             };
 
         flush_telemetry_stores(app, persist_snap, stability_persist, stability_event);
@@ -369,7 +371,7 @@ pub async fn poll_once(
             health_score,
             health_status,
             node_state: effective_state,
-            rtt_ms,
+            rtt_ms: display_rtt,
             rtt_method: rtt_method.map(|m| m.as_str().to_string()),
             jitter_ms,
             packet_loss_pct,
@@ -396,11 +398,17 @@ pub async fn poll_once(
 
     tray::update_tray_title(app, &snapshot, &current_settings);
 
+    let needs_auto_leak = snapshot.local_shield.mihomo_connected
+        && !snapshot.local_shield.mode.eq_ignore_ascii_case("direct")
+        && snapshot.local_shield.ipv6_leak.is_none();
     {
         let mut latest = state.latest_snapshot.write().await;
         *latest = Some(snapshot.clone());
     }
     state::emit_to_visible_windows(app, "cockpit://telemetry", &snapshot);
+    if needs_auto_leak {
+        spawn_auto_leak_check_if_needed(app.clone(), Arc::clone(state), 0);
+    }
 }
 
 async fn run_due_ip_care(app: &AppHandle, state: &CockpitState) {
@@ -497,6 +505,7 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
     });
 
     spawn_auto_audit_if_needed(app_handle.clone(), Arc::clone(&state), None, 3);
+    spawn_auto_leak_check_if_needed(app_handle.clone(), Arc::clone(&state), 2);
 
     let care_app = app_handle.clone();
     let care_state = Arc::clone(&state);
@@ -530,7 +539,7 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
             }
             let now_wall = Utc::now().timestamp_millis();
             if resumed_from_sleep(last_tick_wall, now_wall, sleep_secs) {
-                on_system_resume(&state, last_tick_wall, now_wall).await;
+                on_system_resume(&app_handle, &state, last_tick_wall, now_wall).await;
             }
             last_tick_wall = now_wall;
             poll_once(&app_handle, &state, true, false).await;
@@ -543,13 +552,15 @@ pub(crate) fn resumed_from_sleep(last_wall_ms: i64, now_wall_ms: i64, interval_s
     now_wall_ms - last_wall_ms > expected_ms + RESUME_GAP_SLACK_MS
 }
 
-async fn on_system_resume(state: &CockpitState, sleep_start_ms: i64, wake_ms: i64) {
+async fn on_system_resume(app: &AppHandle, state: &Arc<CockpitState>, sleep_start_ms: i64, wake_ms: i64) {
     local_probe::reset_network_state();
     mihomo::invalidate_slow_shield();
     mihomo::reconnect_traffic_stream();
     crate::subscription::live::invalidate_delay_cache();
     state.engine.bump_net_epoch();
     *state.latest_exit_profile.write().await = None;
+    *state.latest_leak.write().await = None;
+    *state.last_auto_leak_at.write().await = None;
     state.stability.write().await.on_system_resume(sleep_start_ms, wake_ms);
     if let Some(id) = state.active_node_id.read().await.clone() {
         state.history.write().await.mark_rtt_epoch(&id, wake_ms);
@@ -557,6 +568,7 @@ async fn on_system_resume(state: &CockpitState, sleep_start_ms: i64, wake_ms: i6
     }
     state.engine.wake.notify_one();
     tokio::time::sleep(RESUME_SETTLE).await;
+    spawn_auto_leak_check_if_needed(app.clone(), Arc::clone(state), 1);
 }
 
 pub(crate) fn flush_telemetry_stores(

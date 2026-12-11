@@ -127,7 +127,7 @@ pub async fn build_snapshot(
     };
     let now_ms = chrono::Utc::now().timestamp_millis();
 
-    let (history, jitter_ms, packet_loss_pct, health_score, health_status) = if catalog.connected {
+    let (history, display_rtt, jitter_ms, packet_loss_pct, health_score, health_status) = if catalog.connected {
         let mut store = state.history.write().await;
         let (hist, jitter, loss) = store.record_real(
             HISTORY_KEY,
@@ -151,11 +151,11 @@ pub async fn build_snapshot(
         let (raw, _) = compute_health_score_with_streak(smoothed, loss, &xui, &shield, 0);
         let fast = smoothed.is_none() || shield.ipv6_leak == Some(true);
         let (score, status) = store.smooth_health_score(HISTORY_KEY, raw, fast);
-        (hist, jitter, loss, score, status)
+        (hist, smoothed, jitter, loss, score, status)
     } else {
         let store = state.history.read().await;
         let (hist, jitter, loss, _, _) = store.peek_snapshot_metrics(HISTORY_KEY);
-        (hist, jitter, loss, 0, "idle".to_string())
+        (hist, rtt_ms, jitter, loss, 0, "idle".to_string())
     };
 
     Some(TelemetrySnapshot {
@@ -168,7 +168,7 @@ pub async fn build_snapshot(
         } else {
             NodeState::Degraded
         },
-        rtt_ms,
+        rtt_ms: display_rtt,
         rtt_method: rtt_ms.map(|_| "proxy-delay".to_string()),
         jitter_ms,
         packet_loss_pct,

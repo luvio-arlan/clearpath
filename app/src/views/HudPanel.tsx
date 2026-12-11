@@ -242,7 +242,9 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
                 <span className="font-sans text-[14px] text-rose-300">告警</span>
               </>
             ) : (
-              <span className="font-sans text-[14px] text-zinc-300">{snapshot ? "未检测" : "待机"}</span>
+              <span className="font-sans text-[14px] text-zinc-300">
+                {shield?.mihomoConnected ? "检测中" : "待机"}
+              </span>
             )
           }
           detail={
