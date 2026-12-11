@@ -17,6 +17,7 @@ description: >-
 | 内核 TCP 调优、可达 DNS、Swap | [Stage 1](#stage-1--内核调优与可达-dns) | [sysctl-bbr-tuning.conf](./references/sysctl-bbr-tuning.conf) |
 | 1C1G 瘦身与安全加固 | [Stage 2](#stage-2--轻量主机加固) | [linux-host-guide.md](./references/linux-host-guide.md#二1c1g-调优与排障踩坑) |
 | 看板接入 / 自定义配置与主流订阅导入 / 诊断包 | [Stage 3](#stage-3--看板接入自定义配置与诊断包) | [cockpit-handoff.sh](./scripts/cockpit-handoff.sh) · [clash-verge-merge.yaml](./references/clash-verge-merge.yaml) · [clash-verge-dns.yaml](./references/clash-verge-dns.yaml) · [mihomo-rules.yaml](./references/mihomo-rules.yaml) |
+| 订阅反代下发 `localhost`、TLS/Reality 握手失败 | [Stage 3](#stage-3--看板接入自定义配置与诊断包) | [linux-host-guide.md](./references/linux-host-guide.md#6-订阅反代与客户端验收双-ua-必测) |
 | Wi-Fi 慢、抖动、路由器调优 | [Stage 4](#stage-4--本机-wi-fi-与路由器) | [wifi-router-guide.md](./references/wifi-router-guide.md) |
 | IP 信誉 / DNSBL / 地域一致性 | [Stage 5](#stage-5--ip-信誉只读巡检) | Clearpath「IP 养护」 |
 
