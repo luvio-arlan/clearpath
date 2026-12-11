@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { detectAiTarget, resolveRouteExits, summarizeDestinations } from "./ruleExits.ts";
+import { detectAiTarget, isAiHost, resolveRouteExits, reuseExitForHost, summarizeDestinations } from "./ruleExits.ts";
 import { parseRuleLine, type ParsedRule } from "./rules.ts";
 import type { ExitIpDetail, ExitProfileSnapshot } from "../types/engine.ts";
 
@@ -92,4 +92,15 @@ test("destinations rank measured proxies first, then by rule count", () => {
     summarizeDestinations(list, exits).map((d) => [d.exit.target, d.count]),
     [["AI", 1], ["Proxy", 1], ["Media", 2], ["DIRECT", 1]]
   );
+});
+
+test("route trace reuses split AI exit IP for AI hosts instead of general relay IP", () => {
+  const p = profile({ activeProxy: "San Jose" });
+  assert.equal(isAiHost("Claude.ai"), true);
+  assert.equal(isAiHost("api.openai.com"), true);
+  assert.equal(isAiHost("github.com"), false);
+  assert.equal(reuseExitForHost("claude.ai", "San Jose", p)?.ip, "198.51.100.24");
+  assert.equal(reuseExitForHost("github.com", "San Jose", p)?.ip, "203.0.113.88");
+  assert.equal(reuseExitForHost("claude.ai", "San Jose", profile({ activeProxy: "San Jose", aiExit: null }))?.ip, "203.0.113.88");
+  assert.equal(reuseExitForHost("claude.ai", "Other", p), null);
 });

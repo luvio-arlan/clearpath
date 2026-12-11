@@ -1,5 +1,6 @@
 pub mod fs_sec;
 pub mod http;
+pub mod power;
 pub mod process;
 pub mod sys_proxy;
 pub mod tun_guard;

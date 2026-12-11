@@ -4,17 +4,70 @@ import { appendSample, currentSession, LIVE_GAP_MS, mergeTrafficSeries, type Tra
 import type { LiveTrafficEvent, TelemetryPoint } from "../types/telemetry";
 
 const KEEP_MS = 10 * 60_000;
+const BACKFILL_COOLDOWN_MS = 500;
 const EMPTY: TrafficPoint[] = [];
 
 let series: TrafficPoint[] = EMPTY;
 let stop: (() => void) | null = null;
+let backfilling = false;
+let lastBackfillAt = 0;
+let pendingPts: TrafficPoint[] = [];
 const listeners = new Set<() => void>();
 
-function ingest(pt: TrafficPoint) {
+const notify = () => listeners.forEach((fn) => fn());
+const toPoint = (ev: LiveTrafficEvent): TrafficPoint => ({ ts: ev.ts, down: ev.downBps, up: ev.upBps });
+
+function appendNow(pt: TrafficPoint) {
   const next = appendSample(series, pt, KEEP_MS);
   if (next === series) return;
   series = next;
-  listeners.forEach((fn) => fn());
+  notify();
+}
+
+function backfill(force = false) {
+  if (!isTauriRuntime() || backfilling) return;
+  const now = Date.now();
+  if (!force && now - lastBackfillAt < BACKFILL_COOLDOWN_MS) return;
+  backfilling = true;
+  lastBackfillAt = now;
+  void api
+    .getLiveTrafficHistory()
+    .then((events) => {
+      let merged = events.length > 0 ? mergeTrafficSeries(events.map(toPoint), series) : series;
+      for (const pt of pendingPts) merged = appendSample(merged, pt, KEEP_MS);
+      pendingPts = [];
+      if (merged.length > 0) {
+        const tip = merged[merged.length - 1].ts;
+        merged = merged.filter((p) => p.ts >= tip - KEEP_MS);
+      }
+      backfilling = false;
+      if (merged !== series) {
+        series = merged;
+        notify();
+      }
+    })
+    .catch(() => {
+      const queued = pendingPts;
+      pendingPts = [];
+      backfilling = false;
+      for (const pt of queued) appendNow(pt);
+    });
+}
+
+function ingest(pt: TrafficPoint) {
+  if (isTauriRuntime()) {
+    if (backfilling) {
+      pendingPts.push(pt);
+      return;
+    }
+    const last = series[series.length - 1];
+    if (last && pt.ts - last.ts > LIVE_GAP_MS) {
+      pendingPts.push(pt);
+      backfill(true);
+      return;
+    }
+  }
+  appendNow(pt);
 }
 
 function previewSample(ts: number): TrafficPoint {
@@ -30,34 +83,49 @@ function previewSample(ts: number): TrafficPoint {
 function start(): () => void {
   if (!isTauriRuntime()) {
     const now = Date.now();
-    for (let t = now - 70_000; t <= now; t += 1000) ingest(previewSample(t));
-    const id = window.setInterval(() => ingest(previewSample(Date.now())), 1000);
+    for (let t = now - 70_000; t <= now; t += 1000) appendNow(previewSample(t));
+    const id = window.setInterval(() => appendNow(previewSample(Date.now())), 1000);
     return () => window.clearInterval(id);
   }
   let alive = true;
-  let unlisten: (() => void) | null = null;
-  const toPoint = (ev: LiveTrafficEvent): TrafficPoint => ({ ts: ev.ts, down: ev.downBps, up: ev.upBps });
-  void api
-    .getLiveTrafficHistory()
-    .then((events) => {
-      if (!alive || events.length === 0) return;
-      const tip = events[events.length - 1].ts;
-      series = mergeTrafficSeries(events.map(toPoint), series).filter((p) => p.ts >= tip - KEEP_MS);
-      listeners.forEach((fn) => fn());
-    })
+  let unlistenTraffic: (() => void) | null = null;
+  let unlistenPopover: (() => void) | null = null;
+  backfill(true);
+  void subscribeEvent<LiveTrafficEvent>("cockpit://live-traffic", (ev) => {
+    if (alive) ingest(toPoint(ev));
+  })
+    .then((fn) => (alive ? (unlistenTraffic = fn) : fn()))
     .catch(() => {});
-  void subscribeEvent<LiveTrafficEvent>("cockpit://live-traffic", (ev) => ingest(toPoint(ev)))
-    .then((fn) => (alive ? (unlisten = fn) : fn()))
+  void subscribeEvent<{ open?: boolean } | boolean>("cockpit://popover-visibility", (payload) => {
+    if (!alive) return;
+    const open = typeof payload === "boolean" ? payload : Boolean(payload?.open);
+    if (open) backfill(true);
+  })
+    .then((fn) => (alive ? (unlistenPopover = fn) : fn()))
     .catch(() => {});
+  const syncIfStale = () => {
+    if (!alive || document.hidden) return;
+    const last = series[series.length - 1];
+    if (!last || Date.now() - last.ts > LIVE_GAP_MS) backfill();
+  };
+  document.addEventListener("visibilitychange", syncIfStale);
+  window.addEventListener("focus", syncIfStale);
   return () => {
     alive = false;
-    unlisten?.();
+    unlistenTraffic?.();
+    unlistenPopover?.();
+    document.removeEventListener("visibilitychange", syncIfStale);
+    window.removeEventListener("focus", syncIfStale);
   };
 }
 
 function subscribe(fn: () => void) {
   listeners.add(fn);
   if (!stop) stop = start();
+  else {
+    const last = series[series.length - 1];
+    if (!last || Date.now() - last.ts > LIVE_GAP_MS) backfill();
+  }
   return () => {
     listeners.delete(fn);
     if (listeners.size === 0 && stop) {

@@ -4,12 +4,14 @@ import {
   axisValue,
   buildRuns,
   buildSeriesGeometry,
+  clampLag,
   COARSE_STEPS,
   FINE_STEPS,
   medianInterval,
   nearestByTs,
   nextScale,
   scaleRatio,
+  shouldSnapEnd,
   windowPeak,
   type ChartScale,
   type SeriesValue,
@@ -146,6 +148,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
     lastFrame: 0,
     frozen: false,
     dirty: true,
+    snapNext: false,
     max: {} as Partial<Record<Group, number>>,
     target: {} as Partial<Record<Group, number>>,
     geo: new Map<string, ChartPoint[][]>(),
@@ -218,17 +221,40 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
       }
     };
 
+    const clearCanvas = () => {
+      for (const ser of s.props.series) {
+        setPath(`${ser.id}:line`, "d", "");
+        setPath(`${ser.id}:area`, "d", "");
+        setPath(`${ser.id}:bridge`, "d", "");
+        const g = paths.current.get(`${ser.id}:dot`);
+        if (g) g.style.opacity = "0";
+      }
+      (s.props.bands ?? []).forEach((_, i) => {
+        setPath(`band:${i}`, "d", "");
+        setPath(`edge:${i}`, "d", "");
+      });
+      s.geo.clear();
+      s.end = Number.NaN;
+      s.view = Number.NaN;
+      s.builtEnd = Number.NaN;
+      s.dirty = false;
+    };
+
     const frame = (t: number) => {
       s.raf = 0;
+      if (typeof document !== "undefined" && document.hidden) {
+        s.snapNext = true;
+        return;
+      }
       const { data: d, series: list, spanMs: live, fixedMax, floor } = s.props;
-      if (d.length < 2) return;
+      if (d.length < 2) {
+        clearCanvas();
+        return;
+      }
       const first = d[0].ts;
       const latest = d[d.length - 1].ts;
       const now = Date.now();
-      if (s.dirty && live) {
-        const med = medianInterval(d);
-        s.lag = Math.min(med * 2, med + 4_000);
-      }
+      if (s.dirty && live) s.lag = clampLag(medianInterval(d));
       const target = live && !reduce ? Math.min(now - s.lag, latest) : latest;
       const dt = s.lastFrame ? Math.min(64, Math.max(0, t - s.lastFrame)) : 16;
       s.lastFrame = t;
@@ -246,9 +272,13 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
       let moving = false;
       let rescale = false;
       if (!s.frozen) {
-        if (!Number.isFinite(s.end) || reduce || !live || Math.abs(target - s.end) > (live ?? 0)) s.end = target;
-        else s.end = ease(s.end, target, dt, FOLLOW_MS);
-        moving = Boolean(live) && (target - s.end > 0.5 || now - s.lag < latest);
+        if (s.snapNext || shouldSnapEnd(s.end, target, s.lag, live, reduce)) {
+          s.end = target;
+          s.snapNext = false;
+        } else {
+          s.end = ease(s.end, target, dt, FOLLOW_MS);
+        }
+        moving = Boolean(live) && (Math.abs(target - s.end) > 0.5 || now - s.lag < latest);
         for (const g of groups) {
           const cur = s.max[g];
           const tgt = s.target[g] ?? 1;
@@ -276,12 +306,25 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
     };
 
     s.kick = () => {
-      if (s.raf) return;
+      if (s.raf || (typeof document !== "undefined" && document.hidden)) return;
       s.lastFrame = 0;
       s.raf = requestAnimationFrame(frame);
     };
+    const onVisibility = () => {
+      if (document.hidden) {
+        cancelAnimationFrame(s.raf);
+        s.raf = 0;
+        s.snapNext = true;
+      } else {
+        s.dirty = true;
+        s.snapNext = true;
+        s.kick();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     frame(performance.now());
     return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
       cancelAnimationFrame(s.raf);
       s.raf = 0;
       s.kick = () => {};

@@ -23,7 +23,53 @@ export interface Destination {
 }
 
 const AI_HOSTS = ["chatgpt.com", "claude.ai", "api.anthropic.com"];
+const AI_SUFFIXES = [
+  "anthropic.com",
+  "claude.ai",
+  "claude.com",
+  "claudeusercontent.com",
+  "clau.de",
+  "openai.com",
+  "chatgpt.com",
+  "chat.com",
+  "oaistatic.com",
+  "oaiusercontent.com",
+  "sora.com",
+  "ai.com",
+  "gemini.google.com",
+  "generativelanguage.googleapis.com",
+  "aistudio.google.com",
+  "ai.google.dev",
+  "deepmind.com",
+  "deepmind.google",
+  "notebooklm.google.com",
+  "labs.google",
+  "perplexity.ai",
+  "x.ai",
+  "grok.com",
+  "cursor.sh",
+  "cursor.com",
+  "codeium.com",
+  "windsurf.com",
+  "githubcopilot.com",
+];
 const AI_SET = /openai|chatgpt|anthropic|claude|gemini|category-ai|(^|[-_])ai($|[-_])/i;
+
+export function isAiHost(raw: string): boolean {
+  const host = (normalizeHost(raw) ?? raw).toLowerCase();
+  return AI_SUFFIXES.some((s) => host === s || host.endsWith(`.${s}`));
+}
+
+/** 复用当前出口画像时区分普通出海与 AI 二次分流：服务端若把 AI 转发到落地机，查询 claude.ai 等应显示 aiExit。 */
+export function reuseExitForHost(
+  host: string,
+  leaf: string | undefined,
+  profile: ExitProfileSnapshot | null
+): ExitIpDetail | null {
+  if (!leaf || !profile || profile.activeProxy !== leaf) return null;
+  if (isAiHost(host)) return profile.aiExit ?? profile.overseas ?? null;
+  return profile.overseas ?? null;
+}
 
 /** 出口画像里 AI 探测走的是哪条规则：按顺序找第一条能命中 AI 域名（或明显是 AI 集合）的规则。 */
 export function detectAiTarget(rules: ParsedRule[]): string | null {

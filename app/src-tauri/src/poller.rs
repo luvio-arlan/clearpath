@@ -21,7 +21,8 @@ use tauri::{AppHandle, Emitter};
 use tauri_plugin_notification::NotificationExt;
 
 const RESUME_GAP_SLACK_MS: i64 = 30_000;
-pub(crate) const RESUME_SETTLE: Duration = Duration::from_secs(3);
+pub(crate) const RESUME_SETTLE: Duration = Duration::from_secs(4);
+const TUNNEL_RESUME_GRACE_MS: i64 = 30_000;
 const CARRIER_FRESH_MS: i64 = 60_000;
 
 pub async fn set_demo_mode(app: &AppHandle, state: &CockpitState, demo: bool) {
@@ -201,6 +202,9 @@ pub async fn poll_once(
     skip_if_busy: bool,
     force_slow: bool,
 ) {
+    if crate::platform::power::is_system_asleep() {
+        return;
+    }
     let _poll_guard = if skip_if_busy {
         match state.poll_lock.try_lock() {
             Ok(g) => g,
@@ -233,7 +237,7 @@ pub async fn poll_once(
         }
     } else if let Some(node) = active_node {
         let secrets = storage::load_secrets(&node.id);
-        let (probe_outcome, (xui_status, clients), mut shield) = tokio::join!(
+        let (probe_outcome, (xui_status, clients, xui_cached_backoff), mut shield) = tokio::join!(
             local_probe::probe_real_rtt_confirmed(&node),
             xui::fetch_xui_telemetry(&node, &secrets, force_slow),
             mihomo::probe_local_shield(force_slow, with_connections)
@@ -271,14 +275,22 @@ pub async fn poll_once(
                     }
                     last.insert(node.id.clone(), method);
                 }
-                if xui_monitored {
-                    store.record_xui_connectivity(&node.id, xui_status.connected)
-                } else {
+                if !xui_monitored || xui_status.connected {
                     store.record_xui_connectivity(&node.id, true)
+                } else if xui_cached_backoff {
+                    store.xui_fail_streak(&node.id)
+                } else {
+                    store.record_xui_connectivity(&node.id, false)
                 }
             };
-            let (st, code, summary) =
+            let (mut st, mut code, mut summary) =
                 stability::classify_sample(rtt_ms, probe_outcome.failure, &xui_status, streak);
+            if st == NodeState::Degraded
+                && matches!(code.as_deref(), Some("ssh_tunnel_paused" | "panel_disconnected"))
+                && crate::platform::power::in_resume_grace(now_ms, TUNNEL_RESUME_GRACE_MS)
+            {
+                (st, code, summary) = (NodeState::Online, None, None);
+            }
             (streak, st, code, summary)
         };
 
@@ -489,6 +501,10 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
         tokio::time::sleep(Duration::from_secs(2)).await;
         let mut last_run: Option<Instant> = None;
         loop {
+            if crate::platform::power::is_system_asleep() {
+                tokio::time::sleep(Duration::from_secs(10)).await;
+                continue;
+            }
             let interval = carrier_interval(state::any_window_visible(&carrier_app));
             let elapsed = last_run.map(|t| t.elapsed());
             if elapsed.is_none_or(|e| e >= interval) {
@@ -538,10 +554,16 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
                 _ = state.poll_wake.notified() => {}
             }
             let now_wall = Utc::now().timestamp_millis();
-            if resumed_from_sleep(last_tick_wall, now_wall, sleep_secs) {
+            if crate::platform::power::is_system_asleep() {
+                last_tick_wall = now_wall;
+                continue;
+            }
+            if let Some((sleep_start, wake_ms)) = crate::platform::power::take_pending_resume() {
+                on_system_resume(&app_handle, &state, sleep_start, wake_ms).await;
+            } else if resumed_from_sleep(last_tick_wall, now_wall, sleep_secs) {
                 on_system_resume(&app_handle, &state, last_tick_wall, now_wall).await;
             }
-            last_tick_wall = now_wall;
+            last_tick_wall = Utc::now().timestamp_millis();
             poll_once(&app_handle, &state, true, false).await;
         }
     });
@@ -553,17 +575,26 @@ pub(crate) fn resumed_from_sleep(last_wall_ms: i64, now_wall_ms: i64, interval_s
 }
 
 async fn on_system_resume(app: &AppHandle, state: &Arc<CockpitState>, sleep_start_ms: i64, wake_ms: i64) {
+    crate::platform::power::record_resume(wake_ms);
     local_probe::reset_network_state();
     mihomo::invalidate_slow_shield();
     mihomo::reconnect_traffic_stream();
     crate::subscription::live::invalidate_delay_cache();
+    let engine_snap = state.engine.snapshot().await;
+    if engine_snap.phase == crate::engine::models::EnginePhase::Running && engine_snap.mode != "direct" {
+        mihomo::reset_connections().await;
+        storage::log::record("info", "系统唤醒：已断开旧连接，应用将立即重连");
+    }
     state.engine.bump_net_epoch();
     *state.latest_exit_profile.write().await = None;
     *state.latest_leak.write().await = None;
     *state.last_auto_leak_at.write().await = None;
     state.stability.write().await.on_system_resume(sleep_start_ms, wake_ms);
     if let Some(id) = state.active_node_id.read().await.clone() {
-        state.history.write().await.mark_rtt_epoch(&id, wake_ms);
+        let mut hist = state.history.write().await;
+        hist.mark_rtt_epoch(&id, wake_ms);
+        hist.reset_xui_streak(&id);
+        drop(hist);
         panel_tunnel::reset(&id).await;
     }
     state.engine.wake.notify_one();

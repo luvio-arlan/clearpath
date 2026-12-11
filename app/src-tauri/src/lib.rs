@@ -123,6 +123,7 @@ pub fn run() {
                 (s.theme.clone(), s.global_shortcuts)
             };
             platform::window::configure_main_window(app, &initial_theme);
+            platform::power::install(app.handle(), Arc::clone(&state.poll_wake));
             tray::setup_tray_and_windows(app, Arc::clone(&state))?;
             engine::spawn(app.handle().clone(), Arc::clone(&state));
             engine::watchdog::spawn(Arc::clone(&state));

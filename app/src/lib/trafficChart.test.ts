@@ -6,11 +6,13 @@ import {
   binPairs,
   buildRuns,
   buildSeriesGeometry,
+  clampLag,
   medianInterval,
   nearestByTs,
   nextScale,
   niceCeil,
   scaleRatio,
+  shouldSnapEnd,
   windowPeak,
 } from "./timeSeries.ts";
 import { placeFloating } from "./floating.ts";
@@ -138,4 +140,14 @@ test("live chart keeps only the latest connection so a restart redraws from the 
   const hiccup = [...old, pt(8_000), pt(9_000)];
   assert.equal(currentSession(hiccup), hiccup);
   assert.deepEqual(currentSession([]), []);
+});
+
+test("live chart snaps on reopen jumps and clamps lag against wide startup gaps", () => {
+  assert.equal(clampLag(1_000), 2_000);
+  assert.equal(clampLag(45_000), 9_000);
+  assert.equal(clampLag(0), 2_000);
+  assert.equal(shouldSnapEnd(10_000, 11_200, 2_000, 60_000), false);
+  assert.equal(shouldSnapEnd(10_000, 25_000, 2_000, 60_000), true);
+  assert.equal(shouldSnapEnd(10_000, 9_500, 2_000, 60_000), true);
+  assert.equal(shouldSnapEnd(10_000, 10_500, 2_000, 60_000, true), true);
 });

@@ -1,5 +1,5 @@
 use super::{ipc, proxies::encode_segment};
-use crate::exit_profile::{probe_exit_via, ExitIpDetail};
+use crate::exit_profile::{probe_exit_via, probe_host_exit_via, ExitIpDetail};
 use crate::subscription::compose::{probe_candidates, PROBE_GROUP};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -183,13 +183,20 @@ pub fn invalidate_exit_cache() {
     }
 }
 
-/// 把出口探针组切到指定节点，经探针回环监听实测其真实出口 IP；只在澄径内核接管时可用。
-pub async fn probe_node_exit(node: &str, fresh: bool) -> Result<ExitIpDetail, String> {
+/// 把出口探针组切到指定节点，经探针回环监听实测真实出口 IP；若传入 host，先探该域名自身出口以识别服务端按域名二次分流。
+pub async fn probe_node_exit(node: &str, fresh: bool, host: Option<&str>) -> Result<ExitIpDetail, String> {
     if !ipc::is_managed_active() {
         return Err("仅澄径内核接管时可实测单个节点".into());
     }
+    let clean_host = host
+        .and_then(|h| crate::validate::host(h).ok())
+        .map(|h| h.to_ascii_lowercase());
+    let cache_key = match clean_host.as_deref() {
+        Some(h) => format!("{node}::{h}"),
+        None => node.to_string(),
+    };
     if !fresh {
-        if let Some(hit) = cached_exit(node) {
+        if let Some(hit) = cached_exit(&cache_key) {
             return Ok(hit);
         }
     }
@@ -201,13 +208,22 @@ pub async fn probe_node_exit(node: &str, fresh: bool) -> Result<ExitIpDetail, St
     let proxy = reqwest::Proxy::all(format!("http://127.0.0.1:{probe}")).map_err(|e| e.to_string())?;
     let client = crate::platform::http::client_builder()
         .proxy(proxy)
-        .timeout(Duration::from_secs(8))
-        .connect_timeout(Duration::from_secs(3))
+        .timeout(Duration::from_secs(10))
+        .connect_timeout(Duration::from_secs(5))
         .user_agent(concat!("clearpath/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|e| e.to_string())?;
-    let detail = probe_exit_via(&client).await.ok_or("该节点当前无法连通，未取得出口 IP")?;
-    store_exit(node, &detail);
+    let host_detail = match clean_host.as_deref() {
+        Some(h) => probe_host_exit_via(&client, h).await,
+        None => None,
+    };
+    let detail = match host_detail {
+        Some(d) => d,
+        None => probe_exit_via(&client)
+            .await
+            .ok_or("该节点当前无法连通，未取得出口 IP")?,
+    };
+    store_exit(&cache_key, &detail);
     Ok(detail)
 }
 

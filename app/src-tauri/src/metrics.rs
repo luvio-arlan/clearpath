@@ -488,6 +488,14 @@ impl HistoryStore {
         }
     }
 
+    pub fn xui_fail_streak(&self, node_id: &str) -> u32 {
+        self.xui_fail_streak.get(node_id).copied().unwrap_or(0)
+    }
+
+    pub fn reset_xui_streak(&mut self, node_id: &str) {
+        self.xui_fail_streak.insert(node_id.to_string(), 0);
+    }
+
     pub fn smooth_health_score(&mut self, node_id: &str, raw_score: u32, fast_react: bool) -> (u32, String) {
         let clamped_raw = raw_score.min(100);
         let displayed = match self.score_state.get_mut(node_id) {

@@ -175,6 +175,9 @@ pub fn emit_to_visible_windows<T: Serialize + Clone>(app: &AppHandle, event: &st
 }
 
 pub fn any_window_visible(app: &AppHandle) -> bool {
+    if crate::platform::power::is_system_asleep() || crate::platform::power::is_screen_asleep() {
+        return false;
+    }
     WINDOW_LABELS.iter().any(|label| {
         app.get_webview_window(label)
             .and_then(|w| w.is_visible().ok())

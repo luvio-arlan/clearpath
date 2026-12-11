@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { reuseExitForHost } from "../lib/ruleExits";
 import { api } from "../lib/tauri";
 import type { ExitIpDetail, ExitProfileSnapshot, RouteTrace } from "../types/engine";
 
@@ -37,12 +38,11 @@ export function useRouteTrace(host: string | null, enabled: boolean, profile: Ex
     }
     if (!alive()) return;
     const leaf = trace.outcome === "proxy" ? trace.chains[0] : undefined;
-    const known = profileRef.current;
-    const reuse = !fresh && leaf && known?.activeProxy === leaf ? known.overseas : null;
+    const reuse = fresh ? null : reuseExitForHost(target, leaf, profileRef.current);
     setState({ ...IDLE, host: target, trace, exit: reuse, probing: Boolean(leaf && !reuse) });
     if (!leaf || reuse) return;
     try {
-      const exit = await api.probeNodeExit(leaf, fresh);
+      const exit = await api.probeNodeExit(leaf, fresh, target);
       if (alive()) setState((s) => ({ ...s, exit, probing: false }));
     } catch (e) {
       if (alive()) setState((s) => ({ ...s, probing: false, error: errText(e, "出口实测失败") }));

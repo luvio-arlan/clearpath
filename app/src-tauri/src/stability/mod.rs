@@ -18,6 +18,7 @@ const MAX_INCIDENTS: usize = 500;
 const MAX_LOG_SNIPPETS: usize = 5;
 const ENTRY_STREAK: u32 = 2;
 const RECOVERY_STREAK: u32 = 2;
+const PANEL_DEGRADED_MIN_MS: i64 = 20_000;
 const COALESCE_WINDOW_MS: i64 = 90_000;
 const RESTART_STALE_MS: i64 = 120_000;
 const FLUSH_INTERVAL: Duration = Duration::from_secs(300);
@@ -68,6 +69,10 @@ pub struct SampleOutcome {
     pub effective_state: NodeState,
     pub state_changed: bool,
     pub update_event: Option<StabilityUpdateEvent>,
+}
+
+fn requires_sustained_degraded(kind: IncidentKind, code: &str) -> bool {
+    kind == IncidentKind::Degraded && matches!(code, "ssh_tunnel_paused" | "panel_disconnected")
 }
 
 pub fn classify_sample(
@@ -428,8 +433,10 @@ impl StabilityStore {
                     rt.pending_bucket_secs.push((hour_ts, delta_secs));
                     push_unique_snippet(&mut rt.pending_logs, sample.log_snippet);
 
-                    if rt.pending_streak >= ENTRY_STREAK {
-                        let confirmed_kind = rt.pending_kind.unwrap_or(kind);
+                    let confirmed_kind = rt.pending_kind.unwrap_or(kind);
+                    let sustained = !requires_sustained_degraded(confirmed_kind, &rt.pending_reason_code)
+                        || sample.ts.saturating_sub(rt.pending_since) >= PANEL_DEGRADED_MIN_MS;
+                    if rt.pending_streak >= ENTRY_STREAK && sustained {
                         for (p_hour, p_secs) in rt.pending_bucket_secs.drain(..) {
                             let b = upsert_bucket(&mut node.hourly, p_hour);
                             if confirmed_kind == IncidentKind::Offline {
@@ -572,36 +579,30 @@ mod tests {
         let t0 = 1_700_000_000_000_i64;
         store.record_sample("n1", sample(t0, NodeState::Online, Some(120.0)));
         let g1 = store.record_sample("n1", sample(t0 + 2_000, NodeState::Offline, None));
-        assert_eq!(g1.effective_state, NodeState::Online);
-        assert_eq!(store.by_node["n1"].hourly[0].offline_secs, 0);
+        assert_eq!((g1.effective_state, store.by_node["n1"].hourly[0].offline_secs), (NodeState::Online, 0));
         store.record_sample("n1", sample(t0 + 4_000, NodeState::Online, Some(121.0)));
-        assert!(store.by_node["n1"].open_incident.is_none());
-        assert!(store.by_node["n1"].incidents.is_empty());
+        assert!(store.by_node["n1"].open_incident.is_none() && store.by_node["n1"].incidents.is_empty());
         assert_eq!(store.by_node["n1"].hourly[0].offline_secs, 0);
 
         store.record_sample("n1", sample(t0 + 10_000, NodeState::Offline, None));
         let o2 = store.record_sample("n1", sample(t0 + 12_000, NodeState::Offline, None));
-        assert_eq!(o2.effective_state, NodeState::Offline);
-        assert!(store.by_node["n1"].hourly[0].offline_secs > 0);
-        assert_eq!(store.by_node["n1"].open_incident.as_ref().unwrap().started_at, t0 + 10_000);
-        assert!(store.by_node["n1"].open_incident.as_ref().unwrap().log_snippets[0].contains("203.x.x.x"));
+        assert!(o2.effective_state == NodeState::Offline && store.by_node["n1"].hourly[0].offline_secs > 0);
+        let open = store.by_node["n1"].open_incident.as_ref().unwrap();
+        assert!(open.started_at == t0 + 10_000 && open.log_snippets[0].contains("203.x.x.x"));
 
         store.record_sample("n1", sample(t0 + 20_000, NodeState::Online, Some(118.0)));
         store.record_sample("n1", sample(t0 + 22_000, NodeState::Online, Some(119.0)));
-        assert!(store.by_node["n1"].open_incident.is_none());
-        assert_eq!(store.by_node["n1"].incidents.len(), 1);
+        assert!(store.by_node["n1"].open_incident.is_none() && store.by_node["n1"].incidents.len() == 1);
         assert_eq!(store.by_node["n1"].incidents[0].status, IncidentStatus::Resolved);
 
         store.record_sample("n1", sample(t0 + 50_000, NodeState::Offline, None));
         store.record_sample("n1", sample(t0 + 52_000, NodeState::Offline, None));
-        assert!(store.by_node["n1"].open_incident.is_some());
         assert!(store.by_node["n1"].incidents.is_empty());
         assert_eq!(store.by_node["n1"].open_incident.as_ref().unwrap().started_at, t0 + 10_000);
 
         store.record_sample("n1", sample(t0 + 60_000, NodeState::Online, Some(120.0)));
         store.record_sample("n1", sample(t0 + 62_000, NodeState::Online, Some(120.0)));
-        assert_eq!(store.by_node["n1"].incidents.len(), 1);
-        assert_eq!(store.by_node["n1"].incidents[0].failed_probes, 4);
+        assert_eq!((store.by_node["n1"].incidents.len(), store.by_node["n1"].incidents[0].failed_probes), (1, 4));
     }
 
     #[test]
@@ -658,8 +659,21 @@ mod tests {
         let day0 = 1_700_000_000_000_i64.div_euclid(DAY_MS) * DAY_MS;
         store.record_sample("n1", sample(day0 + 1_000, NodeState::Online, Some(100.0)));
         store.record_sample("n1", sample(day0 + 95 * DAY_MS, NodeState::Online, Some(110.0)));
-        assert_eq!(store.by_node["n1"].daily.len(), 1);
-        assert_eq!(store.by_node["n1"].daily[0].ts, day0);
-        assert_eq!(store.by_node["n1"].hourly.len(), 1);
+        assert_eq!((store.by_node["n1"].daily.len(), store.by_node["n1"].daily[0].ts, store.by_node["n1"].hourly.len()), (1, day0, 1));
+    }
+
+    #[test]
+    fn brief_ssh_tunnel_blip_is_ignored_while_sustained_or_xray_stop_opens() {
+        let mut store = StabilityStore::empty();
+        let t0 = 1_700_000_000_000_i64;
+        let deg = |ts, code: &str| StabilitySample { reason_code: Some(code.into()), ..sample(ts, NodeState::Degraded, Some(180.0)) };
+        store.record_sample("n1", deg(t0, "ssh_tunnel_paused"));
+        store.record_sample("n1", deg(t0 + 3_000, "ssh_tunnel_paused"));
+        assert!(store.by_node["n1"].open_incident.is_none());
+        store.record_sample("n1", deg(t0 + PANEL_DEGRADED_MIN_MS, "ssh_tunnel_paused"));
+        assert_eq!(store.by_node["n1"].open_incident.as_ref().map(|i| i.reason_code.as_str()), Some("ssh_tunnel_paused"));
+        store.record_sample("n2", deg(t0, "xray_stopped"));
+        store.record_sample("n2", deg(t0 + 2_000, "xray_stopped"));
+        assert_eq!(store.by_node["n2"].open_incident.as_ref().map(|i| i.reason_code.as_str()), Some("xray_stopped"));
     }
 }

@@ -123,7 +123,8 @@ export const api = {
   proxyTest: (group: string): Promise<ProxyCatalog> => invoke("proxy_test", { group }),
   proxyRules: (): Promise<LiveRule[] | null> => invoke("proxy_rules"),
   traceRoute: (host: string): Promise<RouteTrace> => invoke("trace_route", { host }),
-  probeNodeExit: (name: string, fresh = false): Promise<ExitIpDetail> => invoke("probe_node_exit", { name, fresh }),
+  probeNodeExit: (name: string, fresh = false, host?: string): Promise<ExitIpDetail> =>
+    invoke("probe_node_exit", { name, fresh, host: host ?? null }),
   updateGeoData: (): Promise<void> => invoke("update_geo_data"),
   takeDeepLinkImport: (): Promise<DeepLinkImport | null> => invoke("take_deep_link_import"),
   webdavStatus: (): Promise<WebDavStatus> => invoke("webdav_status"),

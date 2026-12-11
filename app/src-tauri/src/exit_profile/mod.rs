@@ -149,6 +149,20 @@ pub async fn probe_exit_via(client: &Client) -> Option<ExitIpDetail> {
     Some(enrich_ip(&seed.ip, seed.ipquery, &seed.fallback).await)
 }
 
+/// 经指定出站客户端直探目标域名自身的 `/cdn-cgi/trace`：服务端存在按域名二次分流（如线路机→落地机）时可还原真实落地出口。
+pub async fn probe_host_exit_via(client: &Client, host: &str) -> Option<ExitIpDetail> {
+    let target = if host.contains(':') { format!("[{host}]") } else { host.to_string() };
+    let url = format!("https://{target}/cdn-cgi/trace");
+    let trace = tokio::time::timeout(Duration::from_secs(5), fetch_cf_trace(client, &url))
+        .await
+        .ok()??;
+    let ip = trace.ip.filter(|ip| ip.parse::<Ipv4Addr>().is_ok())?;
+    if let Some(hit) = cached_detail(&ip) {
+        return Some(hit);
+    }
+    Some(enrich_ip(&ip, None, &Fallback::default()).await)
+}
+
 async fn fetch_seed_via(client: &Client) -> Option<OverseasSeed> {
     if let Ok(resp) = client.get("https://api.ipquery.io/?format=json").send().await {
         if resp.status().is_success() {

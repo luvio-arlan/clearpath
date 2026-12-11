@@ -387,7 +387,7 @@ pub async fn fetch_xui_telemetry(
     node: &NodeConfig,
     secrets: &NodeSecrets,
     force_slow: bool,
-) -> (XuiStatus, Vec<ClientQuota>) {
+) -> (XuiStatus, Vec<ClientQuota>, bool) {
     let mut status = XuiStatus {
         xray_state: "unknown".to_string(),
         ..Default::default()
@@ -395,7 +395,7 @@ pub async fn fetch_xui_telemetry(
 
     if node.panel_url.trim().is_empty() {
         status.panel_transport = "none".to_string();
-        return (status, Vec::new());
+        return (status, Vec::new(), false);
     }
 
     let has_token = secrets
@@ -413,7 +413,7 @@ pub async fn fetch_xui_telemetry(
 
     if !has_token && !has_creds {
         status.error = Some("缺少 3x-ui 面板密码/Token，请在「接入节点」重新填入密码".to_string());
-        return (status, Vec::new());
+        return (status, Vec::new(), false);
     }
 
     let route = panel_tunnel::resolve(node).await;
@@ -422,7 +422,7 @@ pub async fn fetch_xui_telemetry(
         status.error = Some(route.error.unwrap_or_else(|| {
             "SSH 加密隧道重连中：为防面板 Token 明文泄露，已暂停面板 API".to_string()
         }));
-        return (status, last_known_clients(&node.id));
+        return (status, last_known_clients(&node.id), route.cached_backoff);
     }
 
     let base = route.base.as_str();
@@ -431,7 +431,7 @@ pub async fn fetch_xui_telemetry(
         Ok(c) => c,
         Err(e) => {
             status.error = Some(e);
-            return (status, Vec::new());
+            return (status, Vec::new(), false);
         }
     };
 
@@ -544,7 +544,7 @@ pub async fn fetch_xui_telemetry(
         Err(e) => {
             status.error = Some(e);
             let clients = cached_clients.unwrap_or_else(|| last_known_clients(&node.id));
-            return (status, clients);
+            return (status, clients, false);
         }
     }
 
@@ -555,7 +555,7 @@ pub async fn fetch_xui_telemetry(
         {
             status.host_monthly_bytes = fetch_host_monthly_bytes(node, false).await;
         }
-        return (status, fresh_cached);
+        return (status, fresh_cached, false);
     }
 
     let (online_res, inbounds_res) = match (prefetched_clients, used_fallback_login) {
@@ -576,7 +576,7 @@ pub async fn fetch_xui_telemetry(
         {
             status.host_monthly_bytes = fetch_host_monthly_bytes(node, false).await;
         }
-        return (status, cached);
+        return (status, cached, false);
     }
     let clients = parse_clients(
         node,
@@ -596,7 +596,7 @@ pub async fn fetch_xui_telemetry(
         status.host_monthly_bytes = fetch_host_monthly_bytes(node, force_slow).await;
     }
 
-    (status, clients)
+    (status, clients, false)
 }
 
 #[cfg(test)]

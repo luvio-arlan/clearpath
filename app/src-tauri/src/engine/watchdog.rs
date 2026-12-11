@@ -50,6 +50,12 @@ impl Watch {
         self.gate(Action::Flush("系统唤醒"), now)
     }
 
+    pub fn ack_external_resume(&mut self, now: Instant) {
+        self.fails = 0;
+        self.stalled = false;
+        self.last_flush = Some(now);
+    }
+
     pub fn next_delay(&self) -> Duration {
         if self.fails > 0 { SUSPECT_EVERY } else { HEALTHY_EVERY }
     }
@@ -78,19 +84,38 @@ pub fn spawn(state: Arc<CockpitState>) {
     tauri::async_runtime::spawn(async move {
         let mut watch = Watch::default();
         let mut last_wall = chrono::Utc::now().timestamp_millis();
+        let mut seen_epoch = crate::platform::power::wake_epoch();
         loop {
             let delay = watch.next_delay();
             tokio::time::sleep(delay).await;
             let now_wall = chrono::Utc::now().timestamp_millis();
             let slept = crate::poller::resumed_from_sleep(last_wall, now_wall, delay.as_secs());
             last_wall = now_wall;
+            if crate::platform::power::is_system_asleep() {
+                watch = Watch::default();
+                continue;
+            }
+            let cur_epoch = crate::platform::power::wake_epoch();
+            if cur_epoch != seen_epoch {
+                seen_epoch = cur_epoch;
+                watch.ack_external_resume(Instant::now());
+                continue;
+            }
             let status = state.engine.snapshot().await;
             if status.phase != EnginePhase::Running || status.mode == "direct" {
                 watch = Watch::default();
                 continue;
             }
+            if !slept && crate::platform::power::in_resume_grace(now_wall, 20_000) {
+                continue;
+            }
             let action = if slept {
-                watch.resumed(Instant::now())
+                if crate::platform::power::in_resume_grace(now_wall, 15_000) {
+                    watch.ack_external_resume(Instant::now());
+                    Action::Keep
+                } else {
+                    watch.resumed(Instant::now())
+                }
             } else {
                 match probe_leaf().await {
                     Some(ok) => watch.observe(ok, Instant::now()),
@@ -134,5 +159,9 @@ mod tests {
         quick.observe(false, t0 + Duration::from_secs(20));
         assert_eq!(quick.observe(false, t0 + Duration::from_secs(25)), Action::Keep, "冷却期内不重复因卡顿断连");
         assert_eq!(quick.resumed(t0 + Duration::from_secs(26)), Action::Flush("系统唤醒"));
+        quick.ack_external_resume(t0 + Duration::from_secs(30));
+        assert_eq!(quick.next_delay(), HEALTHY_EVERY);
+        assert_eq!(quick.observe(false, t0 + Duration::from_secs(40)), Action::Keep);
+        assert_eq!(quick.observe(false, t0 + Duration::from_secs(45)), Action::Keep, "外部唤醒后进入冷却期");
     }
 }

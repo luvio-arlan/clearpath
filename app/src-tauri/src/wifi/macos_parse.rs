@@ -382,3 +382,21 @@ pub(crate) fn parse_network_quality_json(text: &str) -> Option<BufferbloatStats>
             .map(|s| s.to_string()),
     })
 }
+
+pub(crate) fn parse_macos_mtu(text: &str) -> Option<u16> {
+    let rest = text.split("Active MTU:").nth(1)?;
+    rest.split_whitespace().next()?.parse::<u16>().ok()
+}
+
+pub(crate) fn pmtu_blackhole_finding(iface: &str, active_mtu: u16) -> crate::models::WifiFinding {
+    crate::models::WifiFinding {
+        severity: "P0".to_string(),
+        code: "PMTU_BLACKHOLE".to_string(),
+        title: "当前网络存在 1400B PMTU 黑洞".to_string(),
+        evidence: format!("{iface} 网卡 MTU {active_mtu}，1372B 正常但 1400B 不分片全丢"),
+        action: format!(
+            "新建 Reality/TLS 连接会卡顿约 3 秒；可执行 sudo networksetup -setMTU {iface} 1400 或在系统网络设置将 Wi-Fi 硬件 MTU 改为 1400"
+        ),
+        ai_risk_safe: true,
+    }
+}

@@ -26,10 +26,19 @@ pub(crate) fn spawn(app: AppHandle, state: Arc<CockpitState>) {
         let mut last_wall = Utc::now().timestamp_millis();
         loop {
             let now_wall = Utc::now().timestamp_millis();
-            if resumed_from_sleep(last_wall, now_wall, STANDBY_POLL_SECS) {
+            if crate::platform::power::is_system_asleep() {
+                last_wall = now_wall;
+                tokio::time::sleep(Duration::from_secs(STANDBY_POLL_SECS)).await;
+                continue;
+            }
+            if resumed_from_sleep(last_wall, now_wall, STANDBY_POLL_SECS)
+                || crate::platform::power::in_resume_grace(now_wall, 15_000)
+            {
                 tokio::time::sleep(RESUME_SETTLE).await;
             }
-            poll_standby_nodes_once(&app, &state).await;
+            if !crate::platform::power::is_system_asleep() {
+                poll_standby_nodes_once(&app, &state).await;
+            }
             last_wall = Utc::now().timestamp_millis();
             tokio::time::sleep(Duration::from_secs(STANDBY_POLL_SECS)).await;
         }

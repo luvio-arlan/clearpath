@@ -509,12 +509,16 @@ pub async fn trace_route(host: String) -> Result<crate::mihomo::trace::RouteTrac
 }
 
 #[tauri::command]
-pub async fn probe_node_exit(name: String, fresh: Option<bool>) -> Result<crate::exit_profile::ExitIpDetail, String> {
+pub async fn probe_node_exit(
+    name: String,
+    fresh: Option<bool>,
+    host: Option<String>,
+) -> Result<crate::exit_profile::ExitIpDetail, String> {
     let name = crate::validate::label(&name);
     if name.is_empty() {
         return Err("节点名称为空".into());
     }
-    crate::mihomo::trace::probe_node_exit(&name, fresh.unwrap_or(false)).await
+    crate::mihomo::trace::probe_node_exit(&name, fresh.unwrap_or(false), host.as_deref()).await
 }
 
 #[tauri::command]

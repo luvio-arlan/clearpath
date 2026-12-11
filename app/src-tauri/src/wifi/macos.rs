@@ -1,3 +1,4 @@
+use super::macos_parse::{parse_macos_mtu, pmtu_blackhole_finding};
 use super::parse::{
     analyze_findings_and_score, build_5ghz_congestion, parse_macos_airport_output,
     parse_macos_ping_output, parse_macos_service_order, parse_network_quality_json,
@@ -178,6 +179,8 @@ where
         hops.push(h);
     }
 
+    let pmtu_blackhole = detect_macos_pmtu_blackhole(&radio.interface, &hops).await;
+
     let bufferbloat = if include_speed_test {
         emit_step(
             &on_progress,
@@ -196,7 +199,7 @@ where
     };
 
     let (congestion_5ghz, recommended_channel) = build_5ghz_congestion(&radio, &neighbors);
-    let (score, attribution_source, attribution, findings) = analyze_findings_and_score(
+    let (mut score, mut attribution_source, mut attribution, mut findings) = analyze_findings_and_score(
         &radio,
         &congestion_5ghz,
         recommended_channel.as_deref(),
@@ -205,6 +208,14 @@ where
         bufferbloat.as_ref(),
         vps_rtt_ms,
     );
+    if let Some((iface, active_mtu)) = pmtu_blackhole {
+        score = score.saturating_sub(18);
+        findings.insert(0, pmtu_blackhole_finding(&iface, active_mtu));
+        if attribution_source != "local_wifi" {
+            attribution_source = "local_wifi".to_string();
+            attribution = "当前接入链路存在 PMTU 黑洞，新建加密连接会等待超时降速，建议对齐网卡 MTU".to_string();
+        }
+    }
 
     emit_step(
         &on_progress,
@@ -236,6 +247,30 @@ where
         findings,
         error: None,
     }
+}
+
+async fn detect_macos_pmtu_blackhole(iface: &str, hops: &[PingHopStats]) -> Option<(String, u16)> {
+    let valid_iface = !iface.is_empty() && iface.chars().all(|c| c.is_ascii_alphanumeric());
+    let cn_ok = hops.iter().any(|h| h.key == "cn_dns" && h.received > 0);
+    if !valid_iface || !cn_ok {
+        return None;
+    }
+    let active_mtu = run_cmd("/usr/sbin/networksetup", &["-getMTU", iface], 3)
+        .await
+        .and_then(|out| parse_macos_mtu(&out))?;
+    if active_mtu < 1450 {
+        return None;
+    }
+    let small_ok = run_cmd("/sbin/ping", &["-b", iface, "-c", "2", "-i", "0.2", "-W", "1000", "-D", "-s", "1372", "223.5.5.5"], 4)
+        .await
+        .is_some_and(|out| parse_macos_ping_output("pmtu", "", "223.5.5.5", &out).received > 0);
+    if !small_ok {
+        return None;
+    }
+    let large_lost = run_cmd("/sbin/ping", &["-b", iface, "-c", "2", "-i", "0.2", "-W", "1000", "-D", "-s", "1400", "223.5.5.5"], 4)
+        .await
+        .is_some_and(|out| parse_macos_ping_output("pmtu", "", "223.5.5.5", &out).received == 0);
+    large_lost.then(|| (iface.to_string(), active_mtu))
 }
 
 fn sanitize_service_name(name: &str) -> Option<&str> {

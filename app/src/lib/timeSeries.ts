@@ -88,6 +88,19 @@ export function medianInterval<T extends { ts: number }>(rows: T[], take = 9): n
   return gaps[gaps.length >> 1];
 }
 
+/** 渲染滞后上限：防止首样本大断档把滞后拉到几十秒。 */
+export function clampLag(medMs: number): number {
+  const m = Number.isFinite(medMs) && medMs > 0 ? Math.min(5_000, Math.max(500, medMs)) : 1_000;
+  return Math.min(m * 2, m + 4_000);
+}
+
+/** 隐藏恢复或大跨度跳变时直接对齐目标时间，避免 180ms 缓动高速甩屏。 */
+export function shouldSnapEnd(cur: number, target: number, lag: number, live?: number, reduce = false): boolean {
+  if (!Number.isFinite(cur) || reduce || !live) return true;
+  if (target < cur) return true;
+  return target - cur > Math.max(3_000, lag * 1.5);
+}
+
 /** 切段：null 或时间间隔超过 gapMs 处断开；中间只有 undefined（未观测）时标记为可桥接。 */
 export function buildRuns<T extends { ts: number }>(rows: T[], value: (r: T) => SeriesValue, gapMs: number): Run[] {
   const runs: Run[] = [];

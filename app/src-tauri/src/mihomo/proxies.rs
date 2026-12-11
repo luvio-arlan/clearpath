@@ -6,8 +6,8 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 const DELAY_URL: &str = "http%3A%2F%2Fwww.gstatic.com%2Fgenerate_204";
-const GROUP_DELAY_TIMEOUT_MS: u32 = 4000;
-const SINGLE_DELAY_TIMEOUT_MS: u32 = 2500;
+const GROUP_DELAY_TIMEOUT_MS: u32 = 5000;
+const SINGLE_DELAY_TIMEOUT_MS: u32 = 5000;
 const GROUP_HTTP_TIMEOUT: Duration = Duration::from_secs(12);
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -256,7 +256,7 @@ pub async fn test_group(group: &str) -> ProxyCatalog {
 
 pub async fn delay_of(name: &str) -> Option<f64> {
     let path = format!("/proxies/{}/delay?url={DELAY_URL}&timeout={SINGLE_DELAY_TIMEOUT_MS}", encode_segment(name));
-    let (value, _) = ipc::get_typed_with_timeout::<Value>(&path, Duration::from_secs(5)).await.ok()?;
+    let (value, _) = ipc::get_typed_with_timeout::<Value>(&path, Duration::from_secs(7)).await.ok()?;
     value.get("delay").and_then(Value::as_f64).filter(|d| *d > 0.0)
 }
 

@@ -59,7 +59,7 @@ async function load(autoTest: boolean) {
     const c = isTauriRuntime() ? await api.proxyCatalog() : await previewCatalog();
     const first = resolveActiveGroup(c, st.selectedGroup);
     set({ catalog: c, selectedGroup: first?.name ?? st.selectedGroup, error: null });
-    if (autoTest && first && first.nodes.every((n) => n.kind === "group" || n.kind === "direct" || n.delayMs == null)) {
+    if (autoTest && first && first.nodes.every((n) => n.kind === "group" || n.kind === "direct" || n.delayMs == null || n.delayMs <= 0)) {
       void test(first.name);
     }
   } catch (e) {

@@ -514,5 +514,8 @@ mod tests {
         assert!(findings
             .iter()
             .any(|f| f.severity == "P2" && f.code == "SERVICE_ORDER"));
+        assert_eq!(crate::wifi::macos_parse::parse_macos_mtu("Active MTU: 1500 (Current Setting: 1500)\n"), Some(1500));
+        let pmtu = crate::wifi::macos_parse::pmtu_blackhole_finding("en0", 1500);
+        assert_eq!((pmtu.severity.as_str(), pmtu.code.as_str()), ("P0", "PMTU_BLACKHOLE"));
     }
 }

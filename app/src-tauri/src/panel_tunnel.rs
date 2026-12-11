@@ -34,6 +34,7 @@ pub struct PanelRoute {
     pub base: String,
     pub transport: PanelTransport,
     pub error: Option<String>,
+    pub cached_backoff: bool,
 }
 
 struct Tunnel {
@@ -121,6 +122,7 @@ fn tunneled(local_port: u16, path: &str) -> PanelRoute {
         base: format!("http://127.0.0.1:{local_port}{path}"),
         error: None,
         transport: PanelTransport::SshTunnel,
+        cached_backoff: false,
     }
 }
 
@@ -131,6 +133,7 @@ pub async fn resolve(node: &NodeConfig) -> PanelRoute {
             base: direct,
             error: None,
             transport: PanelTransport::Tls,
+            cached_backoff: false,
         };
     }
     let has_key = node
@@ -142,6 +145,7 @@ pub async fn resolve(node: &NodeConfig) -> PanelRoute {
             base: direct,
             error: None,
             transport: PanelTransport::Plaintext,
+            cached_backoff: false,
         };
     };
     let fingerprint = format!(
@@ -157,15 +161,16 @@ pub async fn resolve(node: &NodeConfig) -> PanelRoute {
                     .is_ok_and(|ip| ip.is_loopback())
         })
     });
-    let failed = |proven: bool, error| {
+    let failed = |proven: bool, error, cached_backoff: bool| {
         if loopback && !proven {
             PanelRoute {
                 base: direct.to_owned(),
                 error: None,
                 transport: PanelTransport::Plaintext,
+                cached_backoff: false,
             }
         } else {
-            PanelRoute { error, ..paused() }
+            PanelRoute { error, cached_backoff, ..paused() }
         }
     };
 
@@ -194,7 +199,7 @@ pub async fn resolve(node: &NodeConfig) -> PanelRoute {
             .get(&node.id)
             .filter(|(until, _)| Instant::now() < *until)
         {
-            return failed(proven, reason.clone());
+            return failed(proven, reason.clone(), true);
         }
         proven
     };
@@ -223,7 +228,7 @@ pub async fn resolve(node: &NodeConfig) -> PanelRoute {
             };
             reg.retry_after
                 .insert(node.id.clone(), (Instant::now() + backoff, reason.clone()));
-            failed(proven, reason)
+            failed(proven, reason, false)
         }
     }
 }
@@ -233,6 +238,7 @@ fn paused() -> PanelRoute {
         base: String::new(),
         error: None,
         transport: PanelTransport::Paused,
+        cached_backoff: false,
     }
 }
 
@@ -341,11 +347,14 @@ mod tests {
     #[tokio::test]
     async fn keyed_remote_panel_pauses_on_first_failure_and_backoff() {
         let node: NodeConfig = serde_json::from_value(serde_json::json!({"id":"fail-closed-test","host":"-invalid","panelUrl":"http://panel.example.test/","sshKeyPath":"test"})).unwrap();
-        for _ in 0..2 {
-            let route = resolve(&node).await;
-            assert_eq!(route.transport, PanelTransport::Paused);
-            assert!(route.base.is_empty());
-        }
+        let first = resolve(&node).await;
+        assert_eq!(first.transport, PanelTransport::Paused);
+        assert!(!first.cached_backoff);
+        assert!(first.base.is_empty());
+        let second = resolve(&node).await;
+        assert_eq!(second.transport, PanelTransport::Paused);
+        assert!(second.cached_backoff);
+        assert!(second.base.is_empty());
         forget(&node.id).await;
     }
 
