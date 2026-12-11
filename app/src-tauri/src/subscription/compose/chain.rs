@@ -3,6 +3,7 @@ use super::super::parser::InternalProxy;
 use super::{proxy_field_value, set_proxy_field, yaml_str};
 use serde_yaml::{Mapping, Value};
 use std::collections::HashSet;
+use std::sync::OnceLock;
 
 /// 链式中转的「自动择优」中转：既是配置里的 relay 取值，也是合成出的 url-test 组名。
 pub const RELAY_POOL: &str = "⛓ 中转择优";
@@ -10,12 +11,22 @@ pub const RELAY_POOL: &str = "⛓ 中转择优";
 pub const PROBE_GROUP: &str = "🔍 出口探针";
 pub const PROBE_LISTENER: &str = "clearpath-exit-probe";
 
+static PROBE_PORT: OnceLock<u16> = OnceLock::new();
+
+/// 探针监听的候选端口（固定小集合，便于内核在应用重启后仍被找到）。
+pub fn probe_candidates(mixed_port: u16) -> [u16; 4] {
+    let base = if mixed_port > 55_000 { mixed_port - 10_000 } else { mixed_port + 10_000 };
+    [base, base + 1, base + 2, base + 3]
+}
+
+/// 进程内首次合成时取第一个空闲候选并固定：推导端口可能被别的程序占用，
+/// 那样探针请求会落到别人的进程上。仍可能被抢占，故探测前还会经内核连接表核验监听者身份。
 pub fn probe_port(mixed_port: u16) -> u16 {
-    if mixed_port > 55_000 {
-        mixed_port - 10_000
-    } else {
-        mixed_port + 10_000
-    }
+    *PROBE_PORT.get_or_init(|| {
+        let cands = probe_candidates(mixed_port);
+        let free = |p: &u16| std::net::TcpListener::bind(("127.0.0.1", *p)).is_ok();
+        cands.iter().copied().find(|p| free(p)).unwrap_or(cands[0])
+    })
 }
 
 // 这些协议自身跑在 UDP 上，经 dialer-proxy 串联时中转必须能转发 UDP。
@@ -177,7 +188,7 @@ pub(super) fn write_probe(groups: &mut String, tail: &mut String, names: &[&str]
     if names.is_empty() {
         return;
     }
-    groups.push_str(&format!("  - name: {}\n    type: select\n    proxies:\n", yaml_str(PROBE_GROUP)));
+    groups.push_str(&format!("  - name: {}\n    type: select\n    proxies:\n      - DIRECT\n", yaml_str(PROBE_GROUP)));
     for n in names {
         groups.push_str(&format!("      - {}\n", yaml_str(n)));
     }
@@ -287,7 +298,8 @@ pub(super) fn apply_probe_value(root: &mut Mapping, mixed_port: u16) {
     if proxies.is_empty() && providers.is_empty() {
         return;
     }
-    push_group(root, group(PROBE_GROUP, "select", proxies, providers));
+    let members = std::iter::once(key("DIRECT")).chain(proxies).collect();
+    push_group(root, group(PROBE_GROUP, "select", members, providers));
     let mut listener = Mapping::new();
     listener.insert(key("name"), key(PROBE_LISTENER));
     listener.insert(key("type"), key("mixed"));
@@ -380,15 +392,17 @@ mod tests {
         assert_eq!(find(&d, "proxies", "⛓ R → 静态").unwrap()["dialer-proxy"].as_str(), Some("R"));
         assert!(find(&d, "proxies", "静态").is_some());
         assert_eq!(find(&d, "proxy-groups", "节点选择").unwrap()["proxies"][0].as_str(), Some("⛓ R → 静态"));
-        assert_eq!(find(&d, "proxy-groups", PROBE_GROUP).unwrap()["proxies"].as_sequence().unwrap().len(), 3);
+        assert_eq!(find(&d, "proxy-groups", PROBE_GROUP).unwrap()["proxies"].as_sequence().unwrap().len(), 4);
         assert_eq!(d["listeners"][0]["proxy"].as_str(), Some(PROBE_GROUP));
         let missing = try_merge_clash_yaml(raw, &chain("R", "静态"), &[]).unwrap();
         assert!(missing.issues.iter().any(|i| i.code == "CHAIN_NODE_MISSING"));
     }
 
     #[test]
-    fn probe_port_stays_in_range() {
-        assert_eq!(probe_port(7897), 17_897);
-        assert_eq!(probe_port(60_000), 50_000);
+    fn probe_port_is_fixed_once_chosen() {
+        let first = probe_port(7897);
+        assert!(probe_candidates(7897).contains(&first));
+        assert_eq!(probe_port(60_000), first);
+        assert_eq!(probe_candidates(60_000)[0], 50_000);
     }
 }

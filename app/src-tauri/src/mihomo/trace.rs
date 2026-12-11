@@ -1,9 +1,10 @@
 use super::{ipc, proxies::encode_segment};
 use crate::exit_profile::{probe_exit_via, ExitIpDetail};
-use crate::subscription::compose::{probe_port, PROBE_GROUP};
+use crate::subscription::compose::{probe_candidates, PROBE_GROUP};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -49,7 +50,10 @@ struct Conns {
 }
 
 const TRACE_BUDGET: Duration = Duration::from_secs(6);
+const VERIFY_BUDGET: Duration = Duration::from_millis(2500);
 const EXIT_TTL: Duration = Duration::from_secs(10 * 60);
+// 直连可达且无关隐私的握手目标，仅用于确认探针监听确属本内核。
+const VERIFY_HOST: &str = "www.apple.com";
 
 fn same_port(v: &Value, port: u16) -> bool {
     v.as_u64() == Some(u64::from(port)) || v.as_str().and_then(|s| s.parse::<u16>().ok()) == Some(port)
@@ -86,7 +90,10 @@ async fn local_mixed_port() -> Result<u16, String> {
 /// 经本机代理端口对 host:443 发起 CONNECT，再从 /connections 按本地源端口认领这条连接，读出内核的真实判定。
 pub async fn trace_host(raw_host: &str) -> Result<RouteTrace, String> {
     let host = crate::validate::host(raw_host)?.to_ascii_lowercase();
-    let port = local_mixed_port().await?;
+    claim_via(local_mixed_port().await?, &host, TRACE_BUDGET).await
+}
+
+async fn claim_via(port: u16, host: &str, budget: Duration) -> Result<RouteTrace, String> {
     let mut stream = tokio::time::timeout(Duration::from_secs(2), TcpStream::connect(("127.0.0.1", port)))
         .await
         .map_err(|_| "连接本地代理端口超时".to_string())?
@@ -100,9 +107,9 @@ pub async fn trace_host(raw_host: &str) -> Result<RouteTrace, String> {
     let started = Instant::now();
     let mut buf = [0u8; 512];
     let mut closed = false;
-    while started.elapsed() < TRACE_BUDGET {
+    while started.elapsed() < budget {
         if let Ok((conns, _)) = ipc::get_typed::<Conns>("/connections").await {
-            if let Some(found) = find_conn(conns, local_port, &host) {
+            if let Some(found) = find_conn(conns, local_port, host) {
                 return Ok(found);
             }
         }
@@ -114,11 +121,44 @@ pub async fn trace_host(raw_host: &str) -> Result<RouteTrace, String> {
             closed = true;
         }
     }
-    Ok(RouteTrace { host, outcome: if closed { "closed" } else { "timeout" }.into(), rule: String::new(), rule_payload: String::new(), chains: Vec::new() })
+    let outcome = if closed { "closed" } else { "timeout" };
+    Ok(RouteTrace { host: host.to_string(), outcome: outcome.into(), rule: String::new(), rule_payload: String::new(), chains: Vec::new() })
 }
 
 static EXIT_CACHE: OnceLock<Mutex<HashMap<String, (Instant, ExitIpDetail)>>> = OnceLock::new();
 static PROBE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static VERIFIED_PORT: AtomicU16 = AtomicU16::new(0);
+
+fn via_probe_group(t: &RouteTrace) -> bool {
+    t.chains.last().map(String::as_str) == Some(PROBE_GROUP)
+}
+
+async fn select_probe(endpoint: &str, name: &str) -> Result<(), String> {
+    let body = serde_json::json!({ "name": name }).to_string();
+    ipc::send_json(hyper::Method::PUT, endpoint, bytes::Bytes::from(body)).await?;
+    let (group, _) = ipc::get_typed::<Value>(endpoint).await?;
+    if group.get("now").and_then(Value::as_str) != Some(name) {
+        return Err("出口探针未包含该节点，请重新开启代理后再试".into());
+    }
+    Ok(())
+}
+
+/// 候选端口可能被别的程序占用：先把探针组切到 DIRECT，经候选端口发起握手，
+/// 只有内核连接表里出现经探针组的这条连接，才认定该端口是本内核的探针监听。
+async fn locate_probe_port(endpoint: &str, mixed_port: u16) -> Result<u16, String> {
+    select_probe(endpoint, "DIRECT").await?;
+    let cached = VERIFIED_PORT.load(Ordering::Relaxed);
+    let mut order = vec![cached];
+    order.extend(probe_candidates(mixed_port).into_iter().filter(|p| *p != cached));
+    for port in order.into_iter().filter(|p| *p > 0) {
+        if claim_via(port, VERIFY_HOST, VERIFY_BUDGET).await.is_ok_and(|t| via_probe_group(&t)) {
+            VERIFIED_PORT.store(port, Ordering::Relaxed);
+            return Ok(port);
+        }
+    }
+    VERIFIED_PORT.store(0, Ordering::Relaxed);
+    Err("出口探针监听未就绪（端口可能被其他程序占用），请重新开启代理后再试".into())
+}
 
 fn cached_exit(node: &str) -> Option<ExitIpDetail> {
     let guard = EXIT_CACHE.get_or_init(Default::default).lock().ok()?;
@@ -156,13 +196,9 @@ pub async fn probe_node_exit(node: &str, fresh: bool) -> Result<ExitIpDetail, St
     let port = local_mixed_port().await?;
     let _guard = PROBE_LOCK.lock().await;
     let endpoint = format!("/proxies/{}", encode_segment(PROBE_GROUP));
-    let body = serde_json::json!({ "name": node }).to_string();
-    ipc::send_json(hyper::Method::PUT, &endpoint, bytes::Bytes::from(body)).await?;
-    let (group, _) = ipc::get_typed::<Value>(&endpoint).await?;
-    if group.get("now").and_then(Value::as_str) != Some(node) {
-        return Err("出口探针未包含该节点，请重新开启代理后再试".into());
-    }
-    let proxy = reqwest::Proxy::all(format!("http://127.0.0.1:{}", probe_port(port))).map_err(|e| e.to_string())?;
+    let probe = locate_probe_port(&endpoint, port).await?;
+    select_probe(&endpoint, node).await?;
+    let proxy = reqwest::Proxy::all(format!("http://127.0.0.1:{probe}")).map_err(|e| e.to_string())?;
     let client = crate::platform::http::client_builder()
         .proxy(proxy)
         .timeout(Duration::from_secs(8))
@@ -193,5 +229,7 @@ mod tests {
         assert!(same_port(&serde_json::json!(443), 443) && !same_port(&serde_json::json!("x"), 443));
         assert_eq!(outcome_of("REJECT-DROP"), "reject");
         assert_eq!(outcome_of("⛓ HK → US"), "proxy");
+        let probe = RouteTrace { host: VERIFY_HOST.into(), outcome: "direct".into(), rule: String::new(), rule_payload: String::new(), chains: vec!["DIRECT".into(), PROBE_GROUP.into()] };
+        assert!(via_probe_group(&probe) && !via_probe_group(&t));
     }
 }
