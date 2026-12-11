@@ -36,13 +36,13 @@
 | `exit_profile/` (`mod`/`parse`) | 两段式出口画像：连通性与 AI 实测先推送（`on_partial`），IP 信誉随后补全并按 IP 缓存；Gemini 出口经 dns.google `/24` 回显匹配 |
 | `ip_care/` (`mod`/`eval`/`exit`/`intel`/`models`) | 云主机 IP 信誉、多源 GeoIP、DoH DNSBL 与漂移评估 |
 | `engine/` + `app/helper/` | TUN 网络服务安装与特权 helper；是否需要更新只比对 `helper/fingerprint.rs` 指纹（helper 源码 + 内核 sha），不比版本号，过期时每进程自动发起一次授权并恢复连接 |
-| `wifi/` / `mihomo/` / `tray/` / `updater/` / `demo/` | 本机 Wi-Fi 串行体检与调优 / Mihomo IPC 与流量流 / 托盘与角标 / Release 巡检 / 演示快照 |
+| `wifi/` / `mihomo/` / `tray/` / `updater/` / `demo/` | 本机 Wi-Fi 串行体检与调优 / Mihomo IPC、流量流、实时连接（`connections.rs`，滤除出口探针）与按需 `/logs` 有界脱敏缓冲（`logs.rs`，30s 无人轮询即断开） / 托盘与角标 / Release 巡检 / 演示快照 |
 | `subscription/` (`mod`/`parser`/`formats`/`uri`/`compose`/`models`) | Clash/Sing-box/V2Ray/Surge 订阅解析、自定义覆写校验、Clash YAML 合成导出与 Mihomo 热加载；`compose/ai_guard.rs` 静态求值首条命中规则，AI 域名会走直连时插入代理护栏 |
 | `carrier_probe.rs` / `ssh_audit.rs` | 零 Agent 三网回程探测 / Linux 内核与 DNS 只读体检 |
 | `stability/` (`mod`/`models`/`report`/`standby`) | 节点稳定性采样分级、断流事件、可用率汇总与休眠识别 |
 | `storage/` (`mod`/`nodes`/`secrets`/`schema`/`log`/`stability`/`subscriptions`) | 唯一允许阻塞 `std::fs` 层：`0600` 原子写入、`SaveGate` 世代防乱序、`schema.json` 降级只读保护、有界脱敏日志 |
 
-**前端（`app/src/`）**：`lib/tauri.ts` 为唯一 IPC 门面；主视图在 `views/`（代理页 `ProxyTab` 只分「概览 / 订阅 / 规则 / 配置」四区，工具栏经 portal 挂进页面标题栏；主窗口侧栏 `CockpitApp` 分「本机代理 / VPS 节点（节点列表只作用于该组页面，按出口 IP 标注并跟随）/ 本机诊断 / 系统」；出口画像 `hooks/useExitProfile.ts`、引擎状态 `hooks/useEngine.ts`、线路目录 `hooks/useLines.ts` 均为模块级共享缓存，勿在组件内另起探测；本机实时速率走 1Hz `cockpit://live-traffic` + 启动回填 `get_live_traffic_history` → `hooks/useLiveTraffic.ts`（`useThroughput` 统一吞吐数据源）；曲线统一走 `components/charts/`；托盘弹窗：`PopoverHud` 路由 → `HudPanel` / `TrayContextMenu` / `TrayHoverCard`，窗口尺寸常量在 `tray/layout.rs` 须与渲染高度同步）；样式在 `styles/{tokens,palette,liquid-glass,titanium,motion}.css`；纯领域逻辑与 `*.test.ts` 在 `lib/`；体积预算在 `app/budget.json`。
+**前端（`app/src/`）**：`lib/tauri.ts` 为唯一 IPC 门面；主视图在 `views/`（代理页 `ProxyTab` 只分「概览 / 订阅 / 规则 / 连接 / 配置」五区（「连接」内分实时连接与内核日志，`components/activity/` + `hooks/useActivity.ts` 1Hz 轮询，切走即停），工具栏经 portal 挂进页面标题栏；主窗口侧栏 `CockpitApp` 分「本机代理 / VPS 节点（节点列表只作用于该组页面，按出口 IP 标注并跟随）/ 本机诊断 / 系统」；出口画像 `hooks/useExitProfile.ts`、引擎状态 `hooks/useEngine.ts`、线路目录 `hooks/useLines.ts` 均为模块级共享缓存，勿在组件内另起探测；本机实时速率走 1Hz `cockpit://live-traffic` + 启动回填 `get_live_traffic_history` → `hooks/useLiveTraffic.ts`（`useThroughput` 统一吞吐数据源）；曲线统一走 `components/charts/`；托盘弹窗：`PopoverHud` 路由 → `HudPanel` / `TrayContextMenu` / `TrayHoverCard`，窗口尺寸常量在 `tray/layout.rs` 须与渲染高度同步）；样式在 `styles/{tokens,palette,liquid-glass,titanium,motion}.css`；纯领域逻辑与 `*.test.ts` 在 `lib/`；体积预算在 `app/budget.json`。
 
 ## 机械化质量门禁（AI-Native Garden）
 

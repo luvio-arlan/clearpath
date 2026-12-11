@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { lazy, Suspense, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronLeft, ChevronRight, FileCode2, Loader2, Plus, Sparkles } from "lucide-react";
 import type { SubscriptionLive, SubscriptionProfile } from "../types/subscription";
@@ -15,12 +15,15 @@ import { SubscriptionListPanel } from "../components/profiles/SubscriptionListPa
 import { ComposePreviewPanel } from "../components/profiles/ComposePreviewPanel";
 import { LineOverviewTab } from "./LineOverviewTab";
 
-export type ProxyView = "overview" | "subs" | "rules" | "config" | "compose";
+const ActivityPanel = lazy(() => import("../components/activity/ActivityPanel").then((m) => ({ default: m.ActivityPanel })));
+
+export type ProxyView = "overview" | "subs" | "rules" | "activity" | "config" | "compose";
 
 const VIEWS = [
   { id: "overview", label: "概览" },
   { id: "subs", label: "订阅" },
   { id: "rules", label: "规则" },
+  { id: "activity", label: "连接" },
   { id: "config", label: "配置" },
 ] as const;
 
@@ -100,7 +103,7 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({ view, onViewChange, toolbarS
   );
 
   return (
-    <div className={view === "overview" || view === "rules" ? "flex h-full min-h-[520px] flex-col gap-3" : "flex flex-col gap-4"}>
+    <div className={view === "overview" || view === "rules" || view === "activity" ? "flex h-full min-h-[520px] flex-col gap-3" : "flex flex-col gap-4"}>
       {toolbarSlot && createPortal(toolbar, toolbarSlot)}
 
       {view === "overview" && snapshot && <LineOverviewTab snapshot={snapshot} live={live} isProbing={isProbing} onProbe={onProbe} />}
@@ -136,6 +139,12 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({ view, onViewChange, toolbarS
       )}
 
       {view === "rules" && <RulesPanel studio={studio} onToast={onToast} />}
+
+      {view === "activity" && (
+        <Suspense fallback={null}>
+          <ActivityPanel onToast={onToast} />
+        </Suspense>
+      )}
 
       {view === "config" && (
         <div className="mx-auto flex w-full max-w-[820px] flex-col gap-5 pb-4">
