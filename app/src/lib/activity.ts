@@ -1,0 +1,99 @@
+import type { KernelLogEntry, KernelLogLevel, LiveConnection } from "../types/activity.ts";
+import { cleanLabel } from "./display.ts";
+
+export interface ConnRow extends LiveConnection {
+  downBps: number;
+  upBps: number;
+}
+
+export type ConnTone = "proxy" | "direct" | "reject";
+export type ConnSort = "recent" | "speed" | "traffic";
+
+export const LOG_CAP = 1000;
+const LOG_RANK: Record<KernelLogLevel, number> = { debug: 0, info: 1, warning: 2, error: 3 };
+
+export function connTone(chains: readonly string[]): ConnTone {
+  const leaf = (chains[0] ?? "").toUpperCase();
+  if (leaf === "DIRECT") return "direct";
+  if (leaf.startsWith("REJECT")) return "reject";
+  return "proxy";
+}
+
+/** 内核只给累计字节：按 id 对比上一拍得出每条连接的实时速率。 */
+export function withSpeeds(prev: readonly ConnRow[], next: readonly LiveConnection[], dtMs: number): ConnRow[] {
+  const before = new Map(prev.map((r) => [r.id, r]));
+  const secs = dtMs > 0 ? dtMs / 1000 : 0;
+  return next.map((c) => {
+    const p = before.get(c.id);
+    const rate = (now: number, then: number | undefined) => (p && secs > 0 && then !== undefined ? Math.max(0, (now - then) / secs) : 0);
+    return { ...c, downBps: rate(c.download, p?.download), upBps: rate(c.upload, p?.upload) };
+  });
+}
+
+/** Mihomo 原序为「节点 ← 组」，展示时倒过来读作「组 → 节点」，并剥掉表情。 */
+export function routePath(chains: readonly string[]): string {
+  const tone = connTone(chains);
+  if (tone === "direct" && chains.length <= 1) return "直连";
+  if (tone === "reject" && chains.length <= 1) return "拦截";
+  return [...chains].reverse().map((c) => (c.toUpperCase() === "DIRECT" ? "直连" : c.toUpperCase().startsWith("REJECT") ? "拦截" : cleanLabel(c))).join(" → ");
+}
+
+export function ruleText(c: Pick<LiveConnection, "rule" | "rulePayload">): string {
+  if (!c.rule) return "未匹配规则";
+  if (c.rule.toUpperCase() === "MATCH") return "兜底规则";
+  return c.rulePayload ? `${c.rule}(${c.rulePayload})` : c.rule;
+}
+
+export function filterConnections(rows: readonly ConnRow[], query: string, tone: ConnTone | null): ConnRow[] {
+  const q = query.trim().toLowerCase();
+  return rows.filter((r) => {
+    if (tone && connTone(r.chains) !== tone) return false;
+    if (!q) return true;
+    return [r.host, r.port, r.process, r.rule, r.rulePayload, r.inbound, ...r.chains].some((f) => f.toLowerCase().includes(q));
+  });
+}
+
+export function sortConnections(rows: readonly ConnRow[], sort: ConnSort): ConnRow[] {
+  const key = (r: ConnRow) => (sort === "speed" ? r.downBps + r.upBps : sort === "traffic" ? r.download + r.upload : 0);
+  return [...rows].sort((a, b) => key(b) - key(a) || b.startMs - a.startMs || a.id.localeCompare(b.id));
+}
+
+export function summarizeConnections(rows: readonly ConnRow[]) {
+  const out = { total: rows.length, proxy: 0, direct: 0, reject: 0, downBps: 0, upBps: 0 };
+  for (const r of rows) {
+    out[connTone(r.chains)] += 1;
+    out.downBps += r.downBps;
+    out.upBps += r.upBps;
+  }
+  return out;
+}
+
+export function formatDuration(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 1000) return "刚刚";
+  const s = Math.floor(ms / 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m${pad(s % 60)}s`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h${pad(Math.floor((s % 3600) / 60))}m`;
+  return `${Math.floor(s / 86400)}d${Math.floor((s % 86400) / 3600)}h`;
+}
+
+export function mergeLogs(buffer: readonly KernelLogEntry[], incoming: readonly KernelLogEntry[], cap = LOG_CAP): KernelLogEntry[] {
+  const last = buffer.length > 0 ? buffer[buffer.length - 1].seq : 0;
+  const fresh = incoming.filter((e) => e.seq > last);
+  if (fresh.length === 0) return buffer as KernelLogEntry[];
+  const merged = [...buffer, ...fresh];
+  return merged.length > cap ? merged.slice(merged.length - cap) : merged;
+}
+
+export function filterLogs(entries: readonly KernelLogEntry[], query: string, level: KernelLogLevel): KernelLogEntry[] {
+  const q = query.trim().toLowerCase();
+  const min = LOG_RANK[level];
+  return entries.filter((e) => (LOG_RANK[e.level] ?? 1) >= min && (!q || e.message.toLowerCase().includes(q)));
+}
+
+export function formatClock(ts: number): string {
+  const d = new Date(ts);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}

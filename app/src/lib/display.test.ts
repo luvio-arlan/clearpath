@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ccToFlag, cleanLabel, flagToCc, groupIntent, normalizeCc } from "./display.ts";
+import { ccToFlag, cleanLabel, flagToCc, groupIntent, normalizeCc, stripPictos } from "./display.ts";
 
 test("flagToCc decodes regional indicator pairs and ignores non-flags", () => {
   assert.equal(flagToCc("🇭🇰"), "HK");
@@ -42,4 +42,10 @@ test("ccToFlag round-trips region codes and leaves other input alone", () => {
   assert.equal(flagToCc(ccToFlag("SG")), "SG");
   assert.equal(ccToFlag(" 🇭🇰 "), "🇭🇰");
   assert.equal(ccToFlag(""), "");
+});
+
+test("stripPictos removes emoji inside free text such as kernel logs", () => {
+  assert.equal(stripPictos("using 🎬 流媒体[🇭🇰 香港 01 | IPLC]"), "using 流媒体[香港 01 | IPLC]");
+  assert.equal(stripPictos("dial 🚀 节点选择 (match Match/) error"), "dial 节点选择 (match Match/) error");
+  assert.equal(stripPictos("plain text"), "plain text");
 });

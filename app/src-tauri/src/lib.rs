@@ -217,7 +217,11 @@ pub fn run() {
             commands::ai_bridge_status,
             commands::ai_bridge_set_enabled,
             commands::ai_bridge_install,
-            commands::ai_bridge_uninstall
+            commands::ai_bridge_uninstall,
+            commands::proxy_connections,
+            commands::proxy_close_connection,
+            commands::proxy_close_all_connections,
+            commands::proxy_kernel_logs
         ])
         .build(tauri::generate_context!());
     let app = match app {

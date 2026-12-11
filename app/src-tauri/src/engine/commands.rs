@@ -518,6 +518,26 @@ pub async fn proxy_test(group: String) -> Result<ProxyCatalog, String> {
     Ok(proxies::test_group(&group).await)
 }
 
+#[tauri::command]
+pub async fn proxy_connections() -> Result<crate::mihomo::connections::ConnectionsSnapshot, String> {
+    crate::mihomo::connections::list().await
+}
+
+#[tauri::command]
+pub async fn proxy_close_connection(id: String) -> Result<(), String> {
+    crate::mihomo::connections::close(&id).await
+}
+
+#[tauri::command]
+pub async fn proxy_close_all_connections() -> Result<(), String> {
+    crate::mihomo::connections::close_all().await
+}
+
+#[tauri::command]
+pub async fn proxy_kernel_logs(after: u64, level: String) -> Result<crate::mihomo::logs::KernelLogBatch, String> {
+    crate::mihomo::logs::poll(after, &level)
+}
+
 fn lan_ipv4(ip: std::net::IpAddr) -> Option<String> {
     match ip {
         std::net::IpAddr::V4(v4) if v4.is_private() => Some(v4.to_string()),

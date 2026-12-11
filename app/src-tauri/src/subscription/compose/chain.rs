@@ -8,7 +8,7 @@ use std::collections::HashSet;
 pub const RELAY_POOL: &str = "⛓ 中转择优";
 /// 出口探针：本机回环监听 + 隐藏 select 组，用于实测任意节点的真实出口 IP。
 pub const PROBE_GROUP: &str = "🔍 出口探针";
-const PROBE_LISTENER: &str = "clearpath-exit-probe";
+pub const PROBE_LISTENER: &str = "clearpath-exit-probe";
 
 pub fn probe_port(mixed_port: u16) -> u16 {
     if mixed_port > 55_000 {

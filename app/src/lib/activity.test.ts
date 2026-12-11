@@ -1,0 +1,87 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  connTone,
+  filterConnections,
+  filterLogs,
+  formatDuration,
+  mergeLogs,
+  routePath,
+  ruleText,
+  sortConnections,
+  summarizeConnections,
+  withSpeeds,
+  type ConnRow,
+} from "./activity.ts";
+import type { KernelLogEntry, LiveConnection } from "../types/activity.ts";
+
+const conn = (patch: Partial<LiveConnection>): LiveConnection => ({
+  id: "a",
+  host: "example.com",
+  port: "443",
+  network: "tcp",
+  inbound: "Tun",
+  process: "",
+  rule: "Match",
+  rulePayload: "",
+  chains: ["🇭🇰 香港 01", "🚀 节点选择"],
+  upload: 0,
+  download: 0,
+  startMs: 0,
+  ...patch,
+});
+
+const log = (seq: number, level: KernelLogEntry["level"], message = `m${seq}`): KernelLogEntry => ({ seq, ts: 0, level, message });
+
+test("speeds come from per-id byte deltas and new connections start at zero", () => {
+  const first = withSpeeds([], [conn({ download: 1000, upload: 100 })], 0);
+  assert.deepEqual([first[0].downBps, first[0].upBps], [0, 0]);
+  const next = withSpeeds(first, [conn({ download: 3000, upload: 50 }), conn({ id: "b", download: 900 })], 500);
+  assert.deepEqual(next.map((r) => [r.id, r.downBps, r.upBps]), [["a", 4000, 0], ["b", 0, 0]]);
+});
+
+test("tone, route path and rule text read like the rest of the proxy page", () => {
+  assert.equal(connTone(["DIRECT"]), "direct");
+  assert.equal(connTone(["REJECT-DROP"]), "reject");
+  assert.equal(connTone(["HK", "Proxy"]), "proxy");
+  assert.equal(routePath(["DIRECT"]), "直连");
+  assert.equal(routePath(["🇭🇰 香港 01", "🚀 节点选择"]), "节点选择 → 香港 01");
+  assert.equal(routePath(["DIRECT", "🎯 全球直连"]), "全球直连 → 直连");
+  assert.equal(ruleText({ rule: "DomainSuffix", rulePayload: "google.com" }), "DomainSuffix(google.com)");
+  assert.equal(ruleText({ rule: "Match", rulePayload: "" }), "兜底规则");
+  assert.equal(ruleText({ rule: "", rulePayload: "" }), "未匹配规则");
+});
+
+test("filter matches host, process, rule and chain; tone narrows; sorts are stable", () => {
+  const rows: ConnRow[] = [
+    { ...conn({ id: "1", host: "api.openai.com", startMs: 1, download: 10 }), downBps: 5, upBps: 0 },
+    { ...conn({ id: "2", host: "qq.com", chains: ["DIRECT"], process: "WeChat", startMs: 3 }), downBps: 50, upBps: 0 },
+    { ...conn({ id: "3", host: "b.com", rulePayload: "openai", startMs: 2, download: 99 }), downBps: 0, upBps: 0 },
+  ];
+  assert.deepEqual(filterConnections(rows, "OPENAI", null).map((r) => r.id), ["1", "3"]);
+  assert.deepEqual(filterConnections(rows, "wechat", null).map((r) => r.id), ["2"]);
+  assert.deepEqual(filterConnections(rows, "香港", "proxy").map((r) => r.id), ["1", "3"]);
+  assert.deepEqual(filterConnections(rows, "", "direct").map((r) => r.id), ["2"]);
+  assert.deepEqual(sortConnections(rows, "recent").map((r) => r.id), ["2", "3", "1"]);
+  assert.deepEqual(sortConnections(rows, "speed").map((r) => r.id), ["2", "1", "3"]);
+  assert.deepEqual(sortConnections(rows, "traffic").map((r) => r.id), ["3", "1", "2"]);
+  assert.deepEqual(summarizeConnections(rows), { total: 3, proxy: 2, direct: 1, reject: 0, downBps: 55, upBps: 0 });
+});
+
+test("durations stay compact", () => {
+  assert.equal(formatDuration(400), "刚刚");
+  assert.equal(formatDuration(42_000), "42s");
+  assert.equal(formatDuration(185_000), "3m05s");
+  assert.equal(formatDuration(3_720_000), "1h02m");
+  assert.equal(formatDuration(97_200_000), "1d3h");
+});
+
+test("logs merge by sequence, stay bounded and filter by minimum level", () => {
+  const buf = mergeLogs([], [log(1, "info"), log(2, "debug")]);
+  const same = mergeLogs(buf, [log(2, "debug")]);
+  assert.equal(same, buf);
+  const capped = mergeLogs(buf, [log(3, "error"), log(4, "warning")], 3);
+  assert.deepEqual(capped.map((e) => e.seq), [2, 3, 4]);
+  assert.deepEqual(filterLogs(capped, "", "warning").map((e) => e.seq), [3, 4]);
+  assert.deepEqual(filterLogs(capped, "M3", "debug").map((e) => e.seq), [3]);
+});

@@ -2,6 +2,8 @@ mod ipc;
 pub mod trace;
 pub mod proxies;
 mod traffic;
+pub mod connections;
+pub mod logs;
 
 use crate::models::LocalShieldStatus;
 use crate::platform::clash_verge_config_dir;
@@ -19,6 +21,7 @@ pub fn set_managed_controller(controller: Option<(String, String)>) {
     if ipc::set_managed_controller(controller) {
         invalidate_slow_shield();
         traffic::reconnect_traffic_stream();
+        logs::reconnect();
     }
 }
 
