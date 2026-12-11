@@ -138,7 +138,8 @@ html[data-runtime="browser"][data-theme="titanium"] {
 .glass-card {
   background: var(--platter);
   border: 0.5px solid var(--platter-edge);
-  box-shadow: inset 0 0.5px 0 var(--specular), var(--platter-shadow);
+  /* 本文件不在 @layer 内，会压过 Tailwind 的 ring-*；把 ring 阴影并进来，选中描边才可见。 */
+  box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), inset 0 0.5px 0 var(--specular), var(--platter-shadow);
 }
 
 .glass-card-hover {

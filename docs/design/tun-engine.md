@@ -202,7 +202,7 @@ IPC 命令：`engine_status`、`engine_install_helper`、`engine_uninstall_helpe
 
 ## 10. 待决问题
 1. **Apple Developer ID**：**已定 · 暂不申请**。一期为 launchd daemon + 管理员授权安装；helper 做 uid（`getpeereid`）+ 固定安装路径 + 内核 SHA-256 校验，预留签名校验接入点，具备签名后切换 SMAppService。
-2. **mihomo 版本锁定与升级节奏**：**已定**。跟随 App 发版锁定（`scripts/engine-lock.json`，当前 v1.19.33），不在线升级内核。
+2. **mihomo 版本锁定与升级节奏**：**已定**。跟随 App 发版锁定（`scripts/engine-lock.json`，当前 v1.19.34），不在线升级内核。
 3. **GPL 合规文案**：**已完成**。随包附 `licenses/mihomo-LICENSE` 与 `THIRD_PARTY_NOTICES.md`（含源码地址），README 合规声明增补第三方组件一条。
 4. **退出 App 是否关闭 TUN**：**已定 · 保持运行**。设置「澄径引擎 → 退出澄径时关闭 TUN」可改（`AppSettings.engine_stop_on_quit`，默认 `false`）。
 5. **macOS TUN 下直连域名 DNS 为「系统」是否回环**：待真机验证（`nameserver-policy` 指向系统解析器时，系统 DNS 自身是否又被 `dns-hijack` 截回）。

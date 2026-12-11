@@ -3,6 +3,14 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v2.4.1 — 2026-12-11
+
+### 网络服务更新
+- 内置 Mihomo 内核升级到 v1.19.34，并随包附带最新的 GeoIP / GeoSite 数据库。已安装的网络服务会在启动时检测到新内核并请求一次授权完成更新，之后自动恢复连接。
+
+### 修复
+- 「常用规则」、AI 接管、订阅列表、配置预设等卡片的选中与警示描边此前被卡片阴影盖住看不出来，现已正常显示。
+
 ## v2.4.0 — 2026-12-11
 
 ### 网址查询显示真实出口
