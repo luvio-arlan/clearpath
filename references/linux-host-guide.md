@@ -7,7 +7,7 @@
 ### 1. 先归因，再考虑换机
 
 1. **排除本机**：Wi-Fi 未回落 `2.4GHz`、网关 30 包 Ping 抖动 `< 5ms`（见 [wifi-router-guide.md](./wifi-router-guide.md)）。
-2. **排除服务端漂移**：已生效 `fq + BBR`、`tcp_fastopen=0`、`tcp_ecn=0`，`resolv.conf` 仅含可达上游（见 [第二部分](#二1c1g-调优与排障踩坑)）。
+2. **排除服务端漂移**：已生效 `fq + BBR`、`tcp_fastopen=0`、`tcp_ecn=0`、`nf_conntrack_tcp_loose=1`、`tcp_reordering=3`、`tcp_mtu_probing=2`，默认路由无激进 `initcwnd`（如 `10000`），`resolv.conf` 仅含可达上游（见 [第二部分](#二1c1g-调优与排障踩坑)）。
 3. **再看公网**：多时段仍有终点丢包 `> 5%` 或 RTT P95 剧烈抖动，才是路由或机房瓶颈。
 
 ### 2. 推荐基线
@@ -43,7 +43,11 @@ mtr -n -r -c 10 <SERVER_IP>   # 早晚各测一次，以终点跳丢包与 StDev
 
 | 坑 | 根因 | 解法 |
 | :--- | :--- | :--- |
-| 写了 `99-vps-tuning.conf`，`tcp_fastopen` 仍为 `3` | 镜像预置字典序更晚的 `999-sysctl.conf` 静默覆盖 | `grep -rn "tcp_fastopen\|tcp_ecn" /etc/sysctl.conf /etc/sysctl.d/` 注释冲突项，`sysctl --system` 后复核运行值 |
+| 写了 `99-vps-tuning.conf`，`tcp_fastopen` / `nf_conntrack_tcp_loose` / 缓冲上限仍被覆盖 | 镜像预置字典序更晚的 `999-sysctl.conf` 静默覆盖（常见破坏项：`tcp_fastopen=3`、`nf_conntrack_tcp_loose=0`、`tcp_reordering=300`、1C1G 下 `64MB` 缓冲、`tcp_synack_retries=2`、`tcp_no_metrics_save=0`） | 整文件备份并移除/禁用 `999-*.conf`，用 [`sysctl-bbr-tuning.conf`](./sysctl-bbr-tuning.conf) 覆盖 `99-vps-tuning.conf` 后执行 `sysctl --system` 并逐项复核运行值 |
+| 公网 `mtr` 零丢包，但 TCP 重传率 > 2%、乱序 > 30%、频繁超时断流且偶发降速到几十 KB/s | 镜像预置 `/etc/network/if-up.d/50-set-initcwnd` 等脚本把默认路由强设为 `initcwnd 10000 initrwnd 10000`，新连接首 RTT 突发灌爆跨洋路由与网关缓冲，触发尾丢包后 `cwnd` 塌缩至 `4` 并被 `tcp_metrics` 缓存 | `ip -4 route show default` 核验；移走/禁用 `if-up.d` 脚本，执行 `ip -4 route replace default via <GW> dev <DEV> proto static` 去除 `initcwnd/initrwnd`，再 `ip tcp_metrics flush` 清空污染缓存 |
+| UFW 开启后业务端口（如 443）持续丢包断流，`iptables` 显示 `ctstate INVALID` 计数飙升 | `nf_conntrack_tcp_loose=0` 叠加 UFW 的 `ctstate INVALID -> DROP`，跨洋乱序、重传或 NAT 抖动下的正常 `ACK`/`ACK PSH` 被直接丢弃 | 设为 `net.netfilter.nf_conntrack_tcp_loose = 1` 并重载 `sysctl --system`，验证 `iptables -L ufw-before-input -n -v` 的 `INVALID` 增量为 0 |
+| 手机热点（蜂窝网络）或 PPPoE 下频繁卡死 10–30 秒、SSH 卡在 `expecting SSH2_MSG_KEX_ECDH_REPLY` | 接入链路存在 1400B/1492B PMTU 黑洞且丢弃 ICMP `Fragmentation Needed`；`tcp_mtu_probing=1` 需等多次 RTO 超时才降 MSS | `ping -D -s 1372` 与 `-s 1400` 定位路径 MTU；服务端设 `net.ipv4.tcp_mtu_probing = 2` 主动探测；蜂窝/PPPoE 场景下客户端 TUN MTU 可调至 `1360`–`1400` |
+| Xray 日志海量 `features/dns: empty response` | Xray `dns.servers` 写了 `1.1.1.1`，同时 `routing.rules` 又把 `1.1.1.1/32` 分流给上游中转出站（如 UDP 隧道），导致内核 DNS 多绕一跳；另注意 Xray 不支持 `udp+local://` 前缀（会被误当作域名报 `record not found`） | 将 `dns.servers` 改为 `["localhost", "8.8.8.8"]`（直走已加固的 `/etc/resolv.conf` 且避开分流环绕），并用 `xray run -test -c` 校验后重载 |
 | 重启后主网卡不再是 `fq` | 网卡早于 `sysctl` 初始化 | [`vps-fq-persist.sh`](../scripts/vps-fq-persist.sh)：热切 + `vps-fq-qdisc.service` 开机复位（按 `dev` 关键字解析网卡，不内联 `awk $5`） |
 | 解析随机白等 1–2 秒 | `resolv.conf` 混入被屏蔽的上游且启用 `rotate` | [`vps-dns-harden.sh`](../scripts/vps-dns-harden.sh)：3/3 探测通过才保留（最多 3 个），**永不写 `rotate`**，全失败不改动 |
 | `127.0.0.53` 报 `SERVFAIL`，直连 `1.1.1.1` 却正常 | Netplan 预置了机房不可达的上游（如 `1.0.0.1` UDP/53 超时），`systemd-resolved` 降级至 TCP 后卡死 | 先逐个 `dig` 实测上游，仅将全通节点写入 Netplan（`chmod 600`）与 `/etc/systemd/resolved.conf.d/*.conf`（`DNS=` / `FallbackDNS=` / `DNSSEC=no`），`netplan apply && systemctl restart systemd-resolved` |
@@ -73,15 +77,28 @@ mtr -n -r -c 10 <SERVER_IP>   # 早晚各测一次，以终点跳丢包与 StDev
 | 现象 | 先查 | 命令 |
 | :--- | :--- | :--- |
 | 只有某台电脑慢 | 本机 Wi-Fi | [`mac-wifi-diag.sh`](../scripts/mac-wifi-diag.sh) / [wifi-router-guide.md](./wifi-router-guide.md) |
-| 新建连接偶发 1–3 秒卡顿 | `sysctl` 与 DNS | `sysctl net.ipv4.tcp_fastopen`，检查 `/etc/resolv.conf` |
-| 吞吐上不去但延迟平稳 | 队列与拥塞算法 | `tc qdisc show` 确认 `fq` + `bbr` |
+| 公网低丢包但业务频繁断流、高重传/高乱序 | 镜像 `initcwnd`、UFW `INVALID` 丢包与 `999-sysctl.conf` | `ip route show default`、`iptables -L ufw-before-input -n -v`、`sysctl net.netfilter.nf_conntrack_tcp_loose net.ipv4.tcp_reordering net.core.rmem_max`、`nstat -az TcpOutSegs TcpRetransSegs TcpExtTCPTimeouts TcpExtTCPAbortOnTimeout` |
+| 热点/PPPoE 下小包能通但传数据或 SSH 握手卡死 | PMTU 黑洞 | 本机 `ping -D -s 1372 <IP>` vs `-s 1400 <IP>`；服务端确认 `net.ipv4.tcp_mtu_probing = 2` |
+| 新建连接偶发 1–3 秒卡顿 | `sysctl` 与 DNS | `sysctl net.ipv4.tcp_fastopen`，检查 `/etc/resolv.conf` 及服务端日志 `features/dns` |
+| 吞吐上不去但延迟平稳 | 队列与拥塞算法 | `tc qdisc show` 确认 `fq` + `bbr`；`ss -tin` 查 `cwnd` 与 `rcv_ooopack` |
 | 晚高峰多终端同时变慢 | 公网路由 | 双向 `mtr -n -r -c 10 <IP>` |
 | 偶发服务重启或 SSH 无响应 | OOM / 磁盘满 | `dmesg -T \| grep -i oom`、`df -h`、`free -h` |
 | TCP 端口通但 TLS/Reality 握手即 `EOF` | 服务端系统 DNS `SERVFAIL` 导致回落目标解析失败 | 机内 `nslookup <TARGET_HOST>`、外网 `openssl s_client -connect <SERVER_IP>:<PORT> -servername <TARGET_HOST>` |
 | 某类客户端（如 Shadowrocket）开代理后国内外全断、无延迟 | 订阅反代透传 `127.0.0.1` 时未带真实 `Host`，下发了 `@localhost:<PORT>` | `curl -s -A "Shadowrocket/2.2.50" <SUB_URL> \| base64 -d` 核验服务器地址非 `localhost`/`127.0.0.1` |
 | TCP 通但 `CONNECT` 超时 / `REALITY authentication failed` | 服务端 Xray `>= v26.9.8` 强制要求 `X25519MLKEM768`，未启用的客户端（如旧版 Shadowrocket）被静默回落 | 服务端将 Xray 降级至 `< v26.9.8`（如 `v26.3.27`），或全客户端升级并开启 `support-x25519mlkem768: true` |
 
-### 6. 订阅反代与客户端验收（双 UA 必测）
+### 6. 频繁断流 3 分钟快速定界清单（实战精华）
+
+按「先查主机内核与防火墙 → 再查链路 PMTU → 再查应用 DNS 与中转 → 最后查公网回程」顺序，避免误判为线路故障而盲目换机：
+
+1. **查路由初始窗口**：`ip -4 route show default` 不应出现 `initcwnd 10000` 等离谱值；同步查 `/etc/network/if-up.d/`，移除后 `ip route replace` + `ip tcp_metrics flush`。
+2. **查 UFW `INVALID` 静默丢包**：`iptables -L ufw-before-input -n -v` 若 `ctstate INVALID DROP` 达数万包且 `dmesg` 在业务端口持续丢 `ACK`/`ACK PSH`，立即确认 `nf_conntrack_tcp_loose=1`。
+3. **查 `sysctl` 字典序覆写**：`ls /etc/sysctl.d/` 警惕镜像自带的 `999-*.conf`；用 `nstat -az TcpOutSegs TcpRetransSegs TcpExtTCPTimeouts TcpExtTCPAbortOnTimeout TcpExtPruneCalled` 与 `ss -tin`（看 `cwnd`、`reordering`、`rcv_ooopack`）量化前后对比。
+4. **查路径 MTU 黑洞**：客户端直连物理网卡用 `ping -D -s 1372` / `-s 1400` / `-s 1472` 对比目标与国内公共 DNS；服务端启用 `tcp_mtu_probing=2`。
+5. **查应用层 DNS 与超时**：核查代理内核日志是否有大量 `features/dns: empty response`（避免内部 DNS 地址撞上中转分流规则），并确保 `tcpUserTimeout` 留足跨洋抖动余量（如 `30000`–`35000ms`）。
+6. **查公网与中转对照**：服务端对三网 DNS 跑 `mtr -n -r -c 10`，若有落地机则对比直出与中转段的重传率与 `INVALID` 丢包，快速锁定问题节点。
+
+### 7. 订阅反代与客户端验收（双 UA 必测）
 
 - **服务端反代**：若用适配脚本将非 Clash 请求透传给本机面板订阅端口（`127.0.0.1`），必须显式携带 `Host: <SERVER_IP>:<SUB_PORT>`，并在返回前将解码后的 `@localhost:` / `@127.0.0.1:` 兜底替换为 `@<SERVER_IP>:`。
 - **上线前双 UA 验收**：

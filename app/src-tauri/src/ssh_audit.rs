@@ -14,6 +14,12 @@ echo "CC=$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null)"
 echo "TFO=$(sysctl -n net.ipv4.tcp_fastopen 2>/dev/null)"
 echo "ECN=$(sysctl -n net.ipv4.tcp_ecn 2>/dev/null)"
 echo "KEEPALIVE=$(sysctl -n net.ipv4.tcp_keepalive_time 2>/dev/null)"
+echo "INITCWND=$(ip -o route show default | awk '{for (i = 1; i < NF; i++) if ($i == "initcwnd") { print $(i + 1); exit }}')"
+echo "CT_LOOSE=$(sysctl -n net.netfilter.nf_conntrack_tcp_loose 2>/dev/null)"
+echo "REORDER=$(sysctl -n net.ipv4.tcp_reordering 2>/dev/null)"
+echo "MEM_KB=$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo 2>/dev/null)"
+echo "RMEM_MAX=$(sysctl -n net.core.rmem_max 2>/dev/null)"
+echo "WMEM_MAX=$(sysctl -n net.core.wmem_max 2>/dev/null)"
 echo "XUI=$(systemctl is-active x-ui 2>/dev/null)"
 echo "UFW=$(ufw status 2>/dev/null | head -n 1)"
 echo "SWAP=$(swapon --show --noheadings 2>/dev/null | wc -l)"
@@ -121,6 +127,52 @@ fn dns_health(kv: &HashMap<String, String>) -> (Option<bool>, String) {
     (Some(false), format!("不可达：{bad}{rotate_note}"))
 }
 
+fn initcwnd_health(raw: &str) -> (Option<bool>, String) {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return (Some(true), "默认 (10)".into());
+    }
+    match trimmed.parse::<u32>() {
+        Ok(n) if n <= 64 => (Some(true), format!("{n}")),
+        Ok(n) => (Some(false), format!("{n} (首 RTT 突发易丢包)")),
+        Err(_) => (None, trimmed.into()),
+    }
+}
+
+fn conntrack_loose_health(raw: &str) -> (Option<bool>, String) {
+    match raw.trim() {
+        "1" => (Some(true), "1 (放行乱序重连)".into()),
+        "0" => (Some(false), "0 (UFW 易误丢正常包)".into()),
+        _ => (None, "未加载 conntrack".into()),
+    }
+}
+
+fn reordering_health(raw: &str) -> (Option<bool>, String) {
+    match raw.trim().parse::<u32>() {
+        Ok(n) if n <= 16 => (Some(true), format!("{n}")),
+        Ok(n) => (Some(false), format!("{n} (拖慢丢包恢复)")),
+        Err(_) => (None, "未探测".into()),
+    }
+}
+
+fn socket_buf_health(kv: &HashMap<String, String>) -> (Option<bool>, String) {
+    let (Ok(rmem), Ok(wmem)) = (
+        kv.get("RMEM_MAX").map(|s| s.trim()).unwrap_or_default().parse::<u64>(),
+        kv.get("WMEM_MAX").map(|s| s.trim()).unwrap_or_default().parse::<u64>(),
+    ) else {
+        return (None, "未探测".into());
+    };
+    let max_bytes = rmem.max(wmem);
+    let max_mb = max_bytes / (1024 * 1024);
+    let mem_kb = kv.get("MEM_KB").and_then(|s| s.trim().parse::<u64>().ok());
+    let small_mem = mem_kb.is_some_and(|kb| kb <= 1_572_864);
+    if small_mem && max_bytes > 33_554_432 {
+        (Some(false), format!("{max_mb} MB (1GB 内存过高易坍塌)"))
+    } else {
+        (Some(true), format!("{max_mb} MB"))
+    }
+}
+
 fn build_items(kv: &HashMap<String, String>) -> Vec<AuditItem> {
     let get = |k: &str| kv.get(k).cloned().unwrap_or_default();
     let qdisc = get("QDISC");
@@ -136,6 +188,10 @@ fn build_items(kv: &HashMap<String, String>) -> Vec<AuditItem> {
         _ => (None, "无法核验"),
     };
     let (dns_ok, dns_actual) = dns_health(kv);
+    let (initcwnd_ok, initcwnd_actual) = initcwnd_health(&get("INITCWND"));
+    let (ct_loose_ok, ct_loose_actual) = conntrack_loose_health(&get("CT_LOOSE"));
+    let (reorder_ok, reorder_actual) = reordering_health(&get("REORDER"));
+    let (buf_ok, buf_actual) = socket_buf_health(kv);
 
     vec![
         item(
@@ -180,6 +236,38 @@ fn build_items(kv: &HashMap<String, String>) -> Vec<AuditItem> {
             keepalive <= 180,
             format!("{keepalive}s"),
             "120s",
+            "warn",
+        ),
+        item(
+            "initcwnd",
+            "默认路由初始拥塞窗口 (防首 RTT 爆丢)",
+            initcwnd_ok,
+            initcwnd_actual,
+            "默认或 <= 64",
+            "critical",
+        ),
+        item(
+            "conntrack_loose",
+            "Conntrack 乱序宽容 (防 UFW 误丢业务包)",
+            ct_loose_ok,
+            ct_loose_actual,
+            "1",
+            "critical",
+        ),
+        item(
+            "tcp_reordering",
+            "TCP 乱序重传阈值",
+            reorder_ok,
+            reorder_actual,
+            "3 (<= 16)",
+            "warn",
+        ),
+        item(
+            "socket_buf",
+            "Socket 缓冲上限 (防小内存坍塌)",
+            buf_ok,
+            buf_actual,
+            "<= 32 MB (1GB 推荐 16 MB)",
             "warn",
         ),
         item(
@@ -273,6 +361,12 @@ pub async fn run_ssh_audit(node: &NodeConfig) -> AuditReport {
             "TFO",
             "ECN",
             "KEEPALIVE",
+            "INITCWND",
+            "CT_LOOSE",
+            "REORDER",
+            "MEM_KB",
+            "RMEM_MAX",
+            "WMEM_MAX",
             "XUI",
             "UFW",
             "SWAP",
@@ -358,6 +452,12 @@ mod tests {
             ("TFO", "0"),
             ("ECN", "0"),
             ("KEEPALIVE", "120"),
+            ("INITCWND", ""),
+            ("CT_LOOSE", "1"),
+            ("REORDER", "3"),
+            ("MEM_KB", "996000"),
+            ("RMEM_MAX", "16777216"),
+            ("WMEM_MAX", "16777216"),
             ("XUI", "active"),
             ("UFW", "Status: active"),
             ("SWAP", "1"),
@@ -367,16 +467,39 @@ mod tests {
             ("DNS_BAD", ""),
             ("BT_BLOCK", "1"),
         ]));
-        assert_eq!(items.len(), 11);
+        assert_eq!(items.len(), 15);
         assert!(items.iter().all(|i| i.passed == Some(true)), "{items:?}");
         assert_eq!(items[0].actual, "fq (已持久化)");
-        assert_eq!(items[10].key, "bt_block");
-        assert_eq!(items[10].actual, "已拦截");
+        assert_eq!(items.last().unwrap().key, "bt_block");
+        assert_eq!(items.last().unwrap().actual, "已拦截");
 
         let unblocked = build_items(&kv(&[("BT_BLOCK", "0")]));
         let bt_item = unblocked.iter().find(|i| i.key == "bt_block").unwrap();
         assert_eq!(bt_item.passed, Some(false));
         assert_eq!(bt_item.actual, "未配置");
+    }
+
+    #[test]
+    fn template_override_traps_are_flagged_and_large_ram_buffers_pass() {
+        let bad = build_items(&kv(&[
+            ("INITCWND", "10000"),
+            ("CT_LOOSE", "0"),
+            ("REORDER", "300"),
+            ("MEM_KB", "996000"),
+            ("RMEM_MAX", "67108864"),
+            ("WMEM_MAX", "67108864"),
+        ]));
+        for key in ["initcwnd", "conntrack_loose", "tcp_reordering", "socket_buf"] {
+            let entry = bad.iter().find(|i| i.key == key).unwrap();
+            assert_eq!(entry.passed, Some(false), "expected {key} to fail: {entry:?}");
+        }
+
+        let big_ram = build_items(&kv(&[
+            ("MEM_KB", "4194304"),
+            ("RMEM_MAX", "67108864"),
+            ("WMEM_MAX", "67108864"),
+        ]));
+        assert_eq!(big_ram.iter().find(|i| i.key == "socket_buf").unwrap().passed, Some(true));
     }
 
     #[test]
@@ -388,8 +511,8 @@ mod tests {
                 .filter(|i| i.passed.is_none())
                 .map(|i| i.key.as_str())
                 .collect::<Vec<_>>(),
-            ["dns", "bt_block"]
+            ["conntrack_loose", "tcp_reordering", "socket_buf", "dns", "bt_block"]
         );
-        assert_eq!(audit_score(&items), 11);
+        assert_eq!(audit_score(&items), 20);
     }
 }

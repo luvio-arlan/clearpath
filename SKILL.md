@@ -17,7 +17,7 @@ description: >-
 | 内核 TCP 调优、可达 DNS、Swap | [Stage 1](#stage-1--内核调优与可达-dns) | [sysctl-bbr-tuning.conf](./references/sysctl-bbr-tuning.conf) |
 | 1C1G 瘦身与安全加固 | [Stage 2](#stage-2--轻量主机加固) | [linux-host-guide.md](./references/linux-host-guide.md#二1c1g-调优与排障踩坑) |
 | 看板接入 / 自定义配置与主流订阅导入 / 诊断包 | [Stage 3](#stage-3--看板接入自定义配置与诊断包) | [cockpit-handoff.sh](./scripts/cockpit-handoff.sh) · [clash-verge-merge.yaml](./references/clash-verge-merge.yaml) · [clash-verge-dns.yaml](./references/clash-verge-dns.yaml) · [mihomo-rules.yaml](./references/mihomo-rules.yaml) |
-| 订阅反代下发 `localhost`、TLS/Reality 握手失败 | [Stage 3](#stage-3--看板接入自定义配置与诊断包) | [linux-host-guide.md](./references/linux-host-guide.md#6-订阅反代与客户端验收双-ua-必测) |
+| 订阅反代下发 `localhost`、TLS/Reality 握手失败 | [Stage 3](#stage-3--看板接入自定义配置与诊断包) | [linux-host-guide.md](./references/linux-host-guide.md#7-订阅反代与客户端验收双-ua-必测) |
 | Wi-Fi 慢、抖动、路由器调优 | [Stage 4](#stage-4--本机-wi-fi-与路由器) | [wifi-router-guide.md](./references/wifi-router-guide.md) |
 | IP 信誉 / DNSBL / 地域一致性 | [Stage 5](#stage-5--ip-信誉只读巡检) | Clearpath「IP 养护」 |
 
@@ -36,8 +36,8 @@ ssh <host> 'sudo sh -s' < scripts/vps-fq-persist.sh   # fq 热切 + vps-fq-qdisc
 ssh <host> 'sudo sh -s' < scripts/vps-dns-harden.sh   # 3/3 可达才保留，禁用 rotate，全失败不改动
 ```
 
-- **复核防覆盖**：`sysctl net.ipv4.tcp_fastopen net.ipv4.tcp_ecn net.ipv4.tcp_congestion_control net.core.default_qdisc`；若被 `999-*.conf` 覆盖，`grep -rn "tcp_fastopen\|tcp_ecn" /etc/sysctl.d/` 定位注释后重载。
-- **关键基线**：1GB 内存 `256KB / 16MB` 缓冲；`tcp_fastopen=0`、`tcp_ecn=0` 防 SYN 黑洞；`tcp_keepalive_time=120`。
+- **复核防覆盖**：`ip -4 route show default`（排查镜像 `if-up.d` 强写 `initcwnd 10000`）与 `sysctl net.ipv4.tcp_fastopen net.ipv4.tcp_ecn net.ipv4.tcp_congestion_control net.core.default_qdisc net.netfilter.nf_conntrack_tcp_loose net.ipv4.tcp_reordering net.ipv4.tcp_mtu_probing net.core.rmem_max`；若被 `999-*.conf` 静默覆盖，备份移除冲突文件后 `sysctl --system && ip tcp_metrics flush` 复核。
+- **关键基线**：1GB 内存 `256KB / 16MB` 缓冲；`tcp_fastopen=0`、`tcp_ecn=0` 防 SYN 黑洞；`nf_conntrack_tcp_loose=1` 防 UFW 误杀 `INVALID` 业务包；`tcp_reordering=3`、`tcp_mtu_probing=2`、`tcp_no_metrics_save=1`、`tcp_keepalive_time=120`。
 - **Swap**：`swapon --show` 为空时配 1GB `/swapfile` 或 512MB `zstd` `zram`。
 
 ## Stage 2 · 轻量主机加固
