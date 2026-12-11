@@ -35,11 +35,18 @@ pub fn plist() -> String {
     )
 }
 
-fn copy_exec(src: &Path, dst: &Path) -> Result<(), String> {
+/// std::fs::copy 在 macOS 走 clonefile，root 克隆会保留源文件属主（安装包归登录用户）；
+/// root 运行的文件若归用户所有即可被改写提权，故落位前必须改成 root:wheel，失败则不安装。
+fn install_root_owned(src: &Path, dst: &Path, mode: u32) -> Result<(), String> {
     let tmp = dst.with_extension("new");
     let _ = std::fs::remove_file(&tmp);
     std::fs::copy(src, &tmp).map_err(|e| format!("复制 {} 失败：{e}", src.display()))?;
-    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+    let owned = std::os::unix::fs::chown(&tmp, Some(0), Some(0))
+        .and_then(|()| std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(mode)));
+    if let Err(e) = owned {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("无法将 {} 设为 root 所有：{e}", dst.display()));
+    }
     std::fs::rename(&tmp, dst).map_err(|e| e.to_string())
 }
 
@@ -55,8 +62,8 @@ fn copy_bundled_geodata(src_dir: &Path) {
     ];
     for name in paths::GEODATA_FILES {
         if let Some(src) = candidates.iter().map(|d| d.join(name)).find(|p| p.is_file()) {
-            let _ = std::fs::copy(&src, paths::install_dir().join(name));
-            let _ = std::fs::copy(&src, paths::state_dir().join(name));
+            let _ = install_root_owned(&src, &paths::install_dir().join(name), 0o644);
+            let _ = install_root_owned(&src, &paths::state_dir().join(name), 0o644);
         }
     }
 }
@@ -77,8 +84,8 @@ pub fn install(args: &InstallArgs) -> Result<(), String> {
     let dir = paths::install_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
-    copy_exec(&exe, &paths::helper_bin())?;
-    copy_exec(&src_core, &paths::core_bin())?;
+    install_root_owned(&exe, &paths::helper_bin(), 0o755)?;
+    install_root_owned(&src_core, &paths::core_bin(), 0o755)?;
     sys::verify_core(&paths::core_bin())?;
 
     let record = InstallRecord {
@@ -138,5 +145,20 @@ mod tests {
         let p = super::plist();
         assert!(p.contains("<string>/Library/PrivilegedHelperTools/clearpath/clearpath-helper</string><string>run</string>"));
         assert!(p.contains("<key>KeepAlive</key><true/>") && p.contains("dev.clearpath.helper"));
+    }
+
+    #[test]
+    fn refuses_to_place_files_it_cannot_make_root_owned() {
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("clearpath-own-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (src, dst) = (dir.join("src"), dir.join("mihomo"));
+        std::fs::write(&src, b"x").unwrap();
+        let err = super::install_root_owned(&src, &dst, 0o755).unwrap_err();
+        assert!(err.contains("root"), "{err}");
+        assert!(!dst.exists() && !dst.with_extension("new").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
