@@ -243,6 +243,25 @@ pub async fn reorder_nodes(
 }
 
 #[tauri::command]
+pub async fn rename_node(
+    node_id: String,
+    name: String,
+    app: AppHandle,
+    state: State<'_, Arc<CockpitState>>,
+) -> Result<Vec<NodeConfig>, String> {
+    let _change = state.node_change_lock.lock().await;
+    let nodes = tokio::task::spawn_blocking(move || storage::rename_node(&node_id, &name))
+        .await
+        .map_err(|e| format!("重命名节点失败: {e}"))??;
+    {
+        let mut guard = state.nodes.write().await;
+        *guard = nodes.clone();
+    }
+    let _ = app.emit("cockpit://nodes-updated", &nodes);
+    Ok(nodes)
+}
+
+#[tauri::command]
 pub async fn get_latest_telemetry(
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<Option<TelemetrySnapshot>, String> {

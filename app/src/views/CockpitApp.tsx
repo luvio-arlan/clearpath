@@ -160,6 +160,7 @@ export const CockpitApp: React.FC = () => {
     addNode,
     removeNode,
     reorderNodes,
+    renameNode,
     loadHistory24h,
     runFullProbe,
     runCarrierProbe,
@@ -359,6 +360,7 @@ export const CockpitApp: React.FC = () => {
                 exitTags={exitTags}
                 onSelectNode={selectNode}
                 onReorderNodes={reorderNodes}
+                onRenameNode={renameNode}
                 onRequestAdd={() => setAddModalOpen(true)}
                 onRequestDelete={setPendingDeleteNode}
               />

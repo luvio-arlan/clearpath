@@ -112,6 +112,22 @@ export function expireLabel(days: number | null): string {
   return days === 1 ? "明天到期" : `${days} 天后到期`;
 }
 
+export const AUTO_PROBE_INTERVAL_MS = 15_000;
+export const RESUME_PROBE_STALE_MS = 8_000;
+
+export function shouldAutoProbe(opts: {
+  connected: boolean;
+  hidden: boolean;
+  busy: boolean;
+  lastProbedAt: number;
+  now: number;
+  minIntervalMs?: number;
+}): boolean {
+  if (!opts.connected || opts.hidden || opts.busy) return false;
+  const minInterval = opts.minIntervalMs ?? AUTO_PROBE_INTERVAL_MS;
+  return opts.lastProbedAt === 0 || opts.now - opts.lastProbedAt >= minInterval;
+}
+
 export function lineHeadline(live: SubscriptionLive): { cc: string | null; title: string; subtitle: string } {
   if (!live.mihomoConnected || !live.proxyName) {
     return { cc: null, title: cleanLabel(live.profileName) || "我的订阅", subtitle: `${live.nodeCount} 条线路 · 开启代理后生效` };

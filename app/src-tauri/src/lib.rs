@@ -159,6 +159,7 @@ pub fn run() {
             commands::upsert_node,
             commands::delete_node,
             commands::reorder_nodes,
+            commands::rename_node,
             commands::get_latest_telemetry,
             commands::get_live_traffic_history,
             commands::get_cached_diagnostics,

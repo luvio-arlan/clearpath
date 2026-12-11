@@ -93,16 +93,22 @@ mtr -n -r -c 10 <SERVER_IP>   # 早晚各测一次，以终点跳丢包与 StDev
 
 1. **查路由初始窗口**：`ip -4 route show default` 不应出现 `initcwnd 10000` 等离谱值；同步查 `/etc/network/if-up.d/`，移除后 `ip route replace` + `ip tcp_metrics flush`。
 2. **查 UFW `INVALID` 静默丢包**：`iptables -L ufw-before-input -n -v` 若 `ctstate INVALID DROP` 达数万包且 `dmesg` 在业务端口持续丢 `ACK`/`ACK PSH`，立即确认 `nf_conntrack_tcp_loose=1`。
-3. **查 `sysctl` 字典序覆写**：`ls /etc/sysctl.d/` 警惕镜像自带的 `999-*.conf`；用 `nstat -az TcpOutSegs TcpRetransSegs TcpExtTCPTimeouts TcpExtTCPAbortOnTimeout TcpExtPruneCalled` 与 `ss -tin`（看 `cwnd`、`reordering`、`rcv_ooopack`）量化前后对比。
+3. **查 `sysctl` 字典序覆写**：`ls /etc/sysctl.d/` 警惕镜像自带的 `999-*.conf` 或 `zz-*.conf`（如云商预设 `zz-*-tcp.conf` 会晚于 `99-*.conf` 加载并覆盖 `tcp_wmem`/`tcp_fastopen`）；备份移除冲突文件后 `sysctl --system && ip tcp_metrics flush`，再用 `nstat -az TcpOutSegs TcpRetransSegs TcpExtTCPTimeouts TcpExtTCPAbortOnTimeout TcpExtPruneCalled` 与 `ss -tin`（看 `cwnd`、`reordering`、`rcv_ooopack`）量化前后对比。
 4. **查路径 MTU 黑洞**：客户端直连物理网卡用 `ping -D -s 1372` / `-s 1400` / `-s 1472` 对比目标与国内公共 DNS；服务端启用 `tcp_mtu_probing=2`。
 5. **查应用层 DNS 与超时**：核查代理内核日志是否有大量 `features/dns: empty response`（避免内部 DNS 地址撞上中转分流规则），并确保 `tcpUserTimeout` 留足跨洋抖动余量（如 `30000`–`35000ms`）。
 6. **查公网与中转对照**：服务端对三网 DNS 跑 `mtr -n -r -c 10`，若有落地机则对比直出与中转段的重传率与 `INVALID` 丢包，快速锁定问题节点。
 
-### 7. 订阅反代与客户端验收（双 UA 必测）
+### 7. 订阅反代、元数据完备与客户端验收（双 UA 必测）
 
-- **服务端反代**：若用适配脚本将非 Clash 请求透传给本机面板订阅端口（`127.0.0.1`），必须显式携带 `Host: <SERVER_IP>:<SUB_PORT>`，并在返回前将解码后的 `@localhost:` / `@127.0.0.1:` 兜底替换为 `@<SERVER_IP>:`。
-- **上线前双 UA 验收**：
+- **服务端反代与源头防 DNS 泄露**：将面板订阅监听收口至 `127.0.0.1:2097`，在公网 `:2096` 前置轻量透明代理（仅向 Clash/Mihomo YAML 响应注入 `dns` + `sniffer`，Shadowrocket/v2rayN base64 原样透传）。反代转发时注意清空面板 `subDomain` 校验（或透传匹配的 `Host` 头防 `403`），并在返回前将解码后的 `@localhost:` / `@127.0.0.1:` 兜底替换为 `@<SERVER_IP>:`。
+- **3x-ui 多表订阅出厂必配（避免导入后显示裸 IP 或无流量进度条）**：
+  1. `subTitle`：设置易读订阅名称，驱动响应头 `Profile-Title`（base64）与 `Content-Disposition`。
+  2. `remarkTemplate`：设为 `{{INBOUND}} · Reality` 等干净模板，避免节点名被拼接 `-Shared|📊` 尾巴。
+  3. **流量配额与月重置**：新版 3x-ui 响应头 `Subscription-Userinfo` 读取 `client_traffics` 表——必须同步写入 `clients.total_gb`、`inbounds.total/traffic_reset/traffic_reset_day` 与 `client_traffics` 记录，确保 `total > 0`。
+  4. **分流规则**：启用 `subClashEnableRouting=true`、`subClashRemoteDNS=true` 与完整 `subClashRules`（首条放行 `<SERVER_IP>/32` 直连防环，Fake-IP 下 `GEOIP` 须带 `,no-resolve`）。
+- **上线前响应头 + 双 UA 验收**：
   ```bash
+  curl -sI -A "clash.meta" "http://<SERVER_IP>:<SUB_PORT><SUB_PATH>" | grep -iE "^(Profile-Title|Content-Disposition|Subscription-Userinfo):"
   curl -s -A "clash-verge/2.0" "http://<SERVER_IP>:<SUB_PORT><SUB_PATH>" | grep -E "server:|port:"
   curl -s -A "Shadowrocket/2.2.50" "http://<SERVER_IP>:<SUB_PORT><SUB_PATH>" | base64 -d
   ```

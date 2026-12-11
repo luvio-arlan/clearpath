@@ -50,6 +50,8 @@ export const api = {
   upsertNode: (payload: HandoffPayload): Promise<NodeConfig> => invoke("upsert_node", { payload }),
   deleteNode: (nodeId: string): Promise<NodeConfig[]> => invoke("delete_node", { nodeId }),
   reorderNodes: (nodeIds: string[]): Promise<NodeConfig[]> => invoke("reorder_nodes", { nodeIds }),
+  renameNode: (nodeId: string, name: string): Promise<NodeConfig[]> =>
+    invoke("rename_node", { nodeId, name }),
   getLatestTelemetry: (): Promise<TelemetrySnapshot | null> => invoke("get_latest_telemetry"),
   getLiveTrafficHistory: (): Promise<LiveTrafficEvent[]> => invoke("get_live_traffic_history"),
   getCachedDiagnostics: (): Promise<CachedDiagnostics> => invoke("get_cached_diagnostics"),

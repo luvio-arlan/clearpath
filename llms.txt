@@ -1,11 +1,11 @@
-# Clearpath (澄径)
+# Clearpath 3.0 (澄径)
 
-> Open-source (MIT) Tauri v2 + Rust + React 19 desktop app for macOS & Windows: zero-agent Linux host telemetry over SSH, physical-NIC-bound RTT, Wi-Fi RF diagnostics, read-only IP reputation checks, custom client configuration & user-provided mainstream subscription (Clash/Mihomo, Sing-box, V2Ray, etc.) import workflows, plus an Agent Skill of Linux network tuning notes. Local-only; no telemetry, no hosted service, no bundled nodes.
+> Open-source (MIT) Tauri v2 + Rust + React 19 desktop workbench for macOS & Windows: custom proxy client configuration & mainstream subscription management (Clash/Mihomo, Sing-box, V2Ray/Xray, Surge, static IP chains, auto-naming via Profile-Title/Content-Disposition, live 15s latency freshness, real-route exit trace, live connections & redacted kernel logs), physical-NIC RTT & Wi-Fi/PMTU diagnostics, zero-agent Linux host telemetry & tuning over SSH, and read-only IP reputation checks. Local-only; zero telemetry, no hosted service, no bundled nodes.
 
 ## Start here
 - [AGENTS.md](AGENTS.md): module map, enforced invariants, how to add IPC commands / audit items / schema migrations, quality gate
 - [SKILL.md](SKILL.md): agent runbook (Stage 0–5) for host baseline, kernel tuning, hardening, custom config & mainstream subscription import, Wi-Fi tuning, IP reputation
-- [README.md](README.md): product overview, install, compliance statement
+- [README.md](README.md): Clearpath 3.0 product overview, architecture, install, compliance statement
 
 ## Quality gate
 - `bash scripts/check.sh --fast` (or `node scripts/check.mjs --fast`): lint-arch + tsc + frontend unit tests (seconds)
@@ -22,6 +22,6 @@
 - [references/clash-verge-merge.yaml](references/clash-verge-merge.yaml): Mihomo v1.19+ merge template (concurrent TCP, keepalive, sniffer)
 - [references/clash-verge-dns.yaml](references/clash-verge-dns.yaml): Mihomo DNS override template
 - [references/mihomo-rules.yaml](references/mihomo-rules.yaml): Mihomo routing rules reference (`GEOIP` with `,no-resolve`)
-- [references/linux-host-guide.md](references/linux-host-guide.md): host baseline evaluation, 1C1G tuning and troubleshooting, subscription reverse-proxy and client handshake checks
+- [references/linux-host-guide.md](references/linux-host-guide.md): host baseline evaluation, 1C1G tuning and troubleshooting, subscription reverse-proxy, metadata checklist and client handshake checks
 - [references/wifi-router-guide.md](references/wifi-router-guide.md): cross-platform Wi-Fi diagnostic commands and 5 GHz channel / width / DFS decisions
 - [docs/release.md](docs/release.md): signing keys and tag-driven release

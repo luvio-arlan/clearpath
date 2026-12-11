@@ -1,85 +1,80 @@
 <div align="center">
   <img src="./docs/images/app-icon.png" width="96" height="96" alt="澄径 Clearpath" />
-  <h1>澄径 Clearpath</h1>
-  <p><strong>一眼看清卡在哪一段：本机 Wi-Fi、本机网络栈，还是远端 Linux 主机。</strong></p>
-  <p>零 Agent 的跨平台网络可观测桌面工具（macOS &amp; Windows）+ 一份可直接执行的 Linux 网络调优手册</p>
+  <h1>澄径 Clearpath 3.0</h1>
+  <p><strong>把本机配置与订阅管理、全链路实时观测、Wi-Fi 射频诊断和 Linux 主机运维，装进一个轻如原生的桌面工具。</strong></p>
+  <p>Tauri v2 + Rust 原生跨平台桌面端（macOS &amp; Windows）· 零 Agent · 零遥测 · 一眼看清流量走哪条路、卡在哪一段</p>
   <p>
     <a href="https://github.com/luvio-arlan/clearpath/releases/latest"><img src="https://img.shields.io/github/v/release/luvio-arlan/clearpath?style=flat-square&color=34c759" alt="Release" /></a>
     <a href="https://github.com/luvio-arlan/clearpath/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/luvio-arlan/clearpath/ci.yml?branch=main&style=flat-square&label=CI" alt="CI" /></a>
     <img src="https://img.shields.io/badge/macOS%20%7C%20Windows-0a84ff?style=flat-square" alt="macOS | Windows" />
+    <img src="https://img.shields.io/badge/Tauri%20v2%20%2B%20Rust-f97316?style=flat-square" alt="Tauri v2 + Rust" />
     <img src="https://img.shields.io/badge/License-MIT-8e8e93?style=flat-square" alt="MIT" />
   </p>
 </div>
 
-<p align="center"><img src="./docs/images/cockpit-titanium-overview.webp" width="100%" alt="Clearpath 代理概览" /></p>
+<p align="center"><img src="./docs/images/cockpit-titanium-overview.webp" width="100%" alt="Clearpath 3.0 代理概览" /></p>
 
 > [!NOTE]
-> 个人开源技术分享项目，用于本机诊断、自定义客户端配置管理与自有主机运维观测；支持用户自由导入并管理自有配置，不提供任何网络接入、服务器或商业服务。使用前请阅读[合规声明](#开源定位与法律合规声明)。
+> 个人开源技术分享项目（MIT License），用于本机自定义网络客户端配置与自有订阅管理、局域网与网络栈诊断及自有 Linux 主机运维观测；所有配置与订阅源均由用户自行提供并在本机管理，不内置、不提供、不推荐任何远端节点、服务器或商业服务。使用前请阅读[合规声明](#开源定位与法律合规声明)。
 
-## 2.3 新变化
+## 为什么做 Clearpath 3.0
 
-- **切页即开**：引擎状态、线路与出口画像全局共享缓存，切回页面立即出数、后台静默刷新，不再反复「检测中」。
-- **代理页只看本机**：速率曲线取本机实时流（后端缓冲最近 10 分钟，打开即回填），延迟取当前线路实测，与左侧 VPS 选择互不干扰。
-- **全站曲线一套引擎**：流量、延迟、稳定性、纯净度趋势同一套绘制标准——真实时间轴、单调曲线不打圈、断流断开、坐标轴留边不压线，实时图 60 fps 平滑滚动；由 `CHART_ENGINE_ONLY` 门禁守住。
+传统客户端往往只管“导入订阅 + 开关代理”：导入完显示裸 IP、延迟停在几小时前的旧缓存、规则到底走哪个出口全靠猜、断流卡住要等两分钟、网络变慢时分不清是家里 Wi-Fi、本机 DNS 还是远端主机的问题。
 
-## 2.x 一览
+**Clearpath 3.0 把「订阅与内核管理」升级成完整的「全链路桌面工作台」**：
 
-- **实时流量丝滑滚动**（2.2）：Mihomo 每秒推送，曲线在 GPU 合成层上平移；状态栏图标放哪就在哪，右键不再弹回「≫」。
-- **规则看得见出口**：每条规则最终从哪个 IP 出去、地区与纯净度一目了然；输入网址即可定位命中的规则与出口，未实测的线路如实标注。
-- **代理一页看全**：顶栏只留「概览 · 订阅 · 规则 · 配置」四个分区；中转链、直连名单与内核参数合并进「配置」，改动即热重载。
-- **延迟一套标准**：线路、AI 服务、托盘与浮窗统一分档，小圆点表达质量、数字保持中性。
+- **订阅开箱即准确**：支持用户自有 Clash / Mihomo、Sing-box、V2Ray / Xray、Surge、静态 `IP:端口:账密` 及 `clash://` / `clearpath://` / `mihomo://` 协议一键导入；自动识别 `Profile-Title` 与 `Content-Disposition` 命名，自动解析流量配额与到期时间，GeoIP / GeoSite 每日自动更新。
+- **延迟时刻保鲜**：前台每 15 秒静默复测当前策略组延迟，切换线路、切订阅、点击刷新或窗口切回前台立即补测——看到的延迟永远是当下实测值，不再是过期缓存。
+- **规则与出口完全透明**：输入任意网址，直接由内核真实路由并实测目标域名出口 IP、地区与纯净度；实时连接流支持搜索、筛选与按条/批量断开，内核日志按需拉取并自动脱敏。
+- **跨订阅链式与自动择优**：支持任意订阅作中转 + 独立静态 IP 作落地串联；自动校验中转 UDP 转发能力并支持中转故障自动择优，落地出口 IP 稳定不变。
+- **AI 与防泄露实测护栏**：ChatGPT / Claude / Gemini 逐项回显服务端出口 IP、纯净度与复用延迟；静态求值首条命中规则防止 AI 误走直连；防泄露三态盾自动后台验真。
+- **全链路归因闭环**：从本机 Wi-Fi 射频与 PMTU 黑洞体检、物理网卡直连 RTT，到远端 Linux 主机零 Agent SSH 15 项内核体检、三网回程观测、IP 信誉巡检与节点拖拽排序/内联重命名，一套界面直达根因。
 
-  | ≤ 250 ms | 251–400 ms | 401–500 ms | > 500 ms / 超时 |
-  | :---: | :---: | :---: | :---: |
-  | 🟢 流畅 | 🔵 良好 | 🟡 偏慢 | 🔴 较差 |
+## 3.0 核心能力全景
 
-- **出口与 AI 实测**：ChatGPT / Claude / Gemini 逐个回显服务端看到的出口 IP、纯净度与复用连接延迟；订阅规则会让 AI 走直连时自动改走代理。
-
-## 它解决什么
-
-| 链路分段 | 常见元凶 | Clearpath 怎么看 |
+| 能力域 | 常见痛点 | Clearpath 3.0 怎么做 |
 | :--- | :--- | :--- |
-| **本机客户端配置** | 订阅格式各异、分流与 DNS 难调、多客户端 TUN 冲突 | 内置 Mihomo 内核一键 TUN 接管；导入自有 Clash / Sing-box / V2Ray / Surge 订阅，按地区测速切换线路，直连名单一处配置四处生效 |
-| **AI 服务出口** | AI 域名被规则误判直连、出口被识别为机房、Gemini 区域漂移 | 实测服务端回显的出口 IP 与延迟，静态求值首条命中规则并插入代理护栏 |
-| **本机 Wi-Fi** | 掉回 2.4 GHz、同频拥堵、Bufferbloat | 串行射频体检 + RPM 负载延迟，一键安全调优 |
-| **本机网络栈** | 虚拟网卡干扰测速、DNS / IPv6 不一致 | 绑定物理网卡测真实 RTT，出口与 IPv6 一致性核验 |
-| **远端 Linux 主机** | `fq` 回退、sysctl 被覆盖、DNS `rotate` 超时、IP 进黑名单 | SSH 只读内核体检、回程探测、DNSBL + 多源 GeoIP |
+| **订阅与线路管理** | 格式不统一、导入显示裸 IP、延迟缓存过期、多客户端 TUN 抢代理 | 多格式统一导入 + 自动解析 `Profile-Title` / `Content-Disposition` 与流量配额；15 秒静默保鲜 + 切换/唤醒即时复测；只回收自己设置的系统代理 |
+| **规则、连接与日志** | 规则命中靠猜、中转落地分流难验真、连接卡死无从下手 | 五区合一（概览 · 订阅 · 规则 · 连接 · 配置）；内核实测网址真实命中规则与目标出口 IP；实时连接搜索与一键断连；按需脱敏内核日志 |
+| **链式落地与断流自愈** | 跨订阅串联繁琐、单中转故障全断、Wi-Fi 闪断后卡顿近 2 分钟 | 支持跨订阅链式落地与自动择优中转；内置线路看门狗连续失败秒级清死连（保留 Fake-IP 映射）；唤醒与重载自动热生效 |
+| **出口与防泄露验真** | AI 域名误走直连、双栈超时、系统 DNS 泄露难察觉 | 强制 IPv4 出口实测与异常自动重测；静态规则护栏防 AI 误直连；三态防泄露盾自动后台验真并同步托盘浮窗 |
+| **本机 Wi-Fi 与网络栈** | 掉回 2.4 GHz、同频拥堵、热点 PMTU 黑洞、虚拟网卡干扰测速 | 物理网卡直连错峰 RTT + 截尾均值抖动；串行射频体检 + RPM 负载延迟 + PMTU 黑洞检测 + 一键安全调优（不触碰 TUN/DNS） |
+| **远端 Linux 主机运维** | 内核 `fq`/sysctl 被镜像覆盖、休眠误报断线、IP 进黑名单 | 零 Agent SSH 15 项内核/防火墙/路由陷阱体检、三网回程、5 源 DoH DNSBL + 多源 GeoIP；原生休眠感知防误报；节点拖拽排序与内联重命名 |
+| **跨设备与原生体验** | 换机重配麻烦、界面卡顿掉帧、托盘弹窗抢焦点挤图标 | WebDAV 备份恢复（凭据零上传）、全局快捷键、统一 60 fps GPU 合成层单调曲线、非激活托盘浮窗、钛银白 / 曜石黑双皮肤 |
 
-## 用起来的感觉
+### 统一延迟分档标准
 
-| 细节 | 做法 |
-| :--- | :--- |
-| **切页零等待** | 引擎状态、线路目录、出口画像都是全局共享缓存：页面一打开就是上次的结果，刷新在后台静默完成 |
-| **曲线 60 fps** | 全站曲线共用一套引擎：真实时间轴 + 单调三次插值，路径只在新样本到达时重建，滚动只动 GPU 合成层 |
-| **数字不撒谎** | 大号读数与曲线同源；未实测就写「未实测」，断流就断线，休眠时段用虚线标出，不拿插值冒充数据 |
-| **各管各的** | 本机代理只看本机（Mihomo 实时流 + 当前线路实测），VPS 页面只看所选主机，两边数据互不串台 |
-| **两档窗口都齐整** | 1140×780 与最小 940×640 逐页校对：间距只用 `gap`，标签不压线，文字不换行顶开布局 |
+线路列表、AI 实测、托盘角标与浮窗全站共用同一套标准——小圆点表达质量、数字保持中性等宽：
+
+| ≤ 250 ms | 251–400 ms | 401–500 ms | > 500 ms / 超时 |
+| :---: | :---: | :---: | :---: |
+| 🟢 流畅 | 🔵 良好 | 🟡 偏慢 | 🔴 较差 |
 
 ## 架构
 
 ```mermaid
 flowchart LR
-  subgraph Desktop["桌面端 · Tauri v2"]
-    UI["React 19 视图<br/>统一图表引擎 · 共享缓存"]
-    Core["Rust 内核<br/>分层轮询 · 1Hz 流量环形缓冲<br/>0600 原子存储"]
-    UI <-- "类型化 IPC + 定向事件" --> Core
+  subgraph Desktop["桌面端 · Tauri v2 + Rust"]
+    UI["React 19 视图<br/>统一 60fps 曲线 · 模块级共享缓存"]
+    Core["Rust 核心<br/>分层轮询 · 1Hz 环形缓冲 · 看门狗<br/>0600 原子存储 · WebDAV 同步"]
+    UI <-- "类型化 IPC + 可见窗口定向推送" --> Core
   end
-  Core <-- "本机 IPC" --> Mihomo["Mihomo 内核<br/>（独立进程，TUN 接管）"]
-  Core -- "物理网卡直连探测" --> Net["Wi-Fi / 本机网络栈"]
+  Core <-- "本机 IPC" --> Mihomo["Mihomo 内核<br/>（独立特权服务，TUN 接管）"]
+  Core -- "物理网卡直连探测" --> Net["Wi-Fi 射频 / PMTU / 网络栈"]
   Core -- "SSH 只读 · -L 加密隧道" --> Host["自有 Linux 主机<br/>零 Agent"]
 ```
 
-## 设计原则
+## 工程原则与质量门禁
 
 | 原则 | 落到实处 |
 | :--- | :--- |
-| **零 Agent** | 远端主机不装任何东西：体检、回程探测、面板遥测全走 SSH，面板只走 `-L` 加密隧道，断开即暂停、绝不降级明文 |
-| **本机优先、零遥测** | 配置与历史只存本机 `0600` 文件；无上报、无内置节点或订阅；异常时一键复制**脱敏诊断包** |
-| **不添乱** | 与 Clash Verge 等客户端共存：只回收自己设置的系统代理，未运行时绝不触碰本机网络；托盘浮窗不抢焦点、不挤占菜单栏 |
-| **原生且轻** | Tauri v2 + Rust，窗口隐藏即停止推送与动画；前端分包按体积预算卡关 |
-| **规矩写成门禁** | 33 条可执行架构守卫 + `clippy -D warnings` + 300 余项单测与集成测，macOS 与 Windows 双端 CI 同一条 `scripts/check.sh` |
+| **零 Agent** | 远端主机不装任何守护进程：体检、回程探测、面板遥测全走 SSH，面板仅走 `-L` 加密隧道，断开即暂停、绝不降级明文 |
+| **本机优先、零遥测** | 配置、凭据与历史仅存本机 `0600` 文件；无上报、无内置节点或订阅；WebDAV 备份自动剥离私钥、密码与 API Key |
+| **不添乱、不撒谎** | 与其他客户端和平共存；托盘浮窗采用非激活面板不抢焦点不挤菜单栏；未实测就写「未实测」，断流就断线，休眠用虚线标注 |
+| **全站统一引擎** | 流量、延迟、稳定性、纯净度趋势共用一套时间轴单调三次曲线引擎，切页零等待，窗口隐藏自动停止推送与渲染帧循环 |
+| **规矩写成阻断门禁** | 33+ 条静态架构守卫 + `cargo clippy --all-targets -- -D warnings` + 350+ 项前后端单测与集成测 + 产物分包体积预算，macOS &amp; Windows 双端 CI 同一条 `scripts/check.sh` |
 
-## 截图
+## 界面预览
 
 | 钛银白 · 代理概览 | 曜石黑 · 代理概览 |
 | :---: | :---: |
@@ -90,35 +85,48 @@ flowchart LR
 
 ## 快速开始
 
-**安装**：从 [Releases](https://github.com/luvio-arlan/clearpath/releases/latest) 下载 macOS `.dmg` 或 Windows `.exe`，应用内验签更新；未配置主机时先展示演示数据。
+### 1. 直接安装
+从 [GitHub Releases](https://github.com/luvio-arlan/clearpath/releases/latest) 下载对应安装包（内置 Ed25519 验签自动更新）：
+- **macOS**：Apple Silicon (`aarch64.dmg`) / Intel (`x64.dmg`)
+- **Windows**：64 位安装器 (`x64-setup.exe`)
 
-**源码构建**（Node 22+、pnpm、Rust 1.90+、[Tauri v2 依赖](https://v2.tauri.app/start/prerequisites/)）：
+首次打开未配置主机时会自动展示演示快照，零门槛体验全部面板。
+
+### 2. 源码构建
+前置环境：Node 22+、`pnpm`、Rust 1.90+ 及 [Tauri v2 系统依赖](https://v2.tauri.app/start/prerequisites/)。
 
 ```bash
 git clone https://github.com/luvio-arlan/clearpath.git && cd clearpath
-pnpm --dir app install && pnpm --dir app tauri dev
+pnpm --dir app install
+node scripts/prepare-engine.mjs --dev   # 拉取锁定版本 Mihomo 内核并校验 SHA-256
+pnpm --dir app tauri dev
 ```
 
-调试 TUN 引擎前先运行 `node scripts/prepare-engine.mjs --dev`：下载锁定版本的 Mihomo 内核并校验 SHA-256，再构建本地网络服务组件。
+提交前跑通唯一全量质量门禁：
 
-**调优自己的 Linux 主机**（幂等）：
+```bash
+bash scripts/check.sh
+```
+
+### 3. 一键调优自有 Linux 主机（幂等）
 
 ```bash
 ssh <host> 'sudo tee /etc/sysctl.d/99-vps-tuning.conf >/dev/null && sudo sysctl --system' < references/sysctl-bbr-tuning.conf
-ssh <host> 'sudo sh -s' < scripts/vps-fq-persist.sh        # fq 开机持久化
-ssh <host> 'sudo sh -s' < scripts/vps-dns-harden.sh        # 仅保留可达 DNS，禁用 rotate
+ssh <host> 'sudo sh -s' < scripts/vps-fq-persist.sh        # fq 队列开机持久化
+ssh <host> 'sudo sh -s' < scripts/vps-dns-harden.sh        # 仅保留 3/3 可达 DNS，禁用 rotate
 ssh <host> 'sudo sh -s' < scripts/vps-watchdog-harden.sh   # 假死自愈 + 6h 防循环冷却
 ```
 
-## 文档
+## 文档索引
 
 | 文档 | 内容 |
 | :--- | :--- |
-| [SKILL.md](./SKILL.md) | AI 运维手册：基线 → 内核调优 → 加固 → 看板接入 → Wi-Fi → IP 信誉 |
-| [AGENTS.md](./AGENTS.md) | 工程规范、模块地图与门禁（`bash scripts/check.sh` 为唯一提交门禁） |
-| [references/](./references/) | [Linux 主机基线与调优排障](./references/linux-host-guide.md)、[Wi-Fi 诊断与路由器调优](./references/wifi-router-guide.md)、Mihomo 覆写与规则模板 |
-| [CHANGELOG.md](./CHANGELOG.md) · [docs/release.md](./docs/release.md) | 版本记录 · 签名与发版 |
-| [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) | 随包第三方组件（Mihomo，GPL-3.0）的许可证与源码地址 |
+| [CHANGELOG.md](./CHANGELOG.md) | 完整版本演进记录（含 v3.0.0 更新详情） |
+| [SKILL.md](./SKILL.md) | AI 运维实战手册（Stage 0–5：基线 → 内核调优 → 加固 → 订阅与看板接入 → Wi-Fi → IP 信誉） |
+| [AGENTS.md](./AGENTS.md) | 工程架构地图、开发纪律与机械化质量门禁 |
+| [references/](./references/) | [Linux 主机基线与调优排障](./references/linux-host-guide.md)、[Wi-Fi 诊断与路由器调优](./references/wifi-router-guide.md)、Mihomo 覆写 / DNS / 规则参考模板 |
+| [docs/release.md](./docs/release.md) | Ed25519 签名、双端并行构建与自动发布流程 |
+| [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) | 随包独立开源组件（Mihomo，GPL-3.0）许可证与源码声明 |
 
 ## 开源定位与法律合规声明
 

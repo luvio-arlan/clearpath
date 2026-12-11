@@ -8,6 +8,7 @@
 - **自定义配置与主流订阅支持（核心能力）**：
   - 项目与 AI 助手需**完整支持用户自定义网络客户端配置，并自由导入与管理 Clash（Mihomo）、Sing-box、V2Ray/Xray、Surge 等主流格式的订阅链接或本地配置文件**。
   - 支持围绕用户自有订阅完成解析校验、配置合并（如 `references/clash-verge-merge.yaml`）、DNS 覆写（`references/clash-verge-dns.yaml`）、自定义分流规则（`references/mihomo-rules.yaml`，Fake-IP 下 `GEOIP` 须带 `,no-resolve`）及本地客户端接入。
+  - **自建 3x-ui 订阅出厂必配（避免导入后显示裸 IP 或无流量进度条）**：每次配置新主机订阅时，必须自动补齐四项元数据再交付：① 订阅标题 `subTitle`（驱动 `Profile-Title` 与 `Content-Disposition`，给订阅起易读名称而非裸 IP）；② 干净节点命名模板 `remarkTemplate`（如 `{{INBOUND}} · Reality`，避免拼接 `-Shared|📊` 尾巴）；③ 流量配额与月重置（同步写入 `clients.total_gb`、`inbounds.total/traffic_reset/traffic_reset_day` 以及 `client_traffics` 记录，确保响应头 `Subscription-Userinfo` 的 `total > 0`，并在 `cockpit-handoff` 中同步填写 `monthlyTotalGb` 与 `resetDay`）；④ 启用 `subClashEnableRouting=true`、`subClashRemoteDNS=true` 与完整分流规则 `subClashRules`（含本机 IP 直连防环与 `GEOIP,*,DIRECT,no-resolve`），并在验收时用 `curl -sI` 复核 `Profile-Title`、`Content-Disposition` 与 `Subscription-Userinfo`。
   - 所有订阅源与配置均由用户自行提供并在本机管理；不得用于违法用途。
 - **对外文案红线**：`README.md`、Release Notes、包元信息（`package.json` / `Cargo.toml`）及一切公开文档与脚本注释中，**严禁**出现内置或推荐第三方节点/订阅源、商业导流/返佣推荐，或引导违法用途的表述；对外说明客户端配置与订阅导入能力时保持中立、客观的技术表述。
 - **非商业与凭据安全边界**：纯开源代码与本地桌面工具，不内置远端节点、订阅源、商业接口或遥测上报；严禁将用户订阅 URL、节点凭据、真实 IP、SSH 密钥、API Key 或签名私钥提交仓库或明文输出；AI 助手只读 `~/.config/clearpath/` 报告与历史，**绝不读取 `secrets.json`、`intel_keys.json` 与 `webdav.json`**。

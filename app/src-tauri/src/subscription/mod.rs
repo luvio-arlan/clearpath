@@ -2,6 +2,7 @@ pub mod bypass;
 pub mod chain_pool;
 pub mod compose;
 mod formats;
+mod headers;
 pub mod live;
 pub mod models;
 pub mod parser;
@@ -39,27 +40,17 @@ fn sub_http_client() -> Result<&'static Client, String> {
         .ok_or_else(|| "订阅 HTTP 客户端不可用".to_string())
 }
 
-pub fn mask_url(raw: &str) -> String {
-    let Ok(url) = reqwest::Url::parse(raw) else {
-        return "已配置订阅链接".to_string();
-    };
-    let host = url.host_str().unwrap_or("unknown");
-    let port = url.port().map(|p| format!(":{p}")).unwrap_or_default();
-    format!("{}://{host}{port}/•••", url.scheme())
+pub use headers::mask_url;
+use headers::default_name_from_url;
+
+struct FetchedSubscription {
+    raw_text: String,
+    user_info: Option<SubscriptionUserInfo>,
+    update_interval_hours: Option<u32>,
+    remote_title: Option<String>,
 }
 
-fn default_name_from_url(raw: &str) -> String {
-    reqwest::Url::parse(raw)
-        .ok()
-        .and_then(|u| u.host_str().map(str::to_string))
-        .map(|h| crate::validate::label(&h))
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "自定义订阅".to_string())
-}
-
-async fn fetch_subscription_url(
-    url: &str,
-) -> Result<(String, Option<SubscriptionUserInfo>, Option<u32>), String> {
+async fn fetch_subscription_url(url: &str) -> Result<FetchedSubscription, String> {
     let valid_url = crate::validate::http_url(url, "subscriptionUrl")?;
     let client = sub_http_client()?;
     let mut resp = client
@@ -92,6 +83,7 @@ async fn fetch_subscription_url(
         .and_then(|v| v.to_str().ok())
         .and_then(|s| s.trim().parse::<u32>().ok())
         .map(|h| h.clamp(1, 720));
+    let remote_title = headers::extract_remote_title(resp.headers());
 
     let mut buf = Vec::new();
     while let Some(chunk) = resp
@@ -105,7 +97,12 @@ async fn fetch_subscription_url(
         buf.extend_from_slice(&chunk);
     }
     let text = String::from_utf8(buf).map_err(|_| "订阅响应不是有效的 UTF-8 文本".to_string())?;
-    Ok((text, user_info, update_interval_hours))
+    Ok(FetchedSubscription {
+        raw_text: text,
+        user_info,
+        update_interval_hours,
+        remote_title,
+    })
 }
 
 fn build_profile_dto(
@@ -209,18 +206,26 @@ pub mod commands {
             .filter(|s| !s.trim().is_empty())
             .map(str::to_string);
 
-        let (source_type, stored_url, raw_text, user_info, update_interval_hours) = if let Some(url) = url_opt {
-            let valid_url = crate::validate::http_url(&url, "subscriptionUrl")?;
-            let (text, info, interval) = fetch_subscription_url(&valid_url).await?;
-            ("url".to_string(), Some(valid_url), text, info, interval)
-        } else if let Some(raw) = raw_opt {
-            if raw.len() > MAX_SUB_BODY_BYTES {
-                return Err("配置内容超过 4 MiB 安全上限".to_string());
-            }
-            ("manual".to_string(), None, raw, None, None)
-        } else {
-            return Err("请填写订阅链接，或粘贴/选择本地配置文件".to_string());
-        };
+        let (source_type, stored_url, raw_text, user_info, update_interval_hours, remote_title) =
+            if let Some(url) = url_opt {
+                let valid_url = crate::validate::http_url(&url, "subscriptionUrl")?;
+                let fetched = fetch_subscription_url(&valid_url).await?;
+                (
+                    "url".to_string(),
+                    Some(valid_url),
+                    fetched.raw_text,
+                    fetched.user_info,
+                    fetched.update_interval_hours,
+                    fetched.remote_title,
+                )
+            } else if let Some(raw) = raw_opt {
+                if raw.len() > MAX_SUB_BODY_BYTES {
+                    return Err("配置内容超过 4 MiB 安全上限".to_string());
+                }
+                ("manual".to_string(), None, raw, None, None, None)
+            } else {
+                return Err("请填写订阅链接，或粘贴/选择本地配置文件".to_string());
+            };
 
         let parsed = parse_subscription_content(&raw_text)?;
         let id = match request.profile_id.as_deref() {
@@ -232,6 +237,7 @@ pub mod commands {
             .as_deref()
             .map(crate::validate::label)
             .filter(|s| !s.is_empty())
+            .or(remote_title)
             .unwrap_or_else(|| {
                 stored_url
                     .as_deref()
@@ -286,25 +292,32 @@ pub mod commands {
         };
         let fetched = fetch_subscription_url(&url)
             .await
-            .and_then(|(raw, info, hours)| parse_subscription_content(&raw).map(|p| (raw, info, hours, p)));
-        let (raw_text, user_info, update_interval_hours, parsed) = match fetched {
+            .and_then(|f| parse_subscription_content(&f.raw_text).map(|p| (f, p)));
+        let (fetched, parsed) = match fetched {
             Ok(ok) => ok,
             Err(err) => {
                 record_error(pid, &err).await;
                 return Err(err);
             }
         };
+        let upgraded_name = if existing.name == default_name_from_url(&url) {
+            fetched.remote_title.unwrap_or_else(|| existing.name.clone())
+        } else {
+            existing.name.clone()
+        };
         let meta = StoredSubscriptionMeta {
+            name: upgraded_name,
             format: parsed.format,
             node_count: parsed.proxies.len(),
             rule_count: parsed.rule_count,
             group_count: parsed.group_count,
-            user_info: user_info.or(existing.user_info.clone()),
+            user_info: fetched.user_info.or(existing.user_info.clone()),
             updated_at: Utc::now().to_rfc3339(),
-            update_interval_hours: update_interval_hours.or(existing.update_interval_hours),
+            update_interval_hours: fetched.update_interval_hours.or(existing.update_interval_hours),
             last_error: None,
             ..existing
         };
+        let raw_text = fetched.raw_text;
         let to_store = meta.clone();
         tokio::task::spawn_blocking(move || storage::upsert_subscription_record(to_store, &raw_text))
             .await

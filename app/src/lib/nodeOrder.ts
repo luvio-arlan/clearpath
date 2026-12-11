@@ -76,3 +76,27 @@ export function resolveDropIndex(
   }
   return fromIndex;
 }
+
+const MAX_NODE_NAME_CHARS = 64;
+
+export function normalizeNodeName(raw: string): string {
+  let out = "";
+  let count = 0;
+  for (const ch of raw.trim()) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) continue;
+    out += ch;
+    if (++count >= MAX_NODE_NAME_CHARS) break;
+  }
+  return out.trim();
+}
+
+export function renameNodeInList<T extends { id: string; name: string; city: string }>(
+  items: readonly T[],
+  nodeId: string,
+  rawName: string
+): T[] {
+  const next = normalizeNodeName(rawName);
+  if (!next) return items.slice();
+  return items.map((item) => (item.id === nodeId ? { ...item, city: next, name: next } : item));
+}

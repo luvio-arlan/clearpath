@@ -56,6 +56,7 @@ ssh <host> 'sudo sh -s' < scripts/vps-dns-harden.sh   # 3/3 可达才保留，�
 4. **自定义配置与主流订阅自由导入**：
    - 支持用户自由导入与管理自有 **Clash（Mihomo）**、**Sing-box**、**V2Ray/Xray**、**Surge** 等主流格式的订阅链接（URL）或本地配置文件，并协助完成客户端接入、格式转换与本地语法校验。
    - 支持按需自定义覆写与规则编排：并发与探活参数参考 [clash-verge-merge.yaml](./references/clash-verge-merge.yaml)，DNS 配置参考 [clash-verge-dns.yaml](./references/clash-verge-dns.yaml)，分流规则参考 [mihomo-rules.yaml](./references/mihomo-rules.yaml)（Fake-IP 模式下所有 `GEOIP` 规则必须携带 `,no-resolve`）。
+   - **自建 3x-ui 订阅出厂必配**：配置新主机订阅时，务必同步配齐 `subTitle`（避免客户端回退显示裸 IP）、`remarkTemplate`（如 `{{INBOUND}} · Reality` 避免 `-Shared|📊` 尾巴）、流量配额与月重置（同时写 `clients.total_gb`、`inbounds.total/traffic_reset/traffic_reset_day` 与 `client_traffics` 表，确保 `Subscription-Userinfo` 中 `total > 0`，且 `cockpit-handoff` 同步带 `monthlyTotalGb`），以及 `subClashEnableRouting=true` + 完整 `subClashRules`；交付前 `curl -sI` 复核响应头。
    - 安全与合规边界：仅处理用户自行提供的配置与订阅源，不提供或推荐任何远端节点/订阅服务；订阅 URL、节点信息与鉴权凭据严禁写入仓库或明文输出，不得用于违法用途。
 
 ## Stage 4 · 本机 Wi-Fi 与路由器

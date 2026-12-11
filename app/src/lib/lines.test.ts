@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildSections, catalogGroups, leafDelay, describeQuota, expireLabel, formatDelay, groupCopy, lineHeadline, resolveActiveGroup, stripFlag } from "./lines.ts";
+import { AUTO_PROBE_INTERVAL_MS, RESUME_PROBE_STALE_MS, buildSections, catalogGroups, leafDelay, describeQuota, expireLabel, formatDelay, groupCopy, lineHeadline, resolveActiveGroup, shouldAutoProbe, stripFlag } from "./lines.ts";
 import type { ProxyCatalog, ProxyNode } from "../types/engine.ts";
 import type { SubscriptionLive } from "../types/subscription.ts";
 
@@ -110,4 +110,30 @@ test("leafDelay reads the real outbound line, independent of VPS node selection"
   assert.equal(leafDelay({ ...c, leaf: "LA" }), 180);
   assert.equal(leafDelay({ ...c, connected: false }), null);
   assert.equal(leafDelay({ ...c, groups: [{ ...auto, nodes: [node("San Jose", "美国", 0)] }] }), null);
+});
+
+test("shouldAutoProbe refreshes on first load, interval expiry, and focus resume without overlapping", () => {
+  assert.equal(shouldAutoProbe({ connected: true, hidden: false, busy: false, lastProbedAt: 0, now: 1_000 }), true);
+  assert.equal(shouldAutoProbe({ connected: false, hidden: false, busy: false, lastProbedAt: 0, now: 1_000 }), false);
+  assert.equal(shouldAutoProbe({ connected: true, hidden: true, busy: false, lastProbedAt: 0, now: 1_000 }), false);
+  assert.equal(shouldAutoProbe({ connected: true, hidden: false, busy: true, lastProbedAt: 0, now: 1_000 }), false);
+  assert.equal(
+    shouldAutoProbe({ connected: true, hidden: false, busy: false, lastProbedAt: 10_000, now: 10_000 + AUTO_PROBE_INTERVAL_MS - 1 }),
+    false
+  );
+  assert.equal(
+    shouldAutoProbe({ connected: true, hidden: false, busy: false, lastProbedAt: 10_000, now: 10_000 + AUTO_PROBE_INTERVAL_MS }),
+    true
+  );
+  assert.equal(
+    shouldAutoProbe({
+      connected: true,
+      hidden: false,
+      busy: false,
+      lastProbedAt: 10_000,
+      now: 10_000 + RESUME_PROBE_STALE_MS,
+      minIntervalMs: RESUME_PROBE_STALE_MS,
+    }),
+    true
+  );
 });

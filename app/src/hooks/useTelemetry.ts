@@ -3,7 +3,7 @@ import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import { detectBrowserPlatform } from "../lib/platform";
 import { startPendingJob } from "../lib/pendingJobs";
 import { useNodeResults } from "./useNodeResults";
-import { reorderNodesByIds } from "../lib/nodeOrder";
+import { renameNodeInList, reorderNodesByIds } from "../lib/nodeOrder";
 import { applyAppearance, normalizeGlassTransparency, normalizeTheme, readCachedGlassTransparency, readCachedTheme, type ThemeId } from "../lib/theme";
 import {
   DEMO_NODE_ID,
@@ -313,28 +313,17 @@ export function useTelemetry(options?: UseTelemetryOptions) {
     };
   }, [deleted, hydrate, lightweight, setAuditRunning, setIpCareRunning, showToast, storeAudit, storeCarrier, storeIpCare, storeSnapshot]);
 
-  const selectNode = useCallback(
-    async (id: string) => {
-      if (isTauriRuntime()) {
-        try {
-          await api.setActiveNode(id);
-        } catch {
-          showToast("切换节点失败");
-        }
-      } else setActiveNodeId(id);
-    },
-    [showToast]
-  );
+  const selectNode = useCallback(async (id: string) => {
+    if (!isTauriRuntime()) { setActiveNodeId(id); return; }
+    try { await api.setActiveNode(id); } catch { showToast("切换节点失败"); }
+  }, [showToast]);
 
-  const addNode = useCallback(
-    async (payload: HandoffPayload) => {
-      const created = await api.upsertNode(payload);
-      deleted.delete(created.id);
-      showToast(`节点已安全保存至本地 0600 凭据库：${created.name}`);
-      return created;
-    },
-    [deleted, showToast]
-  );
+  const addNode = useCallback(async (payload: HandoffPayload) => {
+    const created = await api.upsertNode(payload);
+    deleted.delete(created.id);
+    showToast(`节点已安全保存至本地 0600 凭据库：${created.name}`);
+    return created;
+  }, [deleted, showToast]);
 
   const removeNode = useCallback(
     async (id: string) => {
@@ -364,28 +353,35 @@ export function useTelemetry(options?: UseTelemetryOptions) {
     [clearAudit, clearAuditRunning, clearAuditing, clearCarrier, clearHistory, clearIpCare, clearIpCareRunning, clearRunningIpCare, clearSnapshot, deleted, showToast]
   );
 
-  const reorderNodes = useCallback(
-    async (orderedIds: string[]) => {
-      const seq = ++reorderSeqRef.current;
-      setNodes((prev) => reorderNodesByIds(prev, orderedIds));
-      if (!isTauriRuntime()) return;
-      try {
-        const saved = await api.reorderNodes(orderedIds);
-        if (seq === reorderSeqRef.current) {
-          setNodes(saved.filter((node) => !deleted.has(node.id)));
-        }
-      } catch {
-        if (seq === reorderSeqRef.current) {
-          const restored = await api.listNodes().catch(() => null);
-          if (restored && seq === reorderSeqRef.current) {
-            setNodes(restored.filter((node) => !deleted.has(node.id)));
-          }
-          showToast("调整节点顺序失败");
-        }
+  const mutateNodes = useCallback(async (
+    optimistic: (prev: NodeConfig[]) => NodeConfig[],
+    persist: () => Promise<NodeConfig[]>,
+    errMsg: string,
+    okMsg?: string
+  ) => {
+    const seq = ++reorderSeqRef.current;
+    setNodes(optimistic);
+    if (!isTauriRuntime()) { if (okMsg) showToast(okMsg); return; }
+    try {
+      const saved = await persist();
+      if (seq === reorderSeqRef.current) setNodes(saved.filter((node) => !deleted.has(node.id)));
+      if (okMsg) showToast(okMsg);
+    } catch {
+      if (seq === reorderSeqRef.current) {
+        const restored = await api.listNodes().catch(() => null);
+        if (restored && seq === reorderSeqRef.current) setNodes(restored.filter((node) => !deleted.has(node.id)));
+        showToast(errMsg);
       }
-    },
-    [deleted, showToast]
-  );
+    }
+  }, [deleted, showToast]);
+
+  const reorderNodes = useCallback((orderedIds: string[]) =>
+    mutateNodes((prev) => reorderNodesByIds(prev, orderedIds), () => api.reorderNodes(orderedIds), "调整节点顺序失败"),
+  [mutateNodes]);
+
+  const renameNode = useCallback((id: string, name: string) =>
+    mutateNodes((prev) => renameNodeInList(prev, id, name), () => api.renameNode(id, name), "重命名节点失败", "节点名称已更新"),
+  [mutateNodes]);
 
   const loadHistory24h = useCallback(async () => {
     if (!isTauriRuntime()) return;
@@ -658,6 +654,7 @@ export function useTelemetry(options?: UseTelemetryOptions) {
     addNode,
     removeNode,
     reorderNodes,
+    renameNode,
     loadHistory24h,
     runFullProbe,
     runCarrierProbe,

@@ -140,6 +140,27 @@ pub fn reorder_nodes(ordered_ids: &[String]) -> Result<Vec<NodeConfig>, String> 
     Ok(reordered)
 }
 
+fn rename_node_inner(mut nodes: Vec<NodeConfig>, node_id: &str, name: &str) -> Result<Vec<NodeConfig>, String> {
+    let cleaned = validate::label(name.trim());
+    if cleaned.is_empty() {
+        return Err("节点名称不能为空".to_string());
+    }
+    let Some(node) = nodes.iter_mut().find(|n| n.id == node_id) else {
+        return Err("未找到目标节点".to_string());
+    };
+    node.city = cleaned.clone();
+    node.name = cleaned;
+    Ok(nodes)
+}
+
+pub fn rename_node(node_id: &str, name: &str) -> Result<Vec<NodeConfig>, String> {
+    let _nodes_guard = lock_ignoring_poison(&NODES_LOCK);
+    let nodes: Vec<NodeConfig> = load_json_for_write(&nodes_file())?.unwrap_or_default();
+    let updated = rename_node_inner(nodes, node_id, name)?;
+    save_nodes(&updated)?;
+    Ok(updated)
+}
+
 pub struct BatchUpsertOutcome {
     pub imported: usize,
     pub updated: usize,
@@ -283,5 +304,20 @@ mod tests {
         let ids: Vec<String> = ["c", "ghost", "c", "a"].into_iter().map(String::from).collect();
         let out: Vec<String> = reorder_nodes_inner(nodes, &ids).into_iter().map(|n| n.id).collect();
         assert_eq!(out, vec!["c", "a", "b", "d"]);
+    }
+
+    #[test]
+    fn rename_node_sanitizes_updates_city_and_name_and_rejects_invalid() {
+        let mut a = merge_handoff(&payload("1.1.1.1"), None).unwrap();
+        a.id = "a".into();
+        let mut b = merge_handoff(&payload("2.2.2.2"), None).unwrap();
+        b.id = "b".into();
+        let renamed = rename_node_inner(vec![a.clone(), b.clone()], "a", "  LA\n落地机\t ").unwrap();
+        assert_eq!(renamed[0].city, "LA落地机");
+        assert_eq!(renamed[0].name, "LA落地机");
+        assert_eq!(renamed[0].host, "1.1.1.1");
+        assert_eq!(renamed[1].id, "b");
+        assert!(rename_node_inner(vec![a.clone()], "a", "  \n\t ").is_err());
+        assert!(rename_node_inner(vec![a], "missing", "Valid").is_err());
     }
 }

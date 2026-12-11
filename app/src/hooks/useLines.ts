@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
-import { catalogGroups, leafDelay, resolveActiveGroup } from "../lib/lines";
+import {
+  AUTO_PROBE_INTERVAL_MS,
+  RESUME_PROBE_STALE_MS,
+  catalogGroups,
+  leafDelay,
+  resolveActiveGroup,
+  shouldAutoProbe,
+} from "../lib/lines";
 import type { EngineStatus, ProxyCatalog } from "../types/engine";
 
 const message = (e: unknown): string => (typeof e === "string" ? e : e instanceof Error ? e.message : "操作失败");
@@ -19,9 +26,12 @@ interface LinesState {
   error: string | null;
 }
 
-// 模块级共享：代理页与托盘复用同一份线路目录，切页回来直接出数，后台静默刷新。
+// 模块级共享：代理页与托盘复用同一份线路目录，切页回来直接出数，前台按周期静默测速保鲜。
 let st: LinesState = { catalog: null, selectedGroup: null, testing: false, switching: null, error: null };
 let listening = false;
+let probing = false;
+let lastProbedAt = 0;
+let pollTimer: number | null = null;
 const listeners = new Set<() => void>();
 
 const set = (patch: Partial<LinesState>) => {
@@ -29,14 +39,17 @@ const set = (patch: Partial<LinesState>) => {
   listeners.forEach((fn) => fn());
 };
 
-async function test(targetGroup?: string) {
+const isDocHidden = () => typeof document !== "undefined" && document.hidden;
+
+async function test(targetGroup?: string, silent = false) {
   const group = resolveActiveGroup(st.catalog, targetGroup ?? st.selectedGroup)?.name;
-  if (!group) return;
-  set({ testing: true, error: null });
+  if (!group || probing) return;
+  probing = true;
+  if (!silent) set({ testing: true, error: null });
   try {
     const next = isTauriRuntime()
       ? await api.proxyTest(group)
-      : await wait(1000)
+      : await wait(silent ? 200 : 1000)
           .then(previewCatalog)
           .then((c) => ({
             ...c,
@@ -48,19 +61,37 @@ async function test(targetGroup?: string) {
                 : { ...n, delayMs: n.delayMs ? Math.max(12, n.delayMs + Math.round(Math.random() * 24 - 12)) : 0 }
             ),
           }));
-    set({ catalog: next, testing: false });
+    lastProbedAt = Date.now();
+    set(silent ? { catalog: next } : { catalog: next, testing: false });
   } catch (e) {
-    set({ error: message(e), testing: false });
+    if (!silent) set({ error: message(e), testing: false });
+  } finally {
+    probing = false;
   }
 }
 
-async function load(autoTest: boolean) {
+function maybeAutoProbe(minIntervalMs = AUTO_PROBE_INTERVAL_MS, targetGroup?: string) {
+  const canProbe = shouldAutoProbe({
+    connected: Boolean(st.catalog?.connected),
+    hidden: isDocHidden(),
+    busy: probing || st.switching != null,
+    lastProbedAt,
+    now: Date.now(),
+    minIntervalMs,
+  });
+  if (canProbe) void test(targetGroup, true);
+}
+
+async function load(probeMode: "if-stale" | "force" | "none") {
   try {
     const c = isTauriRuntime() ? await api.proxyCatalog() : await previewCatalog();
     const first = resolveActiveGroup(c, st.selectedGroup);
     set({ catalog: c, selectedGroup: first?.name ?? st.selectedGroup, error: null });
-    if (autoTest && first && first.nodes.every((n) => n.kind === "group" || n.kind === "direct" || n.delayMs == null || n.delayMs <= 0)) {
-      void test(first.name);
+    if (!first || !c.connected) return;
+    if (probeMode === "force") {
+      void test(first.name, true);
+    } else if (probeMode === "if-stale") {
+      maybeAutoProbe(AUTO_PROBE_INTERVAL_MS, first.name);
     }
   } catch (e) {
     set({ error: message(e) });
@@ -87,6 +118,7 @@ async function select(name: string): Promise<boolean> {
   try {
     const next = isTauriRuntime() ? await api.proxySelect(target.name, name) : await wait(280).then(() => st.catalog ?? prev);
     set({ catalog: next, switching: null });
+    void test(target.name, true);
     return true;
   } catch (e) {
     set({ catalog: prev, error: message(e), switching: null });
@@ -94,38 +126,60 @@ async function select(name: string): Promise<boolean> {
   }
 }
 
+const onResume = () => {
+  if (!isDocHidden()) maybeAutoProbe(RESUME_PROBE_STALE_MS);
+};
+
+function startAutoProbe() {
+  if (pollTimer != null || typeof window === "undefined") return;
+  pollTimer = window.setInterval(() => maybeAutoProbe(AUTO_PROBE_INTERVAL_MS), AUTO_PROBE_INTERVAL_MS);
+  document.addEventListener("visibilitychange", onResume);
+  window.addEventListener("focus", onResume);
+}
+
+function stopAutoProbe() {
+  if (pollTimer == null || typeof window === "undefined") return;
+  window.clearInterval(pollTimer);
+  pollTimer = null;
+  document.removeEventListener("visibilitychange", onResume);
+  window.removeEventListener("focus", onResume);
+}
+
 function subscribe(fn: () => void) {
   listeners.add(fn);
+  startAutoProbe();
   if (!listening && isTauriRuntime()) {
     listening = true;
-    subscribeEvent<EngineStatus>("engine://state", () => void load(false)).catch(() => {
+    subscribeEvent<EngineStatus>("engine://state", () => void load("force")).catch(() => {
       listening = false;
     });
   }
   return () => {
     listeners.delete(fn);
+    if (listeners.size === 0) stopAutoProbe();
   };
 }
 
 const read = () => st;
 const selectGroup = (name: string | null) => set({ selectedGroup: name });
-const refresh = () => load(false);
+const refresh = () => load("force");
+const manualTest = (targetGroup?: string) => test(targetGroup, false);
 
 export function useLines() {
   const s = useSyncExternalStore(subscribe, read, read);
   useEffect(() => {
-    void load(st.catalog == null);
+    void load("if-stale");
   }, []);
   const groups = useMemo(() => catalogGroups(s.catalog), [s.catalog]);
   const activeGroup = useMemo(() => resolveActiveGroup(s.catalog, s.selectedGroup), [s.catalog, s.selectedGroup]);
-  return { ...s, groups, activeGroup, selectGroup, refresh, test, select };
+  return { ...s, groups, activeGroup, selectGroup, refresh, test: manualTest, select };
 }
 
 /** 当前实际出站线路的最近一次实测延迟（与左侧 VPS 节点选择无关）。 */
 export function useCurrentLineDelay(): number | null {
   const s = useSyncExternalStore(subscribe, read, read);
   useEffect(() => {
-    if (st.catalog == null) void load(true);
+    void load("if-stale");
   }, []);
   return leafDelay(s.catalog);
 }

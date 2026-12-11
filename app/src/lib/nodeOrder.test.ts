@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { moveItem, reorderNodesByIds, resolveDropIndex } from "./nodeOrder.ts";
+import { moveItem, normalizeNodeName, renameNodeInList, reorderNodesByIds, resolveDropIndex } from "./nodeOrder.ts";
 
 test("moveItem shifts elements cleanly and ignores out-of-range moves", () => {
   assert.deepEqual(moveItem(["a", "b", "c"], 0, 2), ["b", "c", "a"]);
@@ -30,4 +30,19 @@ test("resolveDropIndex crosses item midpoints cleanly without jitter", () => {
   assert.equal(resolveDropIndex(140, spans, 0), 2);
   assert.equal(resolveDropIndex(80, spans, 2), 1);
   assert.equal(resolveDropIndex(20, spans, 2), 0);
+});
+
+test("normalizeNodeName and renameNodeInList sanitize, clamp, and update city & name", () => {
+  assert.equal(normalizeNodeName("  LA\n落地机\t "), "LA落地机");
+  assert.equal(normalizeNodeName(" \n\t "), "");
+  assert.equal([...normalizeNodeName("测".repeat(80))].length, 64);
+
+  const items = [
+    { id: "a", city: "Los Angeles", name: "🇺🇸 Los Angeles · ISP", host: "1.1.1.1" },
+    { id: "b", city: "Los Angeles", name: "🇺🇸 Los Angeles · ISP", host: "2.2.2.2" },
+  ];
+  const updated = renameNodeInList(items, "a", "  LA · AI 落地  ");
+  assert.deepEqual(updated[0], { id: "a", city: "LA · AI 落地", name: "LA · AI 落地", host: "1.1.1.1" });
+  assert.deepEqual(updated[1], items[1]);
+  assert.deepEqual(renameNodeInList(items, "a", "   "), items);
 });
