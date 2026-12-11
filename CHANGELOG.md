@@ -3,6 +3,16 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v2.3.7 — 2026-12-10
+
+### 封锁公共 DNS 的网络下国内网站与微信恢复正常
+- 修复在公司、校园等封锁公共 DNS（53 端口）的网络中，国内域名全部解析失败的问题：表现为国内网站打不开、微信能收发文字但图片发不出去，而海外网站正常。
+- 国内 DNS 默认改为按 IP 直连的加密 DNS（阿里 223.5.5.5、腾讯 1.12.12.12，走 443 端口），引导解析也增加同样的兜底，不再依赖 53 端口。
+- 仍使用旧默认值的配置会自动迁移，手动修改过的 DNS 保持不变。
+
+### 升级后配置立即生效
+- 应用启动时若代理已在运行，会自动热重载一次内核配置，新版的分流与 DNS 改进无需手动重连即可生效。
+
 ## v2.3.6 — 2026-12-10
 
 ### AI 检测不再误报不可达

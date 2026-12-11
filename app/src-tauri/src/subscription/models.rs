@@ -172,8 +172,8 @@ impl Default for CustomConfig {
             block_quic: true,
             cn_direct: true,
             direct_dns: vec![
-                "https://dns.alidns.com/dns-query".to_string(),
-                "https://doh.pub/dns-query".to_string(),
+                "https://223.5.5.5/dns-query".to_string(),
+                "https://1.12.12.12/dns-query".to_string(),
             ],
             proxy_dns: vec![
                 "https://cloudflare-dns.com/dns-query".to_string(),
@@ -191,6 +191,8 @@ impl Default for CustomConfig {
         }
     }
 }
+
+const LEGACY_DIRECT_DNS: [&str; 2] = ["https://dns.alidns.com/dns-query", "https://doh.pub/dns-query"];
 
 impl CustomConfig {
     pub fn normalize(&mut self) {
@@ -222,7 +224,8 @@ impl CustomConfig {
         }
         self.direct_dns = sanitize_lines(&self.direct_dns, MAX_DNS_SERVERS);
         self.proxy_dns = sanitize_lines(&self.proxy_dns, MAX_DNS_SERVERS);
-        if self.direct_dns.is_empty() {
+        // 旧默认值需先经 53 端口解析 DoH 域名，企业 / 校园网封锁公共 DNS 时国内域名全部 SERVFAIL。
+        if self.direct_dns.is_empty() || self.direct_dns == LEGACY_DIRECT_DNS {
             self.direct_dns = Self::default().direct_dns;
         }
         if self.proxy_dns.is_empty() {

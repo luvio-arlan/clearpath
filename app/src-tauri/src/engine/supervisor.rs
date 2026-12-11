@@ -245,13 +245,26 @@ pub fn spawn(app: AppHandle, cockpit: Arc<CockpitState>) {
             let (id, name) = name.map_or((None, None), |(i, n)| (Some(i), Some(n)));
             cockpit.engine.set_profile(&app, id, name).await;
         }
+        let mut synced = false;
         loop {
             let status = cockpit.engine.refresh(&app).await;
             if status.phase == EnginePhase::Unsupported {
                 break;
             }
             if cockpit.engine.wants_auto_update(&status) {
+                synced = true;
                 tauri::async_runtime::spawn(super::commands::auto_update(app.clone(), Arc::clone(&cockpit)));
+            } else if !synced && !status.phase.is_transient() {
+                synced = true;
+                // 应用升级而网络服务未变时内核仍跑旧配置（如旧 DNS），启动时热重载一次与新版合成器对齐。
+                if status.phase == EnginePhase::Running {
+                    let (app, cockpit) = (app.clone(), Arc::clone(&cockpit));
+                    tauri::async_runtime::spawn(async move {
+                        if let Err(e) = super::commands::reload_if_running(&app, &cockpit).await {
+                            crate::storage::log::record("warn", &format!("startup config sync failed: {e}"));
+                        }
+                    });
+                }
             }
             let secs = if status.phase.is_transient() {
                 1

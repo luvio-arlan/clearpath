@@ -22,6 +22,9 @@ const FAKE_IP_FILTERS: [&str; 16] = [
     "*.mcdn.bilivideo.cn",
 ];
 
+const BOOTSTRAP_DNS: [&str; 4] =
+    ["https://223.5.5.5/dns-query", "https://1.12.12.12/dns-query", "223.5.5.5", "119.29.29.29"];
+
 pub fn valid_dns_entry(entry: &str) -> bool {
     let s = entry.trim();
     if s.is_empty() || s.chars().any(|c| c.is_whitespace() || c.is_control()) {
@@ -71,9 +74,11 @@ pub(super) fn write_dns(out: &mut String, cfg: &CustomConfig, plan: &BypassPlan)
     out.push_str("  prefer-h3: false\n");
     let is_direct = cfg.mode == "direct";
     out.push_str(&format!("  respect-rules: {}\n", !is_direct));
+    // 引导解析器用 IP 直连 DoH（443）兜底：企业 / 校园网常封锁所有公共 DNS 的 53 端口。
     out.push_str("  default-nameserver:\n");
-    out.push_str("    - 223.5.5.5\n");
-    out.push_str("    - 119.29.29.29\n");
+    for server in BOOTSTRAP_DNS {
+        out.push_str(&format!("    - {server}\n"));
+    }
     out.push_str("  proxy-server-nameserver:\n");
     push_list(out, "    ", &cfg.direct_dns);
     out.push_str("  direct-nameserver:\n");
@@ -113,5 +118,17 @@ mod tests {
         let mut off = String::new();
         write_dns(&mut off, &CustomConfig { cn_direct: false, ..CustomConfig::default() }, &BypassPlan::default());
         assert!(!off.contains("\"geosite:cn\""), "{off}");
+    }
+
+    #[test]
+    fn bootstrap_and_mainland_dns_survive_networks_that_block_port_53() {
+        let mut out = String::new();
+        write_dns(&mut out, &CustomConfig::default(), &BypassPlan::default());
+        let section = |key: &str| -> Vec<String> {
+            out.split(&format!("  {key}:\n")).nth(1).unwrap_or("").lines().take_while(|l| l.starts_with("    -")).map(|l| l.trim_start_matches("    - ").trim_matches('"').to_string()).collect()
+        };
+        let ip_doh = |s: &String| s.strip_prefix("https://").and_then(|r| r.split('/').next()).is_some_and(|h| h.parse::<std::net::IpAddr>().is_ok());
+        assert!(section("default-nameserver").iter().any(ip_doh), "{out}");
+        assert!(section("direct-nameserver").iter().all(ip_doh), "国内 DoH 不得依赖 53 端口引导：{out}");
     }
 }

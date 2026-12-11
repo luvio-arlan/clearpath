@@ -338,3 +338,15 @@ fn composed_geosite_tags_exist_in_bundled_geodata() {
         assert!(dat.windows(needle.len()).any(|w| w == needle), "geosite.dat 缺少 {tag}，mihomo 会拒绝整份配置");
     }
 }
+
+#[test]
+fn legacy_mainland_doh_defaults_migrate_but_user_choices_stay() {
+    use native_isp_cockpit_lib::subscription::models::CustomConfig;
+    let legacy = |dns: &[&str]| {
+        let mut cfg = CustomConfig { direct_dns: dns.iter().map(|s| s.to_string()).collect(), ..CustomConfig::default() };
+        cfg.normalize();
+        cfg.direct_dns
+    };
+    assert_eq!(legacy(&["https://dns.alidns.com/dns-query", "https://doh.pub/dns-query"]), CustomConfig::default().direct_dns);
+    assert_eq!(legacy(&["https://doh.pub/dns-query"]), vec!["https://doh.pub/dns-query".to_string()]);
+}

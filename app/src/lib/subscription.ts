@@ -26,8 +26,8 @@ export const DEFAULT_CUSTOM_CONFIG: CustomConfig = {
   blockQuic: true,
   cnDirect: true,
   directDns: [
-    "https://dns.alidns.com/dns-query",
-    "https://doh.pub/dns-query",
+    "https://223.5.5.5/dns-query",
+    "https://1.12.12.12/dns-query",
   ],
   proxyDns: [
     "https://cloudflare-dns.com/dns-query",
