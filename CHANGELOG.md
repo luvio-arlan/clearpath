@@ -3,6 +3,12 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v2.4.3 — 2026-12-11
+
+### 出口与 AI 检测更稳、自动兜底重测
+- 修复双栈/蜂窝网络下出口检测 HTTP 客户端未强制走 IPv4 导致 ChatGPT / Claude / Gemini / Google / GitHub 首次探测集体超时、AI 落地出口丢失的问题；同时将探测超时适度放宽至 5s/8s。
+- 当出口 IPv4 已连通但全部 AI 探测在传输层超时时，后端会自动延时 1.2 秒重测一次，不再把 `AI 0/3 未测` 的残缺结果缓存 10 分钟，也无需用户手动点击「重新检测」。
+
 ## v2.4.2 — 2026-12-11
 
 ### 延迟与抖动测量更准确
