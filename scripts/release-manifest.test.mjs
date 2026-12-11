@@ -59,7 +59,12 @@ test("T1: verified release has exact assets, six updater aliases, checksums and 
     assert.equal(await read(`${name}.sig`), signatures[name] + "\n");
   }
   assert.match(manifest.notes, /^Notes\n\n> .*SHA256SUMS\.txt 见下方 Assets。$/);
-  assert.equal(await read("release-notes.md"), manifest.notes + "\n");
+  const page = await read("release-notes.md");
+  assert.ok(page.startsWith("Notes\n\n---\n\n### 下载\n") && !page.includes("见下方 Assets"));
+  for (const name of [...binaries].filter(n => /\.(dmg|exe)$/.test(n))) {
+    assert.ok(page.includes(`[${name}](https://github.com/${repo}/releases/download/v${version}/${name})`), name);
+  }
+  assert.ok(page.includes(`(https://github.com/${repo}/releases/download/v${version}/SHA256SUMS.txt)`));
   assert.equal(await read("SHA256SUMS.txt"), [...binaries].sort().map(name => `${createHash("sha256").update(name).digest("hex")}  ${name}\n`).join(""));
   for (const name of binaries) assert.equal(await read(name), name);
 });

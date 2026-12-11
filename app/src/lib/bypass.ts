@@ -165,10 +165,10 @@ export function sharedEntryHost(relay: string, landing: string, nodes: ChainNode
   return a && a === host(landing) ? a : null;
 }
 
-/** 与后端 compose::RELAY_POOL 一致：链路中转取此值时由机场节点组成测速择优组，单节点断线自动切换。 */
+/** 与后端 compose::RELAY_POOL 一致：链路中转取此值时由订阅节点组成测速择优组，单节点断线自动切换。 */
 export const RELAY_POOL = "⛓ 中转择优";
 
-/** 另购的静态 IP（1–3 个节点的小订阅）默认挂到机场的择优中转后面。 */
+/** 另购的静态 IP（1–3 个节点的小订阅）默认挂到主订阅的择优中转后面。 */
 export function suggestCrossChains(profiles: { nodes: ChainNode[] }[]): ProxyChain[] {
   if (!profiles.some((p) => p.nodes.length >= 5)) return [];
   return profiles

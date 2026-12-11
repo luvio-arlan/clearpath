@@ -58,7 +58,7 @@ const LINES: Array<[KernelLogLevel, string]> = [
   ["info", "[TCP] 127.x.x.x:52121(WeChat) --> dns.weixin.qq.com:443 match GeoSite(cn) using DIRECT"],
   ["warning", "[TCP] dial 🚀 节点选择 (match Match/) 127.x.x.x:52130(git-remote-https) --> github.com:443 error: i/o timeout"],
   ["debug", "[Sniffer] Sniff TCP [198.x.x.x:443]-->[rr3---sn-a5mekn7s.googlevideo.com] success"],
-  ["error", "[Provider] 机场订阅 pull error: Get \"https://sub.example.com/•••\": context deadline exceeded"],
+  ["error", "[Provider] 主订阅 pull error: Get \"https://sub.example.com/•••\": context deadline exceeded"],
   ["info", "[UDP] 127.x.x.x:61022(Telegram) --> 149.x.x.x:443 match IPCIDR(149.154.160.0/20) using 🚀 节点选择[🇸🇬 新加坡 01]"],
 ];
 

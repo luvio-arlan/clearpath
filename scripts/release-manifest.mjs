@@ -67,6 +67,30 @@ export function extractReleaseNotes(changelogText, version) {
   return `${notes}\n\n${footer}`;
 }
 
+// GitHub 发布页 = 更新日志 + 下载区；App 内更新提示只用 extractReleaseNotes（不含表格与链接）。
+export function renderReleasePage(changelogText, version, repo) {
+  const notes = extractReleaseNotes(changelogText, version).replace(/\n\n> [^\n]*$/, "");
+  const url = name => `https://github.com/${repo}/releases/download/v${version}/${name}`;
+  const link = name => `[${name}](${url(name)})`;
+  return [
+    notes,
+    "",
+    "---",
+    "",
+    "### 下载",
+    "",
+    "| 系统 | 安装包 | 要求 |",
+    "| :--- | :--- | :--- |",
+    `| macOS · Apple 芯片 | ${link(`Clearpath_${version}_aarch64.dmg`)} | macOS 12 及以上 |`,
+    `| macOS · Intel 芯片 | ${link(`Clearpath_${version}_x64.dmg`)} | macOS 12 及以上 |`,
+    `| Windows · x64 | ${link(`Clearpath_${version}_x64-setup.exe`)} | Windows 10 / 11 |`,
+    "",
+    "- **已安装用户**：在 App 内「设置与更新」或顶部更新胶囊一键更新，更新包经签名校验后自动重启，无需重新下载。",
+    "- **首次打开**：macOS 若提示无法验证开发者，前往「系统设置 → 隐私与安全性」点击「仍要打开」；Windows 若出现 SmartScreen 提示，点击「更多信息 → 仍要运行」。",
+    `- **校验完整性**：全部安装包的 SHA-256 见 [SHA256SUMS.txt](${url("SHA256SUMS.txt")})，macOS 可在下载目录运行 \`shasum -a 256 -c SHA256SUMS.txt --ignore-missing\` 核对。`,
+  ].join("\n");
+}
+
 export async function assembleRelease({ version, repo, bundlesDir, outDir, pubkeyBase64, changelogPath = "CHANGELOG.md", pubDate = new Date().toISOString() }) {
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`Invalid release version: ${version}`);
   const dmgs = ["aarch64", "x64"].map(arch => `Clearpath_${version}_${arch}.dmg`);
@@ -81,7 +105,8 @@ export async function assembleRelease({ version, repo, bundlesDir, outDir, pubke
   for (const name of required) {
     if (!sources.has(name)) throw new Error(`Missing release artifact: ${name}`);
   }
-  const notes = extractReleaseNotes(await fs.readFile(changelogPath, "utf8"), version);
+  const changelog = await fs.readFile(changelogPath, "utf8");
+  const notes = extractReleaseNotes(changelog, version);
   const manifest = { version, notes, pub_date: pubDate, platforms: {} };
   await fs.mkdir(path.dirname(outDir), { recursive: true });
   const stage = await fs.mkdtemp(`${path.resolve(outDir)}.stage-`);
@@ -104,7 +129,7 @@ export async function assembleRelease({ version, repo, bundlesDir, outDir, pubke
     }
     await fs.writeFile(path.join(stage, "SHA256SUMS.txt"), `${sums.join("\n")}\n`);
     await fs.writeFile(path.join(stage, "latest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
-    await fs.writeFile(path.join(stage, "release-notes.md"), `${notes}\n`);
+    await fs.writeFile(path.join(stage, "release-notes.md"), `${renderReleasePage(changelog, version, repo)}\n`);
     await fs.rename(stage, outDir);
   } finally {
     await fs.rm(stage, { recursive: true, force: true });
@@ -150,10 +175,12 @@ async function main([command, ...args]) {
     if (!values.bundles || !values.out) throw new Error("Required: --bundles DIR --out DIR");
     const config = JSON.parse(await fs.readFile(values["tauri-conf"] ?? "app/src-tauri/tauri.conf.json", "utf8"));
     await assembleRelease({ version, repo, bundlesDir: values.bundles, outDir: values.out, pubkeyBase64: config.plugins.updater.pubkey, changelogPath: values.changelog });
+  } else if (command === "page") {
+    process.stdout.write(`${renderReleasePage(await fs.readFile(values.changelog ?? "CHANGELOG.md", "utf8"), version, repo)}\n`);
   } else if (command === "verify-live") {
     const releases = `https://github.com/${repo}/releases`;
     await verifyLiveRelease({ url: `${releases}/latest/download/latest.json`, expectedVersion: version, expectedSha256Url: `${releases}/download/v${version}/SHA256SUMS.txt` });
-  } else throw new Error("Expected subcommand: assemble or verify-live");
+  } else throw new Error("Expected subcommand: assemble, page or verify-live");
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
