@@ -367,8 +367,9 @@ pub async fn probe_exit_profile_cmd(
     if let Some(hit) = reuse(&*state.latest_exit_profile.read().await, leaf.as_deref()) {
         return Ok(hit);
     }
-    // 探测途中内核重启 / 换线时，旧结果反映的是直连出口（AI 全部不可达），必须丢弃重测而不是缓存。
+    // 探测途中内核重启/换线，或出口已通但全部 AI 探测瞬时超时时，丢弃脏结果并自动重测一次。
     let mut attempt = 0;
+    let mut retried_incomplete = false;
     let result = loop {
         let epoch = state.engine.net_epoch();
         let result = exit_profile::probe_exit_profile(force, leaf.clone(), |partial| {
@@ -377,7 +378,15 @@ pub async fn probe_exit_profile_cmd(
         .await;
         attempt += 1;
         if state.engine.net_epoch() == epoch {
-            *state.latest_exit_profile.write().await = Some(result.clone());
+            if exit_profile::snapshot_incomplete(&result) && !retried_incomplete {
+                retried_incomplete = true;
+                tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+                leaf = crate::mihomo::proxies::catalog().await.leaf;
+                continue;
+            }
+            if !exit_profile::snapshot_incomplete(&result) {
+                *state.latest_exit_profile.write().await = Some(result.clone());
+            }
             break result;
         }
         if attempt >= 3 { return Ok(result); }

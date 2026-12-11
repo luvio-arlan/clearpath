@@ -63,12 +63,20 @@ export function useExitSnapshot(): ExitProfileSnapshot | null {
   return useSyncExternalStore(subscribe, snapshot).profile;
 }
 
+function isUsableProfile(p: ExitProfileSnapshot | null): boolean {
+  if (!p || p.error || p.partial) return false;
+  if (p.mode !== "direct" && p.overseas && p.aiServices.length > 0 && p.aiServices.every((s) => s.latencyMs == null)) {
+    return false;
+  }
+  return true;
+}
+
 /** triggerKey 为 null（引擎状态尚未就绪）时不探测，避免初始占位状态误触发一轮重测。 */
 export function useExitProfile(triggerKey: string | null) {
   const current = useSyncExternalStore(subscribe, snapshot);
 
   useEffect(() => {
-    if (triggerKey == null || (lastKey === triggerKey && state.profile)) return;
+    if (triggerKey == null || (lastKey === triggerKey && isUsableProfile(state.profile))) return;
     const timer = window.setTimeout(
       () => {
         lastKey = triggerKey;

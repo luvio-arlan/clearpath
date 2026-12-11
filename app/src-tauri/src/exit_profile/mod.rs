@@ -474,10 +474,20 @@ fn unavailable_snapshot(checked_at: String, checked_at_ms: i64) -> ExitProfileSn
 
 const SNAPSHOT_TTL_MS: i64 = 10 * 60_000;
 
+/// 出口 IPv4 已通但全部 AI 服务均在传输层超时（无任何 HTTP 响应耗时），属于启动竞态或瞬时抖动，不应长期缓存。
+pub(crate) fn snapshot_incomplete(snap: &ExitProfileSnapshot) -> bool {
+    snap.error.is_none()
+        && snap.mode != "direct"
+        && snap.overseas.is_some()
+        && !snap.ai_services.is_empty()
+        && snap.ai_services.iter().all(|s| s.latency_ms.is_none())
+}
+
 /// 引擎、线路、模式与休眠唤醒都会主动清缓存；这里再按主分组当前线路比对，兜住自动测速组静默换线。
 pub fn snapshot_reusable(snap: &ExitProfileSnapshot, now_ms: i64, leaf: Option<&str>) -> bool {
     snap.error.is_none()
         && !snap.partial
+        && !snapshot_incomplete(snap)
         && (0..SNAPSHOT_TTL_MS).contains(&(now_ms - snap.checked_at_ms))
         && leaf.is_none_or(|l| snap.active_proxy.as_deref() == Some(l))
 }
@@ -545,12 +555,15 @@ pub async fn probe_exit_profile(
     if !need_main && !need_ai {
         return assemble(&probe, hit_main, hit_ai, false);
     }
-    on_partial(&assemble(
+    let partial_snap = assemble(
         &probe,
         hit_main.clone().or_else(|| probe.primary_ip.as_deref().map(|ip| probe.quick_detail(ip))),
         hit_ai.clone().or_else(|| probe.ai_split_ip.as_deref().map(|ip| probe.quick_detail(ip))),
         true,
-    ));
+    );
+    if !snapshot_incomplete(&partial_snap) {
+        on_partial(&partial_snap);
+    }
 
     let (overseas, ai_exit) = tokio::join!(
         async {
@@ -597,5 +610,19 @@ mod tests {
         let mut partial = s.clone();
         partial.partial = true;
         assert!(!snapshot_reusable(&partial, 2_000, Some("SJ")));
+
+        let mut timed_out = s.clone();
+        timed_out.mode = "rule".into();
+        timed_out.overseas = Some(build_detail("203.0.113.1", &IpapiData::default(), None, &Fallback::default()));
+        timed_out.ai_services = vec![ExitAiService {
+            key: "chatgpt".into(), name: "ChatGPT".into(), status: "unknown".into(),
+            region: None, exit_ip: None, exit_source: None, latency_ms: None, detail: String::new(),
+        }];
+        assert!(snapshot_incomplete(&timed_out));
+        assert!(!snapshot_reusable(&timed_out, 2_000, Some("SJ")));
+        timed_out.ai_services[0].latency_ms = Some(210);
+        timed_out.ai_services[0].status = "blocked".into();
+        assert!(!snapshot_incomplete(&timed_out));
+        assert!(snapshot_reusable(&timed_out, 2_000, Some("SJ")));
     }
 }

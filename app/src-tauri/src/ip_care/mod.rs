@@ -35,8 +35,9 @@ static IP_CARE_NO_REDIRECT: OnceLock<Client> = OnceLock::new();
 fn http_client() -> Option<&'static Client> {
     if IP_CARE_CLIENT.get().is_none() {
         if let Ok(c) = crate::platform::http::client_builder()
-            .timeout(Duration::from_secs(6))
-            .connect_timeout(Duration::from_secs(4))
+            .timeout(Duration::from_secs(8))
+            .connect_timeout(Duration::from_secs(5))
+            .local_address(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
             .pool_idle_timeout(Duration::from_secs(60))
             .user_agent(BROWSER_UA)
             .build()
@@ -67,8 +68,9 @@ pub(crate) fn no_redirect_client() -> Option<&'static Client> {
     if IP_CARE_NO_REDIRECT.get().is_none() {
         if let Ok(c) = crate::platform::http::client_builder()
             .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(6))
-            .connect_timeout(Duration::from_secs(4))
+            .timeout(Duration::from_secs(8))
+            .connect_timeout(Duration::from_secs(5))
+            .local_address(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
             .pool_idle_timeout(Duration::from_secs(60))
             .user_agent(BROWSER_UA)
             .build()
