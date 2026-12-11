@@ -3,6 +3,12 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v2.3.6 — 2026-12-10
+
+### AI 检测不再误报不可达
+- 修复「出口与 AI 检测」恰好撞上网络服务更新或内核重启时，把这几秒的直连结果（出口为本地宽带、AI 全部不可达、Google 不可达）当成真结果一直显示的问题。
+- 检测途中内核重启、切换线路、重载配置或电脑唤醒，本次结果会自动作废并重测；内核正在安装、启动或恢复时，先等它稳定再检测。防泄露检测同样适用。
+
 ## v2.3.5 — 2026-12-10
 
 ### 断流后秒级恢复

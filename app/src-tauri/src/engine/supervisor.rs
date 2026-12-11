@@ -20,6 +20,7 @@ pub struct Engine {
     version: RwLock<Option<VersionInfo>>,
     reload_gen: AtomicU64,
     auto_update_tried: AtomicBool,
+    net_epoch: AtomicU64,
     pub op_lock: Mutex<()>,
     pub wake: Notify,
 }
@@ -41,6 +42,7 @@ impl Engine {
             version: RwLock::new(None),
             reload_gen: AtomicU64::new(0),
             auto_update_tried: AtomicBool::new(false),
+            net_epoch: AtomicU64::new(0),
             op_lock: Mutex::new(()),
             wake: Notify::new(),
         }
@@ -48,6 +50,22 @@ impl Engine {
 
     pub fn bump_reload_gen(&self) -> u64 {
         self.reload_gen.fetch_add(1, Ordering::AcqRel) + 1
+    }
+
+    /// 出站路径换代计数：引擎阶段变化、换线、重载、唤醒都会递增；跨代的探测结果一律作废。
+    pub fn net_epoch(&self) -> u64 {
+        self.net_epoch.load(Ordering::Acquire)
+    }
+
+    pub fn bump_net_epoch(&self) {
+        self.net_epoch.fetch_add(1, Ordering::AcqRel);
+    }
+
+    pub async fn wait_settled(&self, limit: Duration) {
+        let deadline = tokio::time::Instant::now() + limit;
+        while self.snapshot().await.phase.is_transient() && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+        }
     }
 
     pub fn claim_auto_update(&self) -> bool {
@@ -117,6 +135,9 @@ impl Engine {
             _ => None,
         };
         crate::mihomo::set_managed_controller(managed);
+        if guard.phase != next.phase {
+            self.bump_net_epoch();
+        }
         if *guard != next {
             if let Some(note) = super::models::transition_note(&guard, &next) {
                 crate::storage::log::record("info", &note);
@@ -245,4 +266,24 @@ pub fn spawn(app: AppHandle, cockpit: Arc<CockpitState>) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn epoch_only_moves_forward_and_settled_engine_does_not_wait() {
+        let engine = Engine::new(&CustomConfig::default(), None);
+        let before = engine.net_epoch();
+        engine.bump_net_epoch();
+        assert_eq!(engine.net_epoch(), before + 1);
+        let t = std::time::Instant::now();
+        engine.wait_settled(Duration::from_secs(5)).await;
+        assert!(t.elapsed() < Duration::from_millis(100), "非过渡阶段不得阻塞探测");
+        *engine.status.write().await = EngineStatus { phase: EnginePhase::Installing, ..EngineStatus::default() };
+        let t = std::time::Instant::now();
+        engine.wait_settled(Duration::from_millis(500)).await;
+        assert!(t.elapsed() >= Duration::from_millis(400), "安装 / 启动中应等内核稳定再探测");
+    }
 }

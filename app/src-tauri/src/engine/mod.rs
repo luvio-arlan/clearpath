@@ -9,3 +9,5 @@ mod supervisor;
 pub mod watchdog;
 
 pub use supervisor::{spawn, Engine};
+
+pub const SETTLE_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);

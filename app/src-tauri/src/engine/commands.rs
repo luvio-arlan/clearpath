@@ -92,6 +92,7 @@ fn helper_error(e: ClientError) -> String {
 }
 
 async fn clear_cached_leak(app: &AppHandle, state: &CockpitState) {
+    state.engine.bump_net_epoch();
     crate::subscription::live::invalidate_delay_cache();
     {
         let mut guard = state.latest_leak.write().await;

@@ -548,6 +548,7 @@ async fn on_system_resume(state: &CockpitState, sleep_start_ms: i64, wake_ms: i6
     mihomo::invalidate_slow_shield();
     mihomo::reconnect_traffic_stream();
     crate::subscription::live::invalidate_delay_cache();
+    state.engine.bump_net_epoch();
     *state.latest_exit_profile.write().await = None;
     state.stability.write().await.on_system_resume(sleep_start_ms, wake_ms);
     if let Some(id) = state.active_node_id.read().await.clone() {

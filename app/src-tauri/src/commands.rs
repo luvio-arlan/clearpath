@@ -359,11 +359,13 @@ pub async fn run_leak_check_cmd(
             None => (demo, None, None),
         }
     };
+    state.engine.wait_settled(crate::engine::SETTLE_LIMIT).await;
+    let epoch = state.engine.net_epoch();
     let result = local_probe::run_leak_check(target_node_id.as_deref(), host.as_deref()).await;
     let still_applicable = {
         let demo_now = state.settings.read().await.demo_mode;
         let active_now = state.active_node_id.read().await;
-        demo_now == started_demo && (demo_now || *active_now == target_node_id)
+        state.engine.net_epoch() == epoch && demo_now == started_demo && (demo_now || *active_now == target_node_id)
     };
     if still_applicable {
         let mut cache = state.latest_leak.write().await;
@@ -380,26 +382,36 @@ pub async fn probe_exit_profile_cmd(
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<ExitProfileSnapshot, String> {
     let force = force.unwrap_or(false);
-    let leaf = crate::mihomo::proxies::catalog().await.leaf;
-    let reuse = |c: &Option<ExitProfileSnapshot>| {
+    state.engine.wait_settled(crate::engine::SETTLE_LIMIT).await;
+    let mut leaf = crate::mihomo::proxies::catalog().await.leaf;
+    let reuse = |c: &Option<ExitProfileSnapshot>, leaf: Option<&str>| {
         let now = Utc::now().timestamp_millis();
-        c.as_ref().filter(|s| !force && exit_profile::snapshot_reusable(s, now, leaf.as_deref())).cloned()
+        c.as_ref().filter(|s| !force && exit_profile::snapshot_reusable(s, now, leaf)).cloned()
     };
-    if let Some(hit) = reuse(&*state.latest_exit_profile.read().await) {
+    if let Some(hit) = reuse(&*state.latest_exit_profile.read().await, leaf.as_deref()) {
         return Ok(hit);
     }
     let _guard = state.exit_profile_lock.lock().await;
-    if let Some(hit) = reuse(&*state.latest_exit_profile.read().await) {
+    if let Some(hit) = reuse(&*state.latest_exit_profile.read().await, leaf.as_deref()) {
         return Ok(hit);
     }
-    let result = exit_profile::probe_exit_profile(force, leaf.clone(), |partial| {
-        state::emit_to_visible_windows(&app, "cockpit://exit-profile-updated", &Some(partial));
-    })
-    .await;
-    {
-        let mut cache = state.latest_exit_profile.write().await;
-        *cache = Some(result.clone());
-    }
+    // 探测途中内核重启 / 换线时，旧结果反映的是直连出口（AI 全部不可达），必须丢弃重测而不是缓存。
+    let mut attempt = 0;
+    let result = loop {
+        let epoch = state.engine.net_epoch();
+        let result = exit_profile::probe_exit_profile(force, leaf.clone(), |partial| {
+            state::emit_to_visible_windows(&app, "cockpit://exit-profile-updated", &Some(partial));
+        })
+        .await;
+        attempt += 1;
+        if state.engine.net_epoch() == epoch {
+            *state.latest_exit_profile.write().await = Some(result.clone());
+            break result;
+        }
+        if attempt >= 3 { return Ok(result); }
+        state.engine.wait_settled(crate::engine::SETTLE_LIMIT).await;
+        leaf = crate::mihomo::proxies::catalog().await.leaf;
+    };
     if let Some(overseas) = result.overseas.as_ref() {
         let (target_node_id, matches_vps_ip) = {
             let demo = state.settings.read().await.demo_mode;
