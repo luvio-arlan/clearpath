@@ -3,6 +3,12 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v4.1.2 — 2026-12-12
+
+### macOS 托盘浮窗外部点击自动收起
+- 修复 macOS 状态栏托盘浮窗（非激活 `NSPanel`）在点击桌面壁纸、其他应用窗口或主窗口时不会自动收起的问题：仅在交互浮窗打开期间挂载原生 `NSEvent` 全局/局部鼠标按下监听及 `NSWorkspace` 切应用 / 切桌面空间通知，收起后即刻卸载，既不激活主应用（避免刘海屏菜单栏被挤进「≫」），也无需额外辅助功能权限。
+- 优化交互细节：点击浮窗内部、子浮层及状态栏图标自身保持正常交互（左右键切换与再次点击收起无闪烁）；收起动画期间立即穿透鼠标点击，避免吞掉底层桌面或窗口操作。
+
 ## v4.1.1 — 2026-12-12
 
 ### 订阅流量校准、双向计费与本地到期提醒

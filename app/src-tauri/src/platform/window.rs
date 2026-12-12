@@ -25,6 +25,30 @@ fn is_kvo_notifying_class(class_name: &str) -> bool {
     class_name.starts_with("NSKVONotifying_")
 }
 
+#[cfg(any(target_os = "macos", test))]
+fn should_dismiss_for_local_click(
+    event_window_number: isize,
+    popover_window_number: isize,
+    parent_window_number: Option<isize>,
+    window_class_name: Option<&str>,
+) -> bool {
+    if popover_window_number > 0
+        && (event_window_number == popover_window_number
+            || parent_window_number == Some(popover_window_number))
+    {
+        return false;
+    }
+    if window_class_name.is_some_and(|c| c.contains("StatusBar")) {
+        return false;
+    }
+    true
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn should_disarm_for_seq(armed_seq: u64, disarm_seq: Option<u64>) -> bool {
+    disarm_seq.is_none_or(|seq| armed_seq <= seq)
+}
+
 fn should_reapply_effects_on_theme_change() -> bool {
     cfg!(windows)
 }
@@ -214,13 +238,183 @@ fn make_popover_nonactivating(window: &WebviewWindow) {
 }
 
 #[cfg(target_os = "macos")]
+#[derive(Clone, Copy, Debug)]
+pub struct PopoverFrame {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+#[cfg(target_os = "macos")]
+objc2::define_class!(
+    #[unsafe(super(objc2::runtime::NSObject))]
+    #[thread_kind = objc2::MainThreadOnly]
+    #[name = "ClearpathPopoverWorkspaceObserver"]
+    struct PopoverWorkspaceObserver;
+
+    impl PopoverWorkspaceObserver {
+        #[unsafe(method(onWorkspaceDismiss:))]
+        fn on_workspace_dismiss(&self, _note: &objc2_foundation::NSNotification) {
+            trigger_popover_dismiss_on_main();
+        }
+    }
+);
+
+#[cfg(target_os = "macos")]
+struct PopoverDismissGuards {
+    seq: u64,
+    global_monitor: Option<objc2::rc::Retained<objc2::runtime::AnyObject>>,
+    local_monitor: Option<objc2::rc::Retained<objc2::runtime::AnyObject>>,
+    workspace_observer: Option<objc2::rc::Retained<PopoverWorkspaceObserver>>,
+    on_dismiss: std::sync::Arc<dyn Fn() + Send + Sync>,
+}
+
+#[cfg(target_os = "macos")]
+std::thread_local! {
+    static POPOVER_DISMISS: std::cell::RefCell<Option<PopoverDismissGuards>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(target_os = "macos")]
+fn trigger_popover_dismiss_on_main() {
+    let cb = POPOVER_DISMISS.with(|slot| slot.borrow().as_ref().map(|g| std::sync::Arc::clone(&g.on_dismiss)));
+    if let Some(cb) = cb {
+        cb();
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn disarm_popover_dismiss_on_main(max_seq: Option<u64>) {
+    use objc2_app_kit::{NSEvent, NSWorkspace};
+
+    if objc2::MainThreadMarker::new().is_none() {
+        return;
+    }
+    let taken = POPOVER_DISMISS.with(|slot| {
+        let mut guard = slot.borrow_mut();
+        if guard
+            .as_ref()
+            .is_some_and(|g| should_disarm_for_seq(g.seq, max_seq))
+        {
+            guard.take()
+        } else {
+            None
+        }
+    });
+    if let Some(guards) = taken {
+        if let Some(monitor) = guards.global_monitor {
+            unsafe { NSEvent::removeMonitor(&monitor) };
+        }
+        if let Some(monitor) = guards.local_monitor {
+            unsafe { NSEvent::removeMonitor(&monitor) };
+        }
+        if let Some(observer) = guards.workspace_observer {
+            let center = NSWorkspace::sharedWorkspace().notificationCenter();
+            unsafe { center.removeObserver(&observer) };
+        }
+    }
+}
+
+/// 非激活 NSPanel 不会激活整个应用，点击桌面或其他应用窗口时系统未必触发 windowDidResignKey；
+/// 仅在交互浮窗打开期间挂接鼠标按下与工作区切换监听，收起时即刻卸载。
+#[cfg(target_os = "macos")]
+fn arm_popover_dismiss_on_main(
+    mtm: objc2::MainThreadMarker,
+    popover_window_number: isize,
+    seq: u64,
+    on_dismiss: std::sync::Arc<dyn Fn() + Send + Sync>,
+) {
+    use block2::RcBlock;
+    use objc2::{msg_send, sel, MainThreadMarker};
+    use objc2_app_kit::{
+        NSEvent, NSEventMask, NSWorkspace, NSWorkspaceActiveSpaceDidChangeNotification,
+        NSWorkspaceDidActivateApplicationNotification,
+    };
+    use std::ptr::NonNull;
+    use std::sync::Arc;
+
+    disarm_popover_dismiss_on_main(None);
+
+    let mask =
+        NSEventMask::LeftMouseDown | NSEventMask::RightMouseDown | NSEventMask::OtherMouseDown;
+
+    let on_global = Arc::clone(&on_dismiss);
+    let global_block = RcBlock::new(move |_event: NonNull<NSEvent>| {
+        on_global();
+    });
+    let global_monitor = NSEvent::addGlobalMonitorForEventsMatchingMask_handler(mask, &global_block);
+
+    let on_local = Arc::clone(&on_dismiss);
+    let local_block = RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
+        let ev = unsafe { event.as_ref() };
+        let ev_win_num = ev.windowNumber();
+        let ev_win = MainThreadMarker::new().and_then(|m| ev.window(m));
+        let parent_win_num = ev_win
+            .as_ref()
+            .and_then(|w| w.parentWindow())
+            .map(|p| p.windowNumber());
+        let class_name = ev_win.as_ref().map(|w| {
+            let obj: &objc2::runtime::AnyObject = w;
+            obj.class().name().to_string_lossy().into_owned()
+        });
+        if should_dismiss_for_local_click(
+            ev_win_num,
+            popover_window_number,
+            parent_win_num,
+            class_name.as_deref(),
+        ) {
+            on_local();
+        }
+        event.as_ptr()
+    });
+    let local_monitor =
+        unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &local_block) };
+
+    let observer: objc2::rc::Retained<PopoverWorkspaceObserver> =
+        unsafe { msg_send![mtm.alloc::<PopoverWorkspaceObserver>(), init] };
+    let center = NSWorkspace::sharedWorkspace().notificationCenter();
+    unsafe {
+        center.addObserver_selector_name_object(
+            &observer,
+            sel!(onWorkspaceDismiss:),
+            Some(NSWorkspaceDidActivateApplicationNotification),
+            None,
+        );
+        center.addObserver_selector_name_object(
+            &observer,
+            sel!(onWorkspaceDismiss:),
+            Some(NSWorkspaceActiveSpaceDidChangeNotification),
+            None,
+        );
+    }
+
+    POPOVER_DISMISS.with(|slot| {
+        *slot.borrow_mut() = Some(PopoverDismissGuards {
+            seq,
+            global_monitor,
+            local_monitor,
+            workspace_observer: Some(observer),
+            on_dismiss,
+        });
+    });
+}
+
+#[cfg(target_os = "macos")]
+pub fn disarm_popover_dismiss_macos(app: &AppHandle, seq: u64) {
+    let _ = app.run_on_main_thread(move || {
+        disarm_popover_dismiss_on_main(Some(seq));
+    });
+}
+
+#[cfg(target_os = "macos")]
 pub fn present_popover_macos(
     window: &WebviewWindow,
-    logical_x: f64,
-    logical_y: f64,
-    logical_w: f64,
-    logical_h: f64,
+    frame: PopoverFrame,
     interactive: bool,
+    seq: u64,
+    is_current: std::sync::Arc<dyn Fn() -> bool + Send + Sync>,
+    on_dismiss: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
 ) {
     use objc2::MainThreadMarker;
     use objc2_app_kit::{NSScreen, NSStatusWindowLevel, NSWindow, NSWindowCollectionBehavior};
@@ -231,6 +425,9 @@ pub fn present_popover_macos(
         let Some(mtm) = MainThreadMarker::new() else {
             return;
         };
+        if !is_current() {
+            return;
+        }
         let Ok(ptr) = win.ns_window() else { return };
         if ptr.is_null() {
             return;
@@ -239,8 +436,8 @@ pub fn present_popover_macos(
             .firstObject()
             .map_or(956.0, |s| s.frame().size.height);
         let rect = CGRect::new(
-            CGPoint::new(logical_x, primary_h - logical_y - logical_h),
-            CGSize::new(logical_w, logical_h),
+            CGPoint::new(frame.x, primary_h - frame.y - frame.height),
+            CGSize::new(frame.width, frame.height),
         );
         let ns_win = unsafe { &*(ptr as *const NSWindow) };
         ns_win.setLevel(NSStatusWindowLevel);
@@ -255,7 +452,11 @@ pub fn present_popover_macos(
         ns_win.setFrame_display(rect, true);
         if interactive {
             ns_win.makeKeyAndOrderFront(None);
+            if let Some(cb) = on_dismiss {
+                arm_popover_dismiss_on_main(mtm, ns_win.windowNumber(), seq, cb);
+            }
         } else {
+            disarm_popover_dismiss_on_main(Some(seq));
             ns_win.orderFrontRegardless();
         }
         ns_win.invalidateShadow();
@@ -263,13 +464,7 @@ pub fn present_popover_macos(
 }
 
 #[cfg(target_os = "macos")]
-pub fn repin_popover_frame_macos(
-    window: &WebviewWindow,
-    logical_x: f64,
-    logical_y: f64,
-    logical_w: f64,
-    logical_h: f64,
-) {
+pub fn repin_popover_frame_macos(window: &WebviewWindow, frame: PopoverFrame) {
     use objc2::MainThreadMarker;
     use objc2_app_kit::{NSScreen, NSWindow};
     use objc2_core_foundation::{CGPoint, CGRect, CGSize};
@@ -287,8 +482,8 @@ pub fn repin_popover_frame_macos(
             .firstObject()
             .map_or(956.0, |s| s.frame().size.height);
         let target = CGRect::new(
-            CGPoint::new(logical_x, primary_h - logical_y - logical_h),
-            CGSize::new(logical_w, logical_h),
+            CGPoint::new(frame.x, primary_h - frame.y - frame.height),
+            CGSize::new(frame.width, frame.height),
         );
         let ns_win = unsafe { &*(ptr as *const NSWindow) };
         let cur = ns_win.frame();
@@ -368,5 +563,23 @@ mod tests {
         assert!(!is_kvo_notifying_class("TaoWindow"));
         assert!(!is_kvo_notifying_class("ClearpathPopoverPanel"));
         assert_eq!(should_reapply_effects_on_theme_change(), cfg!(windows));
+    }
+
+    #[test]
+    fn local_click_dismiss_exempts_popover_children_and_status_bar_only() {
+        assert!(!should_dismiss_for_local_click(42, 42, None, Some("ClearpathPopoverPanel")));
+        assert!(!should_dismiss_for_local_click(99, 42, Some(42), Some("NSPopoverWindow")));
+        assert!(!should_dismiss_for_local_click(7, 42, None, Some("NSStatusBarWindow")));
+        assert!(should_dismiss_for_local_click(12, 42, None, Some("TaoWindow")));
+        assert!(should_dismiss_for_local_click(0, 42, None, None));
+        assert!(should_dismiss_for_local_click(0, 0, None, None));
+    }
+
+    #[test]
+    fn disarm_seq_ignores_stale_hide_after_newer_open() {
+        assert!(should_disarm_for_seq(5, None));
+        assert!(should_disarm_for_seq(5, Some(5)));
+        assert!(should_disarm_for_seq(5, Some(6)));
+        assert!(!should_disarm_for_seq(6, Some(5)));
     }
 }

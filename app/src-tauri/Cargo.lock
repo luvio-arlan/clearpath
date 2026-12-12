@@ -537,7 +537,7 @@ dependencies = [
 
 [[package]]
 name = "clearpath-helper"
-version = "4.1.1"
+version = "4.1.2"
 dependencies = [
  "getrandom 0.3.4",
  "hex",
@@ -2550,8 +2550,9 @@ dependencies = [
 
 [[package]]
 name = "native-isp-cockpit"
-version = "4.1.1"
+version = "4.1.2"
 dependencies = [
+ "block2",
  "bytes",
  "chrono",
  "dirs 6.0.0",

@@ -162,12 +162,25 @@ pub fn update_tray_title_values(
     }
 }
 
+#[cfg(target_os = "macos")]
+fn dismiss_popover_outside(app: &AppHandle, expected_seq: u64) {
+    if POPOVER_OPEN.load(Ordering::SeqCst)
+        && POPOVER_SEQ.load(Ordering::SeqCst) == expected_seq
+        && PopoverMode::from_u8(POPOVER_MODE.load(Ordering::SeqCst)) != PopoverMode::Hover
+    {
+        hide_popover_animated(app);
+    }
+}
+
 pub fn hide_popover_animated(app: &AppHandle) {
     let was_open = POPOVER_OPEN.swap(false, Ordering::SeqCst);
     let seq = POPOVER_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
     let mode = PopoverMode::from_u8(POPOVER_MODE.load(Ordering::SeqCst));
+    #[cfg(target_os = "macos")]
+    crate::platform::window::disarm_popover_dismiss_macos(app, seq);
 
     if let Some(pop) = app.get_webview_window("popover") {
+        let _ = pop.set_ignore_cursor_events(true);
         let anchor_x = LAST_POPOVER_ANCHOR_X_TENTHS.load(Ordering::SeqCst) as f64 / 10.0;
         let _ = app.emit_to(
             EventTarget::webview_window("popover"),
@@ -364,28 +377,35 @@ fn open_popover_window(
 
     #[cfg(target_os = "macos")]
     {
-        let logical_x = f64::from(geom.x) / scale;
-        let logical_y = f64::from(geom.y) / scale;
+        let frame = crate::platform::window::PopoverFrame {
+            x: f64::from(geom.x) / scale,
+            y: f64::from(geom.y) / scale,
+            width: logical_w,
+            height: logical_h,
+        };
+        let is_current: Arc<dyn Fn() -> bool + Send + Sync> = Arc::new(move || {
+            POPOVER_SEQ.load(Ordering::SeqCst) == seq && POPOVER_OPEN.load(Ordering::SeqCst)
+        });
+        let on_dismiss: Option<Arc<dyn Fn() + Send + Sync>> = if interactive {
+            let app_for_dismiss = app.clone();
+            Some(Arc::new(move || dismiss_popover_outside(&app_for_dismiss, seq)))
+        } else {
+            None
+        };
         crate::platform::window::present_popover_macos(
             pop,
-            logical_x,
-            logical_y,
-            logical_w,
-            logical_h,
+            frame,
             interactive,
+            seq,
+            is_current,
+            on_dismiss,
         );
         if interactive {
             let pop_clone = pop.clone();
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(Duration::from_millis(35)).await;
                 if POPOVER_SEQ.load(Ordering::SeqCst) == seq && POPOVER_OPEN.load(Ordering::SeqCst) {
-                    crate::platform::window::repin_popover_frame_macos(
-                        &pop_clone,
-                        logical_x,
-                        logical_y,
-                        logical_w,
-                        logical_h,
-                    );
+                    crate::platform::window::repin_popover_frame_macos(&pop_clone, frame);
                 }
             });
         }
@@ -628,7 +648,9 @@ pub fn setup_tray_and_windows(app: &App, state: Arc<CockpitState>) -> tauri::Res
         let handle = app.handle().clone();
         pop_win.on_window_event(move |event| {
             if let WindowEvent::Focused(false) = event {
-                if PopoverMode::from_u8(POPOVER_MODE.load(Ordering::SeqCst)) != PopoverMode::Hover {
+                if POPOVER_OPEN.load(Ordering::SeqCst)
+                    && PopoverMode::from_u8(POPOVER_MODE.load(Ordering::SeqCst)) != PopoverMode::Hover
+                {
                     record_popover_blur();
                     hide_popover_animated(&handle);
                 }
