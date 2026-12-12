@@ -6,6 +6,8 @@ import type {
   SubscriptionProfile,
 } from "../types/subscription";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
+import type { ProxyView } from "../lib/workspace";
+import { requestGate } from "../lib/requestGate";
 import { copyText } from "../lib/clipboard";
 import {
   buildPreviewComposedConfig,
@@ -20,7 +22,7 @@ import { useTransientFlag } from "./useTransientFlag";
 const errText = (err: unknown, fallback: string) => (typeof err === "string" ? err : fallback);
 const cleanRules = (cfg: CustomConfig): CustomConfig => ({ ...cfg, customRules: parseMultilineText(cfg.customRules.join("\n")) });
 
-export function useProfileStudio(onToast: (msg: string) => void) {
+export function useProfileStudio(onToast: (msg: string) => void, pro: boolean, view: ProxyView) {
   const [profiles, setProfiles] = useState<SubscriptionProfile[]>([]);
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
   const [config, setConfig] = useState<CustomConfig>(DEFAULT_CUSTOM_CONFIG);
@@ -28,6 +30,7 @@ export function useProfileStudio(onToast: (msg: string) => void) {
   const [composed, setComposed] = useState<ComposedConfigResult | null>(null);
   const [composeProfileId, setComposeProfileId] = useState("");
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
   const [composing, setComposing] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -38,85 +41,108 @@ export function useProfileStudio(onToast: (msg: string) => void) {
   const [protoFilter, setProtoFilter] = useState("all");
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set());
   const [lastSavedPath, setLastSavedPath] = useState<string | null>(null);
-  const [copiedYaml, flashCopiedYaml] = useTransientFlag(2000);
+  const [copiedYaml, flashCopiedYaml] = useTransientFlag(2000, composeProfileId);
   const [savedFlash, flashSaved] = useTransientFlag(1800);
   const saveSeqRef = useRef(0);
+  const composeGate = useRef(requestGate());
   const engine = useEngine();
+  const reads = useRef(requestGate());
+  const [started, setStarted] = useState(false);
+  const needsData = view === "overview"
+    ? engine.unavailable || (engine.ready && engine.status.phase !== "running")
+    : view !== "activity";
+  useEffect(() => {
+    if (needsData) setStarted(true);
+  }, [needsData]);
 
   const dirty = useMemo(() => JSON.stringify(config) !== JSON.stringify(savedConfig), [config, savedConfig]);
+  const editing = useRef(false);
+  editing.current = dirty || savingConfig;
   const activeProfile = useMemo(
     () => profiles.find((p) => p.id === selectedProfileId) ?? profiles[0] ?? null,
     [profiles, selectedProfileId]
   );
 
+  useEffect(() => {
+    setSelectedIndices(new Set());
+    setProtoFilter("all");
+  }, [activeProfile, pro]);
+
+  useEffect(() => setNodeQuery(""), [activeProfile?.id]);
+
   const runCompose = useCallback(
     async (profileId: string, cfg: CustomConfig, currentProfiles: SubscriptionProfile[]) => {
+      const request = composeGate.current.start(true);
+      if (!request) return;
       setComposing(true);
+      setComposed(null);
+      setLastSavedPath(null);
       try {
-        if (!isTauriRuntime()) {
-          setComposed(buildPreviewComposedConfig(cfg, currentProfiles.find((p) => p.id === profileId) ?? null));
-          return;
-        }
-        setComposed(await api.composeClashConfig(profileId || null, cleanRules(cfg)));
+        const next = isTauriRuntime()
+          ? await api.composeClashConfig(profileId || null, cleanRules(cfg))
+          : buildPreviewComposedConfig(cfg, currentProfiles.find((p) => p.id === profileId) ?? null);
+        if (request.current()) setComposed(next);
       } catch (err) {
-        onToast(errText(err, "合成 Clash 配置失败"));
+        if (request.current()) onToast(errText(err, "合成 Clash 配置失败"));
       } finally {
-        setComposing(false);
+        if (request.current()) setComposing(false);
+        request.finish();
       }
     },
     [onToast]
   );
 
-  const reload = useCallback(
-    async (alive: () => boolean = () => true) => {
-      if (!isTauriRuntime()) {
-        const previewSubs = buildPreviewSubscriptions();
-        if (!alive()) return;
-        setProfiles(previewSubs);
-        const firstId = previewSubs[0]?.id ?? "";
-        setSelectedProfileId((prev) => prev ?? (firstId || null));
-        setComposeProfileId((prev) => prev || firstId);
-        setComposed(buildPreviewComposedConfig(DEFAULT_CUSTOM_CONFIG, previewSubs[0] ?? null));
-        return;
-      }
-      const [subs, cfg] = await Promise.all([api.listSubscriptions(), api.getCustomConfig()]);
-      if (!alive()) return;
+  const reload = useCallback(async (includeConfig: boolean) => {
+    const read = reads.current.start(true);
+    if (!read) return;
+    const revision = saveSeqRef.current;
+    try {
+      const [subs, cfg] = isTauriRuntime()
+        ? await Promise.all([api.listSubscriptions(), includeConfig ? api.getCustomConfig() : null])
+        : [new URLSearchParams(window.location.search).get("sub") === "empty" ? [] : buildPreviewSubscriptions(), null] as const;
+      if (!read.current()) return;
+      setLoadFailed(false);
       setProfiles(subs);
-      setConfig(cfg);
-      setSavedConfig(cfg);
+      if (cfg && !editing.current && revision === saveSeqRef.current) {
+        setConfig(cfg);
+        setSavedConfig(cfg);
+      }
       const firstId = subs[0]?.id ?? "";
       setSelectedProfileId((prev) => (prev && subs.some((p) => p.id === prev) ? prev : firstId || null));
       setComposeProfileId((prev) => (prev && subs.some((p) => p.id === prev) ? prev : firstId));
-    },
-    []
-  );
+    } catch {
+      if (read.current()) {
+        setLoadFailed(true);
+        onToast("加载订阅与配置失败");
+      }
+    } finally {
+      if (read.current()) setLoading(false);
+      read.finish();
+    }
+  }, [onToast]);
 
   useEffect(() => {
-    let alive = true;
-    setLoading(true);
-    reload(() => alive)
-      .catch(() => alive && onToast("加载订阅与配置失败"))
-      .finally(() => alive && setLoading(false));
-    return () => {
-      alive = false;
-    };
-  }, [onToast, reload]);
-
-  useEffect(() => {
+    if (!started) return;
     let active = true;
-    let unlisten: (() => void) | null = null;
-    subscribeEvent<string>("cockpit://ai-bridge-changed", (tool) => {
-      if (!active) return;
-      void reload().catch(() => {});
-      onToast(`AI 助手已执行「${tool}」，界面已同步`);
-    })
-      .then((fn) => (active ? (unlisten = fn) : fn()))
-      .catch(() => {});
+    const gate = reads.current;
+    const cleanup: Array<() => void> = [];
+    const keep = (fn: () => void) => {
+      if (active) cleanup.push(fn);
+      else fn();
+    };
+    void reload(true);
+    subscribeEvent<string>("cockpit://ai-bridge-changed", () => {
+      if (active) void reload(true);
+    }).then(keep).catch(() => {});
+    subscribeEvent<null>("cockpit://subscriptions-changed", () => {
+      if (active) void reload(true);
+    }).then(keep).catch(() => {});
     return () => {
       active = false;
-      unlisten?.();
+      gate.invalidate();
+      cleanup.forEach((fn) => fn());
     };
-  }, [onToast, reload]);
+  }, [reload, started]);
 
   const handleImport = async (req: ImportSubscriptionRequest) => {
     if (!isTauriRuntime()) {
@@ -142,6 +168,8 @@ export function useProfileStudio(onToast: (msg: string) => void) {
       return;
     }
     const created = await api.importSubscription(req);
+    reads.current.invalidate();
+    setLoading(false);
     setProfiles((prev) => [created, ...prev.filter((p) => p.id !== created.id)]);
     setSelectedProfileId(created.id);
     setComposeProfileId(created.id);
@@ -157,10 +185,12 @@ export function useProfileStudio(onToast: (msg: string) => void) {
     setRefreshingId(profile.id);
     try {
       const updated = await api.refreshSubscription(profile.id);
+      reads.current.invalidate();
       setProfiles((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
-      onToast(`已刷新「${updated.name}」（${updated.nodeCount} 个节点）`);
+      onToast(updated.lastError || `已更新「${updated.name}」 · ${updated.nodeCount} 条线路`);
     } catch (err) {
       onToast(errText(err, "刷新订阅失败"));
+      void reload(false);
     } finally {
       setRefreshingId(null);
     }
@@ -169,6 +199,7 @@ export function useProfileStudio(onToast: (msg: string) => void) {
   const handleDelete = async (profile: SubscriptionProfile) => {
     try {
       const rest = isTauriRuntime() ? await api.deleteSubscription(profile.id) : profiles.filter((p) => p.id !== profile.id);
+      reads.current.invalidate();
       setProfiles(rest);
       if (selectedProfileId === profile.id) setSelectedProfileId(rest[0]?.id ?? null);
       if (composeProfileId === profile.id) setComposeProfileId(rest[0]?.id ?? "");
@@ -205,8 +236,8 @@ export function useProfileStudio(onToast: (msg: string) => void) {
   const handleActivateProfile = async (profile: SubscriptionProfile) => {
     setActivatingId(profile.id);
     try {
-      if (await engine.startProfile(profile.id)) onToast(`已启用订阅「${profile.name}」并接管流量`);
-      else if (engine.error) onToast(engine.error);
+      if (await engine.startProfile(profile.id)) onToast(`已启用订阅「${profile.name}」`);
+      else onToast("未能启用订阅，请检查网络服务和配置");
     } finally {
       setActivatingId(null);
     }
@@ -221,13 +252,13 @@ export function useProfileStudio(onToast: (msg: string) => void) {
       try {
         const persisted = isTauriRuntime() ? await api.saveCustomConfig(cleaned) : cleaned;
         if (saveSeqRef.current === seq) {
-          setConfig(persisted);
+          setConfig((current) => current === nextCfg ? persisted : current);
           setSavedConfig(persisted);
           flashSaved();
         }
+        if (saveSeqRef.current !== seq) return false;
         if (opts?.toast) {
-          const running = engine.status.phase === "running";
-          onToast(isTauriRuntime() ? (running ? "配置已保存并热重载至运行中的内核" : "配置已保存至本地私有目录") : "预览模式：配置已更新");
+          onToast(isTauriRuntime() ? "已保存配置" : "已更新演示配置");
         }
         if (opts?.goCompose) await runCompose(composeProfileId, persisted, profiles);
         return true;
@@ -238,7 +269,7 @@ export function useProfileStudio(onToast: (msg: string) => void) {
         if (saveSeqRef.current === seq) setSavingConfig(false);
       }
     },
-    [composeProfileId, engine.status.phase, flashSaved, onToast, profiles, runCompose]
+    [composeProfileId, flashSaved, onToast, profiles, runCompose]
   );
 
   const handleCopyYaml = async () => {
@@ -308,6 +339,8 @@ export function useProfileStudio(onToast: (msg: string) => void) {
   return {
     engine,
     profiles,
+    loadFailed: loadFailed && needsData,
+    retryLoad: () => void reload(true),
     activeProfile,
     config,
     setConfig,

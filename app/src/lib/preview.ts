@@ -391,7 +391,8 @@ export function buildBrowserPreviewData() {
     checkedAt: new Date().toISOString(),
   };
   const sub = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("sub");
-  if (sub) snapshot.subscription = previewSubscriptionLive(sub !== "off", now);
+  if (sub !== "empty") snapshot.subscription = previewSubscriptionLive(sub !== "off", now);
+  if (sub === "off" || sub === "empty") snapshot.localShield.mihomoConnected = false;
   return { snapshot, probes, audit, history24h, carrierQuality, wifiReport, ipCareState, leakResult };
 }
 
@@ -495,7 +496,8 @@ export function buildPreviewStabilityReport(
 
 export function previewSubscriptionLive(connected: boolean, now: number): SubscriptionLive {
   return {
-    profileId: "preview",
+    profileId: "preview-clash-1",
+    delayMs: connected ? 68 : null,
     profileName: "自有订阅",
     nodeCount: PREVIEW_LINES.length - 2,
     userInfo: { upload: 9.6e9, download: 118.4e9, total: 400e9, expire: Math.round(now / 1000) + 86_400 * 23 },

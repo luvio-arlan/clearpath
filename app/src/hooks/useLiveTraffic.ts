@@ -1,10 +1,11 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
-import { appendSample, currentSession, LIVE_GAP_MS, mergeTrafficSeries, type TrafficPoint } from "../lib/trafficChart";
+import { appendSample, currentSession, isFreshSample, LIVE_GAP_MS, mergeTrafficSeries, type TrafficPoint } from "../lib/trafficChart";
 import type { LiveTrafficEvent, TelemetryPoint } from "../types/telemetry";
 
 const KEEP_MS = 10 * 60_000;
 const BACKFILL_COOLDOWN_MS = 500;
+const MAX_PENDING = KEEP_MS / 1000;
 const EMPTY: TrafficPoint[] = [];
 
 let series: TrafficPoint[] = EMPTY;
@@ -57,6 +58,7 @@ function backfill(force = false) {
 function ingest(pt: TrafficPoint) {
   if (isTauriRuntime()) {
     if (backfilling) {
+      if (pendingPts.length === MAX_PENDING) pendingPts.shift();
       pendingPts.push(pt);
       return;
     }
@@ -106,7 +108,7 @@ function start(): () => void {
   const syncIfStale = () => {
     if (!alive || document.hidden) return;
     const last = series[series.length - 1];
-    if (!last || Date.now() - last.ts > LIVE_GAP_MS) backfill();
+    if (!last || !isFreshSample(last.ts, Date.now())) backfill();
   };
   document.addEventListener("visibilitychange", syncIfStale);
   window.addEventListener("focus", syncIfStale);
@@ -124,7 +126,7 @@ function subscribe(fn: () => void) {
   if (!stop) stop = start();
   else {
     const last = series[series.length - 1];
-    if (!last || Date.now() - last.ts > LIVE_GAP_MS) backfill();
+    if (!last || !isFreshSample(last.ts, Date.now())) backfill();
   }
   return () => {
     listeners.delete(fn);
@@ -138,8 +140,11 @@ function subscribe(fn: () => void) {
 const read = () => series;
 
 /** 本机 1Hz 实时速率（模块级缓冲，后端环形缓冲回填最近 10 分钟，与 VPS 节点选择无关），只含本次连接。 */
-export function useLiveTraffic(): TrafficPoint[] {
-  const all = useSyncExternalStore(subscribe, read, read);
+const skip = () => () => {};
+const readEmpty = () => EMPTY;
+
+export function useLiveTraffic(enabled = true): TrafficPoint[] {
+  const all = useSyncExternalStore(enabled ? subscribe : skip, enabled ? read : readEmpty, readEmpty);
   return useMemo(() => currentSession(all), [all]);
 }
 
@@ -148,11 +153,11 @@ export function useThroughput(
   history: TelemetryPoint[] | undefined,
   local: boolean
 ): { data: TrafficPoint[]; spanMs: number; grow: boolean; tip: TrafficPoint | null } {
-  const live = useLiveTraffic();
+  const live = useLiveTraffic(local);
   return useMemo(() => {
     if (local) {
       const last = live[live.length - 1];
-      return { data: live, spanMs: 60_000, grow: true, tip: last && Date.now() - last.ts <= LIVE_GAP_MS ? last : null };
+      return { data: live, spanMs: 60_000, grow: true, tip: last && isFreshSample(last.ts, Date.now()) ? last : null };
     }
     const data = (history ?? []).flatMap((pt) => (pt.xuiConnected === false ? [] : [{ ts: pt.ts, down: pt.vpsDownBps, up: pt.vpsUpBps }]));
     return { data, spanMs: data.length > 1 ? Math.max(60_000, data[data.length - 1].ts - data[0].ts) : 60_000, grow: false, tip: null };

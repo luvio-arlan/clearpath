@@ -1,5 +1,5 @@
 import React from "react";
-import { AlertTriangle, ArrowUpCircle, Power, ShieldCheck } from "lucide-react";
+import { AlertTriangle, ArrowUpCircle, Loader2, Power, Route } from "lucide-react";
 import { SegmentedControl, Switch } from "../ui/Controls";
 import { canSwitchMode, describeEngine, ENGINE_MODE_OPTIONS, normalizeMode, type EngineTone } from "../../lib/engine";
 import { api } from "../../lib/tauri";
@@ -16,14 +16,25 @@ const TONES: Record<EngineTone, { orb: string; text: string }> = {
 interface EngineToggleRowProps {
   engine: ReturnType<typeof useEngine>;
   verifying: boolean;
+  onProfiles?: () => void;
   variant?: "hero" | "compact";
 }
 
-export const EngineToggleRow: React.FC<EngineToggleRowProps> = ({ engine, verifying, variant = "compact" }) => {
+export const EngineToggleRow: React.FC<EngineToggleRowProps> = ({ engine, verifying, onProfiles, variant = "compact" }) => {
   const hero = variant === "hero";
   const { status, pending, error, now, toggle, setMode } = engine;
   const view = describeEngine(status, { now, error, pending, verifying });
+  if (engine.unavailable) {
+    return (
+      <section role="alert" className={`glass-card flex shrink-0 items-center gap-2 rounded-2xl px-4 ${hero ? "connection-bar" : "h-[60px]"}`}>
+        <AlertTriangle className="h-4 w-4 text-amber-400" />
+        <span className="min-w-0 flex-1 truncate text-[13px]">无法读取连接状态</span>
+        <button type="button" className="lg-glass-pill h-9 rounded-xl px-3 text-[12px]" onClick={engine.refresh}>重试</button>
+      </section>
+    );
+  }
   const tone = TONES[view.tone];
+  const label = view.checked ? "断开连接" : view.tone === "error" ? "重新连接" : "开启代理";
   const isDirectRunning = status.phase === "running" && normalizeMode(status.mode) === "direct";
   const isPortOnly = status.phase === "running" && !isDirectRunning && !status.tunEnabled && !status.systemProxy;
   const Icon =
@@ -32,36 +43,37 @@ export const EngineToggleRow: React.FC<EngineToggleRowProps> = ({ engine, verify
       : status.phase === "needsUpdate"
         ? ArrowUpCircle
         : view.tone === "ok"
-          ? ShieldCheck
+          ? Route
           : Power;
 
   return (
     <section
-      className={`glass-card flex shrink-0 items-center rounded-2xl ${hero ? "h-[68px] gap-3.5 px-4" : "h-[54px] gap-3 px-3"} ${
+      data-state={view.tone}
+      className={`glass-card flex shrink-0 items-center rounded-2xl ${hero ? "connection-bar gap-4 px-5" : "h-[60px] gap-3 px-3"} ${
         isDirectRunning || isPortOnly ? "ring-1 ring-inset ring-amber-500/40" : ""
       }`}
     >
       <span
         data-tone={view.tone}
-        className={`engine-orb relative flex shrink-0 items-center justify-center rounded-full ${hero ? "h-10 w-10" : "h-8 w-8"} ${tone.orb}`}
+        className={`engine-orb relative flex shrink-0 items-center justify-center rounded-full ${hero ? "h-[48px] w-[48px]" : "h-8 w-8"} ${tone.orb}`}
       >
         {view.tone === "ok" && <span aria-hidden className="engine-orb-halo" />}
         {view.busy && <span aria-hidden className="engine-orb-arc" />}
-        <Icon className={`relative ${hero ? "h-[18px] w-[18px]" : "h-4 w-4"}`} strokeWidth={2.1} />
+        <Icon className={`relative ${hero ? "h-[22px] w-[22px]" : "h-4 w-4"}`} strokeWidth={2.1} />
       </span>
 
       <div className="min-w-0 flex-1" aria-live="polite">
-        <div className={`truncate font-semibold tracking-tight text-zinc-100 ${hero ? "text-[15px]" : "text-[13px]"}`}>
-          {view.headline}
+        <div className={`truncate font-semibold tracking-tight text-zinc-100 ${hero ? "text-[20px]" : "text-[13px]"}`}>
+          {engine.ready ? view.headline : "正在读取连接状态"}
         </div>
-        <div className={`flex min-w-0 items-center gap-1.5 leading-tight ${hero ? "mt-1 text-[12px]" : "mt-0.5 text-[11.5px]"}`}>
+        <div className={`flex min-w-0 items-center gap-1.5 leading-tight ${hero ? "mt-1 text-[12px]" : "mt-1 text-[11.5px]"}`}>
           <span key={view.detail} title={view.hint || undefined} className={`engine-detail-enter truncate ${tone.text}`}>
-            {view.detail}
+            {engine.ready ? view.detail : "请稍候…"}
           </span>
           {view.action === "profiles" && (
             <button
               type="button"
-              onClick={() => api.openMainTab("profiles").catch(() => {})}
+              onClick={onProfiles ?? (() => void api.openMainTab("profiles").catch(() => {}))}
               className="shrink-0 whitespace-nowrap font-medium text-sky-300 underline-offset-2 hover:underline"
             >
               去导入
@@ -80,16 +92,30 @@ export const EngineToggleRow: React.FC<EngineToggleRowProps> = ({ engine, verify
         </div>
       </div>
 
-      {(hero ? canSwitchMode(status.phase, pending) : view.showMode) && (
+      {engine.ready && (hero ? canSwitchMode(status.phase, pending) : view.showMode) && (
         <SegmentedControl
+          disabled={engine.updating || !!pending}
           label="出站模式"
-          size="sm"
+          size={hero ? "md" : "sm"}
           value={normalizeMode(status.mode)}
           options={ENGINE_MODE_OPTIONS}
           onChange={setMode}
         />
       )}
-      <Switch checked={view.checked} onChange={(on) => void toggle(on)} label={view.checked ? "关闭代理" : "开启代理"} disabled={view.locked} />
+      {hero ? (
+        <button
+          type="button"
+          disabled={!engine.ready || engine.updating || view.locked || pending !== null}
+          aria-busy={view.busy}
+          onClick={() => void toggle(!view.checked)}
+          className={`connection-action ${view.checked ? "lg-glass-pill text-zinc-100" : "lg-cta"}`}
+        >
+          {view.locked && view.busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <Power className="h-5 w-5" />}
+          {!engine.ready || (view.busy && view.locked) ? "请稍候" : label}
+        </button>
+      ) : (
+        <Switch checked={view.checked} onChange={(on) => void toggle(on)} label={label} disabled={!engine.ready || engine.updating || !!pending || view.locked} />
+      )}
     </section>
   );
 };

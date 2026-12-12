@@ -1,10 +1,10 @@
 import React from "react";
-import { Check, FileCode2, FileText, Layers, Loader2, Play, Plus, RefreshCw, Rss, Search, SlidersHorizontal, Trash2 } from "lucide-react";
+import { Check, FileCode2, FileText, Layers, Loader2, Play, Plus, RefreshCw, Rss, Search, Trash2 } from "lucide-react";
 import type { ParsedProxyPreview, SubscriptionProfile } from "../../types/subscription";
 import { formatBytes, formatCheckedAt } from "../../lib/format";
 import { stripFlag } from "../../lib/lines";
 import { formatAutoRefresh, formatSubscriptionFormat, summarizeUserInfo } from "../../lib/subscription";
-import { SegmentedControl } from "../ui/Controls";
+import { Select } from "../ui/Select";
 import { CardHeader, IconButton, PillButton, RegionMark, StatusDot } from "../ui/Primitives";
 import { cleanLabel, flagToCc } from "../../lib/display";
 
@@ -23,7 +23,7 @@ interface SubscriptionListPanelProps {
   engineRunning: boolean;
   importingNodes: boolean;
   onOpenImport: () => void;
-  onOpenConfig: () => void;
+  pro: boolean;
   onSelectProfile: (profileId: string) => void;
   onActivateProfile: (profile: SubscriptionProfile) => void;
   onRefreshProfile: (profile: SubscriptionProfile) => void;
@@ -51,7 +51,7 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
   engineRunning,
   importingNodes,
   onOpenImport,
-  onOpenConfig,
+  pro,
   onSelectProfile,
   onActivateProfile,
   onRefreshProfile,
@@ -91,14 +91,6 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
             <Plus className="h-4 w-4" />
             导入订阅
           </button>
-          <button
-            type="button"
-            onClick={onOpenConfig}
-            className="lg-glass-pill inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[12.5px] font-medium text-zinc-200"
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-            高级配置
-          </button>
         </div>
       </div>
     );
@@ -108,12 +100,12 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
   const allUnimportedSelected =
     unimportedNodes.length > 0 && unimportedNodes.every((n) => selectedIndices.has(n.index));
   const showSearch = (activeProfile?.nodes.length ?? 0) > 6 || Boolean(nodeQuery.trim());
-  const showProtoFilter = availableProtos.length > 1;
-  const gridCols = profiles.length === 1 ? "grid-cols-1" : "grid-cols-2";
+  const showProtoFilter = pro && availableProtos.length > 1;
+  const gridCols = profiles.length === 1 ? "grid-cols-1" : "grid-cols-1 min-[1060px]:grid-cols-2";
 
   return (
     <div className="flex flex-col gap-4">
-      <div className={`grid gap-3 ${gridCols}`}>
+      <div className={`grid gap-[var(--stack-gap)] ${gridCols}`}>
         {profiles.map((profile) => {
           const selected = activeProfile?.id === profile.id;
           const isActiveInEngine = activeEngineProfileId === profile.id && engineRunning;
@@ -138,11 +130,14 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
           return (
             <div
               key={profile.id}
-              onClick={() => onSelectProfile(profile.id)}
-              className={`glass-card glass-card-hover flex cursor-pointer flex-col gap-4 rounded-2xl p-5 transition ${
+              className={`glass-card glass-card-hover relative flex min-w-0 flex-col gap-4 rounded-2xl p-5 transition ${
                 profiles.length > 1 && selected ? "ring-1 ring-inset ring-[var(--sys-accent)]" : ""
               }`}
             >
+              {profiles.length > 1 && (
+                <button type="button" aria-label={`查看 ${cleanLabel(profile.name)} 的线路`} aria-pressed={selected}
+                  onClick={() => onSelectProfile(profile.id)} className="absolute inset-0 rounded-2xl" />
+              )}
               <div className="flex items-center gap-3.5">
                 <span
                   className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-[11px] ${
@@ -151,8 +146,8 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
                 >
                   {profile.hasUrl ? <Rss className="h-[18px] w-[18px]" /> : <FileText className="h-[18px] w-[18px]" />}
                 </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex h-5 items-center gap-2">
+                <div className="flex min-w-0 flex-1 flex-col gap-[4px]">
+                  <div className="flex h-[21px] items-center gap-2">
                     <span className="truncate text-[15px] font-semibold tracking-[-0.01em] text-zinc-100" title={profile.urlPreview || undefined}>
                       {cleanLabel(profile.name)}
                     </span>
@@ -163,39 +158,40 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
                       </span>
                     )}
                   </div>
-                  <div className="mt-0.5 truncate text-[12px] text-zinc-500" title={[updated?.full, autoRefresh].filter(Boolean).join(" · ") || undefined}>
+                  <div className="truncate text-[12px] text-zinc-500" title={[updated?.full, autoRefresh].filter(Boolean).join(" · ") || undefined}>
                     {meta.join(" · ")}
                   </div>
                 </div>
-                <div className="flex shrink-0 items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                <div className="relative flex shrink-0 items-center gap-1.5">
                   {!isActiveInEngine && (
                     <button
                       type="button"
-                      onClick={() => onActivateProfile(profile)}
-                      disabled={isActivating}
-                      title="让内核使用此订阅"
+                      onClick={() => { onSelectProfile(profile.id); onActivateProfile(profile); }}
+                      disabled={activatingId !== null}
+                      title="启用这份订阅并连接"
                       className="lg-cta inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full pl-2.5 pr-3 text-[12px] font-medium disabled:opacity-50"
                     >
                       {isActivating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3 w-3" fill="currentColor" />}
-                      {isActivating ? "切换中" : "使用"}
+                      {isActivating ? "连接中" : engineRunning ? "切换" : "连接"}
                     </button>
                   )}
                   {profile.hasUrl && (
                     <IconButton
                       label={`更新 ${profile.name}`}
                       title={profile.urlPreview ? `更新订阅（${profile.urlPreview}）` : "更新订阅"}
-                      disabled={refreshingId === profile.id}
+                      disabled={refreshingId !== null}
                       onClick={() => onRefreshProfile(profile)}
                       icon={<RefreshCw className={`h-3.5 w-3.5 ${refreshingId === profile.id ? "animate-spin" : ""}`} />}
                     />
                   )}
-                  <IconButton
+                  {pro && <IconButton
                     label={`导出 ${profile.name}`}
                     title="查看或导出合并后的 Clash YAML"
                     onClick={() => onComposeProfile(profile.id)}
                     icon={<FileCode2 className="h-3.5 w-3.5" />}
-                  />
+                  />}
                   <IconButton
+                    disabled={refreshingId === profile.id || activatingId === profile.id}
                     label={`删除 ${profile.name}`}
                     title="移除订阅"
                     onClick={() => onRequestDelete(profile)}
@@ -220,29 +216,29 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
                   <div className="h-1 w-full overflow-hidden rounded-full bg-track" title={`已用 ${info.pct.toFixed(1)}%`}>
                     <div
                       className={`h-full rounded-full transition-all duration-500 ${info.pct > 90 ? "bg-rose-400" : info.pct > 75 ? "bg-amber-400" : "bg-[var(--sys-accent)]"}`}
-                      style={{ width: `${Math.max(2, info.pct)}%` }}
+                      style={{ width: `${info.pct}%` }}
                     />
                   </div>
                 )}
               </div>
 
-              {profile.lastError && <div className="rounded-[12px] bg-rose-500/10 px-3 py-2 text-[12px] text-rose-300">{profile.lastError}</div>}
+              {profile.lastError && <div role="status" title={profile.lastError} className="truncate rounded-xl bg-amber-500/10 px-3 py-2 text-[12px] text-amber-300">{profile.lastError}</div>}
             </div>
           );
         })}
       </div>
 
       {activeProfile && (
-        <section className="glass-card flex flex-col gap-3 rounded-2xl p-5">
+        <section className="glass-card flex flex-col gap-4 rounded-2xl p-5">
           <CardHeader
             title={
               <span className="flex items-center gap-2">
-                包含线路
+                订阅线路
                 <span className="font-mono-num text-[12px] font-normal text-zinc-500">{activeProfile.nodes.length}</span>
               </span>
             }
             accessory={
-              unimportedNodes.length === 0 ? (
+              !pro || filteredNodes.length === 0 ? null : unimportedNodes.length === 0 ? (
                 <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] text-zinc-400">
                   <Check className="h-3.5 w-3.5 text-[var(--sys-accent)]" strokeWidth={2.6} />
                   已全部纳入监控
@@ -282,11 +278,12 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
                 </label>
               )}
               {showProtoFilter && (
-                <SegmentedControl
-                  label="按协议筛选线路"
-                  size="sm"
+                <Select
+                  aria-label="按协议筛选线路"
+                  size="md"
+                  className="w-[132px] shrink-0"
                   value={protoFilter}
-                  options={["all", ...availableProtos].map((proto) => ({ id: proto, label: proto === "all" ? "全部" : protoLabel(proto) }))}
+                  options={["all", ...availableProtos].map((proto) => ({ value: proto, label: proto === "all" ? "全部协议" : protoLabel(proto) }))}
                   onChange={onProtoFilterChange}
                 />
               )}
@@ -300,10 +297,16 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
               filteredNodes.map((node, idx) => {
                 const checked = selectedIndices.has(node.index);
                 return (
-                  <label
+                  !pro ? (
+                    <div key={node.index} className="flex h-[44px] min-w-0 items-center gap-3 border-b border-hairline px-4 last:border-none">
+                      <RegionMark flag={node.flag} cc={flagToCc(node.name)} />
+                      <span className="min-w-0 flex-1 truncate text-[13px] text-zinc-100">{stripFlag(node.name)}</span>
+                      <span className="max-w-[35%] truncate text-[12px] text-zinc-400">{cleanLabel(node.city)}</span>
+                    </div>
+                  ) : <label
                     key={`${node.index}-${node.server}:${node.port}`}
                     title={`${node.server}:${node.port}`}
-                    className={`relative grid h-11 grid-cols-[18px_26px_minmax(0,1fr)_auto_72px] items-center gap-3 px-3.5 transition-colors ${
+                    className={`relative grid h-[44px] grid-cols-[18px_26px_minmax(0,1fr)_auto_72px] items-center gap-3 px-3.5 transition-colors ${
                       node.alreadyInFleet ? "cursor-default" : "cursor-pointer hover:bg-hover"
                     } ${idx > 0 ? "before:absolute before:inset-x-0 before:left-[47px] before:top-0 before:h-px before:scale-y-50 before:bg-hairline" : ""}`}
                   >

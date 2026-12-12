@@ -53,17 +53,17 @@ const ChoiceCard: React.FC<ChoiceCardProps> = ({ selected, tone, icon, title, su
     type="button"
     aria-pressed={selected}
     onClick={onSelect}
-    className={`glass-card glass-card-hover flex h-[68px] min-w-0 items-center gap-3 rounded-2xl px-4 text-left transition ${
+    className={`glass-card glass-card-hover flex h-[76px] min-w-0 items-center gap-4 rounded-2xl px-5 text-left transition ${
       selected ? "ring-[1.5px] ring-inset ring-emerald-500/60" : ""
     }`}
   >
     <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white shadow-sm ${tone}`}>{icon}</span>
-    <span className="min-w-0 flex-1">
+    <span className="flex min-w-0 flex-1 flex-col gap-[4px]">
       <span className="flex min-w-0 items-center gap-2">
         <span className="truncate text-[14.5px] font-semibold text-zinc-100">{title}</span>
         {badge && <span className="shrink-0 whitespace-nowrap rounded-full bg-fill px-2 py-px text-[11px] font-medium text-zinc-400">{badge}</span>}
       </span>
-      <span className="mt-0.5 block truncate text-[12.5px] text-zinc-400">{subtitle}</span>
+      <span className="truncate text-[12px] text-zinc-400" data-tip-overflow="">{subtitle}</span>
     </span>
     <span
       aria-hidden
@@ -77,7 +77,7 @@ const ChoiceCard: React.FC<ChoiceCardProps> = ({ selected, tone, icon, title, su
 );
 
 const GroupTitle: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <h2 className="mb-1.5 px-3.5 text-[12px] font-semibold text-zinc-400">{children}</h2>
+  <h2 className="mb-2.5 px-4 text-[12px] font-semibold text-zinc-400">{children}</h2>
 );
 
 interface CustomConfigEditorProps {
@@ -157,7 +157,7 @@ export const CustomConfigEditor: React.FC<CustomConfigEditorProps> = ({ config, 
 
       <section>
         <GroupTitle>使用场景</GroupTitle>
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-2 gap-3.5">
           {CONFIG_PRESETS.map((preset) => (
             <ChoiceCard
               key={preset.id}
@@ -175,7 +175,7 @@ export const CustomConfigEditor: React.FC<CustomConfigEditorProps> = ({ config, 
 
       <section>
         <GroupTitle>订阅分组</GroupTitle>
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-2 gap-3.5">
           {COMPOSE_MODES.map((m) => (
             <ChoiceCard
               key={m.id}

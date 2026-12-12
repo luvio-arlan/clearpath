@@ -27,20 +27,21 @@ function serviceSubtitle(s: EngineStatus, busy: boolean): string {
 }
 
 interface EngineServiceSectionProps {
+  pro: boolean;
   os: string;
   settings: AppSettings;
   onSaveSettings: (patch: AppSettingsPatch) => Promise<void>;
 }
 
-export const EngineServiceSection: React.FC<EngineServiceSectionProps> = ({ os, settings, onSaveSettings }) => {
-  const { status, pending, error, reinstall, uninstall, setTun, setSystemProxy } = useEngine();
+export const EngineServiceSection: React.FC<EngineServiceSectionProps> = ({ pro, os, settings, onSaveSettings }) => {
+  const { status, pending, ready, updating, unavailable, refresh, error, reinstall, uninstall, setTun, setSystemProxy } = useEngine();
   const [armed, arm] = useTransientFlag(3200, status.phase);
   const [copiedCmd, flashCopiedCmd] = useTransientFlag(1800);
   const [showAdvanced, setShowAdvanced] = useState(false);
   if (status.phase === "unsupported") return null;
 
-  const installed = !["notInstalled", "installing"].includes(status.phase);
-  const busy = pending !== null || status.phase === "installing";
+  const installed = ready && !["notInstalled", "installing"].includes(status.phase);
+  const busy = !ready || updating || pending !== null || status.phase === "installing";
   const outdated = status.phase === "needsUpdate" || status.updateAvailable;
 
   const handleCopyTerminal = async () => {
@@ -52,25 +53,20 @@ export const EngineServiceSection: React.FC<EngineServiceSectionProps> = ({ os, 
   return (
     <FormSection
       title="澄径引擎"
-      footer={
-        error ? (
-          <span className="text-rose-300">{error}</span>
-        ) : (
-          "默认以 TUN 虚拟网卡自动接管浏览器、桌面应用与终端流量，无需额外配置。"
-        )
-      }
+      footer={error && <span role="alert" className="text-rose-300">{error}</span>}
     >
       <FormRow
         title="网络服务"
-        subtitle={serviceSubtitle(status, busy)}
+        subtitle={unavailable ? "无法读取网络服务状态" : serviceSubtitle(status, busy)}
         icon={<IconTile tone="bg-sky-500"><Waypoints className="h-[15px] w-[15px]" /></IconTile>}
       >
+        {unavailable && <button type="button" className={PILL} onClick={refresh}>重试</button>}
         {outdated && (
           <button type="button" disabled={busy} onClick={() => void reinstall()} className={`${PILL} text-sky-300`}>
             更新
           </button>
         )}
-        {installed && (
+        {pro && installed && (
           <button
             type="button"
             disabled={busy}
@@ -83,35 +79,36 @@ export const EngineServiceSection: React.FC<EngineServiceSectionProps> = ({ os, 
         )}
       </FormRow>
       <FormRow
-        title="退出澄径时关闭 TUN"
-        subtitle={settings.engineStopOnQuit ? "退出后恢复系统默认线路" : "默认保持接管：退出后流量仍由网络服务托管"}
+        title="退出澄径时断开代理"
+        subtitle={settings.engineStopOnQuit ? "退出后恢复系统默认线路" : "退出应用后仍保持连接"}
         icon={<IconTile tone="bg-zinc-500"><LogOut className="h-[14px] w-[14px]" /></IconTile>}
       >
         <Switch
-          label="退出澄径时关闭 TUN"
+          label="退出澄径时断开代理"
           checked={settings.engineStopOnQuit ?? false}
           onChange={(engineStopOnQuit) => onSaveSettings({ engineStopOnQuit })}
         />
       </FormRow>
-      <FormRow
+      {pro && <FormRow
         title="高级接管选项"
-        subtitle="TUN 开关、系统代理与终端命令（默认已最优，一般无需调整）"
+        subtitle="TUN、系统代理与终端命令"
         icon={<IconTile tone="bg-indigo-500"><SlidersHorizontal className="h-[14px] w-[14px]" /></IconTile>}
       >
         <button
           type="button"
+          aria-expanded={showAdvanced}
           onClick={() => setShowAdvanced((v) => !v)}
           className={`${PILL} text-zinc-300`}
         >
           {showAdvanced ? "收起" : "展开"}
           <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showAdvanced ? "rotate-180" : ""}`} />
         </button>
-      </FormRow>
-      {showAdvanced && (
+      </FormRow>}
+      {pro && showAdvanced && (
         <>
           <FormRow
             title="TUN 虚拟网卡"
-            subtitle="推荐保持开启；关闭后仅在本地端口监听"
+            subtitle="接管支持虚拟网卡的应用流量"
             icon={<IconTile tone="bg-emerald-500"><ShieldCheck className="h-[15px] w-[15px]" /></IconTile>}
           >
             <Switch
@@ -122,7 +119,7 @@ export const EngineServiceSection: React.FC<EngineServiceSectionProps> = ({ os, 
           </FormRow>
           <FormRow
             title="系统代理"
-            subtitle={`仅在不开启 TUN 时需要，指向 127.0.0.1:${status.mixedPort}`}
+            subtitle={`为遵循系统设置的应用指定 127.0.0.1:${status.mixedPort}`}
             icon={<IconTile tone="bg-sky-500"><Globe2 className="h-[15px] w-[15px]" /></IconTile>}
           >
             <Switch

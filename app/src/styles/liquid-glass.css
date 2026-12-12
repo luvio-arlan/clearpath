@@ -1,12 +1,11 @@
 :root,
 [data-theme="obsidian"] {
   --lg-ink: var(--c-label-0);
-  --win-tint: rgb(28 28 31 / calc(0.9 - var(--glass-t) * 0.5));
-  --rail-bg: rgb(255 255 255 / calc(0.055 + var(--glass-t) * 0.025));
+  --win-tint: rgb(13 22 32 / calc(1 - var(--glass-t) * 0.13));
+  --rail-bg: rgb(30 43 56 / calc(0.97 - var(--glass-t) * 0.26));
   --rail-edge: rgb(255 255 255 / 0.1);
-  --rail-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.55), 0 12px 32px -14px rgb(0 0 0 / 0.6);
-  --platter: rgb(255 255 255 / calc(0.058 - var(--glass-t) * 0.01));
-  --platter-hover: rgb(255 255 255 / calc(0.075 - var(--glass-t) * 0.01));
+  --platter: rgb(30 43 56 / calc(1 - var(--glass-t) * 0.18));
+  --platter-hover: rgb(35 51 66 / 0.96);
   --platter-edge: rgb(255 255 255 / 0.07);
   --platter-shadow: 0 1px 1px rgb(0 0 0 / 0.14), 0 10px 26px -18px rgb(0 0 0 / 0.7);
   --specular: rgb(255 255 255 / 0.1);
@@ -14,109 +13,46 @@
   --capsule-hover: rgb(255 255 255 / 0.14);
   --capsule-edge: rgb(255 255 255 / 0.1);
   --capsule-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
-  --nav-sel: rgb(255 255 255 / 0.1);
-  --float-bg: rgb(40 40 44 / calc(0.84 - var(--glass-t) * 0.3));
+  --nav-sel: rgb(67 213 171 / 0.13);
+  --float-bg: rgb(25 37 49 / calc(0.99 - var(--glass-t) * 0.09));
   --float-edge: rgb(255 255 255 / 0.13);
-  --menu-bg: rgb(44 44 48 / 0.97);
+  --menu-bg: rgb(27 40 52 / 0.99);
   --float-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.6), 0 20px 50px -14px rgb(0 0 0 / 0.65);
-  --hud-tint: rgb(30 30 33 / calc(0.72 - var(--glass-t) * 0.4));
+  --hud-tint: rgb(15 26 37 / calc(0.99 - var(--glass-t) * 0.13));
   --switch-off: rgb(120 120 128 / 0.34);
   --knob-shadow: 0 2px 5px rgb(0 0 0 / 0.3), 0 0 0 0.5px rgb(0 0 0 / 0.08);
 }
 
 [data-theme="titanium"] {
   --lg-ink: var(--c-label-0);
-  --win-tint: rgb(246 246 248 / calc(0.9 - var(--glass-t) * 0.5));
-  --rail-bg: rgb(255 255 255 / calc(0.52 - var(--glass-t) * 0.16));
-  --rail-edge: rgb(255 255 255 / 0.75);
-  --rail-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.07), 0 10px 30px -16px rgb(0 0 0 / 0.18);
-  --platter: rgb(255 255 255 / calc(0.82 - var(--glass-t) * 0.26));
-  --platter-hover: rgb(255 255 255 / calc(0.92 - var(--glass-t) * 0.24));
-  --platter-edge: rgb(0 0 0 / 0.055);
+  --win-tint: rgb(242 246 249 / calc(1 - var(--glass-t) * 0.11));
+  --rail-bg: rgb(232 240 244 / calc(1 - var(--glass-t) * 0.19));
+  --rail-edge: rgb(32 67 83 / 0.11);
+  --platter: rgb(255 255 255 / calc(1 - var(--glass-t) * 0.13));
+  --platter-hover: #fff;
+  --platter-edge: rgb(31 65 87 / 0.1);
   --platter-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 22px -16px rgb(0 0 0 / 0.16);
   --specular: rgb(255 255 255 / 0.85);
   --capsule-bg: rgb(255 255 255 / 0.74);
   --capsule-hover: rgb(255 255 255 / 0.95);
   --capsule-edge: rgb(0 0 0 / 0.07);
   --capsule-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
-  --nav-sel: rgb(0 0 0 / 0.065);
-  --float-bg: rgb(252 252 253 / calc(0.86 - var(--glass-t) * 0.3));
+  --nav-sel: rgb(11 134 109 / 0.105);
+  --float-bg: rgb(250 253 255 / calc(0.99 - var(--glass-t) * 0.06));
   --float-edge: rgb(255 255 255 / 0.8);
   --menu-bg: rgb(253 253 254 / 0.97);
   --float-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.1), 0 20px 50px -14px rgb(0 0 0 / 0.22);
-  --hud-tint: rgb(250 250 252 / calc(0.7 - var(--glass-t) * 0.4));
-  --switch-off: rgb(120 120 128 / 0.18);
+  --hud-tint: rgb(243 248 250 / calc(0.99 - var(--glass-t) * 0.08));
+  --switch-off: rgb(61 85 106 / 0.32);
   --knob-shadow: 0 2px 5px rgb(0 0 0 / 0.16), 0 0 0 0.5px rgb(0 0 0 / 0.05);
 }
 
 html[data-runtime="browser"][data-theme="obsidian"] {
-  background:
-    radial-gradient(760px 520px at 12% 18%, #23407e, transparent 62%),
-    radial-gradient(680px 520px at 88% 12%, #5a2d7c, transparent 60%),
-    radial-gradient(820px 560px at 70% 96%, #0f5a5e, transparent 62%),
-    #0a0c14;
+  background: #101c29;
 }
 
 html[data-runtime="browser"][data-theme="titanium"] {
-  background:
-    radial-gradient(760px 520px at 12% 14%, #b9d4ff, transparent 62%),
-    radial-gradient(680px 520px at 90% 10%, #f6d3e6, transparent 60%),
-    radial-gradient(820px 560px at 70% 98%, #c4efdf, transparent 62%),
-    #eef1f6;
-}
-
-.cockpit-shell {
-  background: var(--win-tint);
-  color: var(--lg-ink);
-}
-
-.cockpit-rail {
-  --rail-w: 244px;
-  --rail-row: 34px;
-  --rail-gap: 20px;
-  --rail-node-py: 10px;
-  margin: 8px 0 8px 8px;
-  border-radius: 18px;
-  background:
-    linear-gradient(180deg, var(--specular), transparent 1px) top / 100% 1px no-repeat,
-    var(--rail-bg);
-  box-shadow: inset 0 0 0 0.5px var(--rail-edge), var(--rail-shadow);
-}
-
-.cockpit-header {
-  background: transparent;
-}
-
-@media (max-width: 1100px) {
-  .cockpit-rail {
-    --rail-w: 220px;
-  }
-}
-
-@media (max-height: 760px) {
-  .cockpit-rail {
-    --rail-row: 30px;
-    --rail-gap: 12px;
-    --rail-node-py: 7px;
-  }
-}
-
-@media (max-height: 680px) {
-  .cockpit-rail {
-    --rail-row: 28px;
-    --rail-gap: 8px;
-    --rail-node-py: 5px;
-  }
-}
-
-.rail-scroll {
-  scrollbar-width: none;
-  -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 16px), transparent);
-  mask-image: linear-gradient(180deg, #000 calc(100% - 16px), transparent);
-}
-
-.rail-scroll::-webkit-scrollbar {
-  display: none;
+  background: #eff5f7;
 }
 
 /* 仅在真正可滚动的一侧渐隐：常驻 mask 会把首行标题压淡，并让整块文字走离屏合成而发虚。 */
@@ -206,13 +142,6 @@ html[data-runtime="browser"][data-theme="titanium"] {
   border: 0.5px solid var(--float-edge) !important;
   box-shadow: inset 0 0.5px 0 var(--specular), var(--float-shadow);
   color: var(--lg-ink);
-}
-
-html[data-runtime="browser"] .cockpit-shell,
-html[data-runtime="browser"] .popover-shell,
-html[data-runtime="browser"] .hover-lens-shell {
-  backdrop-filter: blur(60px) saturate(180%);
-  -webkit-backdrop-filter: blur(60px) saturate(180%);
 }
 
 .liquid-slider {
@@ -308,7 +237,7 @@ html[data-runtime="browser"] .hover-lens-shell {
   grid-auto-columns: minmax(0, 1fr);
   grid-auto-flow: column;
   padding: 2px;
-  border-radius: 9999px;
+  border-radius: 10px;
   background: var(--sys-fill);
 }
 
@@ -317,10 +246,10 @@ html[data-runtime="browser"] .hover-lens-shell {
   top: 2px;
   bottom: 2px;
   left: 2px;
-  border-radius: 9999px;
+  border-radius: 8px;
   background: var(--sys-thumb);
   box-shadow: var(--sys-thumb-shadow);
-  transition: transform 340ms cubic-bezier(0.32, 1.18, 0.5, 1);
+  transition: transform var(--motion-enter) var(--ease-out);
 }
 
 .ui-group {

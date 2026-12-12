@@ -1,3 +1,4 @@
+import { TRAY_OPTIONS } from "../lib/tray";
 import React, { useState } from "react";
 import {
   AlertTriangle,
@@ -18,7 +19,6 @@ import {
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { isTauriRuntime } from "../lib/tauri";
 import { playCue, setSoundsEnabled, soundsEnabled } from "../lib/sound";
-import { isWindowsPlatform } from "../lib/platform";
 import {
   FALLBACK_RELEASES_URL,
   formatTagVersion,
@@ -43,6 +43,7 @@ import type { UpdateStage } from "../hooks/useUpdater";
 import pkg from "../../package.json";
 
 interface SettingsTabProps {
+  pro: boolean;
   platformInfo: PlatformInfo;
   settings: AppSettings | null;
   intelKeysStatus: IpIntelKeysStatus;
@@ -62,6 +63,7 @@ interface SettingsTabProps {
 
 export const SettingsTab: React.FC<SettingsTabProps> = ({
   platformInfo,
+  pro,
   settings,
   intelKeysStatus,
   onSaveSettings,
@@ -136,7 +138,70 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   ];
 
   return (
-    <div className="mx-auto max-w-[760px] space-y-6 pb-4 pt-1">
+    <div className="mx-auto flex max-w-[760px] flex-col gap-5 pb-4 pt-1">
+      <FormSection title="外观">
+        <FormRow title="外观主题" icon={<IconTile tone="bg-indigo-500"><Palette className="h-[15px] w-[15px]" /></IconTile>}>
+          <SegmentedControl
+            label="外观主题"
+            size="sm"
+            value={settings.theme === "obsidian" ? "obsidian" : "titanium"}
+            options={[
+              { id: "titanium", label: "简洁白" },
+              { id: "obsidian", label: "曜石黑" },
+            ]}
+            onChange={(theme) => onSaveSettings({ theme })}
+          />
+        </FormRow>
+        <FormRow
+          title="界面音效"
+          icon={<IconTile tone="bg-sky-500"><Volume2 className="h-[15px] w-[15px]" /></IconTile>}
+        >
+          <Switch
+            label="界面音效"
+            checked={sounds}
+            onChange={(on) => {
+              setSoundsEnabled(on);
+              setSounds(on);
+              if (on) playCue("success");
+            }}
+          />
+        </FormRow>
+        <GlassTransparencyControl
+          value={settings.glassTransparency}
+          onCommit={(glassTransparency) => onSaveSettings({ glassTransparency })}
+        />
+        {platformInfo.supportsTrayTitle && (
+          <FormRow title="状态栏显示" icon={<IconTile tone="bg-zinc-500"><PanelTop className="h-[15px] w-[15px]" /></IconTile>}>
+            <SegmentedControl
+              label="状态栏显示"
+              size="sm"
+              value={settings.trayDisplay}
+              options={TRAY_OPTIONS}
+              onChange={(trayDisplay) => onSaveSettings({ trayDisplay })}
+            />
+          </FormRow>
+        )}
+      </FormSection>
+
+      <FormSection title="通用">
+        <FormRow title="登录时启动" icon={<IconTile tone="bg-emerald-500"><Power className="h-[15px] w-[15px]" /></IconTile>}>
+          <Switch
+            label="登录时启动"
+            checked={settings.launchAtLogin}
+            onChange={(launchAtLogin) => onSaveSettings({ launchAtLogin })}
+          />
+        </FormRow>
+        {pro && <FormRow
+          title="演示模式"
+          subtitle="使用内置示例数据预览全部界面"
+          icon={<IconTile tone="bg-amber-500"><Play className="h-[14px] w-[14px]" /></IconTile>}
+        >
+          <Switch label="演示模式" checked={settings.demoMode} onChange={(demoMode) => onSaveSettings({ demoMode })} />
+        </FormRow>}
+      </FormSection>
+
+      <EngineServiceSection pro={pro} os={platformInfo.os} settings={settings} onSaveSettings={onSaveSettings} />
+
       <FormSection title="软件更新">
         <div className="ui-row px-3.5 py-3.5">
           <div className="flex items-center gap-3.5">
@@ -162,10 +227,10 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                     ? `正在后台下载安装包… ${progressPct}%`
                     : stageDetail || "正在连接更新服务器并下载安装包…"
                   : updateStage === "installing"
-                    ? stageDetail || "正在校验 Ed25519 签名并准备自动重启…"
+                    ? stageDetail || "正在验证更新，完成后自动重启…"
                     : isUpdateActive
                       ? releaseNotesSummary
-                      : "应用内 Ed25519 验签，自动重启完成更新"}
+                      : "安装更新后将自动重启"}
               </p>
               <button
                 type="button"
@@ -211,13 +276,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           </div>
 
           {isUpdateBusy && (
-            <button
-              type="button"
-              onClick={onOpenUpdateOverlay}
-              aria-label="展开全屏更新视图"
-              title="点击展开全屏更新视图"
-              className="mt-3 block w-full cursor-pointer pl-[58px] text-left"
-            >
+            <div className="mt-3 pl-[58px]">
               <UpdateMeterBar
                 value={updateStage === "downloading" ? progressPct / 100 : 1}
                 height={4}
@@ -225,7 +284,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 indeterminate={updateStage === "downloading" && totalBytes <= 0}
                 tone={updateStage === "installing" ? "verify" : "progress"}
               />
-            </button>
+            </div>
           )}
 
           {updateStage === "error" && updateError && (
@@ -244,7 +303,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             </div>
           )}
         </div>
-        <FormRow title="自动检查更新" subtitle="启动时及每 6 小时静默检测">
+        <FormRow title="自动检查更新" subtitle="启动时检查，之后每 6 小时一次">
           <Switch
             label="自动检查更新"
             checked={settings.autoCheckUpdates}
@@ -253,160 +312,86 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         </FormRow>
       </FormSection>
 
-      <FormSection title="外观">
-        <FormRow title="外观主题" icon={<IconTile tone="bg-indigo-500"><Palette className="h-[15px] w-[15px]" /></IconTile>}>
-          <SegmentedControl
-            label="外观主题"
-            size="sm"
-            value={settings.theme === "obsidian" ? "obsidian" : "titanium"}
-            options={[
-              { id: "titanium", label: "简洁白" },
-              { id: "obsidian", label: "曜石黑" },
-            ]}
-            onChange={(theme) => onSaveSettings({ theme })}
-          />
-        </FormRow>
-        <FormRow
-          title="界面音效"
-          subtitle="点击与开关时的轻脆玻璃声"
-          icon={<IconTile tone="bg-sky-500"><Volume2 className="h-[15px] w-[15px]" /></IconTile>}
-        >
-          <Switch
-            label="界面音效"
-            checked={sounds}
-            onChange={(on) => {
-              setSoundsEnabled(on);
-              setSounds(on);
-              if (on) playCue("success");
-            }}
-          />
-        </FormRow>
-        <GlassTransparencyControl
-          value={settings.glassTransparency}
-          onCommit={(glassTransparency) => onSaveSettings({ glassTransparency })}
+      {pro && <>
+        <ShortcutSection
+          enabled={Boolean(settings.globalShortcuts)}
+          mac={platformInfo.os === "macos"}
+          onChange={(globalShortcuts) => void onSaveSettings({ globalShortcuts })}
         />
-        {platformInfo.supportsTrayTitle && (
-          <FormRow title="状态栏显示" icon={<IconTile tone="bg-zinc-500"><PanelTop className="h-[15px] w-[15px]" /></IconTile>}>
-            <SegmentedControl
-              label="状态栏显示"
-              size="sm"
-              value={settings.trayDisplay}
-              options={[
-                { id: "speed-rtt", label: "网速+延迟" },
-                { id: "rtt-only", label: "仅延迟" },
-                { id: "dot-only", label: "极简图标" },
-              ]}
-              onChange={(trayDisplay) => onSaveSettings({ trayDisplay })}
+
+        <BackupSection onToast={onToast} />
+
+        <FormSection
+          title="IP 养护与情报源"
+          footer="密钥仅保存在本机，未填写时跳过对应服务。"
+        >
+          <FormRow
+            title="每日后台巡检 IP"
+            icon={<IconTile tone="bg-emerald-500"><Radar className="h-[15px] w-[15px]" /></IconTile>}
+          >
+            <Switch
+              label="每日后台巡检 IP"
+              checked={dailyIpCareEnabled}
+              onChange={(ipCareDailyCheck) => onSaveSettings({ ipCareDailyCheck })}
             />
           </FormRow>
-        )}
-      </FormSection>
-
-      <FormSection title="通用">
-        <FormRow title="登录时启动" icon={<IconTile tone="bg-emerald-500"><Power className="h-[15px] w-[15px]" /></IconTile>}>
-          <Switch
-            label="登录时启动"
-            checked={settings.launchAtLogin}
-            onChange={(launchAtLogin) => onSaveSettings({ launchAtLogin })}
-          />
-        </FormRow>
-        <FormRow
-          title="演示模式"
-          subtitle="使用内置示例数据预览全部界面"
-          icon={<IconTile tone="bg-amber-500"><Play className="h-[14px] w-[14px]" /></IconTile>}
-        >
-          <Switch label="演示模式" checked={settings.demoMode} onChange={(demoMode) => onSaveSettings({ demoMode })} />
-        </FormRow>
-      </FormSection>
-
-      <EngineServiceSection os={platformInfo.os} settings={settings} onSaveSettings={onSaveSettings} />
-
-      <ShortcutSection
-        enabled={Boolean(settings.globalShortcuts)}
-        mac={platformInfo.os === "macos"}
-        onChange={(globalShortcuts) => void onSaveSettings({ globalShortcuts })}
-      />
-
-      <BackupSection onToast={onToast} />
-
-      <FormSection
-        title="IP 养护与情报源"
-        footer={
-          <>
-            Key 仅存于本地{" "}
-            <code className="font-code text-zinc-400">
-              {isWindowsPlatform(platformInfo) ? "%USERPROFILE%\\.config\\clearpath\\intel_keys.json" : "~/.config/clearpath/intel_keys.json"}
-            </code>
-            ，仅当前用户可读；不填也可正常使用。
-          </>
-        }
-      >
-        <FormRow
-          title="每日后台巡检 IP"
-          icon={<IconTile tone="bg-emerald-500"><Radar className="h-[15px] w-[15px]" /></IconTile>}
-        >
-          <Switch
-            label="每日后台巡检 IP"
-            checked={dailyIpCareEnabled}
-            onChange={(ipCareDailyCheck) => onSaveSettings({ ipCareDailyCheck })}
-          />
-        </FormRow>
-        {intelKeys.map((key) => (
-          <FormRow
-            key={key.id}
-            title={`${key.name} API Key`}
-            subtitle={key.configured ? "已配置" : "可选 · 未配置"}
-            icon={<IconTile tone="bg-zinc-500"><KeyRound className="h-[14px] w-[14px]" /></IconTile>}
-          >
-            <input
-              type="password"
-              aria-label={`${key.name} API Key`}
-              disabled={savingKey !== null}
-              value={key.input}
-              onChange={(e) => key.setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && key.input.trim()) void saveKey(key.id, key.input);
-              }}
-              placeholder={key.configured ? "输入新 Key 覆盖" : "粘贴 Key"}
-              className="ui-field w-[200px] font-code text-[12px]"
-            />
-            <button
-              type="button"
-              onClick={() => saveKey(key.id, key.input)}
-              disabled={savingKey !== null || !key.input.trim()}
-              className="lg-cta h-7 shrink-0 whitespace-nowrap rounded-full px-3 text-[12px] font-medium disabled:opacity-40"
+          {intelKeys.map((key) => (
+            <FormRow
+              key={key.id}
+              title={`${key.name} API Key`}
+              subtitle={key.configured ? "已配置" : "可选 · 未配置"}
+              icon={<IconTile tone="bg-zinc-500"><KeyRound className="h-[14px] w-[14px]" /></IconTile>}
             >
-              保存
-            </button>
-            {key.configured && (
+              <input
+                type="password"
+                aria-label={`${key.name} API Key`}
+                disabled={savingKey !== null}
+                value={key.input}
+                onChange={(e) => key.setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && key.input.trim()) void saveKey(key.id, key.input);
+                }}
+                placeholder={key.configured ? "输入新 Key 覆盖" : "粘贴 Key"}
+                className="ui-field w-[200px] font-code text-[12px]"
+              />
               <button
                 type="button"
-                onClick={() => saveKey(key.id, "")}
-                disabled={savingKey !== null}
-                className="h-7 shrink-0 whitespace-nowrap rounded-full px-2 text-[12px] text-rose-400 transition hover:bg-rose-500/12 disabled:opacity-40"
+                onClick={() => saveKey(key.id, key.input)}
+                disabled={savingKey !== null || !key.input.trim()}
+                className="lg-cta h-7 shrink-0 whitespace-nowrap rounded-full px-3 text-[12px] font-medium disabled:opacity-40"
               >
-                清除
+                保存
               </button>
-            )}
+              {key.configured && (
+                <button
+                  type="button"
+                  onClick={() => saveKey(key.id, "")}
+                  disabled={savingKey !== null}
+                  className="h-7 shrink-0 whitespace-nowrap rounded-full px-2 text-[12px] text-rose-400 transition hover:bg-rose-500/12 disabled:opacity-40"
+                >
+                  清除
+                </button>
+              )}
+            </FormRow>
+          ))}
+        </FormSection>
+
+        <FormSection title="AI 助手">
+          <button type="button" onClick={() => setAiOpen(true)} className="ui-row flex h-12 w-full items-center gap-3 px-3.5 text-left transition hover:bg-hover">
+            <span className="min-w-0 flex-1 truncate text-[13px] text-zinc-100">接入 Claude Code、Codex 等 AI 助手</span>
+            <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" />
+          </button>
+        </FormSection>
+        <AiBridgeModal open={aiOpen} onClose={() => setAiOpen(false)} onToast={onToast} />
+
+        <FormSection title="自动导入" footer="自动导入此目录中的节点交接文件。">
+          <FormRow title="收件箱目录" icon={<IconTile tone="bg-sky-500"><FolderSync className="h-[15px] w-[15px]" /></IconTile>}>
+            <span className="max-w-[340px] select-text truncate font-code text-[12px] text-zinc-400" title={settings.inboxDir}>
+              {settings.inboxDir}
+            </span>
           </FormRow>
-        ))}
-      </FormSection>
-
-      <FormSection title="AI 接管">
-        <button type="button" onClick={() => setAiOpen(true)} className="ui-row flex h-12 w-full items-center gap-3 px-3.5 text-left transition hover:bg-hover">
-          <span className="min-w-0 flex-1 truncate text-[13px] text-zinc-100">接入 Claude Code、Codex 等 AI 助手</span>
-          <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" />
-        </button>
-      </FormSection>
-      <AiBridgeModal open={aiOpen} onClose={() => setAiOpen(false)} onToast={onToast} />
-
-      <FormSection title="自动导入" footer="AI 助手写入此目录的交接文件会被自动认领并导入为节点。">
-        <FormRow title="收件箱目录" icon={<IconTile tone="bg-sky-500"><FolderSync className="h-[15px] w-[15px]" /></IconTile>}>
-          <span className="max-w-[340px] select-text truncate font-code text-[12px] text-zinc-400" title={settings.inboxDir}>
-            {settings.inboxDir}
-          </span>
-        </FormRow>
-      </FormSection>
+        </FormSection>
+      </>}
     </div>
   );
 };

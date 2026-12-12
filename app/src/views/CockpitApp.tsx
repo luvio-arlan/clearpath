@@ -1,17 +1,10 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import {
-  Activity,
-  Gauge,
-  Minimize2,
-  Radar,
-  Route,
-  Settings,
-  ShieldCheck,
-  Terminal,
-  Users,
-  Wifi,
-} from "lucide-react";
+import { Minimize2 } from "lucide-react";
+import { ALL_ITEMS, BASE_NAV, DIAGNOSTICS, PRO_NAV, SETTINGS, VPS_NAV, type NavItem } from "../components/navigation";
+import { HOST_ONLY, MODES, MODE_KEY, discardsProxyDraft, isPage, proxyPage, switchWorkspace, workspaceFor, type NavKey, type WorkspaceMode } from "../lib/workspace";
+import { SegmentedControl } from "../components/ui/Controls";
+import { SubscriptionFooter } from "../components/engine/SubscriptionQuota";
 import { useTelemetry } from "../hooks/useTelemetry";
 import { useUpdater } from "../hooks/useUpdater";
 import { useExitSnapshot } from "../hooks/useExitProfile";
@@ -23,15 +16,13 @@ import { QrModal } from "../components/QrModal";
 import { ConfirmModal, useAnimatedPresence } from "../components/AnimatedModal";
 import { UpdateBanner } from "../components/UpdateBanner";
 import { WindowControls } from "../components/WindowControls";
-import { NodeRailList } from "../components/NodeRailList";
 import { WelcomeCard } from "../components/WelcomeCard";
 import { cleanLabel } from "../lib/display";
-import type { ProxyView } from "./ProxyTab";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import { useDeepLinkImport } from "../hooks/useDeepLinkImport";
 import { summarizeAudit } from "../lib/diagnostic";
-import pkg from "../../package.json";
 
+const NodeRailList = lazy(() => import("../components/NodeRailList").then((m) => ({ default: m.NodeRailList })));
 const AddNodeModal = lazy(() => import("../components/AddNodeModal").then((m) => ({ default: m.AddNodeModal })));
 const AppUpdateView = lazy(() => import("../components/AppUpdateView").then((m) => ({ default: m.AppUpdateView })));
 const LiquidTooltipLayer = lazy(() => import("../components/LiquidTooltipLayer").then((m) => ({ default: m.LiquidTooltipLayer })));
@@ -54,54 +45,45 @@ const WifiDoctorTab = lazy(() => loadWifiDoctorTab().then((m) => ({ default: m.W
 const SettingsTab = lazy(() => loadSettingsTab().then((m) => ({ default: m.SettingsTab })));
 const ProxyTab = lazy(() => loadProxyTab().then((m) => ({ default: m.ProxyTab })));
 const OverviewTab = lazy(() => loadOverviewTab().then((m) => ({ default: m.OverviewTab })));
-const prefetchTabs = () => [loadOverviewTab, loadNetworkTab, loadUsersTab, loadAuditTab, loadShieldTab, loadIpCareTab, loadWifiDoctorTab, loadProxyTab, loadSettingsTab].forEach((load) => void load().catch(() => {}));
-
-type NavKey = "overview" | "proxy" | "network" | "profiles" | "wifi" | "users" | "audit" | "shield" | "ipcare" | "settings";
-
-interface NavItem {
-  id: NavKey;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
+function startPage(): NavKey {
+  const key = new URLSearchParams(window.location.search).get("tab");
+  return isPage(key) && key !== "compose" ? key : "proxy";
 }
 
-const PROXY_NAV: NavItem = { id: "proxy", label: "代理", icon: Route };
-// 节点列表只作用于下面这组 VPS 页面，与本机代理分栏，避免看起来像全局开关
-const VPS_NAV: NavItem[] = [
-  { id: "overview", label: "节点总览", icon: Gauge },
-  { id: "network", label: "链路测速", icon: Activity },
-  { id: "users", label: "用户订阅", icon: Users },
-  { id: "ipcare", label: "IP 养护", icon: Radar },
-  { id: "audit", label: "内核体检", icon: Terminal },
-];
-const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
-  {
-    title: "本机诊断",
-    items: [
-      { id: "wifi", label: "Wi-Fi 诊断", icon: Wifi },
-      { id: "shield", label: "防泄露盾", icon: ShieldCheck },
-    ],
-  },
-  { title: "系统", items: [{ id: "settings", label: "系统设置", icon: Settings }] },
-];
-const ALL_ITEMS: NavItem[] = [PROXY_NAV, ...VPS_NAV, ...NAV_GROUPS.flatMap((g) => g.items)];
-const ALL_NAV_IDS: NavKey[] = [...ALL_ITEMS.map((i) => i.id), "profiles"];
-const HOST_ONLY: ReadonlySet<NavKey> = new Set(VPS_NAV.map((i) => i.id));
+function startMode(): WorkspaceMode {
+  const params = new URLSearchParams(window.location.search);
+  try {
+    return workspaceFor(startPage(), params.get("workspace") ?? localStorage.getItem(MODE_KEY));
+  } catch {
+    return workspaceFor(startPage(), null);
+  }
+}
 
 export const CockpitApp: React.FC = () => {
-  const initialTab = (() => {
-    const t = new URLSearchParams(window.location.search).get("tab") as NavKey | null;
-    return t && ALL_NAV_IDS.includes(t) ? t : "proxy";
-  })();
-  const [nav, setNavRaw] = useState<NavKey>(initialTab === "profiles" ? "proxy" : initialTab);
-  const [proxyView, setProxyView] = useState<ProxyView>(initialTab === "profiles" ? "subs" : "overview");
+  const [nav, setPage] = useState<NavKey>(startPage);
+  const [workspace, setWorkspace] = useState<WorkspaceMode>(startMode);
+  const pro = workspace === "pro";
+  const proxyView = proxyPage(nav);
+  const dirtyDraft = useRef(false);
+  const [leaveFor, setLeaveFor] = useState<NavKey | null>(null);
+  const recordDraft = useCallback((dirty: boolean) => { dirtyDraft.current = dirty; }, []);
   const setNav = useCallback((key: NavKey) => {
-    if (key === "profiles") {
-      setProxyView("subs");
-      setNavRaw("proxy");
-    } else {
-      setNavRaw(key);
+    if (discardsProxyDraft(dirtyDraft.current, key)) {
+      setLeaveFor(key);
+      return;
     }
+    setWorkspace((prev) => workspaceFor(key, prev));
+    setPage(key);
   }, []);
+  const switchMode = (mode: WorkspaceMode) => {
+    setWorkspace(mode);
+    setPage(switchWorkspace(mode, nav));
+    try {
+      localStorage.setItem(MODE_KEY, mode);
+    } catch {
+      // 私密窗口只保留本次选择。
+    }
+  };
   const [addModalOpen, setAddModalOpenRaw] = useState(false);
   const [addModalLoaded, setAddModalLoaded] = useState(false);
   const setAddModalOpen = useCallback((open: boolean) => {
@@ -188,15 +170,6 @@ export const CockpitApp: React.FC = () => {
   const toastPresence = useAnimatedPresence(Boolean(toast), 180);
 
   useEffect(() => {
-    if (typeof window.requestIdleCallback === "function") {
-      const id = window.requestIdleCallback(prefetchTabs, { timeout: 1500 });
-      return () => window.cancelIdleCallback(id);
-    }
-    const id = window.setTimeout(prefetchTabs, 1500);
-    return () => window.clearTimeout(id);
-  }, []);
-
-  useEffect(() => {
     if (toast) setCachedToast(toast);
   }, [toast]);
 
@@ -216,17 +189,21 @@ export const CockpitApp: React.FC = () => {
   const followedIp = useRef<string | null>(null);
   const scrollRef = useScrollFade<HTMLDivElement>();
   useEffect(() => {
-    if (!exitIp || followedIp.current === exitIp) return;
-    followedIp.current = exitIp;
+    if (!pro || !exitIp || followedIp.current === exitIp) return;
     const hit = nodes.find((n) => n.host === exitIp);
-    if (hit && hit.id !== activeNode.id) selectNode(hit.id);
-  }, [exitIp, nodes, activeNode.id, selectNode]);
+    if (!hit) return;
+    followedIp.current = exitIp;
+    if (hit.id !== activeNode.id) selectNode(hit.id);
+  }, [pro, exitIp, nodes, activeNode.id, selectNode]);
   const showUsersTab = (snapshot?.clients.length ?? 0) > 1;
   const vpsItems = hostless ? [] : VPS_NAV.filter((i) => i.id !== "users" || showUsersTab);
   const engine = useEngineStatus();
   const engineOn = engine.phase === "running";
   const isDirectMode = engineOn && normalizeMode(engine.mode) === "direct";
-  const pageTitle = ALL_ITEMS.find((i) => i.id === nav)?.label ?? "Clearpath";
+  const pageTitle = ALL_ITEMS.find((i) => i.id === nav)?.label ?? "导出配置";
+  useLayoutEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [nav, workspace, scrollRef]);
   useEffect(() => {
     if ((nav === "users" && snapshot && !showUsersTab) || (hostless && HOST_ONLY.has(nav))) setNav("proxy");
   }, [nav, snapshot, showUsersTab, hostless, setNav]);
@@ -241,10 +218,7 @@ export const CockpitApp: React.FC = () => {
     let unlisten: (() => void) | null = null;
     subscribeEvent<string>("cockpit://navigate-tab", (tab) => {
       if (!active) return;
-      const candidate = tab as NavKey;
-      if (ALL_NAV_IDS.includes(candidate)) {
-        setNav(candidate);
-      }
+      if (isPage(tab) && tab !== "compose") setNav(tab);
     }).then((fn) => {
       if (active) unlisten = fn;
       else fn();
@@ -325,65 +299,72 @@ export const CockpitApp: React.FC = () => {
   };
 
   return (
-    <div className="cockpit-shell flex h-screen w-screen overflow-hidden">
+    <div data-workspace={workspace} className="cockpit-shell flex h-screen w-screen overflow-hidden">
       <aside className="cockpit-rail flex w-[var(--rail-w)] shrink-0 flex-col overflow-hidden">
         <div
           data-tauri-drag-region
           onMouseDown={handleDragMouseDown}
           onDoubleClick={handleTitlebarDoubleClick}
-          className={`titlebar-drag flex justify-between gap-2 px-[18px] ${
-            platformInfo.framelessWindow ? "h-[64px] items-center" : "h-[92px] items-end pb-4"
+          className={`titlebar-drag flex shrink-0 justify-between gap-2 px-[18px] ${
+            platformInfo.framelessWindow ? "h-[60px] items-center" : "h-[80px] items-end pb-4"
           }`}
         >
           <div className="pointer-events-none flex min-w-0 items-center gap-2.5">
-            <img src="/brand-icon.png" alt="Clearpath" className="h-7 w-7 shrink-0 rounded-[8px] shadow-sm" />
-            <div className="truncate text-[15px] font-semibold tracking-[-0.01em] text-zinc-100">Clearpath</div>
+            <img src="/brand-icon.png" alt="" className="h-9 w-9 shrink-0 rounded-[8px] shadow-sm" />
+            <div className="truncate text-[17px] font-semibold tracking-[-0.025em] text-zinc-100">Clearpath</div>
           </div>
-          <span className="pointer-events-none shrink-0 whitespace-nowrap font-mono-num text-[11px] text-zinc-500">
-            v{updater.releaseInfo?.currentVersion ?? pkg.version}
-          </span>
         </div>
-
-        <nav className="rail-scroll min-h-0 flex-1 space-y-[var(--rail-gap)] overflow-y-auto px-3 pb-4 pt-1">
-          <div className="space-y-0.5">
-            <div className="mb-1.5 px-3 text-[11px] font-semibold text-zinc-500">本机代理</div>
-            {renderNavItem(PROXY_NAV)}
+        <div className="workspace-switch shrink-0 px-4">
+          <SegmentedControl label="界面模式" value={workspace} options={MODES} onChange={switchMode} />
+        </div>
+        <nav aria-label="主导航" className="rail-scroll flex min-h-0 flex-1 flex-col gap-[var(--rail-gap)] overflow-y-auto px-3 pb-4">
+          <div className="rail-group">
+            <h2>本机代理</h2>
+            {BASE_NAV.map(renderNavItem)}
+            {pro && PRO_NAV.map(renderNavItem)}
           </div>
-
-          <div className="space-y-0.5">
-            <div className="-mx-3">
-              <NodeRailList
-                nodes={nodes}
-                activeNode={activeNode}
-                isDemo={isDemo}
-                hostless={hostless}
-                exitTags={exitTags}
-                onSelectNode={selectNode}
-                onReorderNodes={reorderNodes}
-                onRenameNode={renameNode}
-                onRequestAdd={() => setAddModalOpen(true)}
-                onRequestDelete={setPendingDeleteNode}
-              />
+          {pro && (
+            <div className="rail-group">
+              <div className="-mx-3">
+                <Suspense fallback={null}>
+                  <NodeRailList
+                    nodes={nodes}
+                    activeNode={activeNode}
+                    isDemo={isDemo}
+                    hostless={hostless}
+                    exitTags={exitTags}
+                    onSelectNode={selectNode}
+                    onReorderNodes={reorderNodes}
+                    onRenameNode={renameNode}
+                    onRequestAdd={() => setAddModalOpen(true)}
+                    onRequestDelete={setPendingDeleteNode}
+                  />
+                </Suspense>
+              </div>
+              {vpsItems.map(renderNavItem)}
             </div>
-            {vpsItems.map(renderNavItem)}
+          )}
+          {pro && (
+            <div className="rail-group">
+              <h2>本机诊断</h2>
+              {DIAGNOSTICS.map(renderNavItem)}
+            </div>
+          )}
+          <div className="rail-group mt-auto">
+            {!pro && live && <SubscriptionFooter live={live} />}
+            {pro && <h2>系统</h2>}
+            {renderNavItem(SETTINGS)}
+            {isTauriRuntime() && (
+              <button
+                type="button"
+                onClick={() => api.collapseToTray().catch(() => showToast("暂时无法收起窗口"))}
+                className="flex h-[var(--rail-row)] w-full items-center gap-3 rounded-[10px] px-3 text-[13px] text-zinc-300 transition-colors hover:bg-hover"
+              >
+                <Minimize2 className="h-[17px] w-[17px] shrink-0 text-zinc-400" />
+                <span className="truncate">{platformInfo.supportsTrayTitle ? "收起至状态栏" : "收起至托盘"}</span>
+              </button>
+            )}
           </div>
-
-          {NAV_GROUPS.map((group) => (
-            <div key={group.title} className="space-y-0.5">
-              <div className="mb-1.5 px-3 text-[11px] font-semibold text-zinc-500">{group.title}</div>
-              {group.items.map(renderNavItem)}
-              {group.title === "系统" && (
-                <button
-                  onClick={() => api.collapseToTray().catch(() => {})}
-                  title={platformInfo.supportsTrayTitle ? "隐藏主窗口并常驻顶部状态栏" : "隐藏主窗口并常驻系统托盘"}
-                  className="flex h-[var(--rail-row)] w-full items-center gap-3 rounded-[10px] px-3 text-[13px] text-zinc-300 transition-colors hover:bg-hover hover:text-zinc-100"
-                >
-                  <Minimize2 className="h-[17px] w-[17px] shrink-0 text-zinc-400" />
-                  <span className="truncate">{platformInfo.supportsTrayTitle ? "收起至状态栏" : "收起至托盘"}</span>
-                </button>
-              )}
-            </div>
-          ))}
         </nav>
 
       </aside>
@@ -397,6 +378,7 @@ export const CockpitApp: React.FC = () => {
         >
           <div className="pointer-events-none flex min-w-0 items-center gap-3">
             <h1 className="shrink-0 whitespace-nowrap text-[20px] font-semibold tracking-[-0.02em] text-zinc-100">{pageTitle}</h1>
+            {!isTauriRuntime() && !HOST_ONLY.has(nav) && <span className="text-[12px] text-zinc-500">演示数据</span>}
             {HOST_ONLY.has(nav) && (
               <>
                 <span className="min-w-0 truncate text-[13px] text-zinc-500">{cleanLabel(activeNode.name)}</span>
@@ -415,7 +397,7 @@ export const CockpitApp: React.FC = () => {
               </>
             )}
           </div>
-          {nav === "proxy" && <div ref={setToolbarSlot} className="flex min-w-0 flex-1 items-center gap-2 pl-4" />}
+          {proxyView && <div ref={setToolbarSlot} className="flex min-w-0 flex-1 items-center gap-2 pl-4" />}
 
           <div data-no-drag className="titlebar-nodrag flex items-center gap-2">
             <UpdateBanner
@@ -436,11 +418,13 @@ export const CockpitApp: React.FC = () => {
         </header>
 
         <div ref={scrollRef} className="cockpit-scroll flex-1 overflow-y-auto px-6 pb-6 pt-2">
-          <Suspense fallback={null}>
-            {nav === "proxy" && (
+          <Suspense fallback={<div role="status" className="page-loading">正在加载…</div>}>
+            {proxyView && (
               <ProxyTab
                 view={proxyView}
-                onViewChange={setProxyView}
+                pro={pro}
+                onNavigate={setNav}
+                onDraftChange={recordDraft}
                 toolbarSlot={toolbarSlot}
                 snapshot={snapshot}
                 live={live}
@@ -517,7 +501,7 @@ export const CockpitApp: React.FC = () => {
               <ShieldTab
                 shield={snapshot?.localShield ?? null}
                 leakResult={leakResult}
-                nodeHost={activeNode.host}
+                nodeHost={isDemo ? null : activeNode.host}
               />
             )}
             {nav === "ipcare" && (
@@ -533,6 +517,7 @@ export const CockpitApp: React.FC = () => {
             )}
             {nav === "settings" && (
               <SettingsTab
+                pro={pro}
                 platformInfo={platformInfo}
                 settings={settings}
                 intelKeysStatus={intelKeysStatus}
@@ -557,10 +542,9 @@ export const CockpitApp: React.FC = () => {
             <div
               role="status"
               data-state={toastPresence.phase === "entered" ? "open" : "closed"}
-              className="toast-motion liquid-toast inline-flex items-center gap-2 rounded-full px-4 py-2 text-[12px] font-medium text-emerald-200"
+              className="toast-motion liquid-toast inline-flex max-w-full items-center gap-2 rounded-full px-4 py-2 text-[12px] font-medium text-emerald-200"
             >
-              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
-              <span>{toast ?? cachedToast}</span>
+              <span className="truncate">{toast ?? cachedToast}</span>
             </div>
           </div>
         )}
@@ -583,6 +567,19 @@ export const CockpitApp: React.FC = () => {
           />
         </Suspense>
       )}
+
+      <ConfirmModal
+        open={leaveFor !== null}
+        title="放弃未保存的配置？"
+        message="前往其他页面会丢失这次修改。取消后可以返回代理配置继续编辑。"
+        confirmLabel="放弃并离开"
+        danger
+        onConfirm={() => {
+          dirtyDraft.current = false;
+          if (leaveFor) setNav(leaveFor);
+        }}
+        onClose={() => setLeaveFor(null)}
+      />
 
       <QrModal
         title={qrState?.title ?? ""}

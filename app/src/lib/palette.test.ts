@@ -8,7 +8,7 @@ function block(selector: string): Map<string, string> {
   const start = css.indexOf(`${selector} {`);
   assert.ok(start >= 0, `missing ${selector}`);
   const body = css.slice(start, css.indexOf("}", start));
-  return new Map([...body.matchAll(/--(c-[a-z0-9-]+):\s*(#[0-9a-f]{6})/g)].map((m) => [m[1], m[2]]));
+  return new Map([...body.matchAll(/--((?:c|sys)-[a-z0-9-]+):\s*(#[0-9a-f]{6})/g)].map((m) => [m[1], m[2]]));
 }
 
 function luminance(hex: string): number {
@@ -35,7 +35,7 @@ test("titanium text tokens keep >= 4.5:1 on white and window tint", () => {
   for (const token of TEXT_TOKENS) {
     const value = light.get(token);
     assert.ok(value, `titanium missing ${token}`);
-    for (const surface of ["#ffffff", "#f2f2f5"]) {
+    for (const surface of ["#ffffff", "#f2f6f9", "#e8f0f4", "#f3f8fa"]) {
       assert.ok(contrast(value, surface) >= 4.5, `${token} ${value} on ${surface}: ${contrast(value, surface).toFixed(2)}`);
     }
   }
@@ -46,6 +46,18 @@ test("obsidian text tokens keep >= 4.5:1 on the dark window tint", () => {
   for (const token of TEXT_TOKENS) {
     const value = dark.get(token);
     assert.ok(value, `obsidian missing ${token}`);
-    assert.ok(contrast(value, "#2a2a2e") >= 4.5, `${token} ${value}: ${contrast(value, "#2a2a2e").toFixed(2)}`);
+    for (const surface of ["#0d1620", "#1e2b38", "#233342", "#0f1a25"]) {
+      assert.ok(contrast(value, surface) >= 4.5, `${token} ${value} on ${surface}: ${contrast(value, surface).toFixed(2)}`);
+    }
+  }
+});
+
+test("primary action label has sufficient contrast on both themes", () => {
+  for (const theme of ["titanium", "obsidian"]) {
+    const palette = block(`[data-theme="${theme}"]`);
+    const ink = palette.get("sys-accent-ink");
+    const fill = palette.get("sys-accent");
+    assert.ok(ink && fill);
+    assert.ok(contrast(ink, fill) >= 4.5, theme);
   }
 });

@@ -63,12 +63,12 @@ test("uptime reads naturally at every scale", () => {
 test("running explains what the mode does in plain words and keeps uptime in the hint", () => {
   const v = describeEngine(status({ phase: "running", startedAtMs: NOW - 12 * 60_000 }), { now: NOW });
   assert.equal(v.tone, "ok");
-  assert.equal(v.headline, "已安全连接");
+  assert.equal(v.headline, "代理已开启");
   assert.ok(v.checked && v.showMode && !v.locked);
-  assert.equal(v.detail, "规则模式 · 国内直连，海外与 AI 走代理");
+  assert.equal(v.detail, "按规则选择直连或代理");
   assert.match(v.hint, /家宽 · 已连接 12 分钟/);
-  assert.equal(describeEngine(status({ phase: "running" }), { now: NOW, verifying: true }).detail, "正在验证出口与防泄露…");
-  assert.equal(describeEngine(status({ phase: "running", mode: "global" }), { now: NOW }).detail, "全局模式 · 全部流量经代理转发");
+  assert.equal(describeEngine(status({ phase: "running" }), { now: NOW, verifying: true }).detail, "正在检测网络出口…");
+  assert.equal(describeEngine(status({ phase: "running", mode: "global" }), { now: NOW }).detail, "全局模式 · 由所选线路转发");
 
   const direct = describeEngine(status({ phase: "running", mode: "direct" }), { now: NOW });
   assert.equal(direct.tone, "warn");
@@ -76,11 +76,11 @@ test("running explains what the mode does in plain words and keeps uptime in the
   assert.match(direct.detail, /不经代理/);
 
   const sysOnly = describeEngine(status({ phase: "running", tunEnabled: false, systemProxy: true }), { now: NOW });
-  assert.equal(sysOnly.detail, "系统代理 · 规则模式 · 国内直连，海外与 AI 走代理");
+  assert.equal(sysOnly.detail, "系统代理 · 按规则选择直连或代理");
 
   const idle = describeEngine(status({ phase: "stopped" }), { now: NOW });
   assert.equal(idle.headline, "代理未开启");
-  assert.equal(idle.detail, "开启后按规则模式 · 国内直连，海外与 AI 走代理");
+  assert.equal(idle.detail, "开启后按规则选择直连或代理");
 
   const portOnly = describeEngine(status({ phase: "running", tunEnabled: false, systemProxy: false }), { now: NOW });
   assert.equal(portOnly.tone, "warn");
@@ -115,7 +115,7 @@ test("recovery stays operable and failures point to the fix", () => {
   const failed = describeEngine(status({ phase: "failed", lastError: "还没有可用的订阅：请先在「配置」中导入订阅" }), { now: NOW });
   assert.equal(failed.tone, "error");
   assert.equal(failed.action, "profiles");
-  assert.equal(failed.detail, "还没有可用的订阅 · 点开关重试");
+  assert.equal(failed.detail, "还没有可用的订阅");
   assert.equal(failed.headline, "连接失败");
 
   const local = describeEngine(status({ phase: "stopped" }), { now: NOW, error: "已取消授权" });
@@ -154,4 +154,10 @@ test("installing over an existing helper reads as a service update, first instal
   assert.ok(update.busy && update.locked);
   const first = describeEngine(status({ phase: "installing", helperVersion: null }), { now: NOW });
   assert.equal(first.headline, "等待授权");
+});
+
+test("a failed setting change does not imply that the engine disconnected", () => {
+  const view = describeEngine(status({ phase: "running" }), { now: NOW, error: "模式修改失败" });
+  assert.equal(view.headline, "操作未完成");
+  assert.equal(view.checked, true);
 });

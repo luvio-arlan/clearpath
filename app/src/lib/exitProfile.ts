@@ -23,7 +23,7 @@ export function describeIpKind(detail: ExitIpDetail | null | undefined): ToneBad
 
 export function describeAiStatus(status: string): ToneBadge {
   if (status === "clean") return { label: "可用", tone: "emerald" };
-  if (status === "challenge") return { label: "出盾", tone: "amber" };
+  if (status === "challenge") return { label: "需验证", tone: "amber" };
   if (status === "blocked") return { label: "受限", tone: "rose" };
   return { label: "未测", tone: "zinc" };
 }
@@ -48,19 +48,25 @@ export function buildRiskBadges(detail: ExitIpDetail, ipv6Leak: boolean | null):
       tone: detail.isTor || detail.isAbuser ? "rose" : "amber",
     });
   } else if (
-    detail.isProxy === false ||
-    detail.isVpn === false ||
-    detail.isTor === false ||
+    detail.isProxy === false &&
+    detail.isVpn === false &&
+    detail.isTor === false &&
     detail.isAbuser === false
   ) {
-    badges.push({ label: "无风控标记", tone: "emerald" });
+    badges.push({ label: "未发现风险标记", tone: "emerald" });
   }
   if (ipv6Leak === false) {
-    badges.push({ label: "IPv6 零泄露", tone: "emerald" });
+    badges.push({ label: "未发现 IPv6 泄露", tone: "emerald" });
   } else if (ipv6Leak === true) {
     badges.push({ label: "IPv6 泄露", tone: "rose" });
   }
   return badges;
+}
+
+export function summarizeWeb(checks: ReadonlyArray<{ ok: boolean }>): ToneBadge {
+  if (!checks.length) return { label: "未检测", tone: "zinc" };
+  const ok = checks.filter((check) => check.ok).length;
+  return { label: `${ok} / ${checks.length} 可达`, tone: !ok ? "rose" : ok === checks.length ? "emerald" : "amber" };
 }
 
 export function describeOverseasWeb(profile: ExitProfileSnapshot): ToneBadge {
@@ -88,13 +94,13 @@ export function describeShieldTile(opts: {
     return { title: "未开启", tone: "zinc", detail: "开启代理后自动守护" };
   }
   if (opts.ipv6Leak === true) {
-    return { title: "IPv6 泄露", tone: "rose", detail: "建议开启禁用 IPv6" };
+    return { title: "IPv6 泄露", tone: "rose", detail: "请检查 IPv6 和 DNS 设置" };
   }
   if (opts.tunEnabled) {
     const stack = opts.tunStack || "mixed";
     const sub = opts.fakeIpEnabled ? `TUN · Fake-IP` : `TUN · ${stack}`;
     return {
-      title: opts.ipv6Leak === false ? "零泄露" : "TUN 守护",
+      title: opts.ipv6Leak === false ? "未发现 IPv6 泄露" : "TUN 已开启",
       tone: "emerald",
       detail: sub,
     };
@@ -119,4 +125,12 @@ export function summarizeAi(services: ExitProfileSnapshot["aiServices"]): ToneBa
   if (services.some((s) => s.status === "blocked")) return { label: `${ok}/${services.length} 可用 · 有受限`, tone: "rose" };
   if (ok === services.length) return { label: "全部可用", tone: "emerald" };
   return { label: `${ok}/${services.length} 可用`, tone: "amber" };
+}
+
+export function isUsableProfile(p: ExitProfileSnapshot | null, now = Date.now()): boolean {
+  if (!p || p.error || p.partial || !(now >= p.checkedAtMs && now - p.checkedAtMs < 600_000)) return false;
+  if (p.mode !== "direct" && p.overseas && p.aiServices.length > 0 && p.aiServices.every((s) => s.latencyMs == null)) {
+    return false;
+  }
+  return true;
 }

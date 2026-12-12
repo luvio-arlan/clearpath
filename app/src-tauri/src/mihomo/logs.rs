@@ -69,8 +69,9 @@ fn mask_urls(msg: &str) -> String {
     let mut rest = msg;
     while let Some(pos) = rest.find("://") {
         let start = rest[..pos]
-            .rfind(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
-            .map_or(0, |i| i + 1);
+            .char_indices()
+            .rfind(|&(_, c)| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
+            .map_or(0, |(i, c)| i + c.len_utf8());
         let tail = &rest[pos + 3..];
         let end = pos + 3 + tail.find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '`')).unwrap_or(tail.len());
         let url = rest[start..end].trim_end_matches([')', ',', ';', ':', '.', ']']);
@@ -228,6 +229,8 @@ mod tests {
         assert_eq!(scrub("vless://uuid@1.2.3.4:443?x=1 bad"), "vless://••• bad");
         assert_eq!(scrub("[TCP] 127.0.0.1:5000 --> www.google.com:443 match Match using Proxy[HK]"), "[TCP] 127.x.x.x:5000 --> www.google.com:443 match Match using Proxy[HK]");
         assert_eq!(scrub("a :// b"), "a :// b");
+        assert_eq!(scrub("更新：https://demo.example/a?token=abc"), "更新：https://demo.example/•••");
+        assert_eq!(scrub("地址为vless://demo@host:443"), "地址为vless://•••");
         assert_eq!(scrub(&"x".repeat(MAX_CHARS + 5)).chars().count(), MAX_CHARS + 1);
     }
 

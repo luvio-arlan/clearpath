@@ -7,6 +7,7 @@ pub mod live;
 pub mod models;
 pub mod parser;
 mod plain;
+mod refresh;
 pub mod uri;
 
 use chrono::Utc;
@@ -141,17 +142,6 @@ fn build_profile_dto(
     }
 }
 
-const DEFAULT_REFRESH_HOURS: i64 = 24;
-
-fn is_refresh_due(meta: &StoredSubscriptionMeta, now: chrono::DateTime<Utc>) -> bool {
-    if meta.url.as_deref().is_none_or(|u| u.trim().is_empty()) {
-        return false;
-    }
-    let hours = meta.update_interval_hours.map_or(DEFAULT_REFRESH_HOURS, i64::from);
-    chrono::DateTime::parse_from_rfc3339(&meta.updated_at)
-        .map_or(true, |t| now.signed_duration_since(t) >= chrono::Duration::hours(hours))
-}
-
 pub mod commands {
     use super::*;
     use crate::local_probe;
@@ -264,15 +254,16 @@ pub mod commands {
             .await
             .map_err(|e| format!("保存订阅失败: {e}"))??;
 
+        state.poll_wake.notify_one();
         let hosts = fleet_hosts(&state).await;
         tokio::task::spawn_blocking(move || build_profile_dto(meta, &hosts))
             .await
             .map_err(|e| format!("构建订阅预览失败: {e}"))
     }
 
-    async fn record_error(pid: &str, err: &str) {
-        let (pid, err) = (pid.to_string(), err.to_string());
-        let _ = tokio::task::spawn_blocking(move || storage::update_subscription_error(&pid, err)).await;
+    async fn record_error(prev: StoredSubscriptionMeta, err: &str) {
+        let err = err.to_string();
+        let _ = tokio::task::spawn_blocking(move || storage::update_subscription_error(&prev, err)).await;
     }
 
     async fn refresh_profile(
@@ -296,7 +287,7 @@ pub mod commands {
         let (fetched, parsed) = match fetched {
             Ok(ok) => ok,
             Err(err) => {
-                record_error(pid, &err).await;
+                record_error(existing, &err).await;
                 return Err(err);
             }
         };
@@ -305,7 +296,7 @@ pub mod commands {
         } else {
             existing.name.clone()
         };
-        let meta = StoredSubscriptionMeta {
+        let mut meta = StoredSubscriptionMeta {
             name: upgraded_name,
             format: parsed.format,
             node_count: parsed.proxies.len(),
@@ -315,18 +306,21 @@ pub mod commands {
             updated_at: Utc::now().to_rfc3339(),
             update_interval_hours: fetched.update_interval_hours.or(existing.update_interval_hours),
             last_error: None,
-            ..existing
+            ..existing.clone()
         };
         let raw_text = fetched.raw_text;
         let to_store = meta.clone();
-        tokio::task::spawn_blocking(move || storage::upsert_subscription_record(to_store, &raw_text))
+        tokio::task::spawn_blocking(move || storage::store_refresh(&existing, to_store, &raw_text))
             .await
             .map_err(|e| format!("更新订阅失败: {e}"))??;
         if state.engine.snapshot().await.profile_id.as_deref() == Some(pid) {
-            if let Err(err) = crate::engine::commands::reload_if_running(app, state).await {
-                storage::log::record("warn", &format!("hot-reload after subscription refresh failed: {err}"));
+            let result = crate::engine::commands::reload_if_running(app, state).await;
+            if let Some(warning) = refresh::record_activation_result(&mut meta, &result) {
+                record_error(meta.clone(), &warning).await;
+                storage::log::record("warn", &warning);
             }
         }
+        state.poll_wake.notify_one();
         Ok(meta)
     }
 
@@ -335,10 +329,15 @@ pub mod commands {
             .await
             .unwrap_or_default();
         let now = Utc::now();
-        for meta in metas.into_iter().filter(|m| is_refresh_due(m, now)) {
+        let mut attempted = false;
+        for meta in metas.into_iter().filter(|m| refresh::is_refresh_due(m, now)) {
+            attempted = true;
             if let Err(err) = refresh_profile(app, state, &meta.id).await {
                 storage::log::record("warn", &format!("subscription auto-refresh failed: {err}"));
             }
+        }
+        if attempted {
+            let _ = app.emit("cockpit://subscriptions-changed", ());
         }
     }
 
@@ -385,6 +384,7 @@ pub mod commands {
             }
         }
 
+        state.poll_wake.notify_one();
         let hosts = fleet_hosts(&state).await;
         tokio::task::spawn_blocking(move || {
             remaining
@@ -633,34 +633,6 @@ pub mod commands {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn meta(url: Option<&str>, updated_at: &str, hours: Option<u32>) -> StoredSubscriptionMeta {
-        StoredSubscriptionMeta {
-            id: "p".into(),
-            name: "p".into(),
-            source_type: "url".into(),
-            url: url.map(str::to_string),
-            format: "clash".into(),
-            node_count: 0,
-            rule_count: 0,
-            group_count: 0,
-            user_info: None,
-            updated_at: updated_at.into(),
-            update_interval_hours: hours,
-            last_error: None,
-        }
-    }
-
-    #[test]
-    fn refresh_due_follows_interval_and_skips_local_profiles() {
-        let now = chrono::DateTime::parse_from_rfc3339("2026-12-09T12:00:00Z").unwrap().with_timezone(&Utc);
-        let url = Some("https://sub.example.com/s");
-        assert!(!is_refresh_due(&meta(None, "2020-01-01T00:00:00Z", None), now));
-        assert!(!is_refresh_due(&meta(url, "2026-12-09T00:00:00Z", None), now));
-        assert!(is_refresh_due(&meta(url, "2026-12-08T11:00:00Z", None), now));
-        assert!(is_refresh_due(&meta(url, "2026-12-09T05:00:00Z", Some(6)), now));
-        assert!(is_refresh_due(&meta(url, "garbage", None), now));
-    }
 
     #[test]
     fn mask_url_redacts_secret_path_and_query() {

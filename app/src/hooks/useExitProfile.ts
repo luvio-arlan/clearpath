@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
+import { isUsableProfile } from "../lib/exitProfile";
 import type { ExitProfileSnapshot } from "../types/engine";
 
 interface ExitState {
+  revision: number;
   profile: ExitProfileSnapshot | null;
   loading: boolean;
   error: string | null;
 }
 
 // 模块级缓存：切页回来直接复用上次结果，不再骨架屏 + 重新探测；出口变化由后端事件驱动刷新。
-let state: ExitState = { profile: null, loading: false, error: null };
+let state: ExitState = { revision: 0, profile: null, loading: false, error: null };
 let lastKey: string | null = null;
 let seq = 0;
 let listening = false;
@@ -42,7 +44,11 @@ function ensureListener() {
   listening = true;
   subscribeEvent<ExitProfileSnapshot | null>("cockpit://exit-profile-updated", (next) => {
     if (next) set({ profile: next, error: next.error });
-    else window.setTimeout(() => void probe(false), 420);
+    else {
+      seq++;
+      lastKey = null;
+      set({ revision: state.revision + 1, profile: null, error: null, loading: false });
+    }
   }).catch(() => {
     listening = false;
   });
@@ -60,43 +66,47 @@ const snapshot = () => state;
 
 /** 只读订阅出口画像（侧栏标注出口 VPS 用），不触发探测。 */
 export function useExitSnapshot(): ExitProfileSnapshot | null {
-  return useSyncExternalStore(subscribe, snapshot).profile;
+  return useSyncExternalStore(subscribe, snapshot, snapshot).profile;
 }
 
-function isUsableProfile(p: ExitProfileSnapshot | null): boolean {
-  if (!p || p.error || p.partial) return false;
-  if (p.mode !== "direct" && p.overseas && p.aiServices.length > 0 && p.aiServices.every((s) => s.latencyMs == null)) {
-    return false;
-  }
-  return true;
-}
-
-/** triggerKey 为 null（引擎状态尚未就绪）时不探测，避免初始占位状态误触发一轮重测。 */
-export function useExitProfile(triggerKey: string | null) {
-  const current = useSyncExternalStore(subscribe, snapshot);
-
+function useDemand(triggerKey: string | null, fallback = false) {
+  const current = useSyncExternalStore(subscribe, snapshot, snapshot);
   useEffect(() => {
-    if (triggerKey == null || (lastKey === triggerKey && isUsableProfile(state.profile))) return;
-    const timer = window.setTimeout(
-      () => {
-        lastKey = triggerKey;
-        void probe(false);
-      },
-      lastKey === null ? 0 : 320
-    );
-    return () => window.clearTimeout(timer);
-  }, [triggerKey]);
+    if (triggerKey == null) return;
+    let timer = 0;
+    const check = () => {
+      if (document.hidden) return;
+      const switched = !fallback && lastKey !== null && lastKey !== triggerKey;
+      if (state.loading && !switched) return;
+      if (switched) set({ profile: null, error: null });
+      if ((fallback || lastKey === triggerKey) && isUsableProfile(state.profile)) return;
+      if (!fallback) lastKey = triggerKey;
+      void probe(false);
+    };
+    const schedule = () => {
+      window.clearTimeout(timer);
+      if (!document.hidden) timer = window.setTimeout(check, lastKey || state.revision ? 320 : 0);
+    };
+    schedule();
+    document.addEventListener("visibilitychange", schedule);
+    window.addEventListener("focus", schedule);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", schedule);
+      window.removeEventListener("focus", schedule);
+    };
+  }, [triggerKey, current.revision, fallback]);
 
-  const refresh = useCallback(() => probe(true), []);
-  return { ...current, refresh };
-}
-
-/** 规则页等旁路视图：复用同一份缓存，没有结果时才补探一次，不参与 triggerKey 节流。 */
-export function useExitState() {
-  const current = useSyncExternalStore(subscribe, snapshot);
-  useEffect(() => {
-    if (!state.profile && !state.loading) void probe(false);
+  const refresh = useCallback(() => {
+    if (!state.loading) void probe(true);
   }, []);
-  const refresh = useCallback(() => probe(true), []);
   return { ...current, refresh };
+}
+
+export function useExitProfile(triggerKey: string | null) {
+  return useDemand(triggerKey);
+}
+
+export function useExitState() {
+  return useDemand("rules", true);
 }

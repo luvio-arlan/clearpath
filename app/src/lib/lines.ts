@@ -10,8 +10,8 @@ export const LINE_SORT_OPTIONS = [
 ] as const satisfies ReadonlyArray<{ id: LineSort; label: string; title: string }>;
 
 const INTENT_HINT: Partial<Record<GroupIntent, string>> = {
-  auto: "持续测速，始终使用最快的线路",
-  fallback: "首选线路不可用时自动切换下一条",
+  auto: "优先低延迟",
+  fallback: "断线自动切换",
   balance: "在多条线路间分摊连接",
   direct: "不经代理，直接连接",
   reject: "命中的连接会被拦截",
@@ -67,7 +67,7 @@ export function leafDelay(catalog: ProxyCatalog | null): number | null {
 
 export function buildSections(nodes: ProxyNode[], query: string, sort: LineSort) {
   const q = query.trim().toLowerCase();
-  const match = (n: ProxyNode) => !q || n.name.toLowerCase().includes(q) || n.region.includes(q);
+  const match = (n: ProxyNode) => !q || n.name.toLowerCase().includes(q) || n.region.toLowerCase().includes(q);
   const groups = nodes.filter((n) => (n.kind === "group" || n.kind === "direct") && !q);
   const sections = new Map<string, LineSection>();
   for (const node of nodes) {
@@ -95,8 +95,8 @@ export interface QuotaView {
 
 export function describeQuota(info: SubscriptionUserInfo | null | undefined, now: number): QuotaView | null {
   if (!info || info.total <= 0) return null;
-  const used = info.upload + info.download;
-  const expireDays = info.expire ? Math.ceil((info.expire * 1000 - now) / 86_400_000) : null;
+  const used = Math.max(0, info.upload) + Math.max(0, info.download);
+  const expireDays = info.expire ? Math.ceil(((info.expire > 1e12 ? info.expire : info.expire * 1000) - now) / 86_400_000) : null;
   return {
     used,
     total: info.total,
@@ -107,12 +107,12 @@ export function describeQuota(info: SubscriptionUserInfo | null | undefined, now
 }
 
 export function expireLabel(days: number | null): string {
-  if (days == null) return "长期有效";
+  if (days == null) return "未提供到期日";
   if (days <= 0) return "已到期";
-  return days === 1 ? "明天到期" : `${days} 天后到期`;
+  return days === 1 ? "24 小时内到期" : `${days} 天后到期`;
 }
 
-export const AUTO_PROBE_INTERVAL_MS = 15_000;
+export const AUTO_PROBE_INTERVAL_MS = 60_000;
 export const RESUME_PROBE_STALE_MS = 8_000;
 
 export function shouldAutoProbe(opts: {
@@ -125,7 +125,7 @@ export function shouldAutoProbe(opts: {
 }): boolean {
   if (!opts.connected || opts.hidden || opts.busy) return false;
   const minInterval = opts.minIntervalMs ?? AUTO_PROBE_INTERVAL_MS;
-  return opts.lastProbedAt === 0 || opts.now - opts.lastProbedAt >= minInterval;
+  return opts.lastProbedAt === 0 || opts.now < opts.lastProbedAt || opts.now - opts.lastProbedAt >= minInterval;
 }
 
 export function lineHeadline(live: SubscriptionLive): { cc: string | null; title: string; subtitle: string } {

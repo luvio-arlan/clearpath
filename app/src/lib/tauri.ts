@@ -41,6 +41,15 @@ import type { AiBridgeStatus, DeepLinkImport, EngineMode, EngineStatus, ExitIpDe
 export const isTauriRuntime = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
+function previewMain(tab: string): Promise<void> {
+  const url = new URL(window.location.href);
+  url.searchParams.delete("view");
+  url.searchParams.delete("mode");
+  url.searchParams.set("tab", tab);
+  window.location.assign(url);
+  return Promise.resolve();
+}
+
 export const api = {
   listNodes: (): Promise<NodeConfig[]> => invoke("list_nodes"),
   getRecentLogs: (limit?: number): Promise<string[]> => invoke("get_recent_logs", { limit: limit ?? null }),
@@ -84,10 +93,10 @@ export const api = {
   checkGitHubRelease: (): Promise<GitHubReleaseInfo> => invoke("check_github_release_cmd"),
   prepareForUpdate: (): Promise<void> => invoke("prepare_for_update"),
   openMainWindow: (): Promise<void> => invoke("open_main_window"),
-  openMainTab: (tab: string): Promise<void> => invoke("open_main_tab", { tab }),
+  openMainTab: (tab: string): Promise<void> => isTauriRuntime() ? invoke("open_main_tab", { tab }) : previewMain(tab),
   collapseToTray: (): Promise<void> => invoke("collapse_to_tray"),
   hidePopover: (): Promise<void> => invoke("hide_popover"),
-  quitApp: (): Promise<void> => invoke("quit_app"),
+  quitApp: (): Promise<void> => isTauriRuntime() ? invoke("quit_app") : previewMain("proxy"),
   listSubscriptions: (): Promise<SubscriptionProfile[]> => invoke("list_subscriptions"),
   importSubscription: (request: ImportSubscriptionRequest): Promise<SubscriptionProfile> =>
     invoke("import_subscription", { request }),

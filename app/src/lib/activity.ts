@@ -53,9 +53,31 @@ export function filterConnections(rows: readonly ConnRow[], query: string, tone:
   });
 }
 
-export function sortConnections(rows: readonly ConnRow[], sort: ConnSort): ConnRow[] {
-  const key = (r: ConnRow) => (sort === "speed" ? r.downBps + r.upBps : sort === "traffic" ? r.download + r.upload : 0);
+type SortFields = Pick<ConnRow, "id" | "startMs" | "downBps" | "upBps" | "download" | "upload">;
+export function sortConnections<T extends SortFields>(rows: readonly T[], sort: ConnSort): T[] {
+  const key = (r: T) => (sort === "speed" ? r.downBps + r.upBps : sort === "traffic" ? r.download + r.upload : 0);
   return [...rows].sort((a, b) => key(b) - key(a) || b.startMs - a.startMs || a.id.localeCompare(b.id));
+}
+
+export function groupByProcess(rows: readonly ConnRow[]) {
+  const processes = new Map<string, SortFields & { count: number; proxy: number; direct: number }>();
+  for (const r of rows) {
+    const id = r.process.trim();
+    let group = processes.get(id);
+    if (!group) {
+      group = { id, count: 0, proxy: 0, direct: 0, downBps: 0, upBps: 0, download: 0, upload: 0, startMs: 0 };
+      processes.set(id, group);
+    }
+    group.count++;
+    const tone = connTone(r.chains);
+    if (tone !== "reject") group[tone]++;
+    group.startMs = Math.max(group.startMs, r.startMs);
+    group.downBps += r.downBps;
+    group.upBps += r.upBps;
+    group.download += r.download;
+    group.upload += r.upload;
+  }
+  return Array.from(processes.values());
 }
 
 export function summarizeConnections(rows: readonly ConnRow[]) {

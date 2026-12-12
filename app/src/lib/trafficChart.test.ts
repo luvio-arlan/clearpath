@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendSample, currentSession, MIN_SCALE_BPS, mergeTrafficSeries, SESSION_GAP_MS } from "./trafficChart.ts";
+import { appendSample, currentSession, isFreshSample, MIN_SCALE_BPS, mergeTrafficSeries, SESSION_GAP_MS } from "./trafficChart.ts";
 import {
   axisValue,
   binPairs,
@@ -150,4 +150,10 @@ test("live chart snaps on reopen jumps and clamps lag against wide startup gaps"
   assert.equal(shouldSnapEnd(10_000, 25_000, 2_000, 60_000), true);
   assert.equal(shouldSnapEnd(10_000, 9_500, 2_000, 60_000), true);
   assert.equal(shouldSnapEnd(10_000, 10_500, 2_000, 60_000, true), true);
+});
+
+test("a future or expired throughput sample cannot appear as the current speed", () => {
+  assert.equal(isFreshSample(8_000, 1_000), false);
+  assert.equal(isFreshSample(1_000, 4_500), true);
+  assert.equal(isFreshSample(1_000, 4_501), false);
 });

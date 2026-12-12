@@ -373,44 +373,51 @@ pub async fn probe_exit_profile_cmd(
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<ExitProfileSnapshot, String> {
     let force = force.unwrap_or(false);
-    state.engine.wait_settled(crate::engine::SETTLE_LIMIT).await;
-    let mut leaf = crate::mihomo::proxies::catalog().await.leaf;
-    let reuse = |c: &Option<ExitProfileSnapshot>, leaf: Option<&str>| {
-        let now = Utc::now().timestamp_millis();
-        c.as_ref().filter(|s| !force && exit_profile::snapshot_reusable(s, now, leaf)).cloned()
-    };
-    if let Some(hit) = reuse(&*state.latest_exit_profile.read().await, leaf.as_deref()) {
-        return Ok(hit);
-    }
     let _guard = state.exit_profile_lock.lock().await;
-    if let Some(hit) = reuse(&*state.latest_exit_profile.read().await, leaf.as_deref()) {
-        return Ok(hit);
-    }
-    // 探测途中内核重启/换线，或出口已通但全部 AI 探测瞬时超时时，丢弃脏结果并自动重测一次。
     let mut attempt = 0;
     let mut retried_incomplete = false;
-    let result = loop {
-        let epoch = state.engine.net_epoch();
-        let result = exit_profile::probe_exit_profile(force, leaf.clone(), |partial| {
-            state::emit_to_visible_windows(&app, "cockpit://exit-profile-updated", &Some(partial));
-        })
-        .await;
+    let changed = "线路已切换，请重新检测出口";
+    let (epoch, result) = loop {
         attempt += 1;
-        if state.engine.net_epoch() == epoch {
-            if exit_profile::snapshot_incomplete(&result) && !retried_incomplete {
-                retried_incomplete = true;
-                tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
-                leaf = crate::mihomo::proxies::catalog().await.leaf;
-                continue;
-            }
-            if !exit_profile::snapshot_incomplete(&result) {
-                *state.latest_exit_profile.write().await = Some(result.clone());
-            }
-            break result;
+        if attempt > 3 {
+            return Err(changed.into());
         }
-        if attempt >= 3 { return Ok(result); }
         state.engine.wait_settled(crate::engine::SETTLE_LIMIT).await;
-        leaf = crate::mihomo::proxies::catalog().await.leaf;
+        let epoch = state.engine.net_epoch();
+        let leaf = crate::mihomo::proxies::catalog().await.leaf;
+        if !force {
+            let cache = state.latest_exit_profile.read().await;
+            if let Some((saved_epoch, hit)) = cache.as_ref() {
+                if *saved_epoch == epoch && epoch == state.engine.net_epoch()
+                    && exit_profile::snapshot_reusable(hit, Utc::now().timestamp_millis(), leaf.as_deref())
+                {
+                    return Ok(hit.clone());
+                }
+            }
+        }
+        if epoch != state.engine.net_epoch() {
+            continue;
+        }
+        let result = exit_profile::probe_exit_profile(force, leaf, |partial| {
+            if state.engine.net_epoch() == epoch {
+                state::emit_to_visible_windows(&app, "cockpit://exit-profile-updated", &Some(partial));
+            }
+        }).await;
+        if state.engine.net_epoch() != epoch {
+            continue;
+        }
+        if exit_profile::snapshot_incomplete(&result) && !retried_incomplete && attempt < 3 {
+            retried_incomplete = true;
+            tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+            continue;
+        }
+        let mut cache = state.latest_exit_profile.write().await;
+        if state.engine.net_epoch() != epoch {
+            continue;
+        }
+        *cache = (!exit_profile::snapshot_incomplete(&result) && result.error.is_none())
+            .then(|| (epoch, result.clone()));
+        break (epoch, result);
     };
     if let Some(overseas) = result.overseas.as_ref() {
         let (started_demo, target_node_id, matches_vps_ip) = {
@@ -432,7 +439,6 @@ pub async fn probe_exit_profile_cmd(
             matches_vps_ip,
             checked_at: result.checked_at.clone(),
         };
-        let epoch = state.engine.net_epoch();
         jobs::apply_leak_result(
             &app,
             &state,
@@ -442,6 +448,9 @@ pub async fn probe_exit_profile_cmd(
             epoch,
         )
         .await;
+    }
+    if state.engine.net_epoch() != epoch {
+        return Err(changed.into());
     }
     state::emit_to_visible_windows(&app, "cockpit://exit-profile-updated", &Some(&result));
     Ok(result)

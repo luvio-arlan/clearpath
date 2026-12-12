@@ -14,7 +14,8 @@ export function useVisibleInterval(fn: () => void, ms: number | null) {
     };
     const id = window.setInterval(tick, ms);
     const onVisible = () => {
-      if (document.visibilityState === "visible" && Date.now() - last >= ms) tick();
+      const elapsed = Date.now() - last;
+      if (document.visibilityState === "visible" && (elapsed < 0 || elapsed >= ms)) tick();
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {

@@ -45,6 +45,7 @@ test("search matches names and regions and hides auto groups", () => {
   assert.equal(byRegion.groups.length, 0);
   assert.equal(byRegion.total, 2);
   assert.equal(buildSections(NODES, "relay", "default").total, 1);
+  assert.equal(buildSections([node("a", "London", 33)], "london", "default").total, 1);
 });
 
 test("quota and expiry come from the provider's user info", () => {
@@ -52,8 +53,9 @@ test("quota and expiry come from the provider's user info", () => {
   const q = describeQuota({ upload: 10, download: 40, total: 200, expire: now / 1000 + 86_400 * 12 }, now);
   assert.ok(q);
   assert.deepEqual([q.used, q.remaining, q.pct, q.expireDays], [50, 150, 25, 12]);
+  assert.equal(describeQuota({ upload: 0, download: 0, total: 100, expire: now + 5000 }, now)?.expireDays, 1);
   assert.equal(describeQuota({ upload: 1, download: 1, total: 0 }, now), null);
-  assert.deepEqual([null, 0, 1, 30].map(expireLabel), ["长期有效", "已到期", "明天到期", "30 天后到期"]);
+  assert.deepEqual([null, 0, 1, 30].map(expireLabel), ["未提供到期日", "已到期", "24 小时内到期", "30 天后到期"]);
 });
 
 test("headline names the real exit node and how it was chosen", () => {
@@ -97,7 +99,8 @@ test("multi-group catalog resolves active group and keeps DIRECT option in group
 });
 
 test("group copy hides emoji and explains built-in strategies", () => {
-  assert.deepEqual(groupCopy("⚡ 自动测速"), { title: "自动选择", hint: "持续测速，始终使用最快的线路", intent: "auto" });
+  assert.deepEqual(groupCopy("⚡ 自动测速"), { title: "自动选择", hint: "优先低延迟", intent: "auto" });
+  assert.equal(groupCopy("故障转移").hint, "断线自动切换");
   assert.equal(groupCopy("DIRECT").title, "直连");
   assert.equal(groupCopy("🤖 AI 专线").title, "AI 专线");
   assert.equal(groupCopy("🤖 AI 专线").intent, "ai");
@@ -136,4 +139,8 @@ test("shouldAutoProbe refreshes on first load, interval expiry, and focus resume
     }),
     true
   );
+});
+
+test("a backward clock adjustment cannot postpone line checks indefinitely", () => {
+  assert.equal(shouldAutoProbe({ connected: true, hidden: false, busy: false, lastProbedAt: 90_000, now: 5_000 }), true);
 });

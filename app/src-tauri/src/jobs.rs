@@ -420,14 +420,20 @@ pub async fn apply_leak_result(
     if !still_applicable {
         return false;
     }
-    *state.latest_leak.write().await = Some(result.clone());
-    let _ = app.emit("cockpit://leak-updated", Some(&result));
+    {
+        let mut latest = state.latest_leak.write().await;
+        if state.engine.net_epoch() != epoch {
+            return false;
+        }
+        *latest = Some(result.clone());
+        let _ = app.emit("cockpit://leak-updated", Some(&result));
+    }
     let patched = {
         let mut snap_guard = state.latest_snapshot.write().await;
         let expected_snap_node = target_node_id.unwrap_or(demo::DEMO_NODE_ID);
         snap_guard
             .as_mut()
-            .filter(|s| s.node_id == expected_snap_node)
+            .filter(|s| s.node_id == expected_snap_node && state.engine.net_epoch() == epoch)
             .map(|snap| {
                 snap.local_shield.exit_ipv4 = result.exit_ipv4.clone();
                 snap.local_shield.ipv6_leak = result.ipv6_leak;

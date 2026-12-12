@@ -1,9 +1,9 @@
 const HUD_LOGICAL_WIDTH: f64 = 408.0;
-const HUD_LOGICAL_HEIGHT: f64 = 530.0;
-const MENU_LOGICAL_WIDTH: f64 = 344.0;
-const MENU_LOGICAL_HEIGHT: f64 = 256.0;
-const HOVER_LOGICAL_WIDTH: f64 = 344.0;
-const HOVER_LOGICAL_HEIGHT: f64 = 150.0;
+const HUD_LOGICAL_HEIGHT: f64 = 492.0;
+const MENU_LOGICAL_WIDTH: f64 = 384.0;
+const MENU_LOGICAL_HEIGHT: f64 = 352.0;
+const HOVER_LOGICAL_WIDTH: f64 = 384.0;
+const HOVER_LOGICAL_HEIGHT: f64 = 136.0;
 const POPOVER_TRAY_GAP_LOGICAL: f64 = 6.0;
 const POPOVER_EDGE_MARGIN_LOGICAL: f64 = 8.0;
 
@@ -128,11 +128,9 @@ impl PopoverMode {
         }
     }
 
-    pub fn menu_logical_size(node_count: usize, supports_tray_title: bool) -> (f64, f64) {
-        let base = if supports_tray_title { MENU_LOGICAL_HEIGHT } else { 222.0 };
-        let rows = if node_count > 1 { node_count.div_ceil(3).min(2) as f64 } else { 0.0 };
-        let chips = if rows > 0.0 { 18.0 + rows * 20.0 + (rows - 1.0) * 5.0 } else { 0.0 };
-        (MENU_LOGICAL_WIDTH, base + chips)
+    pub fn menu_logical_size(supports_tray_title: bool) -> (f64, f64) {
+        let height = if supports_tray_title { MENU_LOGICAL_HEIGHT } else { MENU_LOGICAL_HEIGHT - 44.0 };
+        (MENU_LOGICAL_WIDTH, height)
     }
 }
 
@@ -231,9 +229,10 @@ pub fn format_compact_bps(bps: u64) -> String {
 
 pub fn format_compact_rtt(rtt_ms: Option<f64>) -> String {
     match rtt_ms {
+        Some(0.0) => "  T/O".to_string(),
         Some(r) if r >= 999.5 => format!("{:.1}s ", (r / 1000.0).min(9.9)),
         Some(r) => format!("{:>3.0}ms", r.max(0.0)),
-        None => "  OFF".to_string(),
+        None => "  —  ".to_string(),
     }
 }
 
@@ -241,6 +240,7 @@ pub fn format_compact_rtt(rtt_ms: Option<f64>) -> String {
 pub fn health_badge_rgb(status: &str) -> Option<[u8; 3]> {
     match status {
         "optimal" => Some([0x34, 0xd3, 0x99]),
+        "fair" => Some([0x60, 0xa5, 0xfa]),
         "degraded" => Some([0xfb, 0xbf, 0x24]),
         "critical" => Some([0xf4, 0x3f, 0x5e]),
         _ => None,
@@ -293,10 +293,11 @@ mod tests {
         }
 
         let rtts = [
+            (Some(0.0), "  T/O"),
             (Some(45.0), " 45ms"),
             (Some(213.4), "213ms"),
             (Some(1200.0), "1.2s "),
-            (None, "  OFF"),
+            (None, "  —  "),
         ];
         for (rtt, expected) in rtts {
             let formatted = format_compact_rtt(rtt);
@@ -310,13 +311,11 @@ mod tests {
         assert_eq!(PopoverMode::Hud.as_str(), "hud");
         assert_eq!(PopoverMode::Menu.as_str(), "menu");
         assert_eq!(PopoverMode::Hover.as_str(), "hover");
-        assert_eq!(PopoverMode::Hud.logical_size(), (408.0, 530.0));
-        assert_eq!(PopoverMode::Menu.logical_size(), (344.0, 256.0));
-        assert_eq!(PopoverMode::Hover.logical_size(), (344.0, 150.0));
-        assert_eq!(PopoverMode::menu_logical_size(1, true), (344.0, 256.0));
-        assert_eq!(PopoverMode::menu_logical_size(2, true), (344.0, 294.0));
-        assert_eq!(PopoverMode::menu_logical_size(9, true), (344.0, 319.0));
-        assert_eq!(PopoverMode::menu_logical_size(1, false), (344.0, 222.0));
+        assert_eq!(PopoverMode::Hud.logical_size(), (408.0, 492.0));
+        assert_eq!(PopoverMode::Menu.logical_size(), (384.0, 352.0));
+        assert_eq!(PopoverMode::Hover.logical_size(), (384.0, 136.0));
+        assert_eq!(PopoverMode::menu_logical_size(true), (384.0, 352.0));
+        assert_eq!(PopoverMode::menu_logical_size(false), (384.0, 308.0));
     }
 
     #[test]
@@ -332,7 +331,7 @@ mod tests {
             2.0,
             Some((0.0, 0., 3024.0, 1964.)),
         );
-        assert_eq!(centered.x, 1596);
+        assert_eq!(centered.x, 1556);
         assert_eq!(centered.y, 60);
         assert_eq!(centered.placement.as_str(), "top");
         assert!((centered.anchor_x - 50.0).abs() < 0.01);
@@ -347,7 +346,7 @@ mod tests {
             2.0,
             Some((0.0, 0., 3024.0, 1964.)),
         );
-        assert_eq!(right_edge.x, 2320);
+        assert_eq!(right_edge.x, 2240);
         assert!(right_edge.anchor_x > 80.0 && right_edge.anchor_x <= 86.0);
     }
     #[test]

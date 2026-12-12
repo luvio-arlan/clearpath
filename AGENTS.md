@@ -43,7 +43,11 @@
 | `stability/` (`mod`/`models`/`report`/`standby`) | 节点稳定性采样分级、断流事件、可用率汇总与休眠识别 |
 | `storage/` (`mod`/`nodes`/`secrets`/`schema`/`log`/`stability`/`subscriptions`) | 唯一允许阻塞 `std::fs` 层：`0600` 原子写入、`SaveGate` 世代防乱序、`schema.json` 降级只读保护、有界脱敏日志 |
 
-**前端（`app/src/`）**：`lib/tauri.ts` 为唯一 IPC 门面；主视图在 `views/`（代理页 `ProxyTab` 只分「概览 / 订阅 / 规则 / 连接 / 配置」五区（「连接」内分实时连接与内核日志，`components/activity/` + `hooks/useActivity.ts` 1Hz 轮询，切走即停），工具栏经 portal 挂进页面标题栏；主窗口侧栏 `CockpitApp` 分「本机代理 / VPS 节点（节点列表只作用于该组页面，按出口 IP 标注并跟随）/ 本机诊断 / 系统」；出口画像 `hooks/useExitProfile.ts`、引擎状态 `hooks/useEngine.ts`、线路目录 `hooks/useLines.ts` 均为模块级共享缓存，勿在组件内另起探测；本机实时速率走 1Hz `cockpit://live-traffic` + 启动回填 `get_live_traffic_history` → `hooks/useLiveTraffic.ts`（`useThroughput` 统一吞吐数据源）；曲线统一走 `components/charts/`；托盘弹窗：`PopoverHud` 路由 → `HudPanel` / `TrayContextMenu` / `TrayHoverCard`，窗口尺寸常量在 `tray/layout.rs` 须与渲染高度同步）；样式在 `styles/{tokens,palette,liquid-glass,titanium,motion}.css`；纯领域逻辑与 `*.test.ts` 在 `lib/`；体积预算在 `app/budget.json`。
+**前端（`app/src/`）** 使用 `lib/tauri.ts` 作为唯一 IPC 门面。主视图在 `views/`，主窗口侧栏 `CockpitApp` 根据 `lib/workspace.ts` 与 `components/navigation.ts` 组织页面。默认日常模式保留「连接概览 / 我的订阅 / 系统设置」。专业模式增加「分流规则 / 连接与日志 / 代理配置」、VPS 节点和本机诊断。节点列表只作用于 VPS 组页面，按出口 IP 标注并跟随。代理页 `ProxyTab` 只分「概览 / 订阅 / 规则 / 连接 / 配置」五区，工具栏经 portal 挂进页面标题栏。「连接」内分实时连接、按应用汇总与内核日志，`components/activity/` + `hooks/useActivity.ts` 1Hz 轮询，切走即停。
+
+- 出口画像 `hooks/useExitProfile.ts`、引擎状态 `hooks/useEngine.ts`、线路目录 `hooks/useLines.ts` 均为模块级共享缓存，勿在组件内另起探测。本机实时速率走 1Hz `cockpit://live-traffic` + 启动回填 `get_live_traffic_history` → `hooks/useLiveTraffic.ts`（`useThroughput` 统一吞吐数据源）。曲线统一走 `components/charts/`。
+- 托盘弹窗由 `PopoverHud` 路由到 `HudPanel` / `TrayContextMenu` / `TrayHoverCard`，窗口尺寸常量在 `tray/layout.rs`，须与渲染高度同步。样式在 `styles/{tokens,palette,liquid-glass,titanium,workspace,motion}.css`，见[桌面端设计规范](./docs/design/workspace.md)。
+- 纯领域逻辑与 `*.test.ts` 在 `lib/`。`pnpm --dir app test` 包含 `app/qa/check-ui.mjs` 的三组离线演示渲染，另须按下文核验两档窗口。体积预算在 `app/budget.json`。
 
 ## 机械化质量门禁（AI-Native Garden）
 

@@ -5,7 +5,7 @@ import { IconButton } from "../ui/Primitives";
 import { filterLogs, formatClock } from "../../lib/activity";
 import { stripPictos } from "../../lib/display";
 import { useKernelLogs } from "../../hooks/useActivity";
-import type { KernelLogLevel } from "../../types/activity";
+import type { KernelLogEntry, KernelLogLevel } from "../../types/activity";
 import { PaneHeader, type ActivityPane } from "./PaneHeader";
 
 const LEVELS = [
@@ -23,6 +23,21 @@ const LEVEL_STYLE: Record<KernelLogLevel, string> = {
 };
 const LEVEL_NAME: Record<KernelLogLevel, string> = { debug: "调试", info: "信息", warning: "警告", error: "错误" };
 const ROW_LIMIT = 500;
+
+const LogRow = React.memo(function LogRow({ entry: e }: { entry: KernelLogEntry }) {
+  const text = stripPictos(e.message);
+  return (
+    <div className="log-row flex h-[34px] items-center gap-3.5 px-4">
+      <span className="w-[58px] shrink-0 font-mono-num text-[11.5px] text-zinc-500">{formatClock(e.ts)}</span>
+      <span className={`inline-flex h-5 w-[38px] shrink-0 items-center justify-center whitespace-nowrap rounded-md text-[11px] font-medium ${LEVEL_STYLE[e.level]}`}>
+        {LEVEL_NAME[e.level]}
+      </span>
+      <span className="min-w-0 flex-1 truncate font-mono-num text-[12px] text-zinc-300" title={text}>
+        {text}
+      </span>
+    </div>
+  );
+});
 
 export const KernelLogPane: React.FC<{ pane: ActivityPane; onPane: (p: ActivityPane) => void }> = ({ pane, onPane }) => {
   const [level, setLevel] = useState<KernelLogLevel>("info");
@@ -53,15 +68,7 @@ export const KernelLogPane: React.FC<{ pane: ActivityPane; onPane: (p: ActivityP
         ) : (
           <div className="min-h-0 flex-1 divide-y divide-hairline overflow-y-auto">
             {visible.map((e) => (
-              <div key={e.seq} className="flex h-8 items-center gap-3 px-3.5">
-                <span className="w-[58px] shrink-0 font-mono-num text-[11.5px] text-zinc-500">{formatClock(e.ts)}</span>
-                <span className={`inline-flex h-5 w-[38px] shrink-0 items-center justify-center whitespace-nowrap rounded-md text-[11px] font-medium ${LEVEL_STYLE[e.level]}`}>
-                  {LEVEL_NAME[e.level]}
-                </span>
-                <span className="min-w-0 flex-1 truncate font-mono-num text-[12px] text-zinc-300" title={stripPictos(e.message)}>
-                  {stripPictos(e.message)}
-                </span>
-              </div>
+              <LogRow key={e.seq} entry={e} />
             ))}
           </div>
         )}

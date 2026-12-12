@@ -88,7 +88,7 @@ export function usePopoverMotion(defaultPlacement: PopoverPlacement) {
       .catch(() => {});
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || e.defaultPrevented) return;
       received = true;
       exit();
       api.hidePopover().catch(() => {});
@@ -102,6 +102,12 @@ export function usePopoverMotion(defaultPlacement: PopoverPlacement) {
       unlisten?.();
     };
   }, []);
+
+  useEffect(() => {
+    if (phase !== "closing") return;
+    const timer = window.setTimeout(() => setPhase("idle"), 185);
+    return () => window.clearTimeout(timer);
+  }, [phase]);
 
   const transformOrigin = `${anchorX.toFixed(1)}% ${placement === "bottom" ? "100%" : "0%"}`;
   return { mode, placement, phase, transformOrigin };

@@ -6,7 +6,9 @@
     --glass-pct: 52%;
     --chart-grid: rgba(255, 255, 255, 0.065);
     --chart-cursor: rgba(255, 255, 255, 0.26);
-    --chart-axis: rgba(255, 255, 255, 0.44);
+    --chart-axis: var(--c-label-4);
+    --chart-down: #42dabb;
+    --chart-up: #74baff;
     --chart-dot-fill: #0b0d14;
     --gauge-track: rgba(255, 255, 255, 0.09);
     --slot-empty: rgba(255, 255, 255, 0.09);

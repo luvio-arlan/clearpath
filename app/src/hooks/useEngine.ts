@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
+import { requestGate } from "../lib/requestGate";
 import { playCue } from "../lib/sound";
 import { engineToggleSteps, isEngineOn, normalizeMode, type EngineStep } from "../lib/engine";
 import type { EngineMode, EngineStatus } from "../types/engine";
@@ -20,7 +21,8 @@ const INITIAL: EngineStatus = {
   profileName: null,
 };
 
-const PREVIEW_INITIAL: EngineStatus = { ...INITIAL, phase: "notInstalled", profileName: "家宽 · 自有订阅" };
+const PREVIEW_INITIAL: EngineStatus = { ...INITIAL, phase: "notInstalled", profileName: "示例 Clash 订阅" };
+const demoRunning = !isTauriRuntime() && typeof window !== "undefined" && !["off", "empty"].includes(new URLSearchParams(window.location.search).get("sub") ?? "");
 const PREVIEW_STEP_MS: Record<EngineStep, number> = { install: 1400, start: 1100, stop: 600 };
 
 function previewStep(step: EngineStep, prev: EngineStatus, profileId?: string | null): Promise<EngineStatus> {
@@ -51,25 +53,53 @@ const message = (e: unknown): string => (typeof e === "string" ? e : e instanceo
 
 // 模块级共享：所有视图读同一份引擎状态，切页即时出数；未拿到首个真实状态前 known=false，
 // 视图不要据此显示「代理未开启」或触发出口重测。
-let shared: EngineStatus = isTauriRuntime() ? INITIAL : PREVIEW_INITIAL;
+let shared: EngineStatus = isTauriRuntime() ? INITIAL : demoRunning
+  ? { ...PREVIEW_INITIAL, phase: "running", profileId: "preview-clash-1", helperVersion: "preview", startedAtMs: Date.now() }
+  : PREVIEW_INITIAL;
 let known = !isTauriRuntime();
+let readFailed = false;
+let operation: EngineStep | null = null;
+let changing = false;
 let engineListening = false;
 let wakeListening = false;
 const engineListeners = new Set<() => void>();
 let lastFetch = 0;
+const reads = requestGate();
+
+const notify = () => engineListeners.forEach((fn) => fn());
+
+function setPending(next: EngineStep | null) {
+  operation = next;
+  notify();
+}
 
 function publish(next: EngineStatus) {
+  reads.invalidate();
   shared = next;
   known = true;
-  engineListeners.forEach((fn) => fn());
+  readFailed = false;
+  notify();
 }
 
 function fetchStatus(force = false) {
   if (!isTauriRuntime()) return;
   const now = Date.now();
-  if (!force && known && now - lastFetch < 1500) return;
+  if (!force && (operation || changing || (known && now >= lastFetch && now - lastFetch < 1500))) return;
+  const read = reads.start(force);
+  if (!read) return;
   lastFetch = now;
-  api.engineStatus().then(publish).catch(() => {});
+  if (readFailed) {
+    readFailed = false;
+    notify();
+  }
+  api.engineStatus().then((next) => {
+    if (read.current()) publish(next);
+  }).catch(() => {
+    if (!read.current()) return;
+    lastFetch = 0;
+    readFailed = !known;
+    notify();
+  }).finally(read.finish);
 }
 
 function subscribeEngine(fn: () => void) {
@@ -92,6 +122,9 @@ function subscribeEngine(fn: () => void) {
 
 const readEngine = () => shared;
 const readKnown = () => known;
+const readFailure = () => readFailed;
+const readOperation = () => operation;
+const readChanging = () => changing;
 
 /** 只订阅本机引擎状态（不带每秒计时），供侧栏与顶栏判断代理是否由澄径接管。 */
 export function useEngineStatus(): EngineStatus {
@@ -103,7 +136,9 @@ export function useEngineStatus(): EngineStatus {
 export function useEngine(onEngaged?: () => void) {
   const status = useSyncExternalStore(subscribeEngine, readEngine, readEngine);
   const ready = useSyncExternalStore(subscribeEngine, readKnown, readKnown);
-  const [pending, setPending] = useState<EngineStep | null>(null);
+  const pending = useSyncExternalStore(subscribeEngine, readOperation, readOperation);
+  const unavailable = useSyncExternalStore(subscribeEngine, readFailure, readFailure);
+  const updating = useSyncExternalStore(subscribeEngine, readChanging, readChanging);
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const statusRef = useRef(status);
@@ -118,7 +153,7 @@ export function useEngine(onEngaged?: () => void) {
 
   const running = status.phase === "running";
   useEffect(() => {
-    if (!running) return;
+    if (!running || !engagedRef.current) return;
     setNow(Date.now());
     const id = window.setInterval(() => setNow(Date.now()), 30_000);
     return () => window.clearInterval(id);
@@ -126,7 +161,7 @@ export function useEngine(onEngaged?: () => void) {
 
   const runSteps = useCallback(
     async (steps: EngineStep[], engage: boolean, profileId?: string | null): Promise<boolean> => {
-      if (pending || steps.length === 0) return false;
+      if (operation || changing || !known || steps.length === 0) return false;
       setError(null);
       for (const step of steps) {
         setPending(step);
@@ -149,7 +184,7 @@ export function useEngine(onEngaged?: () => void) {
       }
       return true;
     },
-    [pending, refresh]
+    [refresh]
   );
 
   const toggle = useCallback(
@@ -178,49 +213,43 @@ export function useEngine(onEngaged?: () => void) {
     [runSteps]
   );
 
-  const setMode = useCallback(async (mode: EngineMode) => {
-    const prev = statusRef.current;
-    if (normalizeMode(prev.mode) === mode) return;
+  const update = useCallback(async (patch: Partial<EngineStatus>, apply: () => Promise<EngineStatus>) => {
+    if (!known || changing || operation) return;
+    const prev = shared;
+    const optimistic = { ...prev, ...patch };
+    changing = true;
     setError(null);
-    setStatus({ ...prev, mode });
-    if (!isTauriRuntime()) return;
+    publish(optimistic);
     try {
-      setStatus(await api.engineSetMode(mode));
+      if (isTauriRuntime()) {
+        const next = await apply();
+        if (shared === optimistic) publish(next);
+        else refresh();
+      }
     } catch (e) {
-      setStatus(prev);
+      if (shared === optimistic) publish(prev);
       setError(message(e));
+      refresh();
+    } finally {
+      changing = false;
+      notify();
     }
-  }, []);
+  }, [refresh]);
 
-  const setTun = useCallback(async (enabled: boolean) => {
-    const prev = statusRef.current;
-    if (prev.tunEnabled === enabled) return;
-    setError(null);
-    setStatus({ ...prev, tunEnabled: enabled });
-    if (!isTauriRuntime()) return;
-    try {
-      setStatus(await api.engineSetTun(enabled));
-    } catch (e) {
-      setStatus(prev);
-      setError(message(e));
-    }
-  }, []);
+  const setMode = useCallback((mode: EngineMode) => {
+    if (normalizeMode(shared.mode) !== mode) void update({ mode }, () => api.engineSetMode(mode));
+  }, [update]);
 
-  const setSystemProxy = useCallback(async (enabled: boolean) => {
-    const prev = statusRef.current;
-    if (prev.systemProxy === enabled) return;
-    setError(null);
-    setStatus({ ...prev, systemProxy: enabled });
-    if (!isTauriRuntime()) return;
-    try {
-      setStatus(await api.engineSetSystemProxy(enabled));
-    } catch (e) {
-      setStatus(prev);
-      setError(message(e));
-    }
-  }, []);
+  const setTun = useCallback((enabled: boolean) => {
+    if (shared.tunEnabled !== enabled) void update({ tunEnabled: enabled }, () => api.engineSetTun(enabled));
+  }, [update]);
+
+  const setSystemProxy = useCallback((enabled: boolean) => {
+    if (shared.systemProxy !== enabled) void update({ systemProxy: enabled }, () => api.engineSetSystemProxy(enabled));
+  }, [update]);
 
   const uninstall = useCallback(async () => {
+    if (!known || operation || changing) return;
     setError(null);
     setPending("stop");
     try {
@@ -236,6 +265,9 @@ export function useEngine(onEngaged?: () => void) {
   return {
     status,
     ready,
+    unavailable,
+    updating,
+    refresh,
     pending,
     error,
     now,

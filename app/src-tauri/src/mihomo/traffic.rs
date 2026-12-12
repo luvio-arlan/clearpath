@@ -8,6 +8,7 @@ use tokio::sync::{watch, Notify};
 
 const RECONNECT_MIN: Duration = Duration::from_secs(2);
 const RECONNECT_MAX: Duration = Duration::from_secs(30);
+const SAMPLE_TIMEOUT: Duration = Duration::from_secs(5);
 const RING_KEEP_MS: i64 = 10 * 60_000;
 const RING_CLOCK_RESET_MS: i64 = 10_000;
 
@@ -41,10 +42,8 @@ impl LiveTrafficSample {
 
 #[derive(Deserialize)]
 struct MihomoTrafficFrame {
-    #[serde(default)]
-    up: u64,
-    #[serde(default)]
-    down: u64,
+    up: Option<u64>,
+    down: Option<u64>,
     #[serde(default, rename = "upTotal")]
     up_total: u64,
     #[serde(default, rename = "downTotal")]
@@ -90,7 +89,7 @@ pub fn reconnect_traffic_stream() {
     if let Some(tx) = LIVE_TRAFFIC_TX.get() {
         tx.send_if_modified(|v| v.take().is_some());
     }
-    reconnect_notify().notify_waiters();
+    reconnect_notify().notify_one();
 }
 
 fn live_traffic_tx() -> &'static watch::Sender<Option<LiveTrafficSample>> {
@@ -109,32 +108,25 @@ pub fn latest_live_traffic() -> Option<LiveTrafficSample> {
     (*live_traffic_tx().borrow()).filter(|s| s.updated_at.elapsed() <= Duration::from_secs(4))
 }
 
-fn update_live_traffic_line(line: &str) {
-    let trimmed = line.trim();
-    let Some(start) = trimmed.find('{') else {
-        return;
-    };
-    let Some(end) = trimmed.rfind('}') else {
-        return;
-    };
-    if end <= start {
-        return;
-    }
-    if let Ok(frame) = serde_json::from_str::<MihomoTrafficFrame>(&trimmed[start..=end]) {
-        let sample = LiveTrafficSample {
-            updated_at: Instant::now(),
-            wall_ms: chrono::Utc::now().timestamp_millis(),
-            up_bps: frame.up,
-            down_bps: frame.down,
-            up_total: frame.up_total,
-            down_total: frame.down_total,
-        };
-        push_ring(
-            &mut live_ring().lock().unwrap_or_else(std::sync::PoisonError::into_inner),
-            sample.to_event(),
-        );
-        live_traffic_tx().send_replace(Some(sample));
-    }
+fn read_sample(line: &str) -> Option<LiveTrafficSample> {
+    let frame = serde_json::from_str::<MihomoTrafficFrame>(line.trim()).ok()?;
+    frame.up.or(frame.down)?;
+    Some(LiveTrafficSample {
+        updated_at: Instant::now(),
+        wall_ms: chrono::Utc::now().timestamp_millis(),
+        up_bps: frame.up.unwrap_or_default(),
+        down_bps: frame.down.unwrap_or_default(),
+        up_total: frame.up_total,
+        down_total: frame.down_total,
+    })
+}
+
+fn publish_sample(sample: LiveTrafficSample) {
+    push_ring(
+        &mut live_ring().lock().unwrap_or_else(std::sync::PoisonError::into_inner),
+        sample.to_event(),
+    );
+    live_traffic_tx().send_replace(Some(sample));
 }
 
 pub(super) async fn stream_traffic(
@@ -142,8 +134,12 @@ pub(super) async fn stream_traffic(
     connected: &mut bool,
 ) -> Result<(), String> {
     let mut pending = Vec::new();
+    let mut deadline = tokio::time::Instant::now() + SAMPLE_TIMEOUT;
     loop {
-        let frame = tokio::time::timeout(Duration::from_secs(5), body.frame())
+        if tokio::time::Instant::now() >= deadline {
+            return Err("traffic sample timeout".into());
+        }
+        let frame = tokio::time::timeout_at(deadline, body.frame())
             .await
             .map_err(|e| e.to_string())?
             .ok_or("traffic EOF")?
@@ -155,9 +151,10 @@ pub(super) async fn stream_traffic(
                 }
                 pending.extend_from_slice(piece);
                 if pending.ends_with(b"\n") {
-                    if let Ok(line) = std::str::from_utf8(&pending) {
-                        update_live_traffic_line(line);
+                    if let Some(sample) = std::str::from_utf8(&pending).ok().and_then(read_sample) {
+                        publish_sample(sample);
                         *connected = true;
+                        deadline = tokio::time::Instant::now() + SAMPLE_TIMEOUT;
                     }
                     pending.clear();
                 }
@@ -211,6 +208,17 @@ pub fn ensure_traffic_stream() {
 mod tests {
     use super::*;
 
+    #[test]
+    fn only_valid_samples_keep_the_stream_alive() {
+        for raw in ["", "keep-alive", "{}", r#"{"error":"busy"}"#, r#"{"down":-1}"#] {
+            assert!(read_sample(raw).is_none());
+        }
+        let idle = read_sample("{\"down\":0,\"up\":0}\r\n").unwrap();
+        assert_eq!((idle.down_bps, idle.up_bps), (0, 0));
+        let partial = read_sample(r#"{"up":2}"#).unwrap();
+        assert_eq!((partial.down_bps, partial.up_bps), (0, 2));
+    }
+
     #[tokio::test]
     async fn authenticated_stream_decodes_http_chunks_before_json_lines() {
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -254,6 +262,9 @@ mod tests {
         assert_eq!((ev["upBps"].as_u64(), ev["downBps"].as_u64()), (Some(12), Some(34)));
         assert!(ev["ts"].as_i64().unwrap() > 0);
         assert!(live_traffic_history().iter().any(|e| e.down_bps == 34));
+        reconnect_traffic_stream();
+        assert!(latest_live_traffic().is_none());
+        assert!(tokio::time::timeout(Duration::from_millis(100), reconnect_notify().notified()).await.is_ok());
     }
 
     #[test]

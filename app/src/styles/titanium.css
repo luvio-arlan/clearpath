@@ -3,7 +3,9 @@
     color-scheme: light;
     --chart-grid: rgba(24, 28, 36, 0.08);
     --chart-cursor: rgba(24, 28, 36, 0.28);
-    --chart-axis: rgba(24, 28, 36, 0.5);
+    --chart-axis: var(--c-label-4);
+    --chart-down: #08856f;
+    --chart-up: #2973ce;
     --chart-dot-fill: #f7f7f4;
     --gauge-track: rgba(24, 28, 36, 0.1);
     --slot-empty: rgba(24, 28, 36, 0.09);

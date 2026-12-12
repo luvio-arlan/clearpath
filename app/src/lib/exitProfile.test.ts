@@ -2,14 +2,24 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   buildRiskBadges,
+  isUsableProfile,
   describeAiStatus,
   describeExitSource,
   summarizeAi,
+  summarizeWeb,
   describeIpKind,
   describePurity,
   describeShieldTile,
 } from "./exitProfile.ts";
+import { buildPreviewExitProfile } from "./preview.ts";
 import type { ExitIpDetail } from "../types/engine.ts";
+
+test("missing checks stay unknown and partial failures stay visible", () => {
+  assert.deepEqual(summarizeWeb([]), { label: "未检测", tone: "zinc" });
+  assert.deepEqual(summarizeWeb([{ ok: true }, { ok: false }]), { label: "1 / 2 可达", tone: "amber" });
+  assert.equal(summarizeWeb([{ ok: false }]).tone, "rose");
+  assert.equal(summarizeWeb([{ ok: true }]).tone, "emerald");
+});
 
 const sampleIp = (over: Partial<ExitIpDetail> = {}): ExitIpDetail => ({
   ip: "203.0.113.88",
@@ -48,9 +58,10 @@ test("purity, IP kind, and risk badges reflect clean ISP vs flagged datacenter",
   const cleanBadges = buildRiskBadges(sampleIp(), false);
   assert.deepEqual(
     cleanBadges.map((b) => b.label),
-    ["DNSBL 0/5", "无风控标记", "IPv6 零泄露"]
+    ["DNSBL 0/5", "未发现风险标记", "未发现 IPv6 泄露"]
   );
 
+  assert.deepEqual(buildRiskBadges(sampleIp({ isVpn: null }), null).map((b) => b.label), ["DNSBL 0/5"]);
   const riskyBadges = buildRiskBadges(
     sampleIp({ dnsblListed: 1, isProxy: true, isTor: true }),
     true
@@ -71,7 +82,7 @@ test("shield tile shows active TUN protection instead of misleading standby copy
     ipv6Leak: null,
     fakeIpEnabled: true,
   });
-  assert.equal(active.title, "TUN 守护");
+  assert.equal(active.title, "TUN 已开启");
   assert.equal(active.tone, "emerald");
 
   const verified = describeShieldTile({
@@ -84,7 +95,7 @@ test("shield tile shows active TUN protection instead of misleading standby copy
     ipv6Leak: false,
     fakeIpEnabled: true,
   });
-  assert.equal(verified.title, "零泄露");
+  assert.equal(verified.title, "未发现 IPv6 泄露");
 
   const leaked = describeShieldTile({
     connected: true,
@@ -110,4 +121,12 @@ test("per-service AI exits carry provenance and a plain summary", () => {
   assert.equal(summarizeAi([svc("clean"), svc("unavailable")]).tone, "amber");
   assert.equal(summarizeAi([svc("clean"), svc("blocked")]).tone, "rose");
   assert.equal(summarizeAi([]).tone, "zinc");
+});
+
+test("exit snapshots expire after ten minutes and reject partial data or clock rollback", () => {
+  const p = { ...buildPreviewExitProfile(), checkedAtMs: 500, partial: false, error: null };
+  assert.equal(isUsableProfile(p, 499), false);
+  assert.equal(isUsableProfile(p, 600_499), true);
+  assert.equal(isUsableProfile(p, 600_500), false);
+  assert.equal(isUsableProfile({ ...p, partial: true }, 501), false);
 });

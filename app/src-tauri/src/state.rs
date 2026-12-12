@@ -40,7 +40,7 @@ pub struct CockpitState {
     pub latest_carrier_quality: RwLock<Option<CarrierQualitySnapshot>>,
     pub latest_wifi_report: RwLock<Option<LocalWifiReport>>,
     pub latest_ip_care: RwLock<Option<IpCareNodeState>>,
-    pub latest_exit_profile: RwLock<Option<crate::exit_profile::ExitProfileSnapshot>>,
+    pub latest_exit_profile: RwLock<Option<(u64, crate::exit_profile::ExitProfileSnapshot)>>,
     pub demo_tick: RwLock<u64>,
     pub poll_lock: AsyncMutex<()>,
     pub carrier_lock: AsyncMutex<()>,

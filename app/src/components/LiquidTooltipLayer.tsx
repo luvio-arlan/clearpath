@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { computeTooltipLayout, tooltipAnchor, type TooltipLayout } from "../lib/tooltipPosition";
+import { computeTooltipLayout, overflowTip, tooltipAnchor, type TooltipLayout } from "../lib/tooltipPosition";
 
 interface ActiveTip {
   el: HTMLElement;
@@ -55,12 +55,13 @@ export const LiquidTooltipLayer: React.FC = () => {
 
     const findTipTarget = (node: EventTarget | null): HTMLElement | null => {
       if (!(node instanceof Element)) return null;
-      const el = node.closest<HTMLElement>("[data-tip], [title]");
+      const el = node.closest<HTMLElement>("[data-tip-overflow], [data-tip], [title]");
       if (!el || el.closest("[role='tooltip']")) return null;
       return el;
     };
 
     const extractText = (el: HTMLElement): string => {
+      if (el.hasAttribute("data-tip-overflow")) return overflowTip(el);
       const dataTip = el.getAttribute("data-tip")?.trim();
       if (dataTip) return dataTip;
       const nativeTitle = el.getAttribute("title")?.trim();

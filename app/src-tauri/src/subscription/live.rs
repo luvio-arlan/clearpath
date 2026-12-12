@@ -53,6 +53,10 @@ pub fn pick_profile<'a>(
         .or_else(|| metas.iter().find(|m| usable(m)))
 }
 
+fn connected_leaf(catalog: &ProxyCatalog) -> Option<&str> {
+    catalog.leaf.as_deref().filter(|_| catalog.connected)
+}
+
 pub fn live_from(meta: &StoredSubscriptionMeta, catalog: &ProxyCatalog) -> SubscriptionLive {
     let proxy_flag = catalog
         .leaf
@@ -68,6 +72,12 @@ pub fn live_from(meta: &StoredSubscriptionMeta, catalog: &ProxyCatalog) -> Subsc
         selected: catalog.now.clone(),
         proxy_name: catalog.leaf.clone(),
         proxy_flag,
+        delay_ms: connected_leaf(catalog).and_then(|name| {
+            catalog.nodes.iter()
+                .chain(catalog.groups.iter().flat_map(|group| &group.nodes))
+                .filter(|n| n.name == name)
+                .find_map(|n| n.delay_ms)
+        }),
     }
 }
 
@@ -106,7 +116,7 @@ pub async fn build_snapshot(
         ProxyCatalog::default()
     };
     let is_direct = shield.mode.eq_ignore_ascii_case("direct");
-    let rtt_ms = match catalog.leaf.as_deref() {
+    let rtt_ms = match connected_leaf(&catalog) {
         Some(leaf) if !is_direct => cached_leaf_delay(leaf).await,
         _ => None,
     };
@@ -176,7 +186,10 @@ pub async fn build_snapshot(
         clients: Vec::new(),
         local_shield: shield,
         history,
-        subscription: Some(live_from(meta, &catalog)),
+        subscription: Some(SubscriptionLive {
+            delay_ms: rtt_ms.map(|v| v.round() as u32),
+            ..live_from(meta, &catalog)
+        }),
     })
 }
 
@@ -221,12 +234,18 @@ mod tests {
 
     #[test]
     fn live_state_names_the_actual_exit_node() {
-        let catalog = ProxyCatalog {
+        let mut catalog = ProxyCatalog {
             connected: true,
             group: Some("🚀 节点选择".into()),
             now: Some("⚡ 自动测速".into()),
             leaf: Some("🇯🇵 东京 01".into()),
-            nodes: Vec::new(),
+            nodes: vec![proxies::ProxyNode {
+                name: "🇯🇵 东京 01".into(),
+                kind: "Vless".into(),
+                delay_ms: Some(47),
+                flag: String::new(),
+                region: String::new(),
+            }],
             groups: Vec::new(),
         };
         let live = live_from(&meta("b", 3), &catalog);
@@ -235,6 +254,12 @@ mod tests {
             ("🇯🇵", Some("⚡ 自动测速"))
         );
         assert!(live.mihomo_connected);
+        assert_eq!(live.delay_ms, Some(47));
+        catalog.connected = false;
+        assert_eq!(live_from(&meta("b", 3), &catalog).delay_ms, None);
+        catalog.connected = true;
+        let other = ProxyCatalog { leaf: Some("Other".into()), ..catalog };
+        assert_eq!(live_from(&meta("b", 3), &other).delay_ms, None);
         assert_eq!(
             live_from(&meta("b", 3), &ProxyCatalog::default()).proxy_flag,
             "🌐"

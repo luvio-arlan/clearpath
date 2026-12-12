@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { computeTooltipLayout, tooltipAnchor } from "./tooltipPosition.ts";
+import { computeTooltipLayout, overflowTip, tooltipAnchor } from "./tooltipPosition.ts";
+
+test("labels only need an overlay when the displayed name is clipped", () => {
+  const name = { scrollWidth: 160, clientWidth: 160, textContent: "  测试线路  " };
+  assert.equal(overflowTip(name), "");
+  assert.equal(overflowTip({ ...name, clientWidth: 159 }), "测试线路");
+  assert.equal(overflowTip({ ...name, clientWidth: 0 }), "");
+});
 
 test("computeTooltipLayout prefers above anchor and clamps horizontal edges", () => {
   const center = computeTooltipLayout({ left: 300, top: 200, width: 40, height: 28 }, 120, 32, 1000, 700);

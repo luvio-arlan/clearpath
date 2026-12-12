@@ -52,17 +52,18 @@ export const PopoverHud: React.FC = () => {
         data-state={phase}
         data-placement={placement}
         style={{ transformOrigin }}
-        className={`popover-motion h-full w-full overflow-hidden rounded-[20px] text-zinc-100 ${
-          hover ? "hover-lens-shell" : "popover-shell p-3"
+        className={`tray-shell popover-motion h-full w-full overflow-hidden rounded-[20px] text-zinc-100 ${
+          hover ? "hover-lens-shell" : "popover-shell"
         }`}
       >
-        {hover ? (
-          <TrayHoverCard activeNode={t.activeNode} isDemo={t.isDemo} snapshot={t.snapshot} />
+        {phase === "idle" ? null : hover ? (
+          <TrayHoverCard snapshot={t.snapshot} />
         ) : mode === "menu" ? (
           <Suspense fallback={null}>
             <TrayContextMenu
               nodes={t.nodes}
               activeNode={t.activeNode}
+              notice={t.toast}
               isDemo={t.isDemo}
               theme={t.theme}
               supportsTrayTitle={t.platformInfo.supportsTrayTitle}
@@ -78,6 +79,7 @@ export const PopoverHud: React.FC = () => {
           <Suspense fallback={null}>
             <HudPanel
               activeNode={t.activeNode}
+              notice={t.toast}
               isDemo={t.isDemo}
               snapshot={t.snapshot}
               isProbing={t.isProbing}
@@ -86,7 +88,7 @@ export const PopoverHud: React.FC = () => {
           </Suspense>
         )}
       </div>
-      {!hover && (
+      {!hover && phase !== "idle" && (
         <Suspense fallback={null}>
           <LiquidTooltipLayer />
         </Suspense>

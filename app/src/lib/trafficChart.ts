@@ -9,6 +9,10 @@ export const MIN_SCALE_BPS = 48 * 1024;
 /** 实时流相邻样本超过该间隔视为断流，由轮询历史补齐。 */
 export const LIVE_GAP_MS = 3_500;
 const CLOCK_RESET_MS = 10_000;
+
+export function isFreshSample(ts: number, now: number) {
+  return now >= ts && now - ts <= LIVE_GAP_MS;
+}
 /** 断流超过该时长视为内核重启后的新一次连接：实时图只画本次连接，从左侧重新生长。 */
 export const SESSION_GAP_MS = 15_000;
 

@@ -45,7 +45,7 @@ const LIVE_LIMIT = 300;
 const SH = "[@media(max-height:700px)]";
 
 const SectionHead: React.FC<{ title: string; hint?: string; children?: React.ReactNode }> = ({ title, hint, children }) => (
-  <div className="flex h-8 shrink-0 items-center justify-between gap-3 px-1">
+  <div className="flex h-[32px] shrink-0 items-center justify-between gap-3 px-1">
     <h2 title={hint} className="truncate text-[13.5px] font-semibold text-zinc-100">{title}</h2>
     {children && <span className="flex shrink-0 items-center gap-2">{children}</span>}
   </div>
@@ -166,10 +166,10 @@ export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string
 
   return (
     <div className="grid min-h-0 flex-1 grid-cols-[minmax(300px,0.82fr)_minmax(0,1.18fr)] gap-5 pb-1">
-      <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">
+      <div className="flex min-h-0 flex-col gap-[var(--stack-gap)] overflow-y-auto">
         <section className="flex flex-col gap-2">
           <SectionHead title="添加规则" hint="自定义规则排在订阅规则之前，优先命中" />
-          <div className="ui-group flex flex-col gap-2 p-3">
+          <div className="ui-group flex flex-col gap-3 p-4">
             <div className="grid grid-cols-[112px_minmax(0,1fr)] gap-2">
               <Select aria-label="规则类型" value={type} onChange={setType} options={RULE_TYPES.map((t) => ({ value: t.id, label: t.label }))} menuMinWidth={150} />
               <input
@@ -215,7 +215,7 @@ export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string
                   type="button"
                   aria-pressed={on}
                   onClick={() => save(toggleQuickRule(config.customRules, q, proxyTarget), on ? `已关闭「${q.label}」规则` : liveHint)}
-                  className={`glass-card glass-card-hover flex h-[54px] min-w-0 items-center gap-2.5 rounded-2xl px-3 text-left transition ${on ? "ring-[1.5px] ring-inset ring-emerald-500/55" : ""}`}
+                  className={`glass-card glass-card-hover flex h-[60px] min-w-0 items-center gap-3 rounded-2xl px-3 text-left transition ${on ? "ring-[1.5px] ring-inset ring-emerald-500/55" : ""}`}
                 >
                   <IconTile tone={QUICK_ICON[q.id]?.tone ?? "bg-zinc-500"}>{QUICK_ICON[q.id]?.icon}</IconTile>
                   <span className="min-w-0 flex-1">
@@ -263,13 +263,13 @@ export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string
           <IconButton label="刷新规则与出口" onClick={() => { void load(); void exitState.refresh(); }} icon={<RefreshCw className={`h-3.5 w-3.5 ${loadingLive || exitState.loading ? "animate-spin" : ""}`} />} />
         </SectionHead>
 
-        <div className="ui-group shrink-0 p-3">
+        <div className="ui-group shrink-0 p-4">
           <label className="relative block">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="输入网址，看它从哪个出口出去"
+              placeholder="输入网址检测分流，或搜索规则"
               aria-label="测试网址或搜索规则"
               className="ui-field !h-10 w-full !rounded-xl text-[13.5px]"
               style={{ paddingLeft: 36 }}

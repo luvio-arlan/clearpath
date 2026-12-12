@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronLeft, ChevronsUpDown, Gauge, Layers, Loader2, PlugZap, RefreshCw, Search } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Check, ChevronLeft, Gauge, Layers, Loader2, PlugZap, RefreshCw, Search } from "lucide-react";
+import { Select } from "../ui/Select";
 import { SegmentedControl } from "../ui/Controls";
 import { CardHeader, GroupGlyph, IconButton, Latency, PillButton, RegionMark } from "../ui/Primitives";
 import { useLines } from "../../hooks/useLines";
@@ -14,31 +15,30 @@ interface RowProps {
   onPick: (name: string) => void;
 }
 
-const NodeRow: React.FC<RowProps> = ({ node, current, switching, testing, onPick }) => (
+const NodeRow = React.memo(({ node, current, switching, testing, onPick }: RowProps) => (
   <button
     type="button"
     role="option"
     aria-selected={current}
     onClick={() => onPick(node.name)}
-    className={`flex h-9 w-full shrink-0 items-center gap-2 rounded-[10px] px-2 text-left transition-colors ${
+    className={`line-node flex h-9 w-full shrink-0 items-center gap-2 rounded-[10px] px-2 text-left transition-colors ${
       current ? "bg-[var(--nav-sel)]" : "hover:bg-hover"
     }`}
   >
     <span className="flex w-[26px] shrink-0 justify-center text-[var(--sys-accent)]">
       {switching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : current ? <Check className="h-3.5 w-3.5" strokeWidth={2.8} /> : null}
     </span>
-    <span className={`min-w-0 flex-1 truncate text-[12.5px] ${current ? "font-semibold text-zinc-50" : "text-zinc-200"}`}>
+    <span data-tip-overflow="" className={`min-w-0 flex-1 truncate text-[12.5px] ${current ? "font-semibold text-zinc-50" : "text-zinc-200"}`}>
       {stripFlag(node.name)}
     </span>
     <Latency ms={node.delayMs} pending={testing} />
   </button>
-);
+));
 
-const StrategyRow: React.FC<{ node: ProxyNode; on: boolean; busy: boolean; leaf: string | null; onPick: () => void }> = ({
+const StrategyRow: React.FC<{ node: ProxyNode; on: boolean; busy: boolean; onPick: () => void }> = ({
   node,
   on,
   busy,
-  leaf,
   onPick,
 }) => {
   const copy = groupCopy(node.name);
@@ -48,7 +48,7 @@ const StrategyRow: React.FC<{ node: ProxyNode; on: boolean; busy: boolean; leaf:
       role="option"
       aria-selected={on}
       onClick={onPick}
-      className={`flex h-12 w-full shrink-0 items-center gap-3 rounded-[12px] px-2 text-left transition-colors ${
+      className={`line-strategy flex h-12 min-w-0 w-full shrink-0 items-center gap-3 rounded-[12px] px-2 text-left transition-colors ${
         on ? "bg-[var(--nav-sel)]" : "hover:bg-hover"
       }`}
     >
@@ -59,10 +59,10 @@ const StrategyRow: React.FC<{ node: ProxyNode; on: boolean; busy: boolean; leaf:
       ) : (
         <GroupGlyph intent={copy.intent} active={on} />
       )}
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[12.5px] font-semibold leading-[18px] text-zinc-100">{copy.title}</span>
+      <span className="line-description flex min-w-0 flex-1 flex-col">
+        <span data-tip-overflow="" className="block truncate text-[12.5px] font-semibold leading-[18px] text-zinc-100">{copy.title}</span>
         <span className="block truncate text-[11.5px] leading-4 text-zinc-500">
-          {on && leaf && copy.intent !== "direct" ? `正在使用 ${leaf}` : copy.hint}
+          {copy.hint}
         </span>
       </span>
       {on && <Check className="h-3.5 w-3.5 shrink-0 text-[var(--sys-accent)]" strokeWidth={2.8} />}
@@ -71,72 +71,31 @@ const StrategyRow: React.FC<{ node: ProxyNode; on: boolean; busy: boolean; leaf:
 };
 
 const GroupMenu: React.FC<{ groups: ProxyGroup[]; active: ProxyGroup; onSelect: (name: string) => void }> = ({ groups, active, onSelect }) => {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    window.addEventListener("mousedown", away);
-    window.addEventListener("keydown", esc);
-    return () => {
-      window.removeEventListener("mousedown", away);
-      window.removeEventListener("keydown", esc);
-    };
-  }, [open]);
-  const copy = groupCopy(active.name);
   return (
-    <div ref={ref} className="relative shrink-0">
-      <button
-        type="button"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        className="flex h-10 w-full items-center gap-2.5 rounded-[12px] bg-fill pl-1.5 pr-2.5 text-left transition-colors hover:bg-hover"
-      >
-        <GroupGlyph intent={copy.intent} size="sm" />
-        <span className="w-[52px] shrink-0 text-[11.5px] text-zinc-500">策略组</span>
-        <span className="min-w-0 flex-1 truncate text-[12.5px] font-semibold text-zinc-100">{copy.title}</span>
-        <span className="font-mono-num text-[11.5px] text-zinc-500">{groups.length}</span>
-        <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
-      </button>
-      {open && (
-        <div role="listbox" aria-label="策略组" className="liquid-toast absolute inset-x-0 top-11 z-40 max-h-[280px] overflow-y-auto rounded-[14px] p-1.5">
-          {groups.map((g) => {
-            const c = groupCopy(g.name);
-            const on = g.name === active.name;
-            return (
-              <button
-                key={g.name}
-                type="button"
-                role="option"
-                aria-selected={on}
-                onClick={() => {
-                  onSelect(g.name);
-                  setOpen(false);
-                }}
-                className="flex h-10 w-full items-center gap-2.5 rounded-[10px] px-1.5 text-left transition-colors hover:bg-hover"
-              >
-                <GroupGlyph intent={c.intent} size="sm" active={on} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[12.5px] font-medium leading-4 text-zinc-100">{c.title}</span>
-                  <span className="block truncate text-[11px] leading-4 text-zinc-500">{g.leaf ? stripFlag(g.leaf) : "未选择"}</span>
-                </span>
-                {on && <Check className="h-3.5 w-3.5 shrink-0 text-[var(--sys-accent)]" strokeWidth={2.8} />}
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
+    <Select
+      aria-label="策略组"
+      className="w-full shrink-0"
+      prefix="策略组"
+      value={active.name}
+      onChange={onSelect}
+      options={groups.map((g) => {
+        const copy = groupCopy(g.name);
+        return {
+          value: g.name,
+          label: copy.title,
+          leading: <GroupGlyph intent={copy.intent} size="sm" active={active.name === g.name} />,
+          hint: <span className="block max-w-[115px] truncate">{g.leaf ? stripFlag(g.leaf) : "未选择"}</span>,
+        };
+      })}
+    />
   );
 };
 
 const Empty: React.FC<{ icon: React.ReactNode; title: string; hint: string }> = ({ icon, title, hint }) => (
-  <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
+  <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-2 px-4 text-center">
     <span className="flex h-10 w-10 items-center justify-center rounded-full bg-fill text-zinc-400">{icon}</span>
-    <div className="text-[13px] font-medium text-zinc-200">{title}</div>
-    <div className="text-[11.5px] leading-relaxed text-zinc-500">{hint}</div>
+    <div className="max-w-full truncate text-[14px] font-medium text-zinc-200">{title}</div>
+    <div className="max-w-full truncate text-[12px] text-zinc-500">{hint}</div>
   </div>
 );
 
@@ -144,27 +103,40 @@ interface LinePickerProps {
   closing?: boolean;
   onRequestClose?: () => void;
   footer?: React.ReactNode;
+  primaryOnly?: boolean;
 }
 
-export const LinePicker: React.FC<LinePickerProps> = ({ closing = false, onRequestClose: close, footer }) => {
-  const { catalog, groups, activeGroup, selectGroup, testing, switching, error, refresh, test, select } = useLines();
+export const LinePicker: React.FC<LinePickerProps> = (props) => {
+  const lines = useLines(props.primaryOnly);
+  return <LinePickerContent {...props} lines={lines} />;
+};
+
+export const LinePickerContent: React.FC<LinePickerProps & { lines: ReturnType<typeof useLines> }> = ({
+  closing = false, onRequestClose: close, footer, primaryOnly = false, lines,
+}) => {
+  const { catalog, groups, activeGroup, selectGroup, testing, switching, error, refresh, test, select } = lines;
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<LineSort>("default");
 
   useEffect(() => {
     if (!close) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      close();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
   }, [close]);
 
   const view = useMemo(() => buildSections(activeGroup?.nodes ?? [], query, sort), [activeGroup?.nodes, query, sort]);
-  const pick = async (name: string) => {
-    if ((await select(name)) && close && groups.length <= 1) window.setTimeout(close, 260);
-  };
+  const pick = useCallback(async (name: string) => {
+    if ((await select(name)) && close && groups.length <= 1) close();
+  }, [select, close, groups.length]);
   const current = activeGroup?.now ?? null;
   const leaf = activeGroup?.leaf ? stripFlag(activeGroup.leaf) : null;
   const ready = Boolean(catalog?.connected && activeGroup);
+  const destination = leaf ?? (current === "DIRECT" ? "直连" : "未选择");
   const lineCount = activeGroup?.nodes.filter((n) => n.kind !== "group" && n.kind !== "direct").length ?? 0;
 
   let body: React.ReactNode;
@@ -177,30 +149,37 @@ export const LinePicker: React.FC<LinePickerProps> = ({ closing = false, onReque
       </div>
     );
   } else if (!catalog?.connected) {
-    body = <Empty icon={<PlugZap className="h-5 w-5" />} title="代理未开启" hint="开启代理后即可在这里切换策略组与线路" />;
+    body = <Empty icon={<PlugZap className="h-5 w-5" />} title="等待连接" hint="连接后可测速和切换线路" />;
   } else if (!activeGroup) {
-    body = <Empty icon={<Layers className="h-5 w-5" />} title="没有可切换的策略组" hint="当前配置中没有可手动选择的策略组" />;
+    body = <Empty icon={<Layers className="h-5 w-5" />} title="没有可切换的线路" hint="当前配置未提供手动选择组" />;
   } else if (view.total === 0 && view.groups.length === 0) {
     body = <Empty icon={<Search className="h-5 w-5" />} title={`没有匹配「${query.trim()}」的线路`} hint="试试地区名，如「日本」「香港」" />;
   } else {
     body = (
-      <div role="listbox" aria-label="线路" className="flex flex-col gap-0.5 pb-1">
-        {view.groups.map((g) => (
-          <StrategyRow
-            key={g.name}
-            node={g}
-            on={current === g.name}
-            busy={switching === g.name}
-            leaf={leaf}
-            onPick={() => void pick(g.name)}
-          />
-        ))}
+      <div role="listbox" aria-label="线路" className="line-list flex shrink-0 flex-col gap-1.5 pb-1">
+        {view.groups.length > 0 && (
+          <div
+            role="group"
+            aria-label="线路策略"
+            className={`line-strategies grid grid-cols-1 gap-1 ${view.groups.length === 2 ? "line-pair" : ""}`}
+          >
+            {view.groups.map((g) => (
+              <StrategyRow
+                key={g.name}
+                node={g}
+                on={current === g.name}
+                busy={switching === g.name}
+                onPick={() => void pick(g.name)}
+              />
+            ))}
+          </div>
+        )}
         {view.sections.map((s) => (
-          <React.Fragment key={s.key}>
-            <div className="flex h-8 items-end gap-2 px-2 pb-1.5">
+          <div key={s.key} role="group" aria-label={`${s.region}，${s.nodes.length} 条线路`} className="flex flex-col gap-0.5">
+            <div aria-hidden="true" className="line-region flex h-7 items-center gap-2 px-2">
               <RegionMark cc={s.cc} />
-              <span className="text-[11.5px] font-medium text-zinc-400">{s.region}</span>
-              <span className="font-mono-num text-[11.5px] text-zinc-500">{s.nodes.length}</span>
+              <span className="truncate text-[12px] font-semibold text-zinc-300">{s.region}</span>
+              <span className="shrink-0 font-mono-num text-[11.5px] text-zinc-500">{s.nodes.length}</span>
             </div>
             {s.nodes.map((n) => (
               <NodeRow
@@ -209,10 +188,10 @@ export const LinePicker: React.FC<LinePickerProps> = ({ closing = false, onReque
                 current={current === n.name}
                 switching={switching === n.name}
                 testing={testing}
-                onPick={(name) => void pick(name)}
+                onPick={pick}
               />
             ))}
-          </React.Fragment>
+          </div>
         ))}
       </div>
     );
@@ -223,19 +202,24 @@ export const LinePicker: React.FC<LinePickerProps> = ({ closing = false, onReque
       role={close ? "dialog" : "region"}
       aria-label="选择线路"
       data-state={closing ? "closing" : "open"}
-      className={close ? "line-sheet absolute inset-0 z-30 flex flex-col gap-2.5" : "flex h-full min-h-0 flex-col gap-2.5"}
+      className={`line-picker flex min-h-0 flex-col ${close ? "line-sheet absolute inset-0 z-30" : "h-full"}`}
     >
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="line-heading flex shrink-0 items-center gap-2">
         {close && <IconButton label="返回" onClick={close} icon={<ChevronLeft className="h-4 w-4" />} />}
         <div className="min-w-0 flex-1">
           <CardHeader
-            title="线路"
-            subtitle={ready ? `${lineCount} 条 · 当前 ${leaf ?? (current === "DIRECT" ? "直连" : "未选择")}` : "实时切换，不中断连接"}
+            title={ready ? (
+              <span className="flex items-baseline gap-2.5">
+                选择线路
+                <span className="font-mono-num text-[12px] font-normal text-zinc-500">{lineCount} 条</span>
+              </span>
+            ) : "选择线路"}
+            subtitle={ready && <span className="block truncate" data-tip-overflow="">当前 {destination}</span>}
             accessory={
               <>
-                <IconButton label="刷新线路" title="刷新策略组与节点状态" onClick={() => void refresh()} icon={<RefreshCw className="h-3.5 w-3.5" />} />
+                <IconButton label="刷新线路" disabled={!!switching} title="刷新策略组与节点状态" onClick={() => void refresh()} icon={<RefreshCw className="h-3.5 w-3.5" />} />
                 <PillButton
-                  disabled={!ready}
+                  disabled={!ready || testing || !!switching}
                   busy={testing}
                   onClick={() => !testing && void test()}
                   icon={<Gauge className={`h-3.5 w-3.5 text-zinc-400 ${testing ? "line-gauge-spin" : ""}`} />}
@@ -248,10 +232,10 @@ export const LinePicker: React.FC<LinePickerProps> = ({ closing = false, onReque
         </div>
       </div>
 
-      {ready && activeGroup && groups.length > 1 && <GroupMenu groups={groups} active={activeGroup} onSelect={selectGroup} />}
+      {ready && activeGroup && groups.length > 1 && !primaryOnly && <GroupMenu groups={groups} active={activeGroup} onSelect={selectGroup} />}
 
       {ready && (lineCount > 5 || query.trim().length > 0) && (
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="line-filters flex shrink-0 items-center gap-2">
           <label className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
             <input
@@ -259,7 +243,7 @@ export const LinePicker: React.FC<LinePickerProps> = ({ closing = false, onReque
               onChange={(e) => setQuery(e.target.value)}
               placeholder="搜索地区或线路"
               aria-label="搜索线路"
-              className="ui-field h-8 w-full text-[12px]"
+              className="ui-field h-8 w-full text-[12px]" type="search"
               style={{ paddingLeft: 30 }}
             />
           </label>

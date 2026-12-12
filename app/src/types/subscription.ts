@@ -18,6 +18,7 @@ export interface SubscriptionLive {
   selected: string | null;
   proxyName: string | null;
   proxyFlag: string;
+  delayMs?: number | null;
 }
 
 export interface ParsedProxyPreview {

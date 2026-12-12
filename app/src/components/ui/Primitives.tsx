@@ -45,7 +45,7 @@ export const CardHeader: React.FC<{ title: React.ReactNode; subtitle?: React.Rea
 }) => (
   <header className="flex h-9 shrink-0 items-center gap-3">
     <div className="min-w-0 flex-1">
-      <div className="truncate text-[13px] font-semibold leading-[18px] tracking-[-0.01em] text-zinc-100">{title}</div>
+      <div className="card-title truncate text-[13px] font-semibold leading-[18px] tracking-[-0.01em] text-zinc-100">{title}</div>
       {subtitle && <div className="truncate text-[11.5px] leading-4 text-zinc-500">{subtitle}</div>}
     </div>
     {accessory && <div className="flex shrink-0 items-center gap-1.5">{accessory}</div>}

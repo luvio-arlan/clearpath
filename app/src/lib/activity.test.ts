@@ -4,6 +4,7 @@ import {
   connTone,
   filterConnections,
   filterLogs,
+  groupByProcess,
   formatDuration,
   mergeLogs,
   routePath,
@@ -84,4 +85,19 @@ test("logs merge by sequence, stay bounded and filter by minimum level", () => {
   assert.deepEqual(capped.map((e) => e.seq), [2, 3, 4]);
   assert.deepEqual(filterLogs(capped, "", "warning").map((e) => e.seq), [3, 4]);
   assert.deepEqual(filterLogs(capped, "M3", "debug").map((e) => e.seq), [3]);
+});
+
+test("process summary groups exact names, retains unknowns, and aggregates only the visible connections", () => {
+  const rows = withSpeeds([], [
+    conn({ process: "Web", download: 100, startMs: 1 }),
+    conn({ process: "Web", upload: 90, startMs: 5, chains: ["DIRECT"] }),
+    conn({ process: "WebHelper", upload: 120 }),
+    conn({ process: "", upload: 1, chains: ["REJECT"] }),
+  ], 0);
+  rows[0].downBps = 400;
+  rows[1].upBps = 60;
+  const result = sortConnections(groupByProcess(rows), "traffic");
+  assert.deepEqual(result.map((g) => g.id), ["Web", "WebHelper", ""]);
+  assert.deepEqual(result[0], { id: "Web", count: 2, proxy: 1, direct: 1, downBps: 400, upBps: 60, download: 100, upload: 90, startMs: 5 });
+  assert.equal(groupByProcess(filterConnections(rows, "web", "direct"))[0].count, 1);
 });

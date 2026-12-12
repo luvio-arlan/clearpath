@@ -3,8 +3,8 @@ import { TimeSeriesChart, type ChartSeries } from "./TimeSeriesChart";
 import { formatSpeedInline } from "../../lib/format";
 import { MIN_SCALE_BPS, type TrafficPoint } from "../../lib/trafficChart";
 
-export const DOWN_COLOR = "#10b981";
-export const UP_COLOR = "#38bdf8";
+export const DOWN_COLOR = "var(--chart-down)";
+export const UP_COLOR = "var(--chart-up)";
 
 const SERIES: ChartSeries<TrafficPoint>[] = [
   { id: "down", label: "↓", color: DOWN_COLOR, value: (p) => p.down, area: true, width: 1.6, side: "above" },

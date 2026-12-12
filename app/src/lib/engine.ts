@@ -16,9 +16,9 @@ export interface EngineView {
 }
 
 export const ENGINE_MODE_OPTIONS = [
-  { id: "rule", label: "规则", title: "规则模式：按分流规则走，国内直连、海外与 AI 走代理（推荐）" },
-  { id: "global", label: "全局", title: "全局模式：全部流量经当前线路" },
-  { id: "direct", label: "直连", title: "直连模式：全部直连，不经过任何线路" },
+  { id: "rule", label: "规则", title: "按当前配置的规则选择直连或代理" },
+  { id: "global", label: "全局", title: "由全局策略组转发" },
+  { id: "direct", label: "直连", title: "不通过代理线路" },
 ] as const satisfies ReadonlyArray<{ id: EngineMode; label: string; title: string }>;
 
 const MODE_LOCKED_PHASES: ReadonlySet<EnginePhase> = new Set(["unsupported", "installing"]);
@@ -84,8 +84,8 @@ interface DescribeOptions {
 }
 
 const MODE_COPY: Record<EngineMode, string> = {
-  rule: "规则模式 · 国内直连，海外与 AI 走代理",
-  global: "全局模式 · 全部流量经代理转发",
+  rule: "按规则选择直连或代理",
+  global: "全局模式 · 由所选线路转发",
   direct: "直连模式 · 全部流量不经代理",
 };
 
@@ -111,10 +111,10 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
       view = { ...base, locked: true, headline: "暂不支持", detail: "当前平台暂不支持", hint: "TUN 引擎目前支持 macOS 与 Windows" };
       break;
     case "notInstalled":
-      view = { ...base, detail: "首次开启需授权一次，之后一键开关", hint: "将安装澄径网络服务；之后开关不再需要密码" };
+      view = { ...base, detail: "首次连接需要系统授权", hint: "将安装澄径网络服务；之后开关不再需要密码" };
       break;
     case "needsUpdate":
-      view = { ...base, tone: "warn", detail: "网络服务需更新 · 打开即一键更新", hint: "已安装的网络服务与当前版本不兼容" };
+      view = { ...base, tone: "warn", detail: "连接时将更新网络服务", hint: "已安装的网络服务与当前版本不兼容" };
       break;
     case "installing":
       view = status.helperVersion
@@ -132,7 +132,7 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
           checked: true,
           showMode: true,
           headline: "直连模式",
-          detail: "全部流量不经代理，AI 服务可能受限",
+          detail: "当前流量不经代理",
           hint: `当前已切为全局直连，本机流量直接出站（线路：${profile}）`,
           action: status.updateAvailable ? "update" : null,
         };
@@ -153,9 +153,9 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
           tone: "ok",
           checked: true,
           showMode: true,
-          headline: "已安全连接",
+          headline: "代理已开启",
           detail: opts.verifying
-            ? "正在验证出口与防泄露…"
+            ? "正在检测网络出口…"
             : status.updateAvailable
               ? "网络服务可同步更新"
               : status.tunEnabled
@@ -185,7 +185,7 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
         ...base,
         tone: "error",
         headline: "连接失败",
-        detail: `${shortError(status.lastError ?? "")} · 点开关重试`,
+        detail: shortError(status.lastError || "请检查配置后重试"),
         hint: status.lastError ?? "",
         action: errorAction(status.lastError),
       };
@@ -194,8 +194,8 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
       view = {
         ...base,
         detail: status.updateAvailable
-          ? "有新版服务 · 打开开关自动同步"
-          : `开启后按${modeCopy}`,
+          ? "开启代理时自动同步网络服务"
+          : `开启后${modeCopy}`,
         hint: status.updateAvailable
           ? "开启代理时将顺带升级网络服务（需授权一次）并立即启动"
           : `线路：${profile}`,
@@ -209,7 +209,7 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
   } else if (opts.pending === "stop") {
     view = { ...view, tone: "busy", checked: false, busy: true, locked: true, showMode: false, headline: "正在断开…", detail: "正在恢复系统网络…" };
   } else if (opts.error && !opts.pending) {
-    view = { ...view, tone: "error", headline: "连接失败", detail: shortError(opts.error), hint: opts.error, action: errorAction(opts.error) };
+    view = { ...view, tone: "error", headline: view.checked ? "操作未完成" : "连接失败", detail: shortError(opts.error), hint: opts.error, action: errorAction(opts.error) };
   }
   return view;
 }

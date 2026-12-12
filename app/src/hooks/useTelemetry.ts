@@ -321,7 +321,7 @@ export function useTelemetry(options?: UseTelemetryOptions) {
   const addNode = useCallback(async (payload: HandoffPayload) => {
     const created = await api.upsertNode(payload);
     deleted.delete(created.id);
-    showToast(`节点已安全保存至本地 0600 凭据库：${created.name}`);
+    showToast(`已添加节点「${created.name}」`);
     return created;
   }, [deleted, showToast]);
 
@@ -392,7 +392,10 @@ export function useTelemetry(options?: UseTelemetryOptions) {
   }, [activeNode.id, storeHistory]);
 
   const runFullProbe = useCallback(async () => {
-    if (!isTauriRuntime()) return;
+    if (!isTauriRuntime()) {
+      showToast("当前为演示数据，未发起网络检测");
+      return;
+    }
     const job = startPendingJob(jobs.current, "full");
     if (!job) return;
     const generation = activeGeneration.current;
@@ -411,9 +414,9 @@ export function useTelemetry(options?: UseTelemetryOptions) {
       }
       if (probes.status === "rejected" || leak.status === "rejected") throw new Error("Probe failed");
       await api.triggerRefresh();
-      if (job.current() && generation === activeGeneration.current) showToast("端到端 AI 连通性与防泄露验真完成");
+      if (job.current() && generation === activeGeneration.current) showToast("已完成连通性和泄露检测");
     } catch {
-      if (job.current() && generation === activeGeneration.current) showToast("验真测速执行失败，请检查网络连接");
+      if (job.current() && generation === activeGeneration.current) showToast("检测未完成，请检查网络连接");
     } finally {
       if (job.finish()) setIsProbing(false);
     }

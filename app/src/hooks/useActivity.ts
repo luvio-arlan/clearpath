@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, isTauriRuntime } from "../lib/tauri";
+import { requestGate } from "../lib/requestGate";
 import { mergeLogs, withSpeeds, type ConnRow } from "../lib/activity";
 import { useVisibleInterval } from "./useVisibleInterval";
 import type { ConnectionsSnapshot, KernelLogBatch, KernelLogEntry, KernelLogLevel } from "../types/activity";
@@ -12,40 +13,48 @@ export function useConnections() {
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const last = useRef<{ rows: ConnRow[]; at: number }>({ rows: [], at: 0 });
-  const busy = useRef(false);
+  const gate = useRef(requestGate());
 
   const refresh = useCallback(async () => {
-    if (busy.current) return;
-    busy.current = true;
+    const request = gate.current.start();
+    if (!request) return;
     try {
       const snap: ConnectionsSnapshot = isTauriRuntime() ? await api.proxyConnections() : (await preview()).previewConnections(Date.now());
+      if (!request.current()) return;
       const now = Date.now();
       const next = withSpeeds(last.current.rows, snap.connections, last.current.at ? now - last.current.at : 0);
       last.current = { rows: next, at: now };
       setRows(next);
       setError(null);
     } catch (e) {
+      if (!request.current()) return;
       last.current = { rows: [], at: 0 };
       setRows([]);
       setError(message(e));
     } finally {
-      busy.current = false;
-      setLoaded(true);
+      if (request.current()) setLoaded(true);
+      request.finish();
     }
   }, []);
 
-  useEffect(() => void refresh(), [refresh]);
+  useEffect(() => {
+    const current = gate.current;
+    void refresh();
+    return current.invalidate;
+  }, [refresh]);
   useVisibleInterval(() => void refresh(), 1000);
 
   const close = useCallback(async (id: string) => {
     if (isTauriRuntime()) await api.proxyCloseConnection(id);
     else (await preview()).previewCloseConnection(id);
+    gate.current.invalidate();
     setRows((rs) => rs.filter((r) => r.id !== id));
   }, []);
 
   const closeAll = useCallback(async () => {
     if (isTauriRuntime()) await api.proxyCloseAllConnections();
     else (await preview()).previewCloseAll();
+    gate.current.invalidate();
     last.current = { rows: [], at: 0 };
     setRows([]);
   }, []);
@@ -60,39 +69,43 @@ export function useKernelLogs(level: KernelLogLevel) {
   const [paused, setPaused] = useState(false);
   const [frozen, setFrozen] = useState<KernelLogEntry[]>([]);
   const cursor = useRef(0);
-  const busy = useRef(false);
+  const gate = useRef(requestGate());
 
   const pull = useCallback(async () => {
-    if (busy.current) return;
-    busy.current = true;
+    const request = gate.current.start();
+    if (!request) return;
     try {
       const batch: KernelLogBatch = isTauriRuntime()
         ? await api.proxyKernelLogs(cursor.current, level)
         : (await preview()).previewKernelLogs(cursor.current, level, Date.now());
+      if (!request.current()) return;
       const tail = batch.entries[batch.entries.length - 1];
       if (tail) cursor.current = Math.max(cursor.current, tail.seq);
       setConnected(batch.connected);
       if (batch.entries.length > 0) setEntries((buf) => mergeLogs(buf, batch.entries));
     } catch {
-      setConnected(false);
+      if (request.current()) setConnected(false);
     } finally {
-      busy.current = false;
+      request.finish();
     }
   }, [level]);
 
   useEffect(() => {
+    const current = gate.current;
     cursor.current = 0;
     setEntries([]);
+    setFrozen([]);
+    setPaused(false);
+    setConnected(false);
     void pull();
+    return current.invalidate;
   }, [pull]);
   useVisibleInterval(() => void pull(), 1000);
 
   const togglePause = useCallback(() => {
-    setPaused((p) => {
-      if (!p) setFrozen(entries);
-      return !p;
-    });
-  }, [entries]);
+    setFrozen(paused ? [] : entries);
+    setPaused(!paused);
+  }, [entries, paused]);
 
   const clear = useCallback(() => {
     setEntries([]);

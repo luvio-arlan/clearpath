@@ -1,335 +1,166 @@
-import React, { Suspense, lazy, useState } from "react";
-import { Activity, Check, ChevronRight, Copy, LayoutDashboard, Route, ShieldAlert, ShieldCheck, Zap } from "lucide-react";
-import { LATENCY_DOT, latencyGrade } from "../lib/latency";
-import { RegionMark } from "../components/ui/RegionMark";
+import React, { Suspense, lazy, useCallback, useEffect, useState } from "react";
+import { Activity, ArrowUpRight, Check, Copy, ListPlus, Route, Zap } from "lucide-react";
 import { EngineToggleRow } from "../components/engine/EngineToggleRow";
 import { TrafficChart } from "../components/charts/TrafficChart";
-import { StatusBadge } from "../components/StatusBadge";
 import { SegmentedControl } from "../components/ui/Controls";
+import { StatusBadge } from "../components/StatusBadge";
 import { useElementHeight } from "../hooks/useElementHeight";
 import { useThroughput } from "../hooks/useLiveTraffic";
 import { useEngine } from "../hooks/useEngine";
 import { useTransientFlag } from "../hooks/useTransientFlag";
 import { copyText } from "../lib/clipboard";
-import { daysUntilReset, formatBytes, formatSpeed } from "../lib/format";
-import { lineHeadline } from "../lib/lines";
+import { cleanLabel } from "../lib/display";
+import { formatBytes } from "../lib/format";
+import { describeQuota, expireLabel } from "../lib/lines";
 import { summarizeQuota } from "../lib/quota";
 import { api } from "../lib/tauri";
+import { localTray } from "../lib/tray";
 import type { NodeConfig, TelemetrySnapshot } from "../types/telemetry";
+import { TrayDelay, TrayIdentity, TrayMetric, TraySpeed } from "./TrayHoverCard";
 
 const LinePicker = lazy(() => import("../components/engine/LinePicker").then((m) => ({ default: m.LinePicker })));
-const SubscriptionQuota = lazy(() =>
-  import("../components/engine/SubscriptionQuota").then((m) => ({ default: m.SubscriptionQuota }))
-);
-
-type Channel = "local" | "vps";
-
-const CHANNEL_OPTIONS = [
-  { id: "local", label: "本机" },
-  { id: "vps", label: "VPS" },
-] as const;
+const CHANNEL_OPTIONS = [{ id: "local", label: "本机" }, { id: "vps", label: "VPS" }] as const;
 
 interface HudPanelProps {
   activeNode: NodeConfig;
   isDemo: boolean;
+  notice?: string | null;
   snapshot: TelemetrySnapshot | null;
   isProbing: boolean;
   onProbe: () => void;
 }
 
-const Tile: React.FC<{ label: string; value: React.ReactNode; detail: string }> = ({ label, value, detail }) => (
-  <div className="glass-card min-w-0 rounded-2xl px-3 py-2.5">
-    <div className="text-[11px] text-zinc-500">{label}</div>
-    <div className="mt-1 flex h-5 items-center gap-1 font-mono-num text-[15px] font-semibold leading-none text-zinc-100">
-      {value}
-    </div>
-    <div className="mt-1 truncate font-mono-num text-[11px] text-zinc-400">{detail}</div>
-  </div>
-);
+const Quota: React.FC<{ snapshot: TelemetrySnapshot | null; node: NodeConfig | null }> = ({ snapshot, node }) => {
+  const shield = snapshot?.localShield;
+  const sub = snapshot?.subscription;
+  const local = describeQuota(sub?.userInfo ?? null, Date.now());
+  const host = node && snapshot ? summarizeQuota(node, snapshot.clients, snapshot.xui) : null;
+  const total = node ? host?.totalBytes : local?.total;
+  const used = node ? host?.usedBytes : local?.used;
+  const label = node ? (host?.source === "nic" ? "网卡累计" : "本月流量") : local ? "订阅流量" : "本次流量";
+  const percent = total && used != null ? Math.min(100, 100 * used / total) : null;
+  return (
+    <section className="flex h-[44px] shrink-0 flex-col justify-center gap-[7px] px-1 text-[12px]">
+      <div className="flex items-baseline gap-2">
+        <span className="shrink-0 font-medium">{label}</span>
+        <span className="min-w-0 flex-1 truncate text-[11.5px] text-zinc-400">
+          {!node && local?.expireDays != null && expireLabel(local.expireDays)}
+        </span>
+        <span className="shrink-0 font-mono-num text-zinc-300">
+          {used != null ? formatBytes(used) : !node && shield?.mihomoConnected
+            ? formatBytes(shield.localDownTotal + shield.localUpTotal) : "—"}
+          {total ? ` / ${formatBytes(total)}` : ""}
+        </span>
+      </div>
+      {percent != null && (
+        <div className="h-[5px] overflow-hidden rounded-full bg-track">
+          <div className={`h-full rounded-full ${percent >= 90 ? "bg-amber-400" : "bg-emerald-400"}`} style={{ width: `${percent}%` }} />
+        </div>
+      )}
+    </section>
+  );
+};
 
-const ActionButton: React.FC<{
-  onClick: () => void;
-  title: string;
-  icon: React.ReactNode;
-  label: string;
-  primary?: boolean;
-  disabled?: boolean;
-}> = ({ onClick, title, icon, label, primary, disabled }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    title={title}
-    disabled={disabled}
-    className={`flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl text-[12px] font-medium transition disabled:opacity-50 ${
-      primary
-        ? "border border-emerald-400/30 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30"
-        : "lg-glass-pill text-zinc-200"
-    }`}
-  >
-    {icon}
-    {label}
-  </button>
-);
-
-export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot, isProbing, onProbe }) => {
-  const [channel, setChannel] = useState<Channel>("local");
+export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot, notice, isProbing, onProbe }) => {
+  const [channel, setChannel] = useState<"local" | "vps">("local");
+  const [failed, flashFailure] = useTransientFlag(2000);
   const [copied, flashCopied] = useTransientFlag(1800, activeNode.id);
-  const [chartRef, chartHeight] = useElementHeight<HTMLDivElement>(120);
+  const [chartRef, chartHeight] = useElementHeight<HTMLDivElement>(92);
   const engine = useEngine(onProbe);
   const [picker, setPicker] = useState<"open" | "closing" | null>(null);
-  const closePicker = () => {
-    setPicker("closing");
-    window.setTimeout(() => setPicker(null), 170);
-  };
+  const closePicker = useCallback(() => setPicker("closing"), []);
+  useEffect(() => {
+    if (picker !== "closing") return;
+    const timer = window.setTimeout(() => setPicker(null), 170);
+    return () => window.clearTimeout(timer);
+  }, [picker]);
 
+  const local = localTray(snapshot);
+  const vps = !isDemo && channel === "vps";
   const xui = snapshot?.xui;
-  const shield = snapshot?.localShield;
-  const live = snapshot?.subscription ?? null;
-  const hostless = activeNode.id === "__demo__" && Boolean(live);
-  const canPickLine = Boolean(live || shield?.mihomoConnected);
-  const head = hostless && live ? lineHeadline(live) : null;
-  const isDirect = Boolean(shield?.mihomoConnected && shield.mode === "direct");
-  const useLocal = hostless || (channel === "local" && Boolean(shield?.mihomoConnected));
-  const vpsOffline = !useLocal && Boolean(xui?.panelTransport && xui.panelTransport !== "none") && !xui?.connected;
-  const throughput = useThroughput(snapshot?.history, useLocal);
-  const down = vpsOffline
-    ? { value: "离线", unit: "" }
-    : formatSpeed(throughput.tip?.down ?? (useLocal ? shield?.localDownBps : xui?.netDownBps) ?? 0);
-  const up = vpsOffline
-    ? { value: "--", unit: "" }
-    : formatSpeed(throughput.tip?.up ?? (useLocal ? shield?.localUpBps : xui?.netUpBps) ?? 0);
-
-
-  const clients = snapshot?.clients ?? [];
-  const quota = summarizeQuota(activeNode, clients, xui);
-  const quotaPct = quota.totalBytes > 0 ? Math.min(100, (quota.usedBytes / quota.totalBytes) * 100) : 0;
-  const quotaLabel =
-    quota.source === "vnstat"
-      ? "整机月流量"
-      : quota.source === "nic"
-        ? "网卡累计流量"
-        : quota.ownerLabel
-          ? `配额 · ${quota.ownerLabel}`
-          : "月度流量配额";
-  const quotaHint =
-    quota.source === "vnstat"
-      ? "3x-ui 入站无流量，已读取主机 vnstat 本月双向网卡流量"
-      : quota.source === "nic"
-        ? "3x-ui 入站无流量，已回退为主机网卡开机至今双向累计流量"
-        : undefined;
-
-  const memPct = xui && xui.memTotal > 0 ? Math.round((xui.memUsed / xui.memTotal) * 100) : 0;
-  const shieldOk = !isDirect && shield?.ipv6Leak === false && shield.tunEnabled === true;
-  const shieldAlert = shield?.ipv6Leak === true || (shield?.ipv6Leak === false && shield.tunEnabled === false);
-  const score = snapshot?.healthScore ?? (isDemo ? 98 : "--");
-  const badge = isDirect
-    ? { status: "degraded", label: "直连模式" }
-    : hostless && live
-      ? live.mihomoConnected
-        ? { status: snapshot?.healthStatus ?? "degraded", label: `${score}分` }
-        : { status: "idle", label: "未开启" }
-      : { status: snapshot?.healthStatus ?? "demo", label: isDemo ? `演示 · ${score}分` : `${score}分` };
-
-  const handleCopySub = async () => {
-    const url = clients[0]?.subUrl || activeNode.subUrl;
+  const throughput = useThroughput(vps ? snapshot?.history : undefined, !vps && local.online);
+  const showTraffic = vps ? Boolean(xui?.connected) : local.online;
+  const down = vps ? xui?.netDownBps : throughput.tip?.down ?? local.down;
+  const up = vps ? xui?.netUpBps : throughput.tip?.up ?? local.up;
+  const url = vps ? snapshot?.clients[0]?.subUrl || activeNode.subUrl : null;
+  const copy = async () => {
     if (url && (await copyText(url))) flashCopied();
+    else flashFailure();
   };
-
   return (
-    <div data-picker={picker === "open"} className="hud-stack relative flex h-full flex-col gap-2.5">
-      <header className="flex items-center gap-2.5 px-1 pt-0.5">
-        {head ? (
-          <button
-            type="button"
-            onClick={() => setPicker("open")}
-            title="切换线路"
-            className="group -m-1 flex min-w-0 flex-1 items-center gap-2.5 rounded-xl p-1 text-left transition-colors hover:bg-[var(--capsule-hover)]"
-          >
-            <RegionMark cc={head.cc} size="md" />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[14px] font-semibold tracking-tight text-zinc-100">{head.title}</span>
-              <span className="block truncate text-[11.5px] text-zinc-500">{head.subtitle}</span>
-            </span>
-            <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500 transition-transform group-hover:translate-x-0.5" />
-          </button>
+    <div data-picker={picker === "open"} className="hud-stack relative flex h-full flex-col gap-[12px]">
+      <div inert={!!picker} className="flex h-full flex-col gap-[12px]">
+        <header className="flex h-[44px] shrink-0 items-center gap-2 px-1">
+          {vps
+            ? <TrayIdentity title={cleanLabel(activeNode.city || activeNode.name)} subtitle={failed ? "操作未完成，请重试" : notice || cleanLabel(activeNode.ispTag) || "VPS"} flag={activeNode.flag} />
+            : <TrayIdentity title={local.title} cc={local.cc} subtitle={failed ? "操作未完成，请重试" : notice || local.subtitle} />}
+          {!isDemo && (
+            <SegmentedControl label="面板数据来源" size="sm" value={channel} options={CHANNEL_OPTIONS} onChange={setChannel} />
+          )}
+        </header>
+
+        {vps ? (
+          <section className="glass-card flex h-[60px] shrink-0 items-center gap-2 rounded-2xl px-3">
+            <span className="flex-1 text-[13px] font-semibold">主机健康</span>
+            <StatusBadge status={snapshot?.healthStatus ?? "idle"} label={snapshot ? `${snapshot.healthScore} 分` : "读取中"} />
+          </section>
         ) : (
-          <>
-            <RegionMark flag={activeNode.flag} size="md" />
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-[14px] font-semibold tracking-tight text-zinc-100">
-                {activeNode.city} · {activeNode.ispTag}
-              </div>
-              <div className="truncate font-mono-num text-[11.5px] text-zinc-500">
-                {activeNode.host}:{activeNode.vlessPort}
-              </div>
-            </div>
-          </>
+          <EngineToggleRow engine={engine} verifying={isProbing && engine.status.phase === "running"} />
         )}
-        <StatusBadge status={badge.status} label={badge.label} />
-      </header>
 
-      <EngineToggleRow engine={engine} verifying={isProbing && engine.status.phase === "running"} />
-
-      <section className="glass-card flex min-h-0 flex-1 flex-col rounded-2xl px-3.5 pb-2 pt-3">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-baseline gap-3 font-mono-num">
-            <span className="flex items-baseline gap-1">
-              <span className="text-[12px] text-emerald-400">↓</span>
-              <span className="text-[24px] font-semibold leading-none tracking-tight text-zinc-50">{down.value}</span>
-              <span className="text-[11px] text-zinc-400">{down.unit}</span>
-            </span>
-            <span className="flex items-baseline gap-1">
-              <span className="text-[11px] text-sky-400">↑</span>
-              <span className="text-[15px] font-medium text-zinc-200">{up.value}</span>
-              <span className="text-[11px] text-zinc-500">{up.unit}</span>
-            </span>
+        <section className="glass-card flex min-h-0 flex-1 flex-col gap-[10px] rounded-2xl px-[15px] py-[12px]">
+          <div className="tray-rates grid grid-cols-2 gap-[10px]">
+            <TraySpeed rate={showTraffic ? down : null} />
+            <TraySpeed up rate={showTraffic ? up : null} />
           </div>
-          {!hostless && (
-            <SegmentedControl label="流量来源" size="sm" value={channel} options={CHANNEL_OPTIONS} onChange={setChannel} />
+          <div ref={chartRef} className="min-h-0 flex-1">
+            {showTraffic ? (
+              <TrafficChart data={throughput.data} spanMs={throughput.spanMs} grow={throughput.grow} height={chartHeight} />
+            ) : (
+              <div className="flex h-full items-center justify-center text-[12px] text-zinc-400">
+                {vps ? "暂时没有主机流量数据" : "开启代理后显示实时流量"}
+              </div>
+            )}
+          </div>
+        </section>
+
+        <div className="grid h-[48px] shrink-0 grid-cols-3 items-center gap-2 px-1">
+          <TrayDelay vps={vps} delay={vps ? snapshot?.rttMs ?? null : local.delay} />
+          {vps ? (
+            <>
+              <TrayMetric label="处理器">{xui?.connected ? `${Math.round(xui.cpuPercent)}%` : "—"}</TrayMetric>
+              <TrayMetric label="内存">{xui?.connected && xui.memTotal > 0 ? `${Math.round(xui.memUsed / xui.memTotal * 100)}%` : "—"}</TrayMetric>
+            </>
+          ) : (
+            <>
+              <TrayMetric label="活动连接">{local.connections ?? "—"}</TrayMetric>
+              <TrayMetric label="IPv6 泄露" color={local.ipv6 === "有泄露" ? "text-rose-400" : undefined}>{local.ipv6}</TrayMetric>
+            </>
           )}
         </div>
-        <div ref={chartRef} className="mt-2 min-h-0 flex-1">
-          <TrafficChart data={throughput.data} spanMs={throughput.spanMs} grow={throughput.grow} height={chartHeight} />
-        </div>
-      </section>
+        <Quota snapshot={snapshot} node={vps ? activeNode : null} />
 
-      <div className="grid grid-cols-3 gap-2">
-        <Tile
-          label="延迟 / 抖动"
-          value={
-            snapshot?.rttMs != null ? (
-              <>
-                <span className={`mr-0.5 h-1.5 w-1.5 shrink-0 rounded-full ${LATENCY_DOT[latencyGrade(snapshot.rttMs)]}`} />
-                {Math.round(snapshot.rttMs)}ms
-              </>
-            ) : hostless && live && !live.mihomoConnected ? (
-              "--"
-            ) : (
-              "离线"
-            )
-          }
-          detail={hostless && live && !live.mihomoConnected ? "未开启" : `±${snapshot?.jitterMs ?? 0}ms · 丢包 ${snapshot?.packetLossPct ?? 0}%`}
-        />
-        {hostless ? (
-          <Tile
-            label="连接"
-            value={`${shield?.activeConnections ?? 0}`}
-            detail={`代理 ${shield?.proxyConnections ?? 0} · 直连 ${shield?.directConnections ?? 0}`}
-          />
-        ) : (
-          <Tile
-            label="VPS 负载"
-            value={`CPU ${Math.round(xui?.cpuPercent ?? 0)}%`}
-            detail={`内存 ${memPct}% · ${xui?.tcpCount ?? 0} 连接`}
-          />
-        )}
-        <Tile
-          label="防泄露盾"
-          value={
-            isDirect ? (
-              <>
-                <ShieldAlert className="h-4 w-4 text-amber-400" />
-                <span className="font-sans text-[14px] text-amber-300">直连中</span>
-              </>
-            ) : shieldOk ? (
-              <>
-                <ShieldCheck className="h-4 w-4 text-emerald-400" />
-                <span className="font-sans text-[14px] text-emerald-300">安全</span>
-              </>
-            ) : shieldAlert ? (
-              <>
-                <ShieldAlert className="h-4 w-4 text-rose-400" />
-                <span className="font-sans text-[14px] text-rose-300">告警</span>
-              </>
-            ) : (
-              <span className="font-sans text-[14px] text-zinc-300">
-                {shield?.mihomoConnected ? "检测中" : "待机"}
-              </span>
-            )
-          }
-          detail={
-            isDirect
-              ? "未经过代理线路"
-              : shield?.mihomoConnected
-                ? shield.tunEnabled
-                  ? `TUN · ${shield.tunStack ?? "mixed"}`
-                  : "系统代理"
-                : "Mihomo 未连接"
-          }
-        />
-      </div>
-
-      {hostless && live ? (
-        <Suspense fallback={null}>
-          <SubscriptionQuota live={live} shield={shield} />
-        </Suspense>
-      ) : (
-      <section className="glass-card rounded-2xl px-3.5 py-3">
-        <div className="flex items-baseline justify-between gap-2 text-[12px]">
-          <span className="truncate font-medium text-zinc-200" title={quotaHint}>
-            {quotaLabel}
-          </span>
-          <span className="shrink-0 font-mono-num text-zinc-400">
-            {formatBytes(quota.usedBytes)} / {formatBytes(quota.totalBytes)}
-          </span>
-        </div>
-        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-track">
-          <div
-            className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-sky-400 transition-all duration-500"
-            style={{ width: `${Math.max(2, quotaPct)}%` }}
-          />
-        </div>
-        <div className="mt-1.5 flex justify-between gap-2 font-mono-num text-[11px] text-zinc-500">
-          <span>
-            {quota.canForecast
-              ? `已用 ${quotaPct.toFixed(1)}% · ${daysUntilReset(quota.resetDay)} 天后重置`
-              : `开机累计 · ${quotaPct.toFixed(1)}%`}
-          </span>
-          {clients.length > 1 && <span className="font-sans">{clients.length} 位成员</span>}
-        </div>
-      </section>
-      )}
-
-      <div className="grid grid-cols-3 gap-2">
-        <ActionButton
-          onClick={onProbe}
-          disabled={isProbing}
-          title="立即执行 AI 连通性与防泄露端到端验真"
-          icon={
-            isProbing ? (
-              <Activity className="h-3.5 w-3.5 animate-spin text-emerald-400" />
-            ) : (
-              <Zap className="h-3.5 w-3.5 text-emerald-400" />
-            )
-          }
-          label="验真测速"
-        />
-        {canPickLine ? (
-          <ActionButton
-            onClick={() => setPicker("open")}
-            title="查看全部策略组与线路、测速并切换"
-            icon={<Route className="h-3.5 w-3.5 text-sky-400" />}
-            label="切换线路"
-          />
-        ) : (
-          <ActionButton
-            onClick={handleCopySub}
-            title="复制当前节点通用订阅链接"
-            icon={copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5 text-sky-400" />}
-            label={copied ? "已复制" : "复制订阅"}
-          />
-        )}
-        <ActionButton
-          primary
-          onClick={() => api.openMainWindow().catch(() => {})}
-          title="打开完整 Clearpath 驾驶舱"
-          icon={<LayoutDashboard className="h-3.5 w-3.5" />}
-          label="完整看板"
-        />
+        <footer className="tray-actions grid h-[40px] shrink-0 grid-cols-3 gap-2">
+          <button type="button" className="lg-glass-pill" onClick={onProbe} disabled={isProbing} aria-label="检测网络">
+            {isProbing ? <Activity className="h-4 w-4" /> : <Zap className="h-4 w-4" />}{isProbing ? "检测中" : "检测网络"}
+          </button>
+          {!vps && local.online ? (
+            <button type="button" className="lg-glass-pill" onClick={() => setPicker("open")}><Route className="h-4 w-4" />切换线路</button>
+          ) : url ? (
+            <button type="button" className="lg-glass-pill" onClick={copy}>
+              {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}{copied ? "已复制" : "复制订阅"}
+            </button>
+          ) : (
+            <button type="button" className="lg-glass-pill" onClick={() => void api.openMainTab("profiles").catch(flashFailure)}><ListPlus className="h-4 w-4" />我的订阅</button>
+          )}
+          <button type="button" className="lg-cta" onClick={() => void api.openMainTab(vps ? "overview" : "proxy").catch(flashFailure)}>
+            打开概览<ArrowUpRight className="h-4 w-4" />
+          </button>
+        </footer>
       </div>
 
       {picker && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<div className="line-sheet absolute inset-0 grid place-items-center">正在读取线路…</div>}>
           <LinePicker closing={picker === "closing"} onRequestClose={closePicker} />
         </Suspense>
       )}

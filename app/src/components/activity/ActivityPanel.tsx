@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
-import { Cable, Unplug, X } from "lucide-react";
+import { Cable, ChevronRight, Unplug, X } from "lucide-react";
+import { ConfirmModal } from "../AnimatedModal";
 import { SegmentedControl } from "../ui/Controls";
 import { PillButton, StatusDot, type Tone } from "../ui/Primitives";
 import { formatBytes, formatSpeedInline } from "../../lib/format";
@@ -7,6 +8,7 @@ import {
   connTone,
   filterConnections,
   formatDuration,
+  groupByProcess,
   routePath,
   ruleText,
   sortConnections,
@@ -28,15 +30,14 @@ const SORTS = [
 const ROW_LIMIT = 300;
 const TONE_DOT: Record<ConnTone, Tone> = { proxy: "sky", direct: "emerald", reject: "zinc" };
 
-const Stat: React.FC<{ label: string; value: React.ReactNode; sub?: string; active?: boolean; onClick?: () => void }> = ({ label, value, sub, active, onClick }) => {
+const Stat: React.FC<{ label: string; value: React.ReactNode; active?: boolean; onClick?: () => void }> = ({ label, value, active, onClick }) => {
   const body = (
     <>
       <span className="truncate text-[11px] text-zinc-500">{label}</span>
       <span className="truncate font-mono-num text-[17px] font-semibold leading-6 text-zinc-50">{value}</span>
-      {sub !== undefined && <span className="truncate font-mono-num text-[11px] text-zinc-500">{sub}</span>}
     </>
   );
-  const cls = "glass-card flex h-[66px] min-w-0 flex-col justify-center rounded-2xl px-3.5 text-left";
+  const cls = "glass-card flex h-[72px] min-w-0 flex-col justify-center gap-[5px] rounded-2xl px-4 text-left";
   return onClick ? (
     <button type="button" aria-pressed={active} onClick={onClick} className={`${cls} glass-card-hover transition ${active ? "outline outline-[1.5px] -outline-offset-[1.5px] outline-sky-500/60" : ""}`}>
       {body}
@@ -51,9 +52,9 @@ const ConnectionRow: React.FC<{ row: ConnRow; now: number; onClose: () => void }
   const route = routePath(row.chains);
   const meta = `${row.network.toUpperCase() || "TCP"} · ${ruleText(row)} · ${route}`;
   return (
-    <div className="flex h-[52px] items-center gap-3 px-3.5">
+    <div className="flex h-[58px] items-center gap-3.5 px-4">
       <StatusDot tone={TONE_DOT[tone]} />
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col gap-[4px]">
         <div className="flex min-w-0 items-baseline gap-2">
           <span className="truncate font-mono-num text-[13px] text-zinc-100" title={`${row.host}:${row.port}`}>
             {row.host || "未知目标"}
@@ -100,46 +101,91 @@ const ConnectionsPane: React.FC<{ pane: ActivityPane; onPane: (p: ActivityPane) 
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<ConnSort>("recent");
   const [tone, setTone] = useState<ConnTone | null>(null);
+  const [confirm, setConfirm] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const [process, setProcess] = useState<string | null>(null);
+  const grouped = pane === "processes";
   const stats = useMemo(() => summarizeConnections(rows), [rows]);
-  const visible = useMemo(() => sortConnections(filterConnections(rows, query, tone), sort), [rows, query, tone, sort]);
+  const matches = useMemo(() => filterConnections(rows, query, tone), [rows, query, tone]);
+  const visible = useMemo(() => {
+    if (grouped) return [];
+    return sortConnections(process === null ? matches : matches.filter((row) => row.process.trim() === process), sort);
+  }, [matches, process, sort, grouped]);
+  const apps = useMemo(() => grouped ? sortConnections(groupByProcess(matches), sort) : [], [matches, grouped, sort]);
+  const count = grouped ? apps.length : visible.length;
   const now = Date.now();
   const pick = (next: ConnTone | null) => setTone((t) => (t === next ? null : next));
   const fail = (e: unknown) => onToast(typeof e === "string" ? e : "断开失败");
 
   return (
     <>
-      <PaneHeader pane={pane} onPane={onPane} query={query} onQuery={setQuery} placeholder="搜索域名、规则、节点或进程">
+      <PaneHeader pane={pane} onPane={(next) => { setProcess(null); onPane(next); }} query={query} onQuery={setQuery} placeholder="搜索域名、规则、节点或进程">
         <SegmentedControl label="连接排序" size="sm" value={sort} options={SORTS} onChange={setSort} />
         <PillButton
           icon={<Unplug className="h-3.5 w-3.5 text-rose-300" />}
-          title="断开当前全部连接，应用会自动重连"
-          disabled={rows.length === 0}
-          onClick={() => void closeAll().then(() => onToast(`已断开 ${rows.length} 条连接`), fail)}
+          title="断开内核的所有连接，包括当前筛选之外的连接"
+          disabled={rows.length === 0 || closing}
+          onClick={() => setConfirm(true)}
         >
-          全部断开
+          {closing ? "断开中" : "全部断开"}
         </PillButton>
       </PaneHeader>
 
-      <div className="grid shrink-0 grid-cols-4 gap-2">
-        <Stat label="活动连接" value={stats.total} sub={stats.reject > 0 ? `含拦截 ${stats.reject}` : "全部"} active={tone === null} onClick={() => setTone(null)} />
-        <Stat label="走代理" value={stats.proxy} sub="点按筛选" active={tone === "proxy"} onClick={() => pick("proxy")} />
-        <Stat label="直连" value={stats.direct} sub="点按筛选" active={tone === "direct"} onClick={() => pick("direct")} />
-        <Stat label="实时下行" value={formatSpeedInline(stats.downBps)} sub={`上行 ${formatSpeedInline(stats.upBps)}`} />
+      <div className="grid shrink-0 grid-cols-4 gap-3">
+        <Stat label="活动连接" value={stats.total} active={tone === null} onClick={() => setTone(null)} />
+        <Stat label="代理连接" value={stats.proxy} active={tone === "proxy"} onClick={() => pick("proxy")} />
+        <Stat label="直连" value={stats.direct} active={tone === "direct"} onClick={() => pick("direct")} />
+        <Stat label="下载速率" value={formatSpeedInline(stats.downBps)} />
       </div>
+
+      <div className="flex shrink-0 items-center gap-2 px-1 text-[12px] text-zinc-400">
+        <span>{grouped ? `${count} 个应用 · ${matches.length} 条连接` : `${count} 条连接`}</span>
+        {process !== null && (
+          <button type="button" className="lg-glass-pill flex min-w-0 items-center gap-1 px-2 py-1" onClick={() => setProcess(null)}>
+            <span className="truncate">{process || "未知应用"}</span><X size={13} />
+          </button>
+        )}
+        <span className="ml-auto shrink-0 font-mono-num">上传 {formatSpeedInline(stats.upBps)}</span>
+      </div>
+
+      <ConfirmModal open={confirm} title="断开全部连接？" danger confirmLabel="全部断开" onClose={() => setConfirm(false)}
+        message="这会断开内核的所有连接，包括筛选结果之外的连接。下载、通话和远程会话可能中断。"
+        onConfirm={() => {
+          if (closing) return;
+          setConfirm(false);
+          setClosing(true);
+          void closeAll().then(() => onToast("已断开全部连接"), fail).finally(() => setClosing(false));
+        }} />
 
       <div className="ui-group flex min-h-[140px] flex-1 flex-col">
         {error ? (
           <Empty title="代理内核未连接" hint="开启代理后，这里实时列出每条连接" />
         ) : !loaded ? (
           <Empty title="正在读取连接…" />
-        ) : visible.length === 0 ? (
+        ) : count === 0 ? (
           <Empty title={rows.length === 0 ? "暂无活动连接" : "没有符合条件的连接"} />
         ) : (
           <div className="min-h-0 flex-1 divide-y divide-hairline overflow-y-auto">
+            {apps.slice(0, ROW_LIMIT).map((group) => (
+              <button key={group.id} type="button" className="flex h-[58px] w-full items-center gap-4 px-4 text-left hover:bg-hover"
+                onClick={() => { setProcess(group.id); onPane("conns"); }}>
+                <span className="flex min-w-0 flex-1 flex-col gap-[4px]">
+                  <span className="truncate text-[13px] font-semibold">{group.id || "未知应用"}</span>
+                  <span className="truncate text-[11.5px] text-zinc-400">
+                    {group.count} 条连接 · 代理 {group.proxy} · 直连 {group.direct}
+                    {group.count > group.proxy + group.direct && ` · 拦截 ${group.count - group.proxy - group.direct}`}
+                  </span>
+                </span>
+                <span className="w-[100px] shrink-0 text-right font-mono-num text-[12px] text-zinc-300">↓ {formatSpeedInline(group.downBps)}</span>
+                <span className="w-[100px] shrink-0 text-right font-mono-num text-[12px] text-zinc-300">↑ {formatSpeedInline(group.upBps)}</span>
+                <span className="w-[84px] shrink-0 text-right font-mono-num text-[12px] text-zinc-400">{formatBytes(group.download + group.upload)}</span>
+                <ChevronRight size={15} className="shrink-0 text-zinc-400" />
+              </button>
+            ))}
             {visible.slice(0, ROW_LIMIT).map((r) => (
               <ConnectionRow key={r.id} row={r} now={now} onClose={() => void close(r.id).catch(fail)} />
             ))}
-            {visible.length > ROW_LIMIT && <div className="px-3.5 py-3 text-center text-[12px] text-zinc-500">仅显示前 {ROW_LIMIT} 条，输入关键词定位</div>}
+            {count > ROW_LIMIT && <div className="px-3.5 py-3 text-center text-[12px] text-zinc-500">仅显示前 {ROW_LIMIT} 条，输入关键词定位</div>}
           </div>
         )}
       </div>
@@ -150,8 +196,8 @@ const ConnectionsPane: React.FC<{ pane: ActivityPane; onPane: (p: ActivityPane) 
 export const ActivityPanel: React.FC<{ onToast: (msg: string) => void }> = ({ onToast }) => {
   const [pane, setPane] = useState<ActivityPane>("conns");
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 pb-1">
-      {pane === "conns" ? <ConnectionsPane pane={pane} onPane={setPane} onToast={onToast} /> : <KernelLogPane pane={pane} onPane={setPane} />}
+    <div className="flex min-h-0 flex-1 flex-col gap-[var(--stack-gap)] pb-1">
+      {pane !== "logs" ? <ConnectionsPane pane={pane} onPane={setPane} onToast={onToast} /> : <KernelLogPane pane={pane} onPane={setPane} />}
     </div>
   );
 };

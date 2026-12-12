@@ -52,7 +52,7 @@ fn compose_for_engine(
                 .find(|m| m.node_count > 0 || m.format == "clash")
                 .map(|m| m.id.clone())
         })
-        .ok_or("还没有可用的订阅：请先在「配置」中导入订阅")?;
+        .ok_or("还没有可用的订阅：请在「我的订阅」中导入链接或文件")?;
     storage::validate_profile_id(&id)?;
     let name = metas
         .iter()
@@ -106,14 +106,12 @@ async fn clear_cached_leak(app: &AppHandle, state: &Arc<CockpitState>, recheck: 
             );
         }
     }
-    let mut exit_guard = state.latest_exit_profile.write().await;
-    if exit_guard.take().is_some() {
-        state::emit_to_visible_windows(
-            app,
-            "cockpit://exit-profile-updated",
-            &Option::<crate::exit_profile::ExitProfileSnapshot>::None,
-        );
-    }
+    *state.latest_exit_profile.write().await = None;
+    state::emit_to_visible_windows(
+        app,
+        "cockpit://exit-profile-updated",
+        &Option::<crate::exit_profile::ExitProfileSnapshot>::None,
+    );
     if recheck {
         crate::jobs::spawn_auto_leak_check_if_needed(app.clone(), Arc::clone(state), 1);
     }

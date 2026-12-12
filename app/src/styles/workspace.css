@@ -1,0 +1,509 @@
+.cockpit-shell {
+  --page-gutter: 24px;
+  --stack-gap: 16px;
+  --connection-height: 96px;
+  background: var(--win-tint);
+  color: var(--lg-ink);
+}
+
+.cockpit-rail {
+  --rail-w: 222px;
+  --rail-row: 38px;
+  --rail-gap: 20px;
+  --rail-node-py: 8px;
+  background: var(--rail-bg);
+  border-right: 1px solid var(--rail-edge);
+}
+
+[data-workspace="pro"] .cockpit-rail {
+  --rail-row: 34px;
+  --rail-gap: 16px;
+}
+
+.rail-group {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rail-group > h2 {
+  padding: 0 10px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--c-label-4);
+}
+
+.rail-group > button[aria-current] {
+  color: var(--c-green-300);
+  font-weight: 600;
+}
+
+.workspace-switch {
+  padding-bottom: var(--rail-gap);
+}
+
+.workspace-switch .ui-seg {
+  height: 34px;
+}
+
+.workspace-switch button {
+  font-size: 13px;
+}
+
+.rail-scroll {
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+  scroll-padding-block: 12px;
+}
+
+.cockpit-rail .quota-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 14px;
+  padding: 12px;
+  border: 1px solid var(--sys-hairline);
+  background: var(--platter);
+  border-radius: 13px;
+}
+
+.cockpit-rail .quota-footer > * {
+  margin-top: 0;
+}
+
+.cockpit-rail .quota-footer > :first-child {
+  flex-direction: column;
+  gap: 3px;
+  align-items: stretch;
+}
+
+.cockpit-rail .quota-footer > :first-child > :last-child {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--c-label-0);
+}
+
+.cockpit-header {
+  height: 68px;
+  padding-inline: var(--page-gutter);
+}
+
+.cockpit-scroll {
+  padding: 0 var(--page-gutter) var(--page-gutter);
+}
+
+.cockpit-scroll .glass-card,
+.cockpit-scroll .ui-group {
+  border-radius: 16px;
+}
+
+.cockpit-shell :is(.lg-glass-pill, .lg-cta) {
+  border-radius: 10px;
+}
+
+.cockpit-shell .ui-row {
+  min-height: 50px;
+}
+
+.cockpit-shell .form-row {
+  min-height: 56px;
+}
+
+.form-row .ui-seg {
+  min-height: 32px;
+}
+
+.cockpit-shell .activity-toolbar :is(.ui-seg, .ui-field, .lg-glass-pill) {
+  height: 34px;
+  min-width: 34px;
+}
+
+.cockpit-shell .ui-field {
+  min-height: 32px;
+  border-radius: 9px;
+}
+
+textarea.ui-field {
+  height: auto;
+  padding-block: 9px;
+}
+
+.modal-panel input.ui-field {
+  height: 36px;
+}
+
+.cockpit-shell .ui-seg button {
+  min-height: 24px;
+}
+
+.ui-seg > button {
+  border-radius: 8px;
+}
+
+:where(button, [role="button"], label:has(input[type="checkbox"])) {
+  cursor: pointer;
+}
+
+:where(button, input, textarea, a, [tabindex]):focus-visible {
+  outline: 2px solid var(--sys-focus);
+  outline-offset: 2px;
+}
+
+label:has(input.sr-only:focus-visible) {
+  box-shadow: inset 0 0 0 2px var(--sys-focus);
+}
+
+.page-loading {
+  display: grid;
+  place-content: center;
+  min-height: 160px;
+  font-size: 13px;
+  color: var(--c-label-3);
+}
+
+.dashboard, .dashboard-grid, .dashboard-stack {
+  gap: var(--stack-gap);
+}
+
+.connection-bar {
+  height: var(--connection-height);
+  padding-inline: 22px;
+  background: var(--platter);
+}
+
+.connection-bar[data-state="ok"] {
+  background: linear-gradient(108deg, var(--nav-sel), transparent 74%), var(--platter);
+}
+
+.connection-bar .ui-seg {
+  height: 36px;
+  min-width: 168px;
+}
+
+.connection-bar .ui-seg button {
+  font-size: 13px;
+}
+
+.connection-bar .engine-orb-halo {
+  animation-iteration-count: 1;
+}
+
+.connection-action {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 8px;
+  height: 38px;
+  min-width: 110px;
+  padding-inline: 15px;
+  justify-content: center;
+  align-items: center;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.connection-action:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.cockpit-scroll .card-title {
+  font-size: 14px;
+}
+
+.rate-number {
+  font-size: clamp(20px, 2.1vw, 26px);
+}
+
+[data-workspace="pro"] .traffic-title {
+  display: none;
+}
+
+[data-workspace="pro"] .traffic-panel {
+  padding: 13px 18px;
+  flex: 0 0 clamp(140px, calc(100vh - 628px), 240px);
+}
+
+[data-workspace="pro"] .rate-number {
+  font-size: 19px;
+}
+
+.line-scroll [role="option"], .log-row {
+  content-visibility: auto;
+}
+
+.line-panel .line-scroll {
+  scrollbar-width: thin;
+}
+
+.line-panel .line-scroll::-webkit-scrollbar {
+  display: block;
+}
+
+.line-panel {
+  padding: 18px;
+}
+
+.line-picker {
+  --line-gap: 16px;
+  --line-control: 36px;
+  --line-strategy: 58px;
+  --line-row: 40px;
+}
+
+:is(.line-picker, .line-list) {
+  gap: var(--line-gap);
+}
+
+.line-heading header {
+  height: 40px;
+}
+
+.line-heading header > :first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.line-heading .lg-glass-pill {
+  height: 32px;
+  min-width: 32px;
+}
+
+:is(.line-filters, .line-strategies) {
+  gap: 10px;
+}
+
+.line-picker > .ui-select, .line-filters :is(.ui-field, .ui-seg) {
+  height: var(--line-control);
+}
+
+.line-filters .ui-seg button {
+  padding-inline: 12px;
+  font-size: 12px;
+}
+
+.line-list {
+  padding-bottom: 14px;
+}
+
+.line-pair {
+  grid-template-columns: repeat(auto-fit, minmax(min(168px, 100%), 1fr));
+}
+
+.line-picker .quota-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 13px 2px 0;
+}
+
+.line-picker .quota-footer > * {
+  margin: 0;
+}
+
+.line-strategy {
+  height: var(--line-strategy);
+  padding-inline: 12px;
+  gap: 10px;
+}
+
+.line-strategy[aria-selected="false"] {
+  box-shadow: inset 0 0 0 1px var(--sys-hairline);
+}
+
+.line-description {
+  gap: 3px;
+}
+
+:is(.line-region, .line-node) {
+  gap: 10px;
+  padding-inline: 12px;
+}
+
+.line-region {
+  height: 24px;
+}
+
+.line-node {
+  height: var(--line-row);
+}
+
+.exit-panel {
+  padding: 18px;
+}
+
+.exit-panel, .exit-content {
+  gap: 12px;
+}
+
+.exit-panel header {
+  height: 40px;
+}
+
+.exit-panel header .lg-glass-pill {
+  height: 32px;
+}
+
+.exit-content {
+  scrollbar-width: thin;
+}
+
+.exit-strip {
+  height: 36px;
+}
+
+.exit-service {
+  min-height: 46px;
+}
+
+.exit-web {
+  height: 36px;
+  padding-inline: 10px;
+}
+
+@media (max-width: 1059px) {
+  .exit-web {
+    padding-inline: 6px;
+    gap: 3px;
+  }
+
+  .cockpit-shell {
+    --page-gutter: 16px;
+    --stack-gap: 12px;
+  }
+
+  .cockpit-rail {
+    --rail-w: 194px;
+  }
+
+  .connection-bar {
+    padding-inline: 16px;
+  }
+}
+
+@media (max-height: 720px) {
+  .cockpit-shell {
+    --connection-height: 76px;
+    --stack-gap: 10px;
+    --page-gutter: 16px;
+  }
+
+  .cockpit-header {
+    height: 56px;
+  }
+
+  [data-workspace="pro"] .cockpit-rail {
+    --rail-row: 31px;
+    --rail-gap: 12px;
+    --rail-node-py: 5px;
+  }
+
+  .network-summary, .traffic-panel {
+    padding: 11px 13px;
+    gap: 7px;
+  }
+
+  .line-panel {
+    padding: 14px 16px;
+  }
+
+  .line-picker {
+    --line-gap: 12px;
+    --line-control: 32px;
+    --line-strategy: 52px;
+    --line-row: 38px;
+  }
+
+  [data-workspace="pro"] .traffic-panel {
+    flex-basis: 128px;
+    padding: 11px 16px;
+  }
+
+  .exit-panel {
+    padding: 13px 16px;
+  }
+
+  .exit-panel, .exit-content {
+    gap: 9px;
+  }
+
+  .exit-panel header, .exit-strip, .exit-web {
+    height: 32px;
+  }
+
+  .exit-service {
+    min-height: 38px;
+  }
+
+  .network-summary .divide-y > div {
+    height: 32px;
+  }
+}
+
+.tray-shell.popover-motion {
+  padding: 16px;
+  border-width: 1px;
+}
+
+.tray-shell header > .lg-glass-pill {
+  width: 34px;
+  height: 34px;
+}
+
+.tray-node button {
+  height: 36px;
+}
+
+.tray-node > .lg-glass-pill {
+  width: 96px;
+  justify-content: center;
+}
+
+.tray-rates > div > :last-child {
+  font-size: 23px;
+  line-height: 28px;
+  letter-spacing: -0.02em;
+}
+
+.tray-actions button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0;
+  white-space: nowrap;
+  border-radius: 11px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.tray-actions button:disabled {
+  opacity: 0.55;
+}
+
+.tray-preferences {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding-inline: 14px;
+}
+
+.tray-preferences > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 44px;
+  font-size: 12px;
+  color: var(--c-label-3);
+}
+
+.tray-preferences .ui-seg {
+  width: 244px;
+  height: 32px;
+}
+
+.tray-preferences .ui-seg button {
+  padding-inline: 3px;
+}

@@ -60,6 +60,8 @@ pub struct SubscriptionLive {
     pub selected: Option<String>,
     pub proxy_name: Option<String>,
     pub proxy_flag: String,
+    #[serde(default)]
+    pub delay_ms: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

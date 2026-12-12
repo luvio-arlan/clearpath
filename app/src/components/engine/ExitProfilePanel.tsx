@@ -72,7 +72,7 @@ const PurityRing: React.FC<{ score: number | null | undefined; tone: Tone; label
   tone,
   label,
   pending,
-  size = 64,
+  size = 54,
 }) => {
   const r = size / 2 - 4;
   const c = 2 * Math.PI * r;
@@ -94,11 +94,11 @@ const PurityRing: React.FC<{ score: number | null | undefined; tone: Tone; label
             style={{ transition: "stroke-dasharray 600ms var(--ease-out)" }}
           />
         </svg>
-        <span className={`absolute inset-0 flex items-center justify-center font-mono-num text-[20px] font-semibold ${TEXT[tone]}`}>
-          {score ?? "--"}
+        <span className={`absolute inset-0 flex flex-col items-center justify-center font-mono-num leading-tight ${TEXT[tone]}`}>
+          <span className="text-[16px] font-semibold">{score ?? "—"}</span>
+          <span className="whitespace-nowrap text-[11px] font-medium">{label}</span>
         </span>
       </div>
-      <span className={`text-[11.5px] font-medium ${TEXT[tone]}`}>{label}</span>
     </div>
   );
 };
@@ -108,12 +108,12 @@ const AiRow: React.FC<{ svc: ExitAiService; expectIp: string | null | undefined 
   const differs = Boolean(svc.exitIp && expectIp && svc.exitIp !== expectIp);
   const title = [svc.exitIp ? `出口 ${svc.exitIp}` : null, describeExitSource(svc.exitSource, svc.exitIp), svc.detail].filter(Boolean).join("\n");
   return (
-    <div title={title} className="flex min-h-[52px] flex-1 items-center gap-3 px-3 [@media(max-height:700px)]:min-h-[38px]">
-      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-control [@media(max-height:700px)]:h-8 [@media(max-height:700px)]:w-8 [@media(max-height:700px)]:rounded-[10px]">
+    <div title={title} className="exit-service flex flex-1 items-center gap-3 px-3">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] bg-control">
         <AiBrandIcon brand={svc.key} className="h-[21px] w-[21px]" />
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-[15px] font-semibold text-zinc-50">{svc.name}</span>
+        <span className="truncate text-[14px] font-semibold text-zinc-50">{svc.name}</span>
         {differs && (
           <span className="truncate font-mono-num text-[12px] text-amber-300" title="与 AI 出口不同">
             经 {svc.exitIp}
@@ -131,7 +131,7 @@ const AiRow: React.FC<{ svc: ExitAiService; expectIp: string | null | undefined 
 };
 
 const WebCell: React.FC<{ name: string; status: ToneBadge; title?: string }> = ({ name, status, title }) => (
-  <div title={title} className="flex h-10 min-w-0 items-center gap-2 rounded-xl bg-fill px-3 [@media(max-height:700px)]:h-9">
+  <div title={title} className="exit-web flex min-w-0 items-center gap-1.5 rounded-xl bg-fill">
     <span className="min-w-0 flex-1 truncate text-[12.5px] text-zinc-300">{name}</span>
     <span className={`shrink-0 whitespace-nowrap text-[12.5px] font-semibold ${TEXT[status.tone]}`}>{status.label}</span>
   </div>
@@ -142,7 +142,7 @@ const AiExitStrip: React.FC<{ exit: ExitIpDetail; pending: boolean }> = ({ exit,
   return (
     <div
       title={[exit.regionLabel, exit.asn, exit.org].filter(Boolean).join(" · ")}
-      className="flex h-11 shrink-0 items-center gap-2.5 px-3 [@media(max-height:700px)]:h-10"
+      className="exit-strip flex shrink-0 items-center gap-2.5 px-3"
     >
       <span className="shrink-0 text-[12px] text-zinc-400">AI 出口</span>
       <RegionMark cc={exit.countryCode} flag={exit.flag} />
@@ -165,9 +165,15 @@ interface ExitProfilePanelProps {
 }
 
 export const ExitProfilePanel: React.FC<ExitProfilePanelProps> = ({ profile, loading, error, shield, onRefresh }) => {
+  const ai = profile?.aiServices.length ? summarizeAi(profile.aiServices) : null;
   const header = (
     <CardHeader
-      title="出口与 AI 检测"
+      title={
+        <span className="flex min-w-0 items-center gap-2.5">
+          <span className="shrink-0">出口与 AI 检测</span>
+          {ai && <span className={`truncate text-[11.5px] font-medium ${TEXT[ai.tone]}`} data-tip-overflow="">{ai.label}</span>}
+        </span>
+      }
       accessory={
         <PillButton
           onClick={onRefresh}
@@ -176,7 +182,7 @@ export const ExitProfilePanel: React.FC<ExitProfilePanelProps> = ({ profile, loa
           title={profile ? `检测于 ${formatClock(profile.checkedAtMs)} · 点击重新检测` : "检测出口 IP、AI 可用性与纯净度"}
           icon={<RefreshCw className={`h-3.5 w-3.5 text-zinc-400 ${loading ? "animate-spin" : ""}`} />}
         >
-          {loading ? "检测中" : profile ? formatClock(profile.checkedAtMs) : "检测"}
+          {loading ? "检测中" : profile ? "重新检测" : "检测"}
         </PillButton>
       }
     />
@@ -212,7 +218,6 @@ export const ExitProfilePanel: React.FC<ExitProfilePanelProps> = ({ profile, loa
   const purity = describePurity(overseas?.purityScore, overseas?.purityLevel);
   const showShield = Boolean(shield && shield.tone !== "zinc");
   const badges = overseas ? [describeIpKind(overseas), ...buildRiskBadges(overseas, showShield ? null : profile.ipv6Leak)] : [];
-  const ai = summarizeAi(profile.aiServices);
   const web = describeOverseasWeb(profile);
   const google = profile.webChecks.find((w) => w.key === "google");
   const github = profile.webChecks.find((w) => w.key === "github");
@@ -224,12 +229,12 @@ export const ExitProfilePanel: React.FC<ExitProfilePanelProps> = ({ profile, loa
   const webCells = [
     {
       name: "Google",
-      status: { label: profile.googleRegion ? `${profile.googleRegion} 区` : google?.ok ? "可达" : "不可达", tone: web.tone },
+      status: { label: profile.googleRegion ? `${profile.googleRegion} 区` : !google ? "未测" : google.ok ? "可达" : "未连通", tone: profile.googleRegion || google?.ok ? web.tone : google ? "rose" : "zinc" } as ToneBadge,
       title: `${google?.detail ?? "Google"}${ms(google?.latencyMs)}`,
     },
     {
       name: "GitHub",
-      status: { label: github?.ok ? "连通" : "超时", tone: github?.ok ? "emerald" : "rose" } as ToneBadge,
+      status: { label: !github ? "未测" : github.ok ? "可达" : "未连通", tone: !github ? "zinc" : github.ok ? "emerald" : "rose" } as ToneBadge,
       title: `${github?.detail ?? "GitHub"}${ms(github?.latencyMs)}`,
     },
     {
@@ -240,56 +245,46 @@ export const ExitProfilePanel: React.FC<ExitProfilePanelProps> = ({ profile, loa
   ];
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 [@media(max-height:700px)]:gap-2">
+    <>
       {header}
-
-      <div className="flex shrink-0 items-center gap-4">
-        <div className="flex min-w-0 flex-1 flex-col gap-2">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <RegionMark cc={overseas?.countryCode} flag={overseas?.flag} size="md" />
-            {overseas ? (
-              <CopyIp ip={overseas.ip} title="当前出口 IP" iconCls="h-3.5 w-3.5" className="font-mono-num text-[22px] font-semibold tracking-tight text-zinc-50" />
-            ) : (
-              <span className="text-[16px] font-semibold text-zinc-300">海外出口暂不可达</span>
-            )}
-          </div>
-          <div className="truncate text-[12.5px] text-zinc-400" title={overseas ? [overseas.regionLabel, overseas.asn, overseas.org].filter(Boolean).join(" · ") : undefined}>
-            {where}
+      <div className="exit-content flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <div className="flex shrink-0 flex-col gap-2">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <RegionMark cc={overseas?.countryCode} flag={overseas?.flag} size="md" />
+                {overseas ? (
+                  <CopyIp ip={overseas.ip} title="当前出口 IP" iconCls="h-3.5 w-3.5" className="font-mono-num text-[21px] font-semibold tracking-tight text-zinc-50" />
+                ) : (
+                  <span className="truncate text-[16px] font-semibold text-zinc-300">海外出口暂不可达</span>
+                )}
+              </div>
+              <div className="truncate text-[12.5px] text-zinc-400" title={overseas ? [overseas.regionLabel, overseas.asn, overseas.org].filter(Boolean).join(" · ") : undefined}>
+                {where}
+              </div>
+            </div>
+            {overseas && <PurityRing score={overseas.purityScore} tone={purity.tone} label={purity.label} pending={profile.partial} />}
           </div>
           {(badges.length > 0 || showShield) && (
-            <div
-              title={[...badges.map((b) => b.label), showShield && shield ? shield.label : null].filter(Boolean).join(" · ")}
-              className="flex h-[22px] min-w-0 flex-wrap items-center gap-x-1.5 gap-y-4 overflow-hidden"
-            >
-              {badges.map((b) => (
-                <Pill key={b.label} badge={b} />
-              ))}
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
               {showShield && shield && <Pill badge={shield} title={shield.detail} />}
+              {badges.map((b) => <Pill key={b.label} badge={b} />)}
             </div>
           )}
         </div>
-        {overseas && <PurityRing score={overseas.purityScore} tone={purity.tone} label={purity.label} pending={profile.partial} />}
-      </div>
 
-      <div className="h-px shrink-0 bg-hairline" />
+        <div className="flex flex-auto flex-col divide-y divide-hairline rounded-xl bg-fill">
+          {profile.aiExit && <AiExitStrip exit={profile.aiExit} pending={profile.partial} />}
+          {profile.aiServices.map((svc) => <AiRow key={svc.key} svc={svc} expectIp={aiIp} />)}
+          {!profile.aiServices.length && (
+            <div className="grid min-h-10 flex-1 place-items-center text-[12px] text-zinc-400">{loading ? "正在检测 AI 服务…" : "暂无 AI 检测结果"}</div>
+          )}
+        </div>
 
-      <div className="flex h-6 shrink-0 items-center justify-between gap-2">
-        <span className="truncate text-[13px] font-semibold text-zinc-200">服务可达</span>
-        <Pill badge={{ ...ai, label: ai.label === "全部可用" ? "AI 全部可用" : `AI ${ai.label}` }} />
+        <div className="grid shrink-0 grid-cols-3 gap-2">
+          {webCells.map((c) => <WebCell key={c.name} {...c} />)}
+        </div>
       </div>
-
-      <div className="flex min-h-0 flex-1 flex-col divide-y divide-hairline overflow-hidden rounded-xl bg-fill">
-        {profile.aiExit && <AiExitStrip exit={profile.aiExit} pending={profile.partial} />}
-        {profile.aiServices.map((svc) => (
-          <AiRow key={svc.key} svc={svc} expectIp={aiIp} />
-        ))}
-      </div>
-
-      <div className="grid shrink-0 grid-cols-3 gap-2">
-        {webCells.map((c) => (
-          <WebCell key={c.name} {...c} />
-        ))}
-      </div>
-    </div>
+    </>
   );
 };

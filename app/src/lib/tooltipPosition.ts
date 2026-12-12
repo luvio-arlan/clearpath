@@ -11,6 +11,10 @@ export interface TooltipLayout {
   placement: "top" | "bottom";
 }
 
+export function overflowTip(el: Pick<HTMLElement, "scrollWidth" | "clientWidth" | "textContent">) {
+  return el.clientWidth > 0 && el.scrollWidth > el.clientWidth ? el.textContent?.trim() ?? "" : "";
+}
+
 const GAP_PX = 9;
 const MARGIN_PX = 10;
 const COMPACT_W = 320;

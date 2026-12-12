@@ -1,184 +1,117 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Globe2, HelpCircle, Layers, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
-import type { LeakCheckResult, LocalShieldStatus } from "../types/telemetry";
-import { formatSpeedInline } from "../lib/format";
-import { api, isTauriRuntime } from "../lib/tauri";
-import { leakNeedsCheck } from "../lib/leak";
+import { Globe2, Layers, RefreshCw, ShieldAlert, ShieldCheck, ShieldQuestion } from "lucide-react";
+import { CardHeader, PillButton, TONE_TEXT, type Tone } from "../components/ui/Primitives";
 import { useVisibleInterval } from "../hooks/useVisibleInterval";
+import { formatCheckedAt, formatSpeedInline } from "../lib/format";
+import { leakNeedsCheck, leakSummary } from "../lib/leak";
+import { api, isTauriRuntime } from "../lib/tauri";
+import type { LeakCheckResult, LocalShieldStatus } from "../types/telemetry";
 
 let leakInFlight = false;
 
 interface ShieldTabProps {
   shield: LocalShieldStatus | null;
   leakResult: LeakCheckResult | null;
-  nodeHost: string;
+  nodeHost: string | null;
 }
+
+const Reading: React.FC<{ label: string; icon: React.ReactNode; text: string; detail: string; tone: Tone }> =
+  ({ label, icon, text, detail, tone }) => (
+    <section className="glass-card flex min-w-0 flex-col gap-2 rounded-2xl p-5">
+      <h2 className="flex items-center gap-2 text-[13px] font-medium text-zinc-300">{icon}{label}</h2>
+      <div className={`truncate font-mono-num text-[22px] font-semibold ${TONE_TEXT[tone]}`}>{text}</div>
+      <div className="truncate text-[12px] text-zinc-400" title={detail}>{detail}</div>
+    </section>
+  );
+
+const enabled = (flag: boolean | null | undefined) => flag == null ? "未读取" : flag ? "已开启" : "已关闭";
 
 export const ShieldTab: React.FC<ShieldTabProps> = ({ shield, leakResult, nodeHost }) => {
   const [checking, setChecking] = useState(false);
-  const autoCheck = useCallback(() => {
-    if (!isTauriRuntime() || leakInFlight || !leakNeedsCheck(leakResult, Date.now())) return;
+  const [failed, setFailed] = useState(false);
+  const check = useCallback(async (force = false) => {
+    if (!isTauriRuntime() || leakInFlight || (!force && !leakNeedsCheck(leakResult, Date.now()))) return;
     leakInFlight = true;
     setChecking(true);
-    // 结果经 cockpit://leak-updated 回到 useTelemetry，这里只负责触发。
-    api.runLeakCheck().catch(() => {}).finally(() => {
+    setFailed(false);
+    try {
+      await api.runLeakCheck();
+    } catch {
+      setFailed(true);
+    } finally {
       leakInFlight = false;
       setChecking(false);
-    });
+    }
   }, [leakResult]);
-  useEffect(autoCheck, [autoCheck]);
-  useVisibleInterval(autoCheck, 60_000);
-  const exitIpv4 = leakResult?.exitIpv4 ?? shield?.exitIpv4;
-  const ipv6Leak = leakResult ? leakResult.ipv6Leak : shield?.ipv6Leak;
-  const matchesVps = leakResult?.matchesVpsIp ?? shield?.matchesVpsIp ?? (exitIpv4 ? exitIpv4 === nodeHost : null);
-  const totalConns = (shield?.proxyConnections ?? 0) + (shield?.directConnections ?? 0);
-  const proxyPct = totalConns > 0 ? Math.round(((shield?.proxyConnections ?? 0) / totalConns) * 100) : 0;
-  const directPct = totalConns > 0 ? 100 - proxyPct : 0;
+  useEffect(() => void check(), [check]);
+  useVisibleInterval(() => void check(), 60_000);
 
-  const checks: Array<{
-    title: string;
-    state: boolean | null | undefined;
-    detail: string;
-  }> = [
-    {
-      title: "TUN 虚拟网卡",
-      state: shield?.tunEnabled,
-      detail: shield?.tunEnabled ? `已开启 (${shield.tunStack ?? "mixed"})` : "未开启",
-    },
-    {
-      title: "TUN 协议栈",
-      state: shield?.tunStack ? shield.tunStack.toLowerCase() === "mixed" : null,
-      detail: shield?.tunStack ?? "未检测",
-    },
-    {
-      title: "Fake-IP DNS",
-      state: shield?.fakeIpEnabled,
-      detail: shield?.fakeIpEnabled ? "已启用" : "未启用",
-    },
-    {
-      title: "禁用 IPv6",
-      state: shield?.ipv6Disabled,
-      detail: shield?.ipv6Disabled ? "ipv6: false" : "未关闭",
-    },
-    {
-      title: "拦截 QUIC",
-      state: shield?.quicBlocked,
-      detail: shield?.quicBlocked ? "REJECT UDP/443" : "未生效",
-    },
-    {
-      title: "TCP 并发建连",
-      state: shield?.tcpConcurrent,
-      detail: shield?.tcpConcurrent ? "tcp-concurrent: true" : "未开启",
-    },
+  const connected = !!shield?.mihomoConnected;
+  const device = connected ? shield : null;
+  const direct = device?.mode === "direct";
+  const result = leakSummary(device, leakResult, nodeHost);
+  const checked = formatCheckedAt(leakResult?.checkedAt);
+  const total = (device?.proxyConnections ?? 0) + (device?.directConnections ?? 0);
+  const pct = total ? Math.round(((device?.proxyConnections ?? 0) / total) * 100) : 0;
+  const checks = [
+    ["TUN 虚拟网卡", enabled(device?.tunEnabled)],
+    ["TUN 协议栈", device?.tunEnabled ? device.tunStack || "未读取" : "—"],
+    ["Fake-IP DNS", enabled(device?.fakeIpEnabled)],
+    ["IPv6 禁用策略", enabled(device?.ipv6Disabled)],
+    ["QUIC 拦截", enabled(device?.quicBlocked)],
+    ["TCP 并发建连", enabled(device?.tcpConcurrent)],
   ];
-
-  const isDirect = Boolean(shield?.mihomoConnected && shield.mode === "direct");
-
+  const leak = result.ipv6Leak;
   return (
-    <div className="space-y-4">
-      {isDirect && (
-        <div className="glass-card flex items-center gap-3 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-[12.5px] text-amber-300">
-          <ShieldAlert className="h-4 w-4 shrink-0 text-amber-400" />
-          <span>
-            当前内核处于<strong>全局直连模式（direct）</strong>：本机全部流量直接通过本地宽带出站，未经过代理节点。
-          </span>
-        </div>
+    <div className="flex flex-col gap-4">
+      <CardHeader title={direct ? "直连模式" : connected ? "本机代理运行中" : "本机代理未开启"}
+        subtitle={failed ? "检测失败，请稍后重试" : checked ? `上次检测 · ${checked.label}` : undefined}
+        accessory={isTauriRuntime() && (
+          <PillButton disabled={checking} busy={checking} onClick={() => void check(true)}
+            icon={<RefreshCw size={14} className={checking ? "animate-spin" : ""} />}>
+            {checking ? "检测中" : "重新检测"}
+          </PillButton>
+        )} />
+
+      <div className="grid grid-cols-2 gap-4">
+        <Reading label="出口 IPv4" icon={<Globe2 size={16} />} tone="zinc"
+          text={result.exitIpv4 || (checking ? "检测中…" : "未检测")}
+          detail={result.matchesVps == null ? "目标网站看到的本机出口" : result.matchesVps ? "与所选 VPS 地址一致" : "与所选 VPS 地址不同"} />
+        <Reading label="IPv6 泄露" icon={leak == null ? <ShieldQuestion size={16} /> : leak ? <ShieldAlert size={16} /> : <ShieldCheck size={16} />}
+          tone={leak == null ? "zinc" : leak ? "rose" : "emerald"}
+          text={direct || !connected ? "不适用" : leak == null ? checking ? "检测中…" : "暂无法判断" : leak ? "检测到泄露" : "未发现泄露"}
+          detail={direct || !connected ? "当前未通过代理线路" : leak == null ? "尚未获得有效的 IPv6 结果" : leak ? "检测到绕过代理的 IPv6 出口" : "本次检测未发现绕行的 IPv6 出口"} />
+      </div>
+
+      {device && (
+        <section className="glass-card flex flex-col gap-3 rounded-2xl px-5 py-4">
+          <header className="flex items-center gap-2 text-[13px] font-medium">
+            <Layers size={16} />活动连接 · {device.activeConnections}
+            <span className="ml-auto font-mono-num text-[12px] text-zinc-400">
+              ↓ {formatSpeedInline(device.localDownBps)} · ↑ {formatSpeedInline(device.localUpBps)}
+            </span>
+          </header>
+          <div className="flex h-[6px] overflow-hidden rounded-full bg-track">
+            <div className="bg-emerald-500" style={{ width: `${pct}%` }} />
+            <div className="bg-sky-500" style={{ width: `${total ? 100 - pct : 0}%` }} />
+          </div>
+          <div className="flex gap-2 font-mono-num text-[12px]">
+            <span className="text-emerald-300">代理 {device.proxyConnections}</span>
+            <span className="ml-auto text-sky-300">直连 {device.directConnections}</span>
+          </div>
+        </section>
       )}
-      <div className="glass-card flex flex-wrap items-center justify-between gap-4 rounded-2xl px-5 py-4">
-        <div className="flex items-center gap-2 text-[14px] font-semibold text-zinc-100">
-          <ShieldCheck className="h-4 w-4 text-emerald-400" />
-          本机防泄露盾
-        </div>
 
-        <div className="flex items-center gap-2.5 font-mono-num text-[12px]">
-          <span
-            className={`rounded-full border px-3 py-1 ${
-              shield?.mihomoConnected
-                ? "border-emerald-500/30 bg-emerald-500/12 text-emerald-300"
-                : "border-hairline bg-fill text-zinc-400"
-            }`}
-          >
-            {shield?.mihomoConnected
-              ? `● 已连接 (${shield.mihomoSource})`
-              : "○ 未连接"}
-          </span>
-          <span className="rounded-full border border-hairline bg-fill px-3 py-1 text-zinc-200">
-            ↓ {formatSpeedInline(shield?.localDownBps ?? 0)} · ↑ {formatSpeedInline(shield?.localUpBps ?? 0)}
-          </span>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3.5">
-        <div className="glass-card rounded-xl p-4" title="经代理访问公网时对端看到的出口 IPv4">
-          <div className="flex items-center gap-2 text-[12px] text-zinc-400">
-            <Globe2 className="h-4 w-4 text-sky-400" />
-            出口 IPv4
-          </div>
-          <div className="mt-2 font-mono-num text-[18px] font-semibold text-zinc-100">
-            {exitIpv4 || (checking ? "检测中…" : "未检测")}
-          </div>
-          {exitIpv4 && (
-            <div className={`mt-1 text-[12px] ${matchesVps ? "text-emerald-300" : "text-amber-300"}`}>
-              {matchesVps ? "与节点 IP 一致" : `节点 IP：${nodeHost}`}
+      <section className="glass-card flex flex-col gap-2 rounded-2xl px-5 py-4">
+        <h2 className="text-[14px] font-semibold">内核配置</h2>
+        <dl className="grid grid-cols-2 gap-x-6">
+          {checks.map(([key, text]) => (
+            <div key={key} className="flex h-11 min-w-0 items-center gap-2 border-t border-hairline text-[13px]">
+              <dt className="shrink-0 text-zinc-400">{key}</dt><dd className="ml-auto truncate font-medium">{text}</dd>
             </div>
-          )}
-        </div>
-        <div className="glass-card rounded-xl p-4" title="本机是否存在绕过代理的 IPv6 出口">
-          <div className="flex items-center gap-2 text-[12px] text-zinc-400">
-            {ipv6Leak ? (
-              <ShieldAlert className="h-4 w-4 text-rose-400" />
-            ) : ipv6Leak === false ? (
-              <ShieldCheck className="h-4 w-4 text-emerald-400" />
-            ) : <HelpCircle className="h-4 w-4 text-zinc-400" />}
-            IPv6 状态
-          </div>
-          <div
-            className={`mt-2 text-[18px] font-semibold ${ipv6Leak ? "text-rose-300" : ipv6Leak === false ? "text-emerald-300" : "text-zinc-400"}`}
-          >
-            {ipv6Leak ? "检测到泄露" : ipv6Leak === false ? "已阻断" : checking ? "检测中…" : "未检测"}
-          </div>
-        </div>
-      </div>
-
-      <div className="glass-card rounded-2xl p-5">
-        <div className="mb-2.5 flex items-center justify-between text-[12px]">
-          <span className="flex items-center gap-2 font-medium text-zinc-200">
-            <Layers className="h-4 w-4 text-sky-400" />
-            活跃连接（{shield?.activeConnections ?? 0}）
-          </span>
-          <span className="font-mono-num text-zinc-400">
-            代理 {shield?.proxyConnections ?? 0} ({proxyPct}%) · 直连 {shield?.directConnections ?? 0} ({directPct}%)
-          </span>
-        </div>
-        <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-track">
-          <div
-            className="h-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-500"
-            style={{ width: `${proxyPct}%` }}
-          />
-          <div
-            className="h-full bg-sky-500/70 transition-all duration-500"
-            style={{ width: `${directPct}%` }}
-          />
-        </div>
-      </div>
-
-      <div className="grid grid-cols-3 gap-3.5">
-        {checks.map((item) => (
-          <div key={item.title} className="glass-card rounded-xl p-4">
-            <div className="flex items-center justify-between gap-2">
-              <div className="text-[13px] font-medium text-zinc-100">{item.title}</div>
-              {item.state === true ? (
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
-              ) : item.state === false ? (
-                <XCircle className="h-4 w-4 shrink-0 text-rose-400" />
-              ) : (
-                <HelpCircle className="h-4 w-4 shrink-0 text-zinc-500" />
-              )}
-            </div>
-            <div className="mt-2 font-mono-num text-[11.5px] text-zinc-400">{item.detail}</div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </dl>
+      </section>
     </div>
   );
 };

@@ -49,6 +49,7 @@ pub fn load_subscriptions_meta() -> Vec<StoredSubscriptionMeta> {
             }
         }
     }
+    let _guard = lock_ignoring_poison(&SUBSCRIPTIONS_LOCK);
     let list = if !path.exists() {
         Vec::new()
     } else {
@@ -67,14 +68,44 @@ pub fn upsert_subscription_record(
     meta: StoredSubscriptionMeta,
     raw_content: &str,
 ) -> Result<Vec<StoredSubscriptionMeta>, String> {
+    store_record(meta, raw_content, None)
+}
+
+fn require_current(
+    list: &[StoredSubscriptionMeta],
+    expected: &StoredSubscriptionMeta,
+) -> Result<usize, String> {
+    list.iter()
+        .position(|m| m.id == expected.id && m.url == expected.url && m.updated_at == expected.updated_at)
+        .ok_or_else(|| "订阅已更改或删除，已忽略旧的刷新结果".to_string())
+}
+
+pub fn store_refresh(
+    previous: &StoredSubscriptionMeta,
+    next: StoredSubscriptionMeta,
+    raw_content: &str,
+) -> Result<(), String> {
+    store_record(next, raw_content, Some(previous)).map(|_| ())
+}
+
+fn store_record(
+    meta: StoredSubscriptionMeta,
+    raw_content: &str,
+    expected: Option<&StoredSubscriptionMeta>,
+) -> Result<Vec<StoredSubscriptionMeta>, String> {
     let _guard = lock_ignoring_poison(&SUBSCRIPTIONS_LOCK);
     let raw_path = profile_raw_path(&meta.id)?;
     ensure_dirs()?;
     crate::platform::fs_sec::ensure_dir_restricted(&profiles_dir())?;
     let mut list: Vec<StoredSubscriptionMeta> =
         load_json_for_write(&subscriptions_file())?.unwrap_or_default();
+    let pos = match expected {
+        Some(prev) if prev.id != meta.id => return Err("刷新目标不匹配".into()),
+        Some(prev) => Some(require_current(&list, prev)?),
+        None => list.iter().position(|item| item.id == meta.id),
+    };
     write_atomic_file(&raw_path, raw_content.as_bytes(), true)?;
-    if let Some(pos) = list.iter().position(|item| item.id == meta.id) {
+    if let Some(pos) = pos {
         list[pos] = meta;
     } else {
         list.insert(0, meta);
@@ -88,20 +119,19 @@ pub fn upsert_subscription_record(
     Ok(list)
 }
 
-pub fn update_subscription_error(id: &str, err_msg: String) -> Result<(), String> {
+pub fn update_subscription_error(previous: &StoredSubscriptionMeta, err_msg: String) -> Result<(), String> {
     let _guard = lock_ignoring_poison(&SUBSCRIPTIONS_LOCK);
-    let clean = validate_profile_id(id)?;
+    validate_profile_id(&previous.id)?;
     ensure_dirs()?;
     let path = subscriptions_file();
     let mut list: Vec<StoredSubscriptionMeta> =
         load_json_for_write(&path)?.unwrap_or_default();
-    if let Some(item) = list.iter_mut().find(|item| item.id == clean) {
-        item.last_error = Some(err_msg);
-        let json = serde_json::to_vec_pretty(&list).map_err(|e| e.to_string())?;
-        write_atomic_file(&path, &json, true)?;
-        if let Ok(mut cache) = SUBSCRIPTIONS_CACHE.lock() {
-            *cache = Some((path, list));
-        }
+    let pos = require_current(&list, previous)?;
+    list[pos].last_error = Some(err_msg);
+    let json = serde_json::to_vec_pretty(&list).map_err(|e| e.to_string())?;
+    write_atomic_file(&path, &json, true)?;
+    if let Ok(mut cache) = SUBSCRIPTIONS_CACHE.lock() {
+        *cache = Some((path, list));
     }
     Ok(())
 }
@@ -175,6 +205,22 @@ pub fn write_generated_clash_yaml(slug: &str, yaml: &str) -> Result<PathBuf, Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refresh_may_only_update_the_revision_it_fetched() {
+        let prev: StoredSubscriptionMeta = serde_json::from_value(serde_json::json!({
+            "id": "a", "name": "demo", "sourceType": "url", "url": "https://demo.example/a",
+            "format": "clash", "nodeCount": 1, "updatedAt": "first"
+        })).unwrap();
+        assert_eq!(require_current(std::slice::from_ref(&prev), &prev), Ok(0));
+        assert!(require_current(&[], &prev).is_err());
+        let mut next = prev.clone();
+        next.updated_at = "second".into();
+        assert!(require_current(&[next], &prev).is_err());
+        let mut replaced = prev.clone();
+        replaced.url = None;
+        assert!(require_current(&[replaced], &prev).is_err());
+    }
 
     #[test]
     fn profile_id_validator_rejects_traversal_and_special_chars() {

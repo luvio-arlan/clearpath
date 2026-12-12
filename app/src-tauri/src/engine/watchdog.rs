@@ -18,12 +18,22 @@ pub enum Action {
 /// 只能等系统保活（macOS 约 2 分钟）才释放，表现为「断流后一直转圈」。
 #[derive(Debug, Default)]
 pub struct Watch {
+    route: Option<(u64, String)>,
     fails: u32,
     stalled: bool,
     last_flush: Option<Instant>,
 }
 
 impl Watch {
+    fn observe_route(&mut self, epoch: u64, leaf: String, ok: bool, now: Instant) -> Action {
+        if self.route.as_ref().is_none_or(|(e, l)| *e != epoch || l != &leaf) {
+            self.fails = 0;
+            self.stalled = false;
+            self.route = Some((epoch, leaf));
+        }
+        self.observe(ok, now)
+    }
+
     pub fn observe(&mut self, ok: bool, now: Instant) -> Action {
         if ok {
             self.fails = 0;
@@ -72,12 +82,13 @@ impl Watch {
     }
 }
 
-async fn probe_leaf() -> Option<bool> {
+async fn probe_leaf() -> Option<(String, bool)> {
     let leaf = crate::mihomo::proxies::catalog().await.leaf?;
     if leaf.eq_ignore_ascii_case("DIRECT") || leaf.eq_ignore_ascii_case("REJECT") {
         return None;
     }
-    Some(crate::mihomo::proxies::delay_of(&leaf).await.is_some())
+    let ok = crate::mihomo::proxies::delay_of(&leaf).await.is_some();
+    Some((leaf, ok))
 }
 
 pub fn spawn(state: Arc<CockpitState>) {
@@ -101,6 +112,7 @@ pub fn spawn(state: Arc<CockpitState>) {
                 watch.ack_external_resume(Instant::now());
                 continue;
             }
+            let epoch = state.engine.net_epoch();
             let status = state.engine.snapshot().await;
             if status.phase != EnginePhase::Running || status.mode == "direct" {
                 watch = Watch::default();
@@ -118,11 +130,28 @@ pub fn spawn(state: Arc<CockpitState>) {
                 }
             } else {
                 match probe_leaf().await {
-                    Some(ok) => watch.observe(ok, Instant::now()),
-                    None => Action::Keep,
+                    Some((leaf, ok)) if epoch == state.engine.net_epoch() => {
+                        watch.observe_route(epoch, leaf, ok, Instant::now())
+                    }
+                    _ => {
+                        watch = Watch::default();
+                        Action::Keep
+                    }
                 }
             };
             if let Action::Flush(reason) = action {
+                let route_changed = if !slept {
+                    let current = crate::mihomo::proxies::catalog().await.leaf;
+                    current.as_ref() != watch.route.as_ref().map(|(_, leaf)| leaf)
+                } else {
+                    false
+                };
+                if route_changed || state.engine.net_epoch() != epoch || crate::platform::power::wake_epoch() != cur_epoch
+                    || crate::platform::power::is_system_asleep()
+                {
+                    watch = Watch::default();
+                    continue;
+                }
                 crate::mihomo::reset_connections().await;
                 crate::subscription::live::invalidate_delay_cache();
                 crate::storage::log::record("info", &format!("{reason}：已断开旧连接，应用将立即重连"));
@@ -134,6 +163,17 @@ pub fn spawn(state: Arc<CockpitState>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failures_do_not_cross_manual_or_automatic_route_changes() {
+        let now = Instant::now();
+        let mut w = Watch::default();
+        assert_eq!(w.observe_route(1, "a".into(), false, now), Action::Keep);
+        assert_eq!(w.observe_route(1, "b".into(), false, now), Action::Keep);
+        assert_eq!(w.observe_route(2, "b".into(), false, now), Action::Keep);
+        assert_eq!(w.observe_route(2, "b".into(), false, now), Action::Flush("线路卡顿"));
+        assert_eq!(w.observe_route(3, "b".into(), true, now), Action::Keep);
+    }
 
     #[test]
     fn flushes_once_on_stall_and_once_on_recovery_with_cooldown() {

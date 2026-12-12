@@ -1,4 +1,3 @@
-use crate::models::{AppSettings, TelemetrySnapshot};
 use crate::state::CockpitState;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -6,7 +5,9 @@ use std::time::{Duration, Instant};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{App, AppHandle, Emitter, EventTarget, Manager, PhysicalPosition, WindowEvent};
 
+mod indicator;
 mod layout;
+pub use indicator::*;
 pub use layout::*;
 
 const POPOVER_EXIT_DURATION_MS: u64 = 185;
@@ -96,19 +97,20 @@ fn clear_macos_tray_highlight(_tray: &tauri::tray::TrayIcon) {}
 
 pub fn update_tray_title_values(
     app: &AppHandle,
-    down_bps: u64,
-    rtt_ms: Option<f64>,
+    down_bps: Option<u64>,
+    rtt_ms: Option<u32>,
     tray_display: &str,
 ) {
-    let rtt_str = format_compact_rtt(rtt_ms);
+    let rtt_str = format_compact_rtt(rtt_ms.map(f64::from));
     let title = match if cfg!(windows) {
         "speed-rtt"
     } else {
         tray_display
     } {
         "dot-only" => String::new(),
-        "rtt-only" => format!(" {}", rtt_str),
-        _ => format!(" ↓{} · {}", format_compact_bps(down_bps), rtt_str),
+        _ if down_bps.is_none() => " 未开启".to_string(),
+        "rtt-only" => format!(" {rtt_str}"),
+        _ => format!(" ↓{} · {rtt_str}", format_compact_bps(down_bps.unwrap_or_default())),
     };
 
     let mode_changed = {
@@ -151,48 +153,6 @@ pub fn update_tray_title_values(
             #[cfg(not(windows))]
             let _ = tray.set_title(Some(&title));
         }
-    }
-}
-
-pub fn update_tray_title(app: &AppHandle, snapshot: &TelemetrySnapshot, settings: &AppSettings) {
-    let down = if snapshot.local_shield.mihomo_connected {
-        snapshot.local_shield.local_down_bps
-    } else {
-        snapshot.xui.net_down_bps
-    };
-    update_tray_title_values(app, down, snapshot.rtt_ms, &settings.tray_display);
-    #[cfg(windows)]
-    update_tray_health_icon(app, &snapshot.health_status);
-}
-
-#[cfg(windows)]
-fn update_tray_health_icon(app: &AppHandle, status: &str) {
-    use tauri::image::Image;
-    static LAST_STATUS: Mutex<Option<String>> = Mutex::new(None);
-    static BASE: OnceLock<Option<(Vec<u8>, u32, u32)>> = OnceLock::new();
-    {
-        let Ok(mut last) = LAST_STATUS.lock() else { return };
-        if last.as_deref() == Some(status) {
-            return;
-        }
-        *last = Some(status.to_string());
-    }
-    let Some((rgba, w, h)) = BASE
-        .get_or_init(|| {
-            Image::from_bytes(include_bytes!("../../icons/tray-icon-win.png"))
-                .ok()
-                .map(|img| (img.rgba().to_vec(), img.width(), img.height()))
-        })
-        .as_ref()
-    else {
-        return;
-    };
-    let pixels = match health_badge_rgb(status) {
-        Some(rgb) => paint_health_badge(rgba, *w, *h, rgb),
-        None => rgba.clone(),
-    };
-    if let Some(tray) = app.tray_by_id("main-tray") {
-        let _ = tray.set_icon(Some(Image::new_owned(pixels, *w, *h)));
     }
 }
 
@@ -342,10 +302,7 @@ fn open_popover_window(
         .or_else(|| pop.scale_factor().ok())
         .unwrap_or(if cfg!(target_os = "macos") { 2.0 } else { 1.0 });
     let (logical_w, logical_h) = match mode {
-        PopoverMode::Menu => {
-            let node_count = state.nodes.try_read().map_or(1, |n| n.len());
-            PopoverMode::menu_logical_size(node_count, cfg!(target_os = "macos"))
-        }
+        PopoverMode::Menu => PopoverMode::menu_logical_size(cfg!(target_os = "macos")),
         other => other.logical_size(),
     };
     let monitor_bounds = target_monitor

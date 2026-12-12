@@ -472,14 +472,14 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
                 let Some(snap) = latest.as_ref() else {
                     continue;
                 };
-                snap.rtt_ms
+                tray::local_delay(snap)
             };
             let settings = tray_state.settings.read().await;
             let mode = settings.tray_display.as_str();
             if !cfg!(windows) && (mode == "dot-only" || mode == "rtt-only") {
                 continue;
             }
-            tray::update_tray_title_values(&tray_app, s.down_bps, rtt_opt, mode);
+            tray::update_tray_title_values(&tray_app, Some(s.down_bps), rtt_opt, mode);
         }
     });
 
@@ -587,7 +587,13 @@ async fn on_system_resume(app: &AppHandle, state: &Arc<CockpitState>, sleep_star
     }
     state.engine.bump_net_epoch();
     *state.latest_exit_profile.write().await = None;
+    state::emit_to_visible_windows(
+        app,
+        "cockpit://exit-profile-updated",
+        &Option::<crate::exit_profile::ExitProfileSnapshot>::None,
+    );
     *state.latest_leak.write().await = None;
+    let _ = app.emit("cockpit://leak-updated", Option::<crate::models::LeakCheckResult>::None);
     *state.last_auto_leak_at.write().await = None;
     state.stability.write().await.on_system_resume(sleep_start_ms, wake_ms);
     if let Some(id) = state.active_node_id.read().await.clone() {
