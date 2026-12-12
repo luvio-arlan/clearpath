@@ -1,4 +1,5 @@
 mod agents;
+mod expert_tools;
 pub mod mcp;
 mod server;
 mod tools;

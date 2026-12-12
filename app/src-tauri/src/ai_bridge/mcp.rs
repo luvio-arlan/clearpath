@@ -7,9 +7,12 @@ use tokio::net::TcpStream;
 
 const PROTOCOLS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
-const INSTRUCTIONS: &str = "澄径 Clearpath 是本机的 Mihomo（Clash Meta）代理客户端。用这些工具帮用户查看与调整代理：\
-先 get_status 了解现状；切线路前 list_proxies；改设置用 update_config（只传要改的字段）；分流用 add_rules/remove_rules；\
-改完用 check_exit 验证出口 IP 与 ChatGPT/Claude/Gemini 可用性。订阅链接与节点凭据属于用户隐私，不要在回复中完整复述。";
+const INSTRUCTIONS: &str = "澄径 Clearpath 是本机网络专家与 Mihomo（Clash Meta）代理控制中枢。用自然语言帮用户完成全链路网络观测、防泄露与调优：\
+1) 调整前先用 get_status / get_config 摸清现状；切线路前用 list_proxies / test_latency；\
+2) 公司 IP/网段或内网域名加入 Fake-IP 白名单优先用 add_fake_ip_filter（域名写 fake-ip-filter、IP/CIDR 自动写 TUN 绕过）或 add_bypass（直连 + 可指定内网 DNS）；\
+3) 检查或修复 DNS/IPv6 泄露用 run_leak_check 与 configure_anti_leak（支持一键 restoreSafeMode），改完可用 close_connections(all=true) 刷新旧连接；\
+4) 排查访问异常/卡顿用 trace_route、list_connections、get_kernel_logs、check_exit、run_wifi_diag/run_wifi_fix 与 list_vps_nodes/run_vps_diagnostics。\
+订阅链接、节点凭据与密钥属于用户隐私，绝不在回复中完整复述。";
 
 fn tool_list() -> Value {
     Value::Array(
@@ -25,7 +28,7 @@ async fn forward(tool: &str, args: Value) -> Result<Value, String> {
         .await
         .map_err(|e| e.to_string())?;
     if file.port == 0 || file.token.is_empty() {
-        return Err("未找到澄径：请先打开 Clearpath，并在「系统设置 → AI 接管」中开启".into());
+        return Err("未找到澄径：请先打开 Clearpath，并在「系统设置 → AI Agent 接入」中开启".into());
     }
     let mut stream = tokio::time::timeout(Duration::from_secs(3), TcpStream::connect(("127.0.0.1", file.port)))
         .await
@@ -120,7 +123,12 @@ mod tests {
         assert!(respond(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).await.is_none());
         let list = respond(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" })).await.unwrap();
         let tools = list["result"]["tools"].as_array().unwrap();
-        assert!(tools.len() >= 10);
+        assert_eq!(tools.len(), 30);
+        let names: std::collections::HashSet<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
+        assert_eq!(names.len(), tools.len());
+        for required in ["configure_anti_leak", "add_fake_ip_filter", "add_bypass", "run_leak_check", "trace_route", "run_wifi_diag"] {
+            assert!(names.contains(required), "missing tool {required}");
+        }
         assert!(tools.iter().all(|t| t["inputSchema"]["type"] == "object"));
         let unknown = respond(&json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": { "name": "nope" } })).await.unwrap();
         assert_eq!(unknown["error"]["code"], -32602);

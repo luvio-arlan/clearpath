@@ -122,6 +122,8 @@ export function buildBrowserPreviewData() {
       tcpConcurrent: true,
       exitIpv4: "203.0.113.88",
       ipv6Leak: false,
+      dnsLeak: false,
+      dnsSummary: "Fake-IP 已接管 · 解析器：United States - Cloudflare",
       matchesVpsIp: true,
     },
     history,
@@ -387,6 +389,9 @@ export function buildBrowserPreviewData() {
     nodeId: DEMO_NODE.id,
     exitIpv4: snapshot.localShield.exitIpv4 ?? null,
     ipv6Leak: snapshot.localShield.ipv6Leak ?? null,
+    dnsLeak: snapshot.localShield.dnsLeak ?? null,
+    fakeIpIntercepted: true,
+    dnsSummary: snapshot.localShield.dnsSummary ?? null,
     matchesVpsIp: snapshot.localShield.matchesVpsIp ?? null,
     checkedAt: new Date().toISOString(),
   };
@@ -494,7 +499,7 @@ export function buildPreviewStabilityReport(
   };
 }
 
-export function previewSubscriptionLive(connected: boolean, now: number): SubscriptionLive {
+function previewSubscriptionLive(connected: boolean, now: number): SubscriptionLive {
   return {
     profileId: "preview-clash-1",
     delayMs: connected ? 68 : null,

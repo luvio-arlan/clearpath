@@ -10,13 +10,15 @@ export function leakNeedsCheck(result: LeakCheckResult | null, now: number): boo
 }
 
 export function leakSummary(
-  device: Pick<LocalShieldStatus, "exitIpv4" | "ipv6Leak" | "mode"> | null,
+  device: Pick<LocalShieldStatus, "exitIpv4" | "ipv6Leak" | "dnsLeak" | "dnsSummary" | "mode"> | null,
   result: LeakCheckResult | null,
   host: string | null
 ) {
   const exitIpv4 = result ? result.exitIpv4 : device?.exitIpv4;
   const routed = device && device.mode !== "direct";
   const ipv6Leak = routed ? (result ? result.ipv6Leak : device.ipv6Leak) : null;
+  const dnsLeak = routed ? (result ? result.dnsLeak ?? null : device.dnsLeak ?? null) : null;
+  const dnsSummary = routed ? (result ? result.dnsSummary ?? null : device.dnsSummary ?? null) : null;
   const matchesVps = routed && host && exitIpv4 && /^\d+(?:\.\d+){3}$/.test(host) ? exitIpv4 === host : null;
-  return { exitIpv4, ipv6Leak, matchesVps };
+  return { exitIpv4, ipv6Leak, dnsLeak, dnsSummary, matchesVps };
 }

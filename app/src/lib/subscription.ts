@@ -33,6 +33,7 @@ export const DEFAULT_CUSTOM_CONFIG: CustomConfig = {
     "https://cloudflare-dns.com/dns-query",
     "https://dns.google/dns-query",
   ],
+  fakeIpFilter: [],
   customRules: [],
   extraYaml: "",
   bypassLan: true,
@@ -218,7 +219,7 @@ export function buildPreviewComposedConfig(
     `ipv6: ${cfg.ipv6}`,
     `tcp-concurrent: ${cfg.tcpConcurrent}`,
     `tun: { enable: ${cfg.tunEnable}, stack: ${cfg.tunStack} }`,
-    `dns: { enable: ${cfg.dnsEnable}, enhanced-mode: ${cfg.dnsEnhancedMode} }`,
+    `dns: { enable: ${cfg.dnsEnable}, enhanced-mode: ${cfg.dnsEnhancedMode}, fake-ip-filter: ${cfg.fakeIpFilter.length} }`,
     `# proxies: ${nodes.length} nodes`,
     ...nodes.map(
       (n) =>

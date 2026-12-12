@@ -70,6 +70,7 @@ test("safe mode restores kernel defaults but keeps user-owned rules, chains, por
     blockQuic: false,
     proxyDns: ["https://dns.example/dns-query"],
     extraYaml: "hosts: {}",
+    fakeIpFilter: ["*.corp.internal"],
     customRules: ["DOMAIN,a.com,DIRECT"],
     chains: [{ relay: "HK", landing: "US", enabled: true }],
   };
@@ -80,6 +81,7 @@ test("safe mode restores kernel defaults but keeps user-owned rules, chains, por
   assert.equal(detectConfigPreset(safe), "clean");
   assert.equal(safe.extraYaml, "");
   assert.deepEqual([safe.mixedPort, safe.allowLan, safe.tunEnable], [7899, true, false]);
+  assert.deepEqual(safe.fakeIpFilter, messy.fakeIpFilter);
   assert.deepEqual(safe.customRules, messy.customRules);
   assert.deepEqual(safe.chains, messy.chains);
   assert.deepEqual(safeModeChanges(DEFAULT_CUSTOM_CONFIG), []);

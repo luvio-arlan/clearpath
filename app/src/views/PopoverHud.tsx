@@ -84,6 +84,7 @@ export const PopoverHud: React.FC = () => {
               snapshot={t.snapshot}
               isProbing={t.isProbing}
               onProbe={t.runFullProbe}
+              onRefresh={t.refreshNow}
             />
           </Suspense>
         )}

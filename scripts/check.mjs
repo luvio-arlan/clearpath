@@ -71,9 +71,9 @@ const steps = FAST ? fastSteps : [
   [
     "Rust clippy (zero warnings)",
     "cargo",
-    ["clippy", "--manifest-path", "app/src-tauri/Cargo.toml", "--all-targets", "--", "-D", "warnings"],
+    ["clippy", "--manifest-path", "app/src-tauri/Cargo.toml", "--workspace", "--all-targets", "--", "-D", "warnings"],
   ],
-  ["Rust unit tests", "cargo", ["test", "--manifest-path", "app/src-tauri/Cargo.toml"]],
+  ["Rust unit tests", "cargo", ["test", "--manifest-path", "app/src-tauri/Cargo.toml", "--workspace"]],
 ];
 
 if (runXwin) {
@@ -85,6 +85,7 @@ if (runXwin) {
       "clippy",
       "--manifest-path",
       "app/src-tauri/Cargo.toml",
+      "--workspace",
       "--target",
       "x86_64-pc-windows-msvc",
       "--all-targets",

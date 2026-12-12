@@ -230,6 +230,10 @@ pub struct LocalShieldStatus {
     pub exit_ipv4: Option<String>,
     pub ipv6_leak: Option<bool>,
     pub matches_vps_ip: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dns_leak: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dns_summary: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -436,16 +440,7 @@ pub struct GitHubReleaseInfo {
     pub updater_ready: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LeakCheckResult {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub node_id: Option<String>,
-    pub exit_ipv4: Option<String>,
-    pub ipv6_leak: Option<bool>,
-    pub matches_vps_ip: Option<bool>,
-    pub checked_at: String,
-}
+pub use crate::dns_leak::{DnsResolverInfo, LeakCheckResult};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

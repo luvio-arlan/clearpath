@@ -139,6 +139,69 @@ export function mergeBypass(existing: BypassEntry[], added: BypassEntry[]): Bypa
   return [...existing, ...added.filter((e) => !seen.has(bypassKey(e)) && seen.add(bypassKey(e)))];
 }
 
+export interface FakeIpParseResult {
+  raw: string;
+  filter?: string;
+  cidrBypass?: BypassEntry;
+  error?: string;
+}
+
+function parseFakeIpLine(line: string): FakeIpParseResult | null {
+  const raw = line.trim();
+  if (!raw || raw.startsWith("#")) return null;
+  const parts = raw.split(",").map((p) => p.trim());
+  if (parts.length >= 2) {
+    const kind = parts[0].toUpperCase();
+    if (kind === "DOMAIN") {
+      const d = canonicalDomain(parts[1]);
+      return d ? { raw, filter: d } : { raw, error: "域名格式无效" };
+    }
+    if (kind === "DOMAIN-SUFFIX") {
+      const d = canonicalDomain(parts[1].replace(/^\.+/, ""));
+      return d ? { raw, filter: `+.${d}` } : { raw, error: "域名格式无效" };
+    }
+    if (kind === "IP-CIDR" || kind === "IP-CIDR6") {
+      const cidr = canonicalCidr(parts[1]);
+      return cidr ? { raw, cidrBypass: make("cidr", cidr) } : { raw, error: "IP 或网段格式无效" };
+    }
+  }
+  const lower = raw.toLowerCase();
+  if (lower.startsWith("geosite:") || lower.startsWith("rule-set:")) {
+    const tag = lower.slice(lower.indexOf(":") + 1);
+    return tag && /^[a-z0-9_@.-]{1,64}$/.test(tag) ? { raw, filter: lower } : { raw, error: "规则集标签无效" };
+  }
+  if (/^[\d.]+(\/\d+)?$/.test(raw) || (raw.includes(":") && /^[0-9a-f:[\]]+(\/\d+)?$/i.test(raw))) {
+    const cidr = canonicalCidr(raw);
+    return cidr ? { raw, cidrBypass: make("cidr", cidr) } : { raw, error: "IP 或网段格式无效" };
+  }
+  const host = raw.includes("://") ? hostOf(raw) : lower;
+  const asIp = canonicalCidr(host);
+  if (asIp) return { raw, cidrBypass: make("cidr", asIp) };
+  if (/[^\x00-\x7f]/.test(host)) return { raw, error: "请使用 Punycode（xn--）域名" };
+  const trimmed = host.replace(/\.$/, "");
+  const prefix = trimmed.startsWith("+.") ? "+." : trimmed.startsWith("*.") ? "*." : trimmed.startsWith(".") ? "+." : "";
+  const body = prefix ? trimmed.slice(trimmed.startsWith(".") ? 1 : 2) : trimmed;
+  const valid =
+    body.length > 0 &&
+    body.length <= 253 &&
+    body.split(".").every((label) => label === "*" || LABEL.test(label));
+  return valid ? { raw, filter: `${prefix}${body}` } : { raw, error: "无法识别为域名、通配符或 IP 段" };
+}
+
+export function parseFakeIpInput(text: string): FakeIpParseResult[] {
+  return text
+    .split(/\r?\n/)
+    .filter((line) => !line.trim().startsWith("#"))
+    .flatMap((line) => (RULE_LINE.test(line) ? [line] : line.split(/[，,;；\s]+/)))
+    .map(parseFakeIpLine)
+    .filter((r): r is FakeIpParseResult => r !== null);
+}
+
+export function mergeFakeIpFilter(existing: string[], added: string[]): string[] {
+  const seen = new Set(existing.map((s) => s.toLowerCase()));
+  return [...existing, ...added.filter((s) => !seen.has(s.toLowerCase()) && seen.add(s.toLowerCase()))];
+}
+
 export function describeBypass(e: BypassEntry): string {
   switch (e.kind) {
     case "domain":

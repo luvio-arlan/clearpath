@@ -70,6 +70,7 @@ export interface CustomConfig {
   cnDirect: boolean;
   directDns: string[];
   proxyDns: string[];
+  fakeIpFilter: string[];
   customRules: string[];
   extraYaml: string;
   bypassLan: boolean;

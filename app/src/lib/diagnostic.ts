@@ -4,11 +4,11 @@ import type {
   IpCareReport,
   LocalWifiReport,
   NodeConfig,
-  PanelTransport,
   StabilityReport,
   TelemetrySnapshot,
 } from "../types/telemetry";
-import { describeRttMethod, formatBytes } from "./format.ts";
+import { describePanelTransport, describeRttMethod, formatBytes } from "./format.ts";
+export { describePanelTransport };
 import { describeIncidentBadge, formatDurationMs, formatIncidentWindow, formatUptimePct } from "./stability.ts";
 
 const privateKeyBlock = /-----BEGIN [^\r\n]*?PRIVATE KEY-----[\s\S]*?(?:-----END [^\r\n]*?PRIVATE KEY-----|$)/gi;
@@ -34,37 +34,6 @@ function diagnosticText(lines: string[], identifiers: (string | null | undefined
     text = text.replaceAll(value, "[已隐藏]");
   }
   return text.replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, "[IP 已隐藏]");
-}
-
-interface PanelTransportInfo {
-  label: string;
-  secure: boolean;
-  hint: string;
-}
-
-export function describePanelTransport(
-  transport: PanelTransport | "" | undefined
-): PanelTransportInfo | null {
-  switch (transport) {
-    case "ssh-tunnel":
-      return { label: "SSH 加密隧道", secure: true, hint: "Token / 密码经 SSH 加密传输，从不明文出网" };
-    case "tls":
-      return { label: "HTTPS", secure: true, hint: "面板 API 经 TLS 加密" };
-    case "paused":
-      return {
-        label: "隧道重连中",
-        secure: true,
-        hint: "SSH 隧道暂时中断：为防 Token 明文泄露已暂停面板 API，恢复后自动继续",
-      };
-    case "plaintext":
-      return {
-        label: "明文 HTTP",
-        secure: false,
-        hint: "面板 Token 以明文跨公网传输：请按 Stage 3 配置 SSH 体检私钥以自动启用加密隧道",
-      };
-    default:
-      return null;
-  }
 }
 
 export function buildAiDeployPrompt(platform?: string): string {

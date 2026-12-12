@@ -59,8 +59,9 @@ export const BypassSection: React.FC<BypassSectionProps> = ({ config, onChange }
 
   return (
     <FormSection
-      title="直连白名单"
-      accessory={<span className="text-[12px] text-zinc-500">{config.bypass.length > 0 ? `${config.bypass.length} 条自定义` : "不走代理"}</span>}
+      title="直连与 TUN 绕过白名单"
+      accessory={<span className="text-[12px] text-zinc-500">{config.bypass.length > 0 ? `${config.bypass.length} 条自定义` : "免代理 + 免 Fake-IP"}</span>}
+      footer="适合公司内网 IP 段与域名：同时跳过 Fake-IP、绕过 TUN 网卡并强制直连，可为公司域名指定内网 DNS。"
     >
       <div className="ui-row grid grid-cols-2">
         <BuiltinToggle

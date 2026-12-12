@@ -43,10 +43,10 @@ if [ "$FAST" -eq 0 ]; then
 
   cd app/src-tauri
   echo "==> [full 7/8] Rust clippy (zero warnings)"
-  cargo clippy --all-targets -- -D warnings
+  cargo clippy --workspace --all-targets -- -D warnings
 
   echo "==> [full 8/8] Rust unit & integration tests"
-  cargo test
+  cargo test --workspace
 
   if [ "$SKIP_XWIN" -eq 0 ] && [ "${CLEARPATH_XWIN:-}" != "0" ] && {
     [ "$EXPLICIT_XWIN" -eq 1 ] ||
@@ -54,7 +54,7 @@ if [ "$FAST" -eq 0 ]; then
     { [ "$(uname -s)" = "Darwin" ] && [ -z "${CI:-}" ] && command -v cargo-xwin >/dev/null 2>&1; };
   }; then
     echo "==> [full xwin] Windows cross-clippy (x86_64-pc-windows-msvc)"
-    cargo xwin clippy --target x86_64-pc-windows-msvc --all-targets -- -D warnings
+    cargo xwin clippy --workspace --target x86_64-pc-windows-msvc --all-targets -- -D warnings
   fi
   echo "ALL CHECKS PASSED"
 else

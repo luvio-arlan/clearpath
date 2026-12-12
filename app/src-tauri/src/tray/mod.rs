@@ -45,12 +45,18 @@ pub fn record_popover_blur() {
     }
 }
 
+pub fn clear_popover_blur() {
+    if let Ok(mut guard) = last_blur_slot().lock() {
+        *guard = None;
+    }
+}
+
 fn was_just_blurred() -> bool {
     last_blur_slot()
         .lock()
         .ok()
         .and_then(|g| *g)
-        .is_some_and(|t| t.elapsed() < Duration::from_millis(450))
+        .is_some_and(|t| t.elapsed() < Duration::from_millis(220))
 }
 
 #[cfg(target_os = "macos")]
@@ -454,8 +460,10 @@ pub fn toggle_popover_at(
             return;
         }
         if !is_open && was_just_blurred() && current_mode == mode {
+            clear_popover_blur();
             return;
         }
+        clear_popover_blur();
 
         open_popover_window(app, &pop, tray_x, tray_y, tray_w, tray_h, mode, state);
     }
@@ -566,6 +574,9 @@ pub fn setup_tray_and_windows(app: &App, state: Arc<CockpitState>) -> tauri::Res
                         let current_mode = PopoverMode::from_u8(POPOVER_MODE.load(Ordering::SeqCst));
                         let suppress =
                             should_suppress_on_down(is_open, was_just_blurred(), current_mode, mode);
+                        if suppress {
+                            clear_popover_blur();
+                        }
                         SUPPRESS_NEXT_UP_OPEN.store(suppress, Ordering::SeqCst);
                         if suppress && is_open {
                             hide_popover_animated(app_handle);
@@ -613,7 +624,6 @@ pub fn setup_tray_and_windows(app: &App, state: Arc<CockpitState>) -> tauri::Res
         #[cfg(target_os = "macos")]
         {
             let _ = pop_win.set_visible_on_all_workspaces(true);
-            crate::platform::window::make_popover_nonactivating(&pop_win);
         }
         let handle = app.handle().clone();
         pop_win.on_window_event(move |event| {

@@ -1,5 +1,5 @@
 use super::compose::valid_dns_entry;
-use super::models::{BypassEntry, CustomConfig, MAX_BYPASS_ENTRIES};
+use super::models::{BypassEntry, CustomConfig, MAX_BYPASS_ENTRIES, MAX_FAKE_IP_FILTERS};
 use std::collections::HashSet;
 use std::net::IpAddr;
 
@@ -62,6 +62,116 @@ pub fn canonical_cidr(raw: &str) -> Option<String> {
         }
         _ => None,
     }
+}
+
+pub fn canonical_cidr_or_ip(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().trim_start_matches('[').trim_end_matches(']');
+    if trimmed.contains('/') {
+        return canonical_cidr(trimmed);
+    }
+    match trimmed.parse::<IpAddr>().ok()? {
+        IpAddr::V4(v4) => Some(format!("{v4}/32")),
+        IpAddr::V6(v6) => Some(format!("{v6}/128")),
+    }
+}
+
+pub fn canonical_fake_ip_filter(raw: &str) -> Option<String> {
+    let s = raw.trim();
+    if s.is_empty() || s.len() > 253 || s.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return None;
+    }
+    if let Some((rule_type, rest)) = s.split_once(',') {
+        let payload = rest.split(',').next()?.trim();
+        return match rule_type.trim().to_ascii_uppercase().as_str() {
+            "DOMAIN" => canonical_domain(payload),
+            "DOMAIN-SUFFIX" => canonical_domain(payload.trim_start_matches('.')).map(|d| format!("+.{d}")),
+            _ => None,
+        };
+    }
+    let lower = s.to_ascii_lowercase();
+    if let Some(tag) = lower.strip_prefix("geosite:").or_else(|| lower.strip_prefix("rule-set:")) {
+        let valid = !tag.is_empty()
+            && tag.len() <= 64
+            && tag.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '@' | '.'));
+        return valid.then_some(lower);
+    }
+    if canonical_cidr_or_ip(&lower).is_some() {
+        return None;
+    }
+    let normalized = lower.trim_end_matches('.');
+    let (prefix, body) = if let Some(rest) = normalized.strip_prefix("+.") {
+        ("+.", rest)
+    } else if let Some(rest) = normalized.strip_prefix("*.") {
+        ("*.", rest)
+    } else if let Some(rest) = normalized.strip_prefix('.') {
+        ("+.", rest)
+    } else {
+        ("", normalized)
+    };
+    if body.is_empty() {
+        return None;
+    }
+    let valid_body = body.split('.').all(|label| label == "*" || valid_host_label(label));
+    valid_body.then(|| format!("{prefix}{body}"))
+}
+
+pub fn normalize_fake_ip_filters(items: &[String]) -> Vec<String> {
+    let mut seen = HashSet::new();
+    items
+        .iter()
+        .filter_map(|raw| canonical_fake_ip_filter(raw))
+        .filter(|v| seen.insert(v.clone()))
+        .take(MAX_FAKE_IP_FILTERS)
+        .collect()
+}
+
+pub fn parse_bypass_token(raw: &str) -> Option<BypassEntry> {
+    let s = raw.trim();
+    if s.is_empty() || s.starts_with('#') {
+        return None;
+    }
+    if let Some((kind_raw, rest)) = s.split_once(',') {
+        let payload = rest.split(',').next()?.trim();
+        let kind = match kind_raw.trim().to_ascii_uppercase().as_str() {
+            "DOMAIN" => "domain",
+            "DOMAIN-SUFFIX" => "suffix",
+            "DOMAIN-KEYWORD" => "keyword",
+            "IP-CIDR" | "IP-CIDR6" => "cidr",
+            _ => return None,
+        };
+        let value = if kind == "cidr" {
+            canonical_cidr_or_ip(payload)?
+        } else {
+            canonical_value(kind, payload)?
+        };
+        return Some(BypassEntry { kind: kind.into(), value, dns: vec![], enabled: true, note: String::new() });
+    }
+    if let Some(cidr) = canonical_cidr_or_ip(s) {
+        return Some(BypassEntry { kind: "cidr".into(), value: cidr, dns: vec![], enabled: true, note: String::new() });
+    }
+    if s.starts_with("*.") || s.starts_with("+.") || s.starts_with('.') {
+        let value = canonical_value("suffix", s)?;
+        return Some(BypassEntry { kind: "suffix".into(), value, dns: vec![], enabled: true, note: String::new() });
+    }
+    let host = s
+        .split_once("://")
+        .map_or(s, |(_, after)| after)
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or(s);
+    let host = host.rsplit('@').next().unwrap_or(host);
+    let host = if let Some(inner) = host.strip_prefix('[') {
+        inner.split(']').next().unwrap_or(inner)
+    } else if host.matches(':').count() == 1 {
+        host.split(':').next().unwrap_or(host)
+    } else {
+        host
+    };
+    if let Some(cidr) = canonical_cidr_or_ip(host) {
+        return Some(BypassEntry { kind: "cidr".into(), value: cidr, dns: vec![], enabled: true, note: String::new() });
+    }
+    let value = canonical_domain(host)?;
+    Some(BypassEntry { kind: "domain".into(), value, dns: vec![], enabled: true, note: String::new() })
 }
 
 fn canonical_value(kind: &str, value: &str) -> Option<String> {
@@ -228,5 +338,26 @@ mod tests {
         assert!(plan.rules.contains(&"IP-CIDR6,fc00::/7,DIRECT,no-resolve".to_string()));
         assert!(plan.fake_ip_filter.contains(&"captive.apple.com".to_string()));
         assert!(plan.rules.iter().all(|r| !r.starts_with("IP-CIDR") || r.ends_with(",no-resolve")));
+    }
+
+    #[test]
+    fn normalizes_fake_ip_filters_and_parses_mixed_company_tokens() {
+        let filters = normalize_fake_ip_filters(&[
+            "*.Corp.COM".into(),
+            "+.corp.com".into(),
+            ".corp.com".into(),
+            "time.*.com".into(),
+            "GEOSITE:cn".into(),
+            "DOMAIN-SUFFIX,internal.net,DIRECT".into(),
+            "10.8.0.0/16".into(),
+            "bad space".into(),
+        ]);
+        assert_eq!(filters, vec!["*.corp.com", "+.corp.com", "time.*.com", "geosite:cn", "+.internal.net"]);
+
+        assert_eq!(parse_bypass_token("10.8.1.9").unwrap(), entry("cidr", "10.8.1.9/32"));
+        assert_eq!(parse_bypass_token("172.16.5.2/12").unwrap(), entry("cidr", "172.16.0.0/12"));
+        assert_eq!(parse_bypass_token("*.corp.local").unwrap(), entry("suffix", "corp.local"));
+        assert_eq!(parse_bypass_token("https://oa.corp.com:8443/app").unwrap(), entry("domain", "oa.corp.com"));
+        assert_eq!(parse_bypass_token("IP-CIDR,192.168.5.4/24,DIRECT").unwrap(), entry("cidr", "192.168.5.0/24"));
     }
 }

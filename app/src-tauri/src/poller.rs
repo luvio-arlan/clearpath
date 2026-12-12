@@ -248,6 +248,8 @@ pub async fn poll_once(
                 shield.exit_ipv4 = leak.exit_ipv4;
                 shield.ipv6_leak = leak.ipv6_leak;
                 shield.matches_vps_ip = leak.matches_vps_ip;
+                shield.dns_leak = leak.dns_leak;
+                shield.dns_summary = leak.dns_summary;
             }
         }
 

@@ -49,7 +49,7 @@ export function readCachedGlassTransparency(search = window.location.search): nu
   }
 }
 
-export function applyTheme(theme: ThemeId): void {
+function applyTheme(theme: ThemeId): void {
   document.documentElement.setAttribute("data-theme", theme);
   try {
     window.localStorage.setItem(THEME_STORAGE_KEY, theme);

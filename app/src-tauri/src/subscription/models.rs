@@ -10,6 +10,7 @@ pub const MAX_CUSTOM_RULES: usize = 200;
 pub const MAX_DNS_SERVERS: usize = 12;
 pub const MAX_EXTRA_YAML_BYTES: usize = 32 * 1024;
 pub const MAX_BYPASS_ENTRIES: usize = 500;
+pub const MAX_FAKE_IP_FILTERS: usize = 300;
 pub const MAX_CHAINS: usize = 32;
 pub const MIN_TUN_MTU: u16 = 1280;
 pub const MAX_TUN_MTU: u16 = 9000;
@@ -142,6 +143,7 @@ pub struct CustomConfig {
     pub cn_direct: bool,
     pub direct_dns: Vec<String>,
     pub proxy_dns: Vec<String>,
+    pub fake_ip_filter: Vec<String>,
     pub custom_rules: Vec<String>,
     pub extra_yaml: String,
     pub bypass_lan: bool,
@@ -181,6 +183,7 @@ impl Default for CustomConfig {
                 "https://cloudflare-dns.com/dns-query".to_string(),
                 "https://dns.google/dns-query".to_string(),
             ],
+            fake_ip_filter: Vec::new(),
             custom_rules: Vec::new(),
             extra_yaml: String::new(),
             bypass_lan: true,
@@ -242,6 +245,7 @@ impl CustomConfig {
             self.extra_yaml.truncate(end);
         }
         self.extra_yaml = self.extra_yaml.replace("\r\n", "\n");
+        self.fake_ip_filter = super::bypass::normalize_fake_ip_filters(&self.fake_ip_filter);
         self.bypass = super::bypass::normalize_entries(&self.bypass);
         let mut seen = std::collections::HashSet::new();
         self.chains = self

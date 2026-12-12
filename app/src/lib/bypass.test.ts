@@ -1,6 +1,17 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { canonicalCidr, mergeBypass, parseBypassInput, parseBypassLine, sharedEntryHost, suggestChains, suggestCrossChains, RELAY_POOL } from "./bypass.ts";
+import {
+  canonicalCidr,
+  mergeBypass,
+  mergeFakeIpFilter,
+  parseBypassInput,
+  parseBypassLine,
+  parseFakeIpInput,
+  sharedEntryHost,
+  suggestChains,
+  suggestCrossChains,
+  RELAY_POOL,
+} from "./bypass.ts";
 
 const kv = (text: string) => {
   const r = parseBypassLine(text);
@@ -46,6 +57,22 @@ describe("bypass input parser", () => {
     const a = parseBypassInput("corp.com\n10.0.0.0/8").map((r) => r.entry!);
     const b = parseBypassInput("10.0.0.0/8\nx.com\nx.com").map((r) => r.entry!);
     assert.deepEqual(mergeBypass(a, b).map((e) => e.value), ["corp.com", "10.0.0.0/8", "x.com"]);
+  });
+
+  it("classifies Fake-IP whitelist domains/wildcards and routes company IP/CIDRs to TUN bypass", () => {
+    const parsed = parseFakeIpInput("*.Corp.COM, +.internal.net\nGEOSITE:cn\n10.20.0.0/16\n172.16.8.9\nDOMAIN-SUFFIX,oa.company.com,DIRECT");
+    assert.deepEqual(
+      parsed.flatMap((r) => (r.filter ? [r.filter] : [])),
+      ["*.corp.com", "+.internal.net", "geosite:cn", "+.oa.company.com"],
+    );
+    assert.deepEqual(
+      parsed.flatMap((r) => (r.cidrBypass ? [r.cidrBypass.value] : [])),
+      ["10.20.0.0/16", "172.16.8.9/32"],
+    );
+    assert.deepEqual(
+      mergeFakeIpFilter(["*.corp.com"], ["*.CORP.com", "+.internal.net"]),
+      ["*.corp.com", "+.internal.net"],
+    );
   });
 });
 

@@ -36,12 +36,66 @@ pub const TOOLS: &[ToolSpec] = &[
     ToolSpec { name: "list_subscriptions", description: "列出已导入的订阅：ID、名称、线路数、流量与到期、更新时间。", mutates: false, schema: empty },
     ToolSpec { name: "import_subscription", description: "导入用户提供的订阅链接（Clash/Mihomo、Sing-box、V2Ray/Xray、Surge 格式）或原始配置文本。", mutates: true, schema: || obj(json!({ "url": { "type": "string" }, "rawContent": { "type": "string" }, "name": { "type": "string" } }), &[]) },
     ToolSpec { name: "update_subscription", description: "立即更新指定订阅；若正在使用会自动热重载内核。", mutates: true, schema: || obj(json!({ "id": { "type": "string" } }), &["id"]) },
-    ToolSpec { name: "get_config", description: "读取内核偏好（CustomConfig）：端口、TUN、DNS、IPv6、QUIC、嗅探、指纹、合并/托管模式、国内直连、直连白名单、链式落地、自定义规则等全部字段。", mutates: false, schema: empty },
-    ToolSpec { name: "update_config", description: "按字段修改内核偏好并热生效。patch 只需包含要改的字段（字段名同 get_config，camelCase）。常用：composeMode(merge 保留订阅分组/managed 澄径精简)、cnDirect、blockQuic、ipv6、allowLan、mixedPort、dnsEnhancedMode(fake-ip/redir-host)、directDns/proxyDns、tunStack、clientFingerprint、chains([{relay,landing,enabled}])、bypass([{kind,value,dns,enabled,note}])。", mutates: true, schema: || obj(json!({ "patch": { "type": "object" } }), &["patch"]) },
+    ToolSpec { name: "get_config", description: "读取完整内核偏好（CustomConfig）：端口、TUN、DNS、Fake-IP 白名单（fakeIpFilter）、IPv6、QUIC、嗅探、指纹、合并/托管模式、国内直连、直连白名单（bypass）、链式落地、自定义规则等全部字段。", mutates: false, schema: empty },
+    ToolSpec { name: "update_config", description: "按字段修改内核偏好并热生效。patch 只需包含要改的 camelCase 字段（字段名同 get_config）。新增白名单优先用 add_fake_ip_filter / add_bypass 避免覆盖既有项。", mutates: true, schema: || obj(json!({ "patch": { "type": "object" } }), &["patch"]) },
+    ToolSpec {
+        name: "configure_anti_leak",
+        description: "一键配置防泄露保护与网络调优并热生效：支持 dnsAntiLeak（内置加密 DNS + Fake-IP）、ipv6AntiLeak（禁用 IPv6 绕行）、blockQuic（拦截 UDP/443）、snifferEnable、tcpConcurrent、dnsEnhancedMode（fake-ip/redir-host）及 restoreSafeMode（一键恢复防泄露安心基线，保留规则与白名单）。",
+        mutates: true,
+        schema: || obj(json!({
+            "dnsAntiLeak": { "type": "boolean", "description": "开启/关闭内置防泄露 DNS（开启时自动切到 fake-ip）" },
+            "ipv6AntiLeak": { "type": "boolean", "description": "true=禁用 IPv6 防止绕行泄露，false=允许 IPv6" },
+            "blockQuic": { "type": "boolean", "description": "拦截海外 UDP/443 QUIC 流量" },
+            "snifferEnable": { "type": "boolean", "description": "开启/关闭域名嗅探" },
+            "tcpConcurrent": { "type": "boolean", "description": "开启/关闭 TCP 并发建连" },
+            "dnsEnhancedMode": { "type": "string", "enum": ["fake-ip", "redir-host"] },
+            "restoreSafeMode": { "type": "boolean", "description": "一键恢复安心防泄露基线（保留用户规则、白名单、中转链与端口）" }
+        }), &[]),
+    },
+    ToolSpec {
+        name: "add_fake_ip_filter",
+        description: "向 Fake-IP 白名单追加条目并热生效：域名/通配符（如 *.corp.com、+.internal.net、geosite:cn）写入 dns.fake-ip-filter（返回真实 IP 而不破坏原代理分流）；若传入公司 IP 或 CIDR 网段（如 10.20.0.0/16、172.16.8.10），自动追加到直连与 TUN 绕过白名单（route-exclude-address + IP-CIDR,DIRECT,no-resolve）。",
+        mutates: true,
+        schema: || obj(json!({
+            "entries": { "type": "array", "items": { "type": "string" }, "description": "域名、通配符、geosite:* 或公司 IP/CIDR 列表" },
+            "note": { "type": "string", "description": "可选备注，如「公司内网」" }
+        }), &["entries"]),
+    },
+    ToolSpec {
+        name: "remove_fake_ip_filter",
+        description: "从 Fake-IP 白名单移除指定域名/通配符（若传入 IP/CIDR 则同步从直连白名单移除）并热生效。",
+        mutates: true,
+        schema: || obj(json!({ "entries": { "type": "array", "items": { "type": "string" } } }), &["entries"]),
+    },
+    ToolSpec {
+        name: "add_bypass",
+        description: "向直连与 TUN 绕过白名单安全追加公司内网域名、通配符、关键词或 IP/CIDR（自动生成 fake-ip-filter + nameserver-policy + route-exclude-address + DIRECT 规则），与现有条目合并去重，不覆盖已有数据。",
+        mutates: true,
+        schema: || obj(json!({
+            "entries": { "type": "array", "items": { "type": "string" }, "description": "如 *.corp.local、oa.company.com、10.20.0.0/16、172.16.8.10" },
+            "dns": { "type": "array", "items": { "type": "string" }, "description": "可选公司内网 DNS，如 [\"10.0.0.53\"]，留空使用本地系统 DNS" },
+            "note": { "type": "string", "description": "可选备注" }
+        }), &["entries"]),
+    },
+    ToolSpec {
+        name: "remove_bypass",
+        description: "从直连与 TUN 绕过白名单移除指定域名、通配符或 IP/CIDR 并热生效。",
+        mutates: true,
+        schema: || obj(json!({ "entries": { "type": "array", "items": { "type": "string" } } }), &["entries"]),
+    },
     ToolSpec { name: "add_rules", description: "追加自定义分流规则（Clash 语法 TYPE,PAYLOAD,TARGET，如 DOMAIN-SUFFIX,openai.com,PROXY 或 GEOIP,JP,DIRECT,no-resolve）。自定义规则优先于订阅规则。TARGET 可用 DIRECT/REJECT 或 list_proxies 中的策略组名。", mutates: true, schema: || obj(json!({ "rules": { "type": "array", "items": { "type": "string" } } }), &["rules"]) },
     ToolSpec { name: "remove_rules", description: "删除自定义分流规则（按整行文本匹配，忽略大小写）。", mutates: true, schema: || obj(json!({ "rules": { "type": "array", "items": { "type": "string" } } }), &["rules"]) },
     ToolSpec { name: "list_rules", description: "查看内核当前生效的完整规则（按优先级）。可选 query 过滤、limit 限制条数（默认 200）。", mutates: false, schema: || obj(json!({ "query": { "type": "string" }, "limit": { "type": "integer" } }), &[]) },
     ToolSpec { name: "check_exit", description: "检测出口：当前出口 IP、地区、ASN、纯净度，ChatGPT/Claude/Gemini 是否可用及各自真实出口 IP，Google/GitHub/国内网站连通与 IPv6 泄露。", mutates: false, schema: || obj(json!({ "force": { "type": "boolean" } }), &[]) },
+    ToolSpec { name: "run_leak_check", description: "执行综合防泄露体检：检测出口 IPv4、DNS 泄露（Fake-IP 拦截与递归解析器/EDNS 归属）、IPv6 泄露，并附带当前内核防泄露策略现状。", mutates: false, schema: empty },
+    ToolSpec { name: "trace_route", description: "实测指定域名或 IP 在当前内核中的真实命中规则与出站链路（如直连/代理/拦截及策略组路径），排查访问异常与分流问题。", mutates: false, schema: || obj(json!({ "host": { "type": "string", "description": "域名或 IP，如 api.openai.com、oa.company.com" } }), &["host"]) },
+    ToolSpec { name: "list_connections", description: "查看本机实时活动连接（按流量降序），支持按域名/进程/规则/出站名过滤。", mutates: false, schema: || obj(json!({ "query": { "type": "string" }, "limit": { "type": "integer" } }), &[]) },
+    ToolSpec { name: "close_connections", description: "断开指定连接（传 id）或断开全部活动连接并刷新 DNS 缓存（传 all: true），改完规则或白名单后可立即让旧连接重连。", mutates: true, schema: || obj(json!({ "id": { "type": "string" }, "all": { "type": "boolean" } }), &[]) },
+    ToolSpec { name: "get_kernel_logs", description: "获取已脱敏的 Mihomo 内核日志（默认 warning，可选 debug/info/warning/error），用于排查 DNS、TLS 或节点断流故障。", mutates: false, schema: || obj(json!({ "level": { "type": "string", "enum": ["debug", "info", "warning", "error"] }, "limit": { "type": "integer" } }), &[]) },
+    ToolSpec { name: "run_wifi_diag", description: "运行本机 Wi-Fi 无线与网关链路诊断（频段、信道拥堵、RSSI/SNR、网关延迟抖动与根因归因）；includeSpeedTest=true 时追加 Bufferbloat 测速。", mutates: false, schema: || obj(json!({ "includeSpeedTest": { "type": "boolean" } }), &[]) },
+    ToolSpec { name: "run_wifi_fix", description: "执行本机 Wi-Fi 安全调优（保证 TUN 不断流）：flush_dns_cache（刷新系统 DNS 缓存）、prioritize_wifi（提升 Wi-Fi 服务优先级）、reconnect_5ghz（重连 5GHz）、auto_tune_all（综合调优）。", mutates: true, schema: || obj(json!({ "action": { "type": "string", "enum": ["auto_tune_all", "prioritize_wifi", "reconnect_5ghz", "flush_dns_cache"] } }), &["action"]) },
+    ToolSpec { name: "list_vps_nodes", description: "列出已纳管的 VPS 节点列表（脱敏，不含密钥与凭据）。", mutates: false, schema: empty },
+    ToolSpec { name: "run_vps_diagnostics", description: "对指定或当前激活的 VPS 节点运行深度体检：audit=SSH 内核/BBR/防火墙审计，ip_care=IP 纯净度/DNSBL/Google 雷达/AI 风控体检，carriers=电信/联通/移动三网质量探针。", mutates: false, schema: || obj(json!({ "action": { "type": "string", "enum": ["audit", "ip_care", "carriers"] }, "nodeId": { "type": "string" } }), &["action"]) },
     ToolSpec { name: "preview_config", description: "生成最终 Mihomo YAML 与校验问题，用于确认修改效果。", mutates: false, schema: || obj(json!({ "profileId": { "type": "string" } }), &[]) },
 ];
 
@@ -211,6 +265,6 @@ async fn dispatch(app: &AppHandle, name: &str, args: &Value) -> Result<Value, St
             let yaml: String = res.yaml.chars().take(60_000).collect();
             Ok(json!({ "yaml": yaml, "proxyCount": res.proxy_count, "ruleCount": res.rule_count, "issues": res.issues }))
         }
-        _ => Err(format!("未知工具：{name}")),
+        _ => super::expert_tools::dispatch(app, name, args).await,
     }
 }

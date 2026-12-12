@@ -1,5 +1,5 @@
 import { TRAY_OPTIONS } from "../lib/tray";
-import React, { useState } from "react";
+import React, { Suspense, lazy, useState } from "react";
 import {
   AlertTriangle,
   ChevronRight,
@@ -14,6 +14,8 @@ import {
   Power,
   Radar,
   RefreshCw,
+  ShieldCheck,
+  SlidersHorizontal,
   Volume2,
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -28,9 +30,9 @@ import { UpdateMeterBar } from "../components/UpdatePrimitives";
 import { GlassTransparencyControl } from "../components/GlassTransparencyControl";
 import { EngineServiceSection } from "../components/engine/EngineServiceSection";
 import { FormRow, FormSection, IconTile, SegmentedControl, Switch } from "../components/ui/Controls";
-import { AiBridgeModal } from "../components/AiBridgePanel";
 import { BackupSection } from "../components/settings/BackupSection";
 import { ShortcutSection } from "../components/settings/ShortcutSection";
+import type { NavKey } from "../lib/workspace";
 import type {
   AppSettings,
   AppSettingsPatch,
@@ -41,6 +43,8 @@ import type {
 } from "../types/telemetry";
 import type { UpdateStage } from "../hooks/useUpdater";
 import pkg from "../../package.json";
+
+const AiBridgeModal = lazy(() => import("../components/AiBridgePanel").then((m) => ({ default: m.AiBridgeModal })));
 
 interface SettingsTabProps {
   pro: boolean;
@@ -58,6 +62,7 @@ interface SettingsTabProps {
   onCheckUpdate: () => void;
   onInstallUpdate: () => void;
   onOpenUpdateOverlay: () => void;
+  onNavigate?: (page: NavKey) => void;
   onToast: (msg: string) => void;
 }
 
@@ -77,12 +82,18 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   onCheckUpdate,
   onInstallUpdate,
   onOpenUpdateOverlay,
+  onNavigate,
   onToast,
 }) => {
   const [abuseKeyInput, setAbuseKeyInput] = useState("");
   const [ipqsKeyInput, setIpqsKeyInput] = useState("");
   const [releaseLinkFailed, setReleaseLinkFailed] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
+  const [aiLoaded, setAiLoaded] = useState(false);
+  const openAiBridge = () => {
+    setAiLoaded(true);
+    setAiOpen(true);
+  };
   const [sounds, setSounds] = useState(soundsEnabled);
   const [savingKey, setSavingKey] = useState<"abuseipdb" | "ipqs" | null>(null);
 
@@ -154,17 +165,20 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         </FormRow>
         <FormRow
           title="界面音效"
+          subtitle="点击与开关时的轻脆玻璃声"
           icon={<IconTile tone="bg-sky-500"><Volume2 className="h-[15px] w-[15px]" /></IconTile>}
         >
-          <Switch
-            label="界面音效"
-            checked={sounds}
-            onChange={(on) => {
-              setSoundsEnabled(on);
-              setSounds(on);
-              if (on) playCue("success");
-            }}
-          />
+          <span data-sound="off">
+            <Switch
+              label="界面音效"
+              checked={sounds}
+              onChange={(on) => {
+                setSoundsEnabled(on);
+                setSounds(on);
+                if (on) playCue("success", { fromGesture: true });
+              }}
+            />
+          </span>
         </FormRow>
         <GlassTransparencyControl
           value={settings.glassTransparency}
@@ -199,6 +213,52 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           <Switch label="演示模式" checked={settings.demoMode} onChange={(demoMode) => onSaveSettings({ demoMode })} />
         </FormRow>}
       </FormSection>
+
+      <FormSection title="AI Agent 接入" footer="用自然语言控制线路、排查 DNS / IPv6 泄露与管理 Fake-IP 白名单。">
+        <button
+          type="button"
+          onClick={openAiBridge}
+          className="ui-row ui-row-iconed flex min-h-[54px] w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-hover"
+        >
+          <IconTile tone="bg-emerald-500">
+            <span className="text-[11px] font-bold leading-none tracking-[-0.04em]">AI</span>
+          </IconTile>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[13px] font-medium text-zinc-100">接入 AI Agent</span>
+            <span className="mt-0.5 block truncate text-[12px] text-zinc-500">支持 Antigravity、OpenCode、Claude、Codex、Cursor 及任意 MCP 客户端</span>
+          </span>
+          <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" />
+        </button>
+      </FormSection>
+
+      {onNavigate && (
+        <FormSection title="防泄露与白名单">
+          <button
+            type="button"
+            onClick={() => onNavigate("config")}
+            className="ui-row ui-row-iconed flex min-h-[52px] w-full items-center gap-3 px-4 py-2.5 text-left transition hover:bg-hover"
+          >
+            <IconTile tone="bg-teal-500"><SlidersHorizontal className="h-[14px] w-[14px]" /></IconTile>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[13px] font-medium text-zinc-100">DNS / IPv6 防泄露与 Fake-IP 白名单</span>
+              <span className="mt-0.5 block truncate text-[12px] text-zinc-500">直接开关防泄露保护，添加公司 IP 段与内网域名白名单</span>
+            </span>
+            <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate("shield")}
+            className="ui-row ui-row-iconed flex min-h-[52px] w-full items-center gap-3 px-4 py-2.5 text-left transition hover:bg-hover"
+          >
+            <IconTile tone="bg-sky-500"><ShieldCheck className="h-[15px] w-[15px]" /></IconTile>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[13px] font-medium text-zinc-100">运行 DNS 与 IPv6 泄露检测</span>
+              <span className="mt-0.5 block truncate text-[12px] text-zinc-500">实测当前出口 IPv4、递归 DNS 解析器归属与 IPv6 泄露风险</span>
+            </span>
+            <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" />
+          </button>
+        </FormSection>
+      )}
 
       <EngineServiceSection pro={pro} os={platformInfo.os} settings={settings} onSaveSettings={onSaveSettings} />
 
@@ -376,14 +436,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           ))}
         </FormSection>
 
-        <FormSection title="AI 助手">
-          <button type="button" onClick={() => setAiOpen(true)} className="ui-row flex h-12 w-full items-center gap-3 px-3.5 text-left transition hover:bg-hover">
-            <span className="min-w-0 flex-1 truncate text-[13px] text-zinc-100">接入 Claude Code、Codex 等 AI 助手</span>
-            <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" />
-          </button>
-        </FormSection>
-        <AiBridgeModal open={aiOpen} onClose={() => setAiOpen(false)} onToast={onToast} />
-
         <FormSection title="自动导入" footer="自动导入此目录中的节点交接文件。">
           <FormRow title="收件箱目录" icon={<IconTile tone="bg-sky-500"><FolderSync className="h-[15px] w-[15px]" /></IconTile>}>
             <span className="max-w-[340px] select-text truncate font-code text-[12px] text-zinc-400" title={settings.inboxDir}>
@@ -392,6 +444,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           </FormRow>
         </FormSection>
       </>}
+      {aiLoaded && (
+        <Suspense fallback={null}>
+          <AiBridgeModal open={aiOpen} onClose={() => setAiOpen(false)} onToast={onToast} />
+        </Suspense>
+      )}
     </div>
   );
 };

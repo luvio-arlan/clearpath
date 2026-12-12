@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { Activity, ArrowUpRight, Check, Copy, ListPlus, Route, Zap } from "lucide-react";
 import { EngineToggleRow } from "../components/engine/EngineToggleRow";
 import { TrafficChart } from "../components/charts/TrafficChart";
@@ -14,7 +14,7 @@ import { formatBytes } from "../lib/format";
 import { describeQuota, expireLabel } from "../lib/lines";
 import { summarizeQuota } from "../lib/quota";
 import { api } from "../lib/tauri";
-import { localTray } from "../lib/tray";
+import { localTray, vpsTray } from "../lib/tray";
 import type { NodeConfig, TelemetrySnapshot } from "../types/telemetry";
 import { TrayDelay, TrayIdentity, TrayMetric, TraySpeed } from "./TrayHoverCard";
 
@@ -28,15 +28,16 @@ interface HudPanelProps {
   snapshot: TelemetrySnapshot | null;
   isProbing: boolean;
   onProbe: () => void;
+  onRefresh?: () => Promise<void>;
 }
 
-const Quota: React.FC<{ snapshot: TelemetrySnapshot | null; node: NodeConfig | null }> = ({ snapshot, node }) => {
+const Quota: React.FC<{ snapshot: TelemetrySnapshot | null; node: NodeConfig | null; known?: boolean }> = ({ snapshot, node, known = true }) => {
   const shield = snapshot?.localShield;
   const sub = snapshot?.subscription;
   const local = describeQuota(sub?.userInfo ?? null, Date.now());
   const host = node && snapshot ? summarizeQuota(node, snapshot.clients, snapshot.xui) : null;
   const total = node ? host?.totalBytes : local?.total;
-  const used = node ? host?.usedBytes : local?.used;
+  const used = node ? (known ? host?.usedBytes : null) : local?.used;
   const label = node ? (host?.source === "nic" ? "网卡累计" : "本月流量") : local ? "订阅流量" : "本次流量";
   const percent = total && used != null ? Math.min(100, 100 * used / total) : null;
   return (
@@ -61,7 +62,7 @@ const Quota: React.FC<{ snapshot: TelemetrySnapshot | null; node: NodeConfig | n
   );
 };
 
-export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot, notice, isProbing, onProbe }) => {
+export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot, notice, isProbing, onProbe, onRefresh }) => {
   const [channel, setChannel] = useState<"local" | "vps">("local");
   const [failed, flashFailure] = useTransientFlag(2000);
   const [copied, flashCopied] = useTransientFlag(1800, activeNode.id);
@@ -78,10 +79,23 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
   const local = localTray(snapshot);
   const vps = !isDemo && channel === "vps";
   const xui = snapshot?.xui;
+  const vpsInfo = vpsTray(activeNode, snapshot);
+  const vpsRefreshKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (!vps) {
+      vpsRefreshKey.current = null;
+      return;
+    }
+    if (!vpsInfo.configured || vpsInfo.connected || !onRefresh) return;
+    if (vpsRefreshKey.current === activeNode.id) return;
+    vpsRefreshKey.current = activeNode.id;
+    void onRefresh().catch(() => {});
+  }, [vps, vpsInfo.configured, vpsInfo.connected, activeNode.id, onRefresh]);
   const throughput = useThroughput(vps ? snapshot?.history : undefined, !vps && local.online);
-  const showTraffic = vps ? Boolean(xui?.connected) : local.online;
-  const down = vps ? xui?.netDownBps : throughput.tip?.down ?? local.down;
-  const up = vps ? xui?.netUpBps : throughput.tip?.up ?? local.up;
+  const lastVpsSample = throughput.data[throughput.data.length - 1] ?? null;
+  const showTraffic = vps ? Boolean(vpsInfo.connected || throughput.data.length > 0) : local.online;
+  const down = vps ? (vpsInfo.connected ? xui?.netDownBps : lastVpsSample?.down ?? null) : throughput.tip?.down ?? local.down;
+  const up = vps ? (vpsInfo.connected ? xui?.netUpBps : lastVpsSample?.up ?? null) : throughput.tip?.up ?? local.up;
   const url = vps ? snapshot?.clients[0]?.subUrl || activeNode.subUrl : null;
   const copy = async () => {
     if (url && (await copyText(url))) flashCopied();
@@ -100,8 +114,13 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
         </header>
 
         {vps ? (
-          <section className="glass-card flex h-[60px] shrink-0 items-center gap-2 rounded-2xl px-3">
-            <span className="flex-1 text-[13px] font-semibold">主机健康</span>
+          <section className="glass-card flex h-[60px] shrink-0 items-center gap-2.5 rounded-2xl px-3">
+            <div className="min-w-0 flex-1">
+              <div className="text-[13px] font-semibold leading-[18px]">主机健康</div>
+              <div className="mt-0.5 truncate text-[11.5px] leading-[16px] text-zinc-400" title={vpsInfo.subtitle}>
+                {vpsInfo.subtitle}
+              </div>
+            </div>
             <StatusBadge status={snapshot?.healthStatus ?? "idle"} label={snapshot ? `${snapshot.healthScore} 分` : "读取中"} />
           </section>
         ) : (
@@ -117,8 +136,8 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
             {showTraffic ? (
               <TrafficChart data={throughput.data} spanMs={throughput.spanMs} grow={throughput.grow} height={chartHeight} />
             ) : (
-              <div className="flex h-full items-center justify-center text-[12px] text-zinc-400">
-                {vps ? "暂时没有主机流量数据" : "开启代理后显示实时流量"}
+              <div className="flex h-full items-center justify-center px-3 text-center text-[12px] text-zinc-400">
+                {vps ? vpsInfo.emptyTrafficText : "开启代理后显示实时流量"}
               </div>
             )}
           </div>
@@ -138,7 +157,7 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
             </>
           )}
         </div>
-        <Quota snapshot={snapshot} node={vps ? activeNode : null} />
+        <Quota snapshot={snapshot} node={vps ? activeNode : null} known={vps ? vpsInfo.quotaKnown : true} />
 
         <footer className="tray-actions grid h-[40px] shrink-0 grid-cols-3 gap-2">
           <button type="button" className="lg-glass-pill" onClick={onProbe} disabled={isProbing} aria-label="检测网络">

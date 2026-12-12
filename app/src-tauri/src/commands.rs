@@ -329,12 +329,26 @@ pub async fn trigger_refresh(
     app: AppHandle,
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<Option<TelemetrySnapshot>, String> {
-    if let Some(snap) = poller::recent_snapshot(&state, REFRESH_COALESCE_MS).await {
+    if !state.settings.read().await.demo_mode {
+        if let Some(id) = state.active_node_id.read().await.clone() {
+            panel_tunnel::clear_backoff(&id).await;
+        }
+    }
+    let panel_disconnected = |snap: &TelemetrySnapshot| {
+        xui::panel_is_monitored(&snap.xui) && !snap.xui.connected
+    };
+    if let Some(snap) = poller::recent_snapshot(&state, REFRESH_COALESCE_MS)
+        .await
+        .filter(|s| !panel_disconnected(s))
+    {
         return Ok(Some(snap));
     }
     if state.poll_lock.try_lock().is_err() {
         drop(state.poll_lock.lock().await);
-        if let Some(snap) = poller::recent_snapshot(&state, REFRESH_COALESCE_MS).await {
+        if let Some(snap) = poller::recent_snapshot(&state, REFRESH_COALESCE_MS)
+            .await
+            .filter(|s| !panel_disconnected(s))
+        {
             return Ok(Some(snap));
         }
     }
@@ -432,13 +446,13 @@ pub async fn probe_exit_profile_cmd(
                 None => (demo, None, None),
             }
         };
-        let leak = LeakCheckResult {
-            node_id: target_node_id.clone(),
-            exit_ipv4: Some(overseas.ip.clone()),
-            ipv6_leak: result.ipv6_leak,
+        let leak = LeakCheckResult::from_exit(
+            target_node_id.clone(),
+            Some(overseas.ip.clone()),
+            result.ipv6_leak,
             matches_vps_ip,
-            checked_at: result.checked_at.clone(),
-        };
+            result.checked_at.clone(),
+        );
         jobs::apply_leak_result(
             &app,
             &state,

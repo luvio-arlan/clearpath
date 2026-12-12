@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { AlertTriangle, Check, ChevronRight, Copy, Globe2, Layers, ShieldCheck, SlidersHorizontal, Sparkles, Wifi, Zap } from "lucide-react";
+import { AlertTriangle, Check, ChevronRight, Copy, Globe2, Layers, Network, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Wifi, Zap } from "lucide-react";
 import { api, isTauriRuntime } from "../../lib/tauri";
 import { copyText } from "../../lib/clipboard";
 import { useTransientFlag } from "../../hooks/useTransientFlag";
@@ -15,7 +15,7 @@ import {
   summarizeExpertOverrides,
   type ConfigPresetId,
 } from "../../lib/configPresets";
-import { FormRow, FormSection, IconTile, Switch } from "../ui/Controls";
+import { FormRow, FormSection, IconTile, SegmentedControl, Switch } from "../ui/Controls";
 import { ExpertSettingsModal } from "./ExpertSettingsModal";
 import { GeoDataRow } from "./GeoDataRow";
 import { ConfirmModal } from "../AnimatedModal";
@@ -88,10 +88,11 @@ interface CustomConfigEditorProps {
   onCommit: (next: CustomConfig) => void;
   onSave: () => Promise<boolean>;
   onResetDraft: () => void;
+  onOpenShield?: () => void;
   onToast: (msg: string) => void;
 }
 
-export const CustomConfigEditor: React.FC<CustomConfigEditorProps> = ({ config, saving, dirty, onChange, onCommit, onSave, onResetDraft, onToast }) => {
+export const CustomConfigEditor: React.FC<CustomConfigEditorProps> = ({ config, saving, dirty, onChange, onCommit, onSave, onResetDraft, onOpenShield, onToast }) => {
   const [expertOpen, setExpertOpen] = useState(false);
   const [safeOpen, setSafeOpen] = useState(false);
   const [lanIp, setLanIp] = useState<string | null>(null);
@@ -154,6 +155,56 @@ export const CustomConfigEditor: React.FC<CustomConfigEditorProps> = ({ config, 
           ))}
         </div>
       </section>
+
+      <FormSection
+        title="防泄露保护"
+        accessory={
+          onOpenShield && (
+            <button
+              type="button"
+              onClick={onOpenShield}
+              className="inline-flex items-center gap-1 text-[12px] font-medium text-sky-400 transition hover:opacity-80"
+            >
+              检测 DNS / IPv6 泄露
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+          )
+        }
+      >
+        <FormRow
+          title="DNS 防泄露"
+          subtitle="内核统一加密解析并接管系统 DNS，避免本地运营商 DNS 泄露"
+          icon={<IconTile tone="bg-emerald-500"><Network className="h-[15px] w-[15px]" /></IconTile>}
+        >
+          {config.dnsEnable && (
+            <SegmentedControl
+              label="DNS 解析模式"
+              size="sm"
+              value={config.dnsEnhancedMode === "redir-host" ? "redir-host" : "fake-ip"}
+              options={[
+                { id: "fake-ip", label: "Fake-IP" },
+                { id: "redir-host", label: "Redir-Host" },
+              ]}
+              onChange={(dnsEnhancedMode) => patchLive({ dnsEnhancedMode })}
+            />
+          )}
+          <Switch label="DNS 防泄露" checked={config.dnsEnable} onChange={(dnsEnable) => patchLive({ dnsEnable })} />
+        </FormRow>
+        <FormRow
+          title="IPv6 防泄露"
+          subtitle="禁用内核与系统 IPv6 绕行，防止真实 IPv6 地址外泄"
+          icon={<IconTile tone="bg-teal-500"><ShieldCheck className="h-[15px] w-[15px]" /></IconTile>}
+        >
+          <Switch label="IPv6 防泄露" checked={!config.ipv6} onChange={(off) => patchLive({ ipv6: !off })} />
+        </FormRow>
+        <FormRow
+          title="拦截 QUIC (UDP/443)"
+          subtitle="强制海外 HTTPS 走 TCP，防止浏览器 HTTP/3 绕开分流"
+          icon={<IconTile tone="bg-amber-500"><ShieldAlert className="h-[15px] w-[15px]" /></IconTile>}
+        >
+          <Switch label="拦截 QUIC" checked={config.blockQuic} onChange={(blockQuic) => patchLive({ blockQuic })} />
+        </FormRow>
+      </FormSection>
 
       <section>
         <GroupTitle>使用场景</GroupTitle>

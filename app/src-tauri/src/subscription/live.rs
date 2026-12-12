@@ -130,6 +130,8 @@ pub async fn build_snapshot(
     {
         shield.exit_ipv4 = leak.exit_ipv4;
         shield.ipv6_leak = leak.ipv6_leak;
+        shield.dns_leak = leak.dns_leak;
+        shield.dns_summary = leak.dns_summary;
     }
     let xui = XuiStatus {
         panel_transport: "none".into(),

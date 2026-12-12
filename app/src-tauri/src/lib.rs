@@ -8,6 +8,7 @@ mod carrier_probe;
 mod commands;
 mod deep_link;
 mod demo;
+pub mod dns_leak;
 mod engine;
 mod exit_detect;
 mod exit_profile;

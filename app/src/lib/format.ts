@@ -1,4 +1,4 @@
-import type { NodeConfig, RttMethod } from "../types/telemetry";
+import type { NodeConfig, PanelTransport, RttMethod } from "../types/telemetry";
 
 export function formatSpeed(bytesPerSec: number): { value: string; unit: string } {
   if (!Number.isFinite(bytesPerSec) || bytesPerSec <= 0) {
@@ -148,6 +148,37 @@ const RTT_METHOD_INFO: Record<RttMethod, { label: string; detail: string }> = {
 
 export function describeRttMethod(method?: RttMethod | null): { label: string; detail: string } {
   return (method && RTT_METHOD_INFO[method]) || { label: "链路", detail: "等待首个延迟样本" };
+}
+
+export interface PanelTransportInfo {
+  label: string;
+  secure: boolean;
+  hint: string;
+}
+
+export function describePanelTransport(
+  transport: PanelTransport | "" | undefined
+): PanelTransportInfo | null {
+  switch (transport) {
+    case "ssh-tunnel":
+      return { label: "SSH 加密隧道", secure: true, hint: "Token / 密码经 SSH 加密传输，从不明文出网" };
+    case "tls":
+      return { label: "HTTPS", secure: true, hint: "面板 API 经 TLS 加密" };
+    case "paused":
+      return {
+        label: "隧道重连中",
+        secure: true,
+        hint: "SSH 隧道暂时中断：为防 Token 明文泄露已暂停面板 API，恢复后自动继续",
+      };
+    case "plaintext":
+      return {
+        label: "明文 HTTP",
+        secure: false,
+        hint: "面板 Token 以明文跨公网传输：请按 Stage 3 配置 SSH 体检私钥以自动启用加密隧道",
+      };
+    default:
+      return null;
+  }
 }
 
 type NodeLabel = Pick<NodeConfig, "city" | "ispTag" | "host">;

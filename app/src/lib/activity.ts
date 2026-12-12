@@ -9,7 +9,7 @@ export interface ConnRow extends LiveConnection {
 export type ConnTone = "proxy" | "direct" | "reject";
 export type ConnSort = "recent" | "speed" | "traffic";
 
-export const LOG_CAP = 1000;
+const LOG_CAP = 1000;
 const LOG_RANK: Record<KernelLogLevel, number> = { debug: 0, info: 1, warning: 2, error: 3 };
 
 export function connTone(chains: readonly string[]): ConnTone {

@@ -8,7 +8,7 @@ use tokio::process::{Child, ChildStdin};
 use tokio::sync::Mutex;
 
 const READY_TIMEOUT: Duration = Duration::from_secs(15);
-const FIRST_FAILURE_BACKOFF: Duration = Duration::from_secs(120);
+const FIRST_FAILURE_BACKOFF: Duration = Duration::from_secs(15);
 const RECONNECT_BACKOFF: Duration = Duration::from_secs(4);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,6 +58,7 @@ struct Registry {
     proven: HashSet<String>,
     spawn_locks: HashMap<String, Arc<Mutex<()>>>,
     active: ActiveScope,
+    epoch: u64,
 }
 
 impl Registry {
@@ -77,6 +78,7 @@ impl Registry {
     }
 
     fn set_active(&mut self, node_id: Option<&str>) {
+        self.epoch = self.epoch.wrapping_add(1);
         self.active = ActiveScope::Only(node_id.map(str::to_string));
         self.tunnels.retain(|id, _| Some(id.as_str()) == node_id);
         if let Some(id) = node_id {
@@ -84,21 +86,42 @@ impl Registry {
         }
     }
 
+    fn clear_backoff(&mut self, node_id: &str) {
+        self.epoch = self.epoch.wrapping_add(1);
+        self.retry_after.remove(node_id);
+    }
+
     fn reset(&mut self, node_id: &str) {
+        self.epoch = self.epoch.wrapping_add(1);
         self.tunnels.remove(node_id);
         self.retry_after.remove(node_id);
     }
 
     fn reset_all(&mut self) {
+        self.epoch = self.epoch.wrapping_add(1);
         self.tunnels.clear();
         self.retry_after.clear();
     }
 
     fn forget(&mut self, node_id: &str) {
+        self.epoch = self.epoch.wrapping_add(1);
         self.spawn_locks.remove(node_id);
         self.tunnels.remove(node_id);
         self.retry_after.remove(node_id);
         self.proven.remove(node_id);
+    }
+
+    fn record_failure_if_current(&mut self, node_id: &str, spawn_epoch: u64, proven: bool, reason: Option<String>) {
+        if self.epoch != spawn_epoch {
+            return;
+        }
+        let backoff = if proven {
+            RECONNECT_BACKOFF
+        } else {
+            FIRST_FAILURE_BACKOFF
+        };
+        self.retry_after
+            .insert(node_id.to_string(), (Instant::now() + backoff, reason));
     }
 }
 
@@ -180,7 +203,7 @@ pub async fn resolve(node: &NodeConfig) -> PanelRoute {
     };
     let _spawn_guard = spawn_lock.lock().await;
 
-    let proven = {
+    let (proven, spawn_epoch) = {
         let mut reg = registry().lock().await;
         if reg.should_discard_spawn(&node.id, &spawn_lock) {
             return paused();
@@ -201,7 +224,7 @@ pub async fn resolve(node: &NodeConfig) -> PanelRoute {
         {
             return failed(proven, reason.clone(), true);
         }
-        proven
+        (proven, reg.epoch)
     };
 
     let spawned = spawn_tunnel(node, panel_port, &path).await;
@@ -221,13 +244,7 @@ pub async fn resolve(node: &NodeConfig) -> PanelRoute {
         }
         Err(reason) => {
             let reason = Some(reason);
-            let backoff = if proven {
-                RECONNECT_BACKOFF
-            } else {
-                FIRST_FAILURE_BACKOFF
-            };
-            reg.retry_after
-                .insert(node.id.clone(), (Instant::now() + backoff, reason.clone()));
+            reg.record_failure_if_current(&node.id, spawn_epoch, proven, reason.clone());
             failed(proven, reason, false)
         }
     }
@@ -315,6 +332,10 @@ pub async fn forget(node_id: &str) {
 
 pub async fn set_active(node_id: Option<&str>) {
     registry().lock().await.set_active(node_id);
+}
+
+pub async fn clear_backoff(node_id: &str) {
+    registry().lock().await.clear_backoff(node_id);
 }
 
 pub async fn reset(node_id: &str) {
@@ -415,5 +436,16 @@ mod tests {
         reg.reset_all();
         assert!(reg.proven.contains("a"));
         assert!(reg.retry_after.is_empty());
+
+        let stale_epoch = reg.epoch;
+        reg.reset_all();
+        reg.record_failure_if_current("a", stale_epoch, false, Some("mid-reload".into()));
+        assert!(!reg.retry_after.contains_key("a"), "mid-flight failure after reset_all must not poison backoff");
+
+        let cur_epoch = reg.epoch;
+        reg.record_failure_if_current("a", cur_epoch, false, Some("err".into()));
+        assert!(reg.retry_after.contains_key("a"));
+        reg.clear_backoff("a");
+        assert!(!reg.retry_after.contains_key("a"));
     }
 }

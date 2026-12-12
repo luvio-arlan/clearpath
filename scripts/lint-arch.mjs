@@ -7,6 +7,7 @@ import { checkCoreSpawn, checkHelperAllowlist } from "./lint-engine.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MAX_LINES = 680;
 const SMALL_TEXT_MAX = 17;
+const AGENTS_MAX_BYTES = 6500;
 const failures = [];
 
 function walk(dir, exts) {
@@ -122,6 +123,13 @@ for (const file of feFiles) {
         `[CHART_ENGINE_ONLY] ${r}:${idx + 1}: hand-rolled curve path outside the shared chart engine.\n` +
           `  Why: Three separate chart implementations drifted apart (index-based x jumping per poll, Catmull-Rom loops, labels over curves).\n` +
           `  Fix: Render curves with components/charts/TimeSeriesChart (or a preset in components/charts/); put pure geometry in lib/timeSeries.ts.`
+      );
+    }
+    if (r.endsWith(".tsx") && /<select\b/.test(line)) {
+      failures.push(
+        `[NO_NATIVE_SELECT] ${r}:${idx + 1}: native <select> element detected.\n` +
+          `  Why: Native selects break Liquid Glass styling and floating positioning across platforms.\n` +
+          `  Fix: Use Select from app/src/components/ui/Select.tsx.`
       );
     }
     if (r !== "app/src/lib/tauri.ts" && rawInvokeRe.test(line)) {
@@ -264,6 +272,14 @@ for (const file of rsFiles) {
             `  Fix: Move OS-specific paths into app/src-tauri/src/platform/ or guard with #[cfg(target_os = "macos")].`
         );
       }
+    }
+
+    if (/\bactivateIgnoringOtherApps\b/.test(line)) {
+      failures.push(
+        `[NO_POPOVER_ACTIVATE] ${r}:${idx + 1}: activateIgnoringOtherApps detected (${trimmed}).\n` +
+          `  Why: Activating the app for tray popovers pushes the menu bar item into macOS overflow on notched screens.\n` +
+          `  Fix: Keep the popover as a non-activating NSPanel in app/src-tauri/src/platform/window.rs.`
+      );
     }
 
     if (/\.emit\(\s*"cockpit:\/\/(telemetry|carrier-quality-updated)"/.test(line)) {
@@ -469,6 +485,24 @@ if (!fs.existsSync(budgetPath)) {
   failures.push(
     `[BUDGET_CONFIG_REQUIRED] app/budget.json missing.\n` +
       `  Fix: Declare bundle entry budgets in app/budget.json for scripts/check-budget.mjs.`
+  );
+}
+
+const agentsPath = path.join(ROOT, "AGENTS.md");
+if (fs.existsSync(agentsPath)) {
+  const bytes = fs.statSync(agentsPath).size;
+  if (bytes > AGENTS_MAX_BYTES) {
+    failures.push(
+      `[AGENTS_PROSE_BUDGET] AGENTS.md is ${bytes} bytes (max ${AGENTS_MAX_BYTES}).\n` +
+        `  Why: Bloated prose rules waste agent context and drift from code.\n` +
+        `  Fix: Compile enforceable rules into scripts/lint-arch.mjs or tests, and delete code-restating prose.`
+    );
+  }
+}
+if (fs.existsSync(path.join(ROOT, ".github/copilot-instructions.md"))) {
+  failures.push(
+    `[NO_DUPLICATE_RULES] .github/copilot-instructions.md duplicates AGENTS.md.\n` +
+      `  Fix: Remove .github/copilot-instructions.md and keep AGENTS.md as the single rule source.`
   );
 }
 

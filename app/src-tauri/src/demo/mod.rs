@@ -101,6 +101,8 @@ pub async fn build_demo_snapshot(
         shield.tcp_concurrent = Some(true);
         shield.exit_ipv4 = Some("203.0.113.88".to_string());
         shield.ipv6_leak = Some(false);
+        shield.dns_leak = Some(false);
+        shield.dns_summary = Some("Fake-IP 已接管 · 解析器：United States - Cloudflare".to_string());
         shield.matches_vps_ip = Some(true);
     }
 

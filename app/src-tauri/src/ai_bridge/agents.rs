@@ -9,6 +9,8 @@ pub const MCP_ARG: &str = "--mcp";
 enum Format {
     McpServers { typed: bool },
     VsCodeServers,
+    OpenCodeMcp,
+    ZedContextServers,
     CodexToml,
 }
 
@@ -33,7 +35,10 @@ pub struct AgentInfo {
 fn targets() -> Vec<Target> {
     let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
     let cfg = dirs::config_dir().unwrap_or_else(|| home.join(".config"));
+    let dot_config = home.join(".config");
     vec![
+        Target { id: "antigravity", name: "Antigravity", format: Format::McpServers { typed: false }, path: home.join(".gemini").join("config").join("mcp_config.json"), probe: home.join(".gemini").join("antigravity") },
+        Target { id: "opencode", name: "OpenCode", format: Format::OpenCodeMcp, path: dot_config.join("opencode").join("opencode.json"), probe: dot_config.join("opencode") },
         Target { id: "claude-code", name: "Claude Code", format: Format::McpServers { typed: true }, path: home.join(".claude.json"), probe: home.join(".claude") },
         Target { id: "claude-desktop", name: "Claude Desktop", format: Format::McpServers { typed: false }, path: cfg.join("Claude").join("claude_desktop_config.json"), probe: cfg.join("Claude") },
         Target { id: "codex", name: "Codex CLI", format: Format::CodexToml, path: home.join(".codex").join("config.toml"), probe: home.join(".codex") },
@@ -41,6 +46,7 @@ fn targets() -> Vec<Target> {
         Target { id: "vscode", name: "VS Code Copilot", format: Format::VsCodeServers, path: cfg.join("Code").join("User").join("mcp.json"), probe: cfg.join("Code").join("User") },
         Target { id: "windsurf", name: "Windsurf", format: Format::McpServers { typed: false }, path: home.join(".codeium").join("windsurf").join("mcp_config.json"), probe: home.join(".codeium").join("windsurf") },
         Target { id: "gemini-cli", name: "Gemini CLI", format: Format::McpServers { typed: false }, path: home.join(".gemini").join("settings.json"), probe: home.join(".gemini") },
+        Target { id: "zed", name: "Zed", format: Format::ZedContextServers, path: dot_config.join("zed").join("settings.json"), probe: dot_config.join("zed") },
     ]
 }
 
@@ -51,12 +57,19 @@ fn find(id: &str) -> Result<Target, String> {
 fn entry(format: Format, exe: &str) -> Value {
     match format {
         Format::McpServers { typed: true } | Format::VsCodeServers => json!({ "type": "stdio", "command": exe, "args": [MCP_ARG] }),
+        Format::OpenCodeMcp => json!({ "type": "local", "command": [exe, MCP_ARG], "enabled": true }),
+        Format::ZedContextServers => json!({ "command": { "path": exe, "args": [MCP_ARG] } }),
         _ => json!({ "command": exe, "args": [MCP_ARG] }),
     }
 }
 
 fn container_key(format: Format) -> &'static str {
-    if format == Format::VsCodeServers { "servers" } else { "mcpServers" }
+    match format {
+        Format::VsCodeServers => "servers",
+        Format::OpenCodeMcp => "mcp",
+        Format::ZedContextServers => "context_servers",
+        _ => "mcpServers",
+    }
 }
 
 fn parse_object(existing: Option<&str>) -> Result<Map<String, Value>, String> {
@@ -65,7 +78,7 @@ fn parse_object(existing: Option<&str>) -> Result<Map<String, Value>, String> {
         Some(text) => match serde_json::from_str::<Value>(text) {
             Ok(Value::Object(map)) => Ok(map),
             Ok(_) => Err("配置文件顶层不是 JSON 对象".into()),
-            Err(_) => Err("配置文件含注释或格式非标准 JSON，请复制配置手动添加".into()),
+            Err(_) => Err("配置文件含注释或格式非标准 JSON，请复制下方通用 MCP 配置手动添加".into()),
         },
     }
 }
@@ -155,7 +168,7 @@ pub fn install(id: &str, exe: &Path) -> Result<String, String> {
         f => upsert_json(text.as_deref(), container_key(f), entry(f, &exe))?,
     };
     crate::storage::ai_bridge::write_agent_config(&t.path, &next)?;
-    Ok(format!("已接入 {}，重启该 Agent 后即可调用澄径工具", t.name))
+    Ok(format!("已接入 {}，重启或重载 MCP 后即可调用澄径工具", t.name))
 }
 
 pub fn uninstall(id: &str) -> Result<String, String> {
@@ -178,7 +191,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn json_upsert_preserves_foreign_keys_and_removes_cleanly() {
+    fn json_upsert_preserves_foreign_keys_and_supports_opencode_and_zed() {
         let existing = r#"{"theme":"dark","mcpServers":{"other":{"command":"x"}}}"#;
         let next = upsert_json(Some(existing), "mcpServers", entry(Format::McpServers { typed: true }, "/A pp/clearpath")).unwrap();
         let v: Value = serde_json::from_str(&next).unwrap();
@@ -191,6 +204,18 @@ mod tests {
         assert!(!has_json(Some(&removed), "mcpServers"));
         assert!(serde_json::from_str::<Value>(&removed).unwrap()["mcpServers"]["other"].is_object());
         assert_eq!(remove_json(Some(&removed), "mcpServers").unwrap(), None);
+
+        let oc = upsert_json(Some(r#"{"model":"x"}"#), container_key(Format::OpenCodeMcp), entry(Format::OpenCodeMcp, "/bin/cp")).unwrap();
+        let ocv: Value = serde_json::from_str(&oc).unwrap();
+        assert_eq!(ocv["mcp"]["clearpath"]["type"], "local");
+        assert_eq!(ocv["mcp"]["clearpath"]["command"], json!(["/bin/cp", "--mcp"]));
+        assert_eq!(ocv["mcp"]["clearpath"]["enabled"], true);
+        assert!(has_json(Some(&oc), "mcp"));
+
+        let zed = upsert_json(None, container_key(Format::ZedContextServers), entry(Format::ZedContextServers, "/bin/cp")).unwrap();
+        let zv: Value = serde_json::from_str(&zed).unwrap();
+        assert_eq!(zv["context_servers"]["clearpath"]["command"]["path"], "/bin/cp");
+
         assert!(upsert_json(Some("// comment\n{}"), "mcpServers", json!({})).is_err());
         assert!(upsert_json(Some("[]"), "mcpServers", json!({})).is_err());
         assert!(upsert_json(None, "servers", json!({})).unwrap().contains("\"clearpath\""));

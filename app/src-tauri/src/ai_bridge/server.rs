@@ -74,7 +74,7 @@ async fn handle(app: AppHandle, stream: TcpStream) {
             Ok(req) => {
                 let expected = tokio::task::spawn_blocking(load_bridge_file).await.map(|f| f.token).unwrap_or_default();
                 if !is_enabled() {
-                    BridgeResponse { ok: false, error: Some("澄径未开启 AI 接管：请在「系统设置 → AI 接管」中开启".into()), ..Default::default() }
+                    BridgeResponse { ok: false, error: Some("澄径未开启 AI Agent 接管：请在「系统设置 → AI Agent 接入」中开启".into()), ..Default::default() }
                 } else if !token_eq(&req.token, &expected) {
                     BridgeResponse { ok: false, error: Some("授权已失效：请在澄径中重新接入此 Agent".into()), ..Default::default() }
                 } else {

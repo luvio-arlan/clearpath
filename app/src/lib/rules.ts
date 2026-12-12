@@ -36,7 +36,7 @@ export const QUICK_RULES: ReadonlyArray<QuickRule> = [
 
 const ruleHead = (line: string) => line.trim().split(",").slice(0, 2).map((p) => p.trim()).join(",").toUpperCase();
 
-export function quickRuleLine(q: QuickRule, proxy: string): string {
+function quickRuleLine(q: QuickRule, proxy: string): string {
   return `${q.match},${q.target === "proxy" ? proxy : q.target}`;
 }
 

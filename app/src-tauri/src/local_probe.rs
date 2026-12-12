@@ -466,7 +466,7 @@ pub(crate) async fn probe_ipv6_leak() -> Option<bool> {
 pub async fn run_leak_check(node_id: Option<&str>, vps_host: Option<&str>) -> LeakCheckResult {
     let client_v4 = leak_v4_client();
 
-    let (exit_ipv4, ipv6_leak) = tokio::join!(
+    let (exit_ipv4, ipv6_leak, dns) = tokio::join!(
         async {
             match client_v4 {
                 Some(c) => fetch_exit_ipv4(c).await,
@@ -474,15 +474,21 @@ pub async fn run_leak_check(node_id: Option<&str>, vps_host: Option<&str>) -> Le
             }
         },
         probe_ipv6_leak(),
+        crate::dns_leak::probe_dns_leak(client_v4),
     );
 
     let matches_vps_ip = matches_vps(exit_ipv4.as_deref(), vps_host).await;
+    let online = exit_ipv4.is_some();
 
     LeakCheckResult {
         node_id: node_id.map(str::to_owned),
-        ipv6_leak: exit_ipv4.as_ref().and(ipv6_leak),
+        ipv6_leak: online.then_some(ipv6_leak).flatten(),
         exit_ipv4,
         matches_vps_ip,
+        dns_leak: online.then_some(dns.dns_leak).flatten(),
+        fake_ip_intercepted: dns.fake_ip_intercepted,
+        dns_resolvers: if online { dns.resolvers } else { Vec::new() },
+        dns_summary: if online { dns.summary } else { None },
         checked_at: Utc::now().to_rfc3339(),
     }
 }

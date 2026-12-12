@@ -3,14 +3,16 @@ import type { CustomConfig, SubscriptionProfile } from "../../types/subscription
 import { suggestChains, suggestCrossChains } from "../../lib/bypass";
 import { ChainSection, type ChainNode } from "./ChainSection";
 import { BypassSection } from "./BypassSection";
+import { FakeIpWhitelistSection } from "./FakeIpWhitelistSection";
 
 interface RoutingEditorProps {
   config: CustomConfig;
   profiles: SubscriptionProfile[];
   onCommit: (next: CustomConfig) => void;
+  onToast?: (msg: string) => void;
 }
 
-export const RoutingEditor: React.FC<RoutingEditorProps> = ({ config, profiles, onCommit }) => {
+export const RoutingEditor: React.FC<RoutingEditorProps> = ({ config, profiles, onCommit, onToast }) => {
   const nodes = useMemo(() => {
     const byName = new Map<string, ChainNode>();
     for (const p of profiles) {
@@ -23,13 +25,14 @@ export const RoutingEditor: React.FC<RoutingEditorProps> = ({ config, profiles, 
 
   return (
     <>
+      <FakeIpWhitelistSection config={config} onChange={patch} onToast={onToast} />
+      <BypassSection config={config} onChange={patch} />
       <ChainSection
         chains={config.chains}
         nodes={nodes}
         suggestions={suggestions}
         onChange={(chains) => patch({ chains })}
       />
-      <BypassSection config={config} onChange={patch} />
     </>
   );
 };

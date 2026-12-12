@@ -1,11 +1,34 @@
+import { describePanelTransport } from "./format.ts";
 import { lineHeadline } from "./lines.ts";
-import type { TelemetrySnapshot } from "../types/telemetry.ts";
+import type { NodeConfig, TelemetrySnapshot } from "../types/telemetry.ts";
 
 export const TRAY_OPTIONS = [
   { id: "speed-rtt", label: "网速与延迟" },
   { id: "rtt-only", label: "仅延迟" },
   { id: "dot-only", label: "仅图标" },
 ] as const;
+
+export function vpsTray(node: NodeConfig, snapshot: TelemetrySnapshot | null) {
+  const xui = snapshot?.xui;
+  const connected = Boolean(xui?.connected);
+  const configured = Boolean(node.panelUrl.trim()) || Boolean(xui?.panelTransport && xui.panelTransport !== "none");
+  const transport = describePanelTransport(xui?.panelTransport);
+  const xray = xui?.xrayState === "running" ? "Xray 运行中" : xui?.xrayState && xui.xrayState !== "unknown" ? `Xray ${xui.xrayState}` : "面板已连接";
+  const subtitle = connected
+    ? transport ? `${transport.label} · ${xray}` : xray
+    : !configured
+      ? "未配置 3x-ui 面板"
+      : xui?.error || (transport ? `${transport.label}…` : "正在连接主机面板…");
+  const emptyTrafficText = !configured
+    ? "未配置主机面板，暂无法采集流量"
+    : xui?.error || "正在连接主机面板…";
+  const quotaKnown =
+    connected ||
+    (snapshot?.clients.length ?? 0) > 0 ||
+    (xui?.hostMonthlyBytes ?? 0) > 0 ||
+    ((xui?.netSentTotal ?? 0) + (xui?.netRecvTotal ?? 0)) > 0;
+  return { connected, configured, subtitle, emptyTrafficText, quotaKnown };
+}
 
 export function localTray(snapshot: TelemetrySnapshot | null) {
   const shield = snapshot?.localShield;

@@ -70,6 +70,7 @@ export function detectConfigPreset(cfg: CustomConfig): ConfigPresetId | "custom"
 export function summarizeExpertOverrides(cfg: CustomConfig): string {
   const dns = !cfg.dnsEnable ? "系统 DNS" : cfg.dnsEnhancedMode === "fake-ip" ? "Fake-IP" : "Redir-Host";
   const notes = [`端口 ${cfg.mixedPort}`, dns, `TUN ${cfg.tunStack}`];
+  if (cfg.fakeIpFilter.length > 0) notes.push(`Fake-IP 白名单 ${cfg.fakeIpFilter.length}`);
   if (cfg.clientFingerprint !== "chrome") notes.push(`指纹 ${cfg.clientFingerprint}`);
   if (cfg.extraYaml.trim()) notes.push("附加 YAML");
   return notes.join(" · ");
@@ -89,8 +90,8 @@ const SAFE_LABELS: ReadonlyArray<[ReadonlyArray<keyof CustomConfig>, string]> = 
 ];
 
 export function restoreSafeMode(current: CustomConfig): CustomConfig {
-  const { mode, mixedPort, allowLan, systemProxy, tunEnable, customRules, bypass, chains } = current;
-  return { ...DEFAULT_CUSTOM_CONFIG, mode, mixedPort, allowLan, systemProxy, tunEnable, customRules, bypass, chains };
+  const { mode, mixedPort, allowLan, systemProxy, tunEnable, fakeIpFilter, customRules, bypass, chains } = current;
+  return { ...DEFAULT_CUSTOM_CONFIG, mode, mixedPort, allowLan, systemProxy, tunEnable, fakeIpFilter, customRules, bypass, chains };
 }
 
 export function safeModeChanges(current: CustomConfig): string[] {

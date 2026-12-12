@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { buildBrowserPreviewData } from "./preview.ts";
-import { localTray } from "./tray.ts";
+import { buildBrowserPreviewData, DEMO_NODE } from "./preview.ts";
+import { localTray, vpsTray } from "./tray.ts";
 
 test("local tray never substitutes a host score, delay or speed when the engine stops", () => {
   const { snapshot } = buildBrowserPreviewData();
@@ -57,4 +57,30 @@ test("native popover bounds include borders, explicit row heights and gaps", () 
   size("MENU_LOGICAL_HEIGHT", inset + 48 + 44 + 44 + 100 + 34 + 4 * 12);
   assert.equal(window.height - inset - 44 - 60 - 48 - 44 - 40 - 5 * 12, 162);
   assert.equal(window.width - inset, 374);
+});
+
+test("vpsTray surfaces panel tunnel status and avoids misleading zero quota while disconnected", () => {
+  const { snapshot } = buildBrowserPreviewData();
+  const connected = vpsTray(DEMO_NODE, snapshot);
+  assert.equal(connected.connected, true);
+  assert.equal(connected.quotaKnown, true);
+  assert.match(connected.subtitle, /SSH 加密隧道/);
+
+  snapshot.xui.connected = false;
+  snapshot.xui.panelTransport = "paused";
+  snapshot.xui.error = "SSH 隧道握手超时，等待自动重连";
+  snapshot.xui.hostMonthlyBytes = 0;
+  snapshot.xui.netSentTotal = 0;
+  snapshot.xui.netRecvTotal = 0;
+  snapshot.clients = [];
+  const reconnecting = vpsTray(DEMO_NODE, snapshot);
+  assert.equal(reconnecting.connected, false);
+  assert.equal(reconnecting.configured, true);
+  assert.equal(reconnecting.quotaKnown, false);
+  assert.equal(reconnecting.subtitle, "SSH 隧道握手超时，等待自动重连");
+  assert.equal(reconnecting.emptyTrafficText, "SSH 隧道握手超时，等待自动重连");
+
+  const bare = vpsTray({ ...DEMO_NODE, panelUrl: "" }, { ...snapshot, xui: { ...snapshot.xui, panelTransport: "none", error: null } });
+  assert.equal(bare.configured, false);
+  assert.match(bare.subtitle, /未配置/);
 });

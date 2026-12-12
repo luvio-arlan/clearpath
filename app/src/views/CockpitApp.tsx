@@ -305,13 +305,13 @@ export const CockpitApp: React.FC = () => {
           data-tauri-drag-region
           onMouseDown={handleDragMouseDown}
           onDoubleClick={handleTitlebarDoubleClick}
-          className={`titlebar-drag flex shrink-0 justify-between gap-2 px-[18px] ${
-            platformInfo.framelessWindow ? "h-[60px] items-center" : "h-[80px] items-end pb-4"
+          className={`titlebar-drag flex shrink-0 items-center justify-between gap-2 px-4 ${
+            platformInfo.framelessWindow ? "h-[60px]" : "pt-[var(--rail-brand-pt)] pb-3.5"
           }`}
         >
           <div className="pointer-events-none flex min-w-0 items-center gap-2.5">
-            <img src="/brand-icon.png" alt="" className="h-9 w-9 shrink-0 rounded-[8px] shadow-sm" />
-            <div className="truncate text-[17px] font-semibold tracking-[-0.025em] text-zinc-100">Clearpath</div>
+            <img src="/brand-icon.png" alt="" className="h-8 w-8 shrink-0 rounded-[9px] shadow-sm" />
+            <div className="truncate text-[16px] font-semibold tracking-[-0.02em] text-zinc-100">Clearpath</div>
           </div>
         </div>
         <div className="workspace-switch shrink-0 px-4">
@@ -502,6 +502,7 @@ export const CockpitApp: React.FC = () => {
                 shield={snapshot?.localShield ?? null}
                 leakResult={leakResult}
                 nodeHost={isDemo ? null : activeNode.host}
+                onOpenConfig={() => setNav("config")}
               />
             )}
             {nav === "ipcare" && (
@@ -532,6 +533,7 @@ export const CockpitApp: React.FC = () => {
                 onCheckUpdate={() => updater.checkForUpdates(false)}
                 onInstallUpdate={updater.installUpdate}
                 onOpenUpdateOverlay={updater.openOverlay}
+                onNavigate={setNav}
                 onToast={showToast}
               />
             )}

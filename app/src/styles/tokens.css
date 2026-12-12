@@ -107,18 +107,25 @@
 }
 
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 10px;
+  height: 10px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(128, 128, 136, 0.32);
+  background: rgba(128, 128, 136, 0.3);
+  border: 2.5px solid transparent;
+  background-clip: content-box;
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(120, 126, 140, 0.42);
+  background: rgba(120, 126, 140, 0.45);
+  border: 2.5px solid transparent;
+  background-clip: content-box;
+}
+.modal-panel::-webkit-scrollbar-track {
+  margin-block: 14px;
 }
 
 .scrollbar-none {

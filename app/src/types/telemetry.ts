@@ -153,6 +153,8 @@ export interface LocalShieldStatus {
   exitIpv4?: string | null;
   ipv6Leak?: boolean | null;
   matchesVpsIp?: boolean | null;
+  dnsLeak?: boolean | null;
+  dnsSummary?: string | null;
 }
 
 export interface AuditItem {
@@ -234,11 +236,22 @@ export interface GitHubReleaseInfo {
   updaterReady: boolean;
 }
 
+export interface DnsResolverInfo {
+  ip: string;
+  geo: string;
+  isMainland: boolean;
+  isEdns: boolean;
+}
+
 export interface LeakCheckResult {
   nodeId?: string | null;
   exitIpv4?: string | null;
   ipv6Leak?: boolean | null;
   matchesVpsIp?: boolean | null;
+  dnsLeak?: boolean | null;
+  fakeIpIntercepted?: boolean | null;
+  dnsResolvers?: DnsResolverInfo[];
+  dnsSummary?: string | null;
   checkedAt: string;
 }
 

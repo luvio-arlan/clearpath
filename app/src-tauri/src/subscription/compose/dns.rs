@@ -64,7 +64,13 @@ pub(super) fn write_dns(out: &mut String, cfg: &CustomConfig, plan: &BypassPlan)
         let mut seen = HashSet::new();
         // 国内域名拿真实 IP：缓存 IP 的 App（微信等）切换线路或关代理后不会残留假地址
         let cn = cfg.cn_direct.then_some("geosite:cn");
-        for item in FAKE_IP_FILTERS.iter().copied().chain(cn).chain(plan.fake_ip_filter.iter().map(String::as_str)) {
+        for item in FAKE_IP_FILTERS
+            .iter()
+            .copied()
+            .chain(cn)
+            .chain(cfg.fake_ip_filter.iter().map(String::as_str))
+            .chain(plan.fake_ip_filter.iter().map(String::as_str))
+        {
             if seen.insert(item) {
                 out.push_str(&format!("    - {}\n", yaml_str(item)));
             }
@@ -130,5 +136,18 @@ mod tests {
         let ip_doh = |s: &String| s.strip_prefix("https://").and_then(|r| r.split('/').next()).is_some_and(|h| h.parse::<std::net::IpAddr>().is_ok());
         assert!(section("default-nameserver").iter().any(ip_doh), "{out}");
         assert!(section("direct-nameserver").iter().all(ip_doh), "国内 DoH 不得依赖 53 端口引导：{out}");
+    }
+
+    #[test]
+    fn merges_user_fake_ip_whitelist_and_deduplicates() {
+        let mut out = String::new();
+        let cfg = CustomConfig {
+            fake_ip_filter: vec!["*.corp.internal".into(), "+.dev.company.com".into(), "*.lan".into()],
+            ..CustomConfig::default()
+        };
+        write_dns(&mut out, &cfg, &BypassPlan::default());
+        assert!(out.contains("    - \"*.corp.internal\"\n"), "{out}");
+        assert!(out.contains("    - \"+.dev.company.com\"\n"), "{out}");
+        assert_eq!(out.matches("\"*.lan\"").count(), 1, "{out}");
     }
 }

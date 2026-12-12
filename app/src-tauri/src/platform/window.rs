@@ -20,13 +20,26 @@ fn appearance_key(theme: &str) -> u8 {
     u8::from(theme == "obsidian")
 }
 
-fn apply_glass_surface(window: &WebviewWindow, theme: &str, radius: Option<f64>) {
-    let _ = window.set_background_color(Some(Color(0, 0, 0, 0)));
+#[cfg(any(target_os = "macos", test))]
+fn is_kvo_notifying_class(class_name: &str) -> bool {
+    class_name.starts_with("NSKVONotifying_")
+}
+
+fn should_reapply_effects_on_theme_change() -> bool {
+    cfg!(windows)
+}
+
+fn set_window_theme(window: &WebviewWindow, theme: &str) {
     let _ = window.set_theme(Some(if theme == "obsidian" {
         Theme::Dark
     } else {
         Theme::Light
     }));
+}
+
+fn apply_glass_surface(window: &WebviewWindow, theme: &str, radius: Option<f64>) {
+    let _ = window.set_background_color(Some(Color(0, 0, 0, 0)));
+    set_window_theme(window, theme);
 
     #[cfg(target_os = "macos")]
     {
@@ -89,6 +102,9 @@ pub fn configure_main_window(app: &App, theme: &str) {
         apply_glass_surface(&window, theme, None);
     }
     if let Some(pop) = app.get_webview_window("popover") {
+        // 必须先将浮窗改类为 NSPanel，再挂 NSGlassEffectView：后者会给窗口挂 opaque KVO，后改类会冲掉 NSKVONotifying_* 导致切主题时崩。
+        #[cfg(target_os = "macos")]
+        make_popover_nonactivating(&pop);
         apply_glass_surface(&pop, theme, Some(POPOVER_GLASS_RADIUS));
     }
     APPLIED_APPEARANCE_KEY.store(appearance_key(theme), Ordering::SeqCst);
@@ -99,11 +115,20 @@ pub fn sync_window_appearance(app: &AppHandle, theme: &str) {
     if APPLIED_APPEARANCE_KEY.swap(key, Ordering::SeqCst) == key {
         return;
     }
+    let reapply = should_reapply_effects_on_theme_change();
     if let Some(window) = app.get_webview_window("main") {
-        apply_glass_surface(&window, theme, None);
+        if reapply {
+            apply_glass_surface(&window, theme, None);
+        } else {
+            set_window_theme(&window, theme);
+        }
     }
     if let Some(pop) = app.get_webview_window("popover") {
-        apply_glass_surface(&pop, theme, Some(POPOVER_GLASS_RADIUS));
+        if reapply {
+            apply_glass_surface(&pop, theme, Some(POPOVER_GLASS_RADIUS));
+        } else {
+            set_window_theme(&pop, theme);
+        }
         invalidate_window_shadow(&pop);
     }
 }
@@ -148,30 +173,43 @@ objc2::define_class!(
     }
 );
 
-/// 浮窗激活整个应用会让应用菜单占据菜单栏，刘海屏下系统把用户拖到左侧的托盘图标挤回「≫」。
-/// 把同一窗口实例转为非激活 NSPanel：可成为 key 接收输入，但不激活应用。
 #[cfg(target_os = "macos")]
-pub fn make_popover_nonactivating(window: &WebviewWindow) {
+fn convert_popover_to_nonactivating_panel(win: &WebviewWindow) {
     use objc2::runtime::AnyObject;
     use objc2::ClassType;
     use objc2_app_kit::{NSPanel, NSWindowStyleMask};
 
+    let Ok(ptr) = win.ns_window() else { return };
+    if ptr.is_null() {
+        return;
+    }
+    let obj = unsafe { &*(ptr as *const AnyObject) };
+    let current = obj.class();
+    let panel_class = PopoverPanel::class();
+    if current == panel_class
+        || panel_class.instance_size() > current.instance_size()
+        || is_kvo_notifying_class(&current.name().to_string_lossy())
+    {
+        return;
+    }
+    unsafe { AnyObject::set_class(obj, panel_class) };
+    let panel = unsafe { &*(ptr as *const NSPanel) };
+    panel.setStyleMask(panel.styleMask() | NSWindowStyleMask::NonactivatingPanel);
+    panel.setHidesOnDeactivate(false);
+    panel.setBecomesKeyOnlyIfNeeded(false);
+}
+
+/// 浮窗激活整个应用会让应用菜单占据菜单栏，刘海屏下系统把用户拖到左侧的托盘图标挤回「≫」。
+/// 仅限 `configure_main_window` 在挂液态玻璃之前调用，避免 `set_class` 冲掉 KVO 子类。
+#[cfg(target_os = "macos")]
+fn make_popover_nonactivating(window: &WebviewWindow) {
+    if objc2::MainThreadMarker::new().is_some() {
+        convert_popover_to_nonactivating_panel(window);
+        return;
+    }
     let win = window.clone();
     let _ = window.run_on_main_thread(move || {
-        let Ok(ptr) = win.ns_window() else { return };
-        if ptr.is_null() {
-            return;
-        }
-        let obj = unsafe { &*(ptr as *const AnyObject) };
-        let panel_class = PopoverPanel::class();
-        if obj.class() == panel_class || panel_class.instance_size() > obj.class().instance_size() {
-            return;
-        }
-        unsafe { AnyObject::set_class(obj, panel_class) };
-        let panel = unsafe { &*(ptr as *const NSPanel) };
-        panel.setStyleMask(panel.styleMask() | NSWindowStyleMask::NonactivatingPanel);
-        panel.setHidesOnDeactivate(false);
-        panel.setBecomesKeyOnlyIfNeeded(false);
+        convert_popover_to_nonactivating_panel(&win);
     });
 }
 
@@ -322,5 +360,13 @@ mod tests {
     fn appearance_key_tracks_theme_only() {
         assert_ne!(appearance_key("titanium"), appearance_key("obsidian"));
         assert_eq!(appearance_key("titanium"), appearance_key("unknown"));
+    }
+
+    #[test]
+    fn guards_kvo_swizzled_classes_and_macos_theme_sync_skips_effect_teardown() {
+        assert!(is_kvo_notifying_class("NSKVONotifying_TaoWindow"));
+        assert!(!is_kvo_notifying_class("TaoWindow"));
+        assert!(!is_kvo_notifying_class("ClearpathPopoverPanel"));
+        assert_eq!(should_reapply_effects_on_theme_change(), cfg!(windows));
     }
 }

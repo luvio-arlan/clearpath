@@ -438,6 +438,10 @@ pub async fn apply_leak_result(
                 snap.local_shield.exit_ipv4 = result.exit_ipv4.clone();
                 snap.local_shield.ipv6_leak = result.ipv6_leak;
                 snap.local_shield.matches_vps_ip = result.matches_vps_ip;
+                if result.dns_leak.is_some() {
+                    snap.local_shield.dns_leak = result.dns_leak;
+                    snap.local_shield.dns_summary = result.dns_summary.clone();
+                }
                 snap.clone()
             })
     };
@@ -559,13 +563,13 @@ mod tests {
     #[test]
     fn leak_freshness_requires_matching_node_valid_result_and_ttl() {
         let now = Utc::now().timestamp_millis();
-        let fresh = LeakCheckResult {
-            node_id: Some("n1".into()),
-            exit_ipv4: Some("203.0.113.10".into()),
-            ipv6_leak: Some(false),
-            matches_vps_ip: Some(true),
-            checked_at: Utc::now().to_rfc3339(),
-        };
+        let fresh = LeakCheckResult::from_exit(
+            Some("n1".into()),
+            Some("203.0.113.10".into()),
+            Some(false),
+            Some(true),
+            Utc::now().to_rfc3339(),
+        );
         assert!(leak_result_fresh(Some(&fresh), Some("n1"), now));
         assert!(!leak_result_fresh(Some(&fresh), Some("n2"), now));
         assert!(!leak_result_fresh(Some(&fresh), Some("n1"), now + LEAK_FRESH_MS + 1));

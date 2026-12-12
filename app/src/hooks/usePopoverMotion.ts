@@ -33,12 +33,15 @@ export function usePopoverMotion(defaultPlacement: PopoverPlacement) {
   useEffect(() => {
     let active = true;
     let rafId: number | null = null;
+    let openTimer: number | null = null;
     let unlisten: (() => void) | null = null;
     let received = false;
 
     const cancelFrame = () => {
       if (rafId !== null) window.cancelAnimationFrame(rafId);
       rafId = null;
+      if (openTimer !== null) window.clearTimeout(openTimer);
+      openTimer = null;
     };
     const moveAnchor = (x?: number) => {
       if (typeof x === "number" && Number.isFinite(x)) setAnchorX(x);
@@ -47,9 +50,13 @@ export function usePopoverMotion(defaultPlacement: PopoverPlacement) {
       cancelFrame();
       moveAnchor(x);
       setPhase("idle");
-      rafId = window.requestAnimationFrame(() => {
+      const openNow = () => {
+        cancelFrame();
         if (active) setPhase("open");
-      });
+      };
+      rafId = window.requestAnimationFrame(openNow);
+      // 刚从隐藏态唤醒的 macOS WKWebView 可能延迟一拍 rAF；兜底定时器保证单击必显。
+      openTimer = window.setTimeout(openNow, 32);
     };
     const exit = (x?: number) => {
       cancelFrame();

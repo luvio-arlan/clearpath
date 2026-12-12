@@ -3,6 +3,29 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v4.1.0 — 2026-12-12
+
+**澄径 Clearpath 4.1** 全面升级 AI Agent 网络专家接入、DNS / IPv6 防泄露与 Fake-IP 白名单，同时彻底修复 4.0 中的 macOS 切主题闪退、液态玻璃通透控制、侧栏排版、状态栏浮窗与界面音效问题。
+
+### 任意 AI Agent 友好接入（30 项标准 MCP 工具）
+- 「AI Agent 接入」从专业模式底部提升至「系统设置」显眼位置（日常与专业模式均可见），采用全新的 `AI` 字标与简洁双分页弹窗（一键接入 / 通用 MCP 配置），修复弹窗滚动条溢出圆角的问题。
+- 新增 **Antigravity**、**OpenCode**、**Zed** 一键配置写入，连同 Claude Code、Claude Desktop、Codex CLI、Cursor、VS Code Copilot、Windsurf、Gemini CLI 共支持 10 款主流助手，并提供标准 JSON、OpenCode、Codex TOML 与 CLI stdio 命令一键复制（复制时自动开启接管），方便任意支持 MCP 的客户端调用。
+- MCP 工具集由 16 项扩展至 30 项，新增 `configure_anti_leak`、`add_fake_ip_filter` / `remove_fake_ip_filter`、`add_bypass` / `remove_bypass`、`run_leak_check`、`trace_route`、`list_connections` / `close_connections`、`get_kernel_logs`、`run_wifi_diag` / `run_wifi_fix`、`list_vps_nodes`、`run_vps_diagnostics`，支持用自然语言直接管理公司 IP/域名白名单与全链路网络调优。
+
+### DNS / IPv6 防泄露与 Fake-IP 白名单
+- 新增 **Fake-IP 白名单**（`fakeIpFilter`）：域名、通配符与 `geosite:*` 合并写入 `dns.fake-ip-filter` 返回真实 IP 并保留代理分流；粘贴公司 IP 或网段自动归入 TUN 绕过与直连白名单（`tun.route-exclude-address` + `IP-CIDR,DIRECT,no-resolve`），一键安心自动保留用户白名单。
+- 「代理配置」顶层新增直接可切换的 **防泄露保护**（DNS 防泄露 + Fake-IP / Redir-Host、IPv6 防泄露、QUIC 拦截）；「系统设置」新增日常模式直达入口。
+- 「泄露检测」新增真实 **DNS 泄露探测**（并行验证本机 Fake-IP 拦截与外部递归 DNS 解析器 / EDNS 网段归属），升级为出口 IPv4、DNS 防泄露与 IPv6 防泄露三联视图。
+
+### 液态玻璃、主题切换稳定性、状态栏与音效修复
+- 修复 macOS 切换主题偶发/必现崩溃（`NSRangeException`）：在 `configure_main_window` 挂液态玻璃之前先将托盘浮窗转为非激活 `NSPanel`，新增 `NSKVONotifying_*` 保护并在 macOS 切主题时跳过 `set_effects` 重建。
+- 恢复并重校简洁白 / 曜石黑双主题液态玻璃材质与通透度滑块响应；放宽左侧浮岛边栏至 248 px（小窗 220 px），优化 macOS 红黄绿窗口按钮与品牌图标的垂直间距。
+- 修复状态栏左键单击浮窗偶发无响应、VPS 页签启动初期显示空数据或虚假 `0 B` 的问题（缩短首次退避至 15 秒，手动刷新清除退避并绕过合并缓存，保留有效历史速率曲线）。
+- 彻底修复 macOS `WKWebView` 与非激活托盘浮窗界面音效静默：用户手势音效不再受 `visibilityState === "hidden"` 拦截，等待 `AudioContext.resume()` 落定后再排程，并覆盖 `interrupted` 状态、时钟冻结与音频设备热切换自愈。
+
+### 工程治理与清理
+- 新增静态守卫（`NO_NATIVE_SELECT`、`NO_POPOVER_ACTIVATE`、`AGENTS_PROSE_BUDGET`、`NO_DUPLICATE_RULES`）及 Rust `--workspace` 全量检查，精简冗余规范文档与历史审计杂项，清理未使用的前端导出。
+
 ## v4.0.0 — 2026-12-12
 
 **澄径 Clearpath 4.0** 将常用操作放在日常模式，保留完整的专业工作区。升级后默认进入日常模式，左栏顶部可切换到专业模式，界面会记住你的选择。
