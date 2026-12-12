@@ -3,7 +3,7 @@ members = [".", "../helper"]
 default-members = [".", "../helper"]
 
 [workspace.package]
-version = "4.1.0"
+version = "4.1.1"
 
 [package]
 name = "native-isp-cockpit"
@@ -53,7 +53,7 @@ tauri-plugin-global-shortcut = "2"
 libc = "0.2"
 objc2 = "0.6"
 objc2-core-foundation = { version = "0.3", features = ["CFCGTypes"] }
-objc2-foundation = { version = "0.3", features = ["NSNotification", "NSString", "NSObject"] }
+objc2-foundation = { version = "0.3", features = ["NSData", "NSNotification", "NSString", "NSObject"] }
 objc2-app-kit = { version = "0.3", features = [
   "NSApplication",
   "NSRunningApplication",
@@ -68,6 +68,7 @@ objc2-app-kit = { version = "0.3", features = [
   "NSWindow",
   "NSPanel",
   "NSResponder",
+  "NSSound",
   "NSWorkspace",
   "objc2-core-foundation",
 ] }

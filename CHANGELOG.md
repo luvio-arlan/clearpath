@@ -3,6 +3,17 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v4.1.1 — 2026-12-12
+
+### 订阅流量校准、双向计费与本地到期提醒
+- **双向流量（2×）与已用流量手动校准**：「我的订阅」每张卡片新增「流量与到期校准」入口，支持切换 `单向（1×）` / `双向（2×）` 计费方式、手动校准当前已用流量（GB）与可选覆写总流量配额。
+- **基准点增量持续追踪与跨月自动复位**：校准时自动锚定当前订阅上报的原始基准值，后续全设备新增流量按所选倍率实时叠加，避免静态写死偏差；当远端订阅在新计费周期清零重置（上报值低于基准线）时，刷新会自动清除过期校准偏移，直接按新周期重新累计。
+- **本地到期日软提醒**：支持为未下发 `expire` 响应头的自建订阅手动设置到期日，仅用于界面提醒（不触碰远端节点开关、不会触发硬断网），并由后端统一计算后同步至「我的订阅」、侧边栏左下角配额条与状态栏托盘浮窗，支持一键恢复默认。
+
+### macOS 玻璃音效彻底根治（原生 AppKit `NSSound` 合成）
+- 根治 macOS `WKWebView` / `WebKit.GPU` 音频进程在托盘常驻、休眠唤醒或蓝牙/外接设备热切换后静默丢音的问题：macOS 桌面端改为在 Rust 宿主进程预合成同款非谐泛音玻璃清脆 WAV 并通过原生 `AppKit::NSSound` 直接走 CoreAudio 播放，主窗口与非激活托盘浮窗均即时响声、热切输出设备自动跟随。
+- 同步修复 WebAudio 路径在非手势事件（`focus` / `setTimeout`）下创建挂起上下文的问题，Windows 与浏览器预览保持即时顺滑响应。
+
 ## v4.1.0 — 2026-12-12
 
 **澄径 Clearpath 4.1** 全面升级 AI Agent 网络专家接入、DNS / IPv6 防泄露与 Fake-IP 白名单，同时彻底修复 4.0 中的 macOS 切主题闪退、液态玻璃通透控制、侧栏排版、状态栏浮窗与界面音效问题。

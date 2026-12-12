@@ -9,6 +9,14 @@ export interface SubscriptionUserInfo {
   expire?: number | null;
 }
 
+export interface SubscriptionQuotaOverride {
+  multiplier: 1 | 2;
+  totalBytes?: number | null;
+  expire?: number | null;
+  calibratedUsedBytes?: number | null;
+  calibratedRawBaseline?: number | null;
+}
+
 export interface SubscriptionLive {
   profileId: string;
   profileName: string;
@@ -44,6 +52,8 @@ export interface SubscriptionProfile {
   ruleCount: number;
   groupCount: number;
   userInfo?: SubscriptionUserInfo | null;
+  rawUserInfo?: SubscriptionUserInfo | null;
+  quotaOverride?: SubscriptionQuotaOverride | null;
   updatedAt: string;
   updateIntervalHours?: number | null;
   lastError?: string | null;
@@ -118,6 +128,15 @@ export interface ImportSubscriptionRequest {
   url?: string;
   rawContent?: string;
   profileId?: string;
+}
+
+export interface UpdateSubscriptionQuotaRequest {
+  profileId: string;
+  multiplier: 1 | 2;
+  totalBytes: number | null;
+  expire: number | null;
+  calibratedUsedBytes: number | null;
+  recalibrate: boolean;
 }
 
 export interface BatchImportNodesRequest {

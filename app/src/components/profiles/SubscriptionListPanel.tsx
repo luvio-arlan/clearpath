@@ -1,9 +1,9 @@
 import React from "react";
-import { Check, FileCode2, FileText, Layers, Loader2, Play, Plus, RefreshCw, Rss, Search, Trash2 } from "lucide-react";
+import { Check, FileCode2, FileText, Layers, Loader2, Play, Plus, RefreshCw, Rss, Search, SlidersHorizontal, Trash2 } from "lucide-react";
 import type { ParsedProxyPreview, SubscriptionProfile } from "../../types/subscription";
 import { formatBytes, formatCheckedAt } from "../../lib/format";
 import { stripFlag } from "../../lib/lines";
-import { formatAutoRefresh, formatSubscriptionFormat, summarizeUserInfo } from "../../lib/subscription";
+import { formatAutoRefresh, formatSubscriptionFormat, isQuotaOverrideEmpty, summarizeUserInfo } from "../../lib/subscription";
 import { Select } from "../ui/Select";
 import { CardHeader, IconButton, PillButton, RegionMark, StatusDot } from "../ui/Primitives";
 import { cleanLabel, flagToCc } from "../../lib/display";
@@ -27,6 +27,7 @@ interface SubscriptionListPanelProps {
   onSelectProfile: (profileId: string) => void;
   onActivateProfile: (profile: SubscriptionProfile) => void;
   onRefreshProfile: (profile: SubscriptionProfile) => void;
+  onCalibrateProfile: (profile: SubscriptionProfile) => void;
   onComposeProfile: (profileId: string) => void;
   onRequestDelete: (profile: SubscriptionProfile) => void;
   onNodeQueryChange: (q: string) => void;
@@ -55,6 +56,7 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
   onSelectProfile,
   onActivateProfile,
   onRefreshProfile,
+  onCalibrateProfile,
   onComposeProfile,
   onRequestDelete,
   onNodeQueryChange,
@@ -119,10 +121,12 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
             profile.ruleCount > 0 ? `${profile.ruleCount} 条规则` : null,
           ].filter(Boolean);
           const stats: Array<{ label: string; value: string; unit?: string }> = [];
+          const hasQuotaOverride = !isQuotaOverrideEmpty(profile.quotaOverride);
           if (info && info.totalBytes > 0) {
             const [usedV, usedU] = splitBytes(info.usedBytes);
             const [leftV, leftU] = splitBytes(Math.max(0, info.totalBytes - info.usedBytes));
-            stats.push({ label: "已用", value: usedV, unit: usedU }, { label: "剩余", value: leftV, unit: leftU });
+            const usedLabel = profile.quotaOverride?.multiplier === 2 ? "已用 · 双向" : "已用";
+            stats.push({ label: usedLabel, value: usedV, unit: usedU }, { label: "剩余", value: leftV, unit: leftU });
           }
           if (info?.expireLabel) stats.push({ label: "有效期", value: info.expireLabel.replace(/^剩余 /, "") });
           stats.push({ label: "更新", value: updated ? updated.relative : "未更新" });
@@ -175,6 +179,13 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
                       {isActivating ? "连接中" : engineRunning ? "切换" : "连接"}
                     </button>
                   )}
+                  <IconButton
+                    label={`校准 ${profile.name} 的流量与到期日`}
+                    title={hasQuotaOverride ? "已自定义流量/到期校准，点击修改" : "校准已用流量、双向计费与到期日"}
+                    disabled={refreshingId === profile.id}
+                    onClick={() => onCalibrateProfile(profile)}
+                    icon={<SlidersHorizontal className={`h-3.5 w-3.5 ${hasQuotaOverride ? "text-[var(--sys-accent)]" : ""}`} />}
+                  />
                   {profile.hasUrl && (
                     <IconButton
                       label={`更新 ${profile.name}`}

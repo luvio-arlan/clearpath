@@ -1,4 +1,4 @@
-use super::models::{StoredSubscriptionMeta, SubscriptionLive};
+use super::models::{effective_user_info, StoredSubscriptionMeta, SubscriptionLive};
 use super::parser;
 use crate::demo::DEMO_NODE_ID;
 use crate::metrics::{compute_health_score_with_streak, compute_smoothed_rtt, since_epoch};
@@ -67,7 +67,7 @@ pub fn live_from(meta: &StoredSubscriptionMeta, catalog: &ProxyCatalog) -> Subsc
         profile_id: meta.id.clone(),
         profile_name: meta.name.clone(),
         node_count: meta.node_count,
-        user_info: meta.user_info.clone(),
+        user_info: effective_user_info(meta.user_info.as_ref(), meta.quota_override.as_ref()),
         mihomo_connected: catalog.connected,
         selected: catalog.now.clone(),
         proxy_name: catalog.leaf.clone(),
@@ -210,6 +210,7 @@ mod tests {
             rule_count: 0,
             group_count: 0,
             user_info: None,
+            quota_override: None,
             updated_at: String::new(),
             update_interval_hours: None,
             last_error: None,

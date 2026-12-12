@@ -4,7 +4,9 @@ import type {
   CustomConfig,
   ParsedProxyPreview,
   SubscriptionProfile,
+  SubscriptionQuotaOverride,
   SubscriptionUserInfo,
+  UpdateSubscriptionQuotaRequest,
 } from "../types/subscription.ts";
 
 export const DEFAULT_CUSTOM_CONFIG: CustomConfig = {
@@ -89,6 +91,112 @@ export function summarizeUserInfo(
   return { usedBytes, totalBytes, pct, expireLabel };
 }
 
+export const QUOTA_GIB = 1024 ** 3;
+const MAX_QUOTA_GB = 1024 * 1024;
+
+export function parseGbInput(raw: string, label: string, opts?: { allowZero?: boolean }): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const num = Number(trimmed);
+  if (!Number.isFinite(num) || num < 0 || (!opts?.allowZero && num === 0)) {
+    throw new Error(`${label}请输入${opts?.allowZero ? "不小于 0 的" : "大于 0 的"}有效数字`);
+  }
+  if (num > MAX_QUOTA_GB) {
+    throw new Error(`${label}超出有效范围`);
+  }
+  return Math.round(num * QUOTA_GIB);
+}
+
+export function formatGbInput(bytes: number | null | undefined): string {
+  if (bytes == null || !Number.isFinite(bytes) || bytes < 0) return "";
+  const gb = bytes / QUOTA_GIB;
+  return Number(gb.toFixed(2)).toString();
+}
+
+export function dateInputToExpireTs(dateStr: string): number | null {
+  const trimmed = dateStr.trim();
+  if (!trimmed) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (!m) throw new Error("到期日格式无效");
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const dt = new Date(y, mo - 1, d, 23, 59, 59);
+  if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) {
+    throw new Error("到期日不是有效的日期");
+  }
+  const ts = Math.floor(dt.getTime() / 1000);
+  if (ts <= 0) throw new Error("到期日超出有效范围");
+  return ts;
+}
+
+export function expireTsToDateInput(ts: number | null | undefined): string {
+  if (!ts || !Number.isFinite(ts) || ts <= 0) return "";
+  const ms = ts > 1e12 ? ts : ts * 1000;
+  const dt = new Date(ms);
+  if (Number.isNaN(dt.getTime())) return "";
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, "0");
+  const d = String(dt.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+export function isQuotaOverrideEmpty(ov: SubscriptionQuotaOverride | null | undefined): boolean {
+  if (!ov) return true;
+  return (
+    (ov.multiplier ?? 1) <= 1 &&
+    ov.totalBytes == null &&
+    ov.expire == null &&
+    ov.calibratedUsedBytes == null
+  );
+}
+
+export function applyQuotaOverridePreview(
+  raw: SubscriptionUserInfo | null | undefined,
+  ov: SubscriptionQuotaOverride | null | undefined
+): SubscriptionUserInfo | null {
+  if (!ov || isQuotaOverrideEmpty(ov)) return raw ?? null;
+  const mult = ov.multiplier >= 2 ? 2 : 1;
+  const rawUp = Math.max(0, raw?.upload ?? 0);
+  const rawDown = Math.max(0, raw?.download ?? 0);
+  const rawUsed = rawUp + rawDown;
+  let upload = rawUp * mult;
+  let download = rawDown * mult;
+  if (ov.calibratedUsedBytes != null) {
+    const baseline = Math.max(0, ov.calibratedRawBaseline ?? 0);
+    if (!(raw && rawUsed < baseline)) {
+      upload = 0;
+      download = ov.calibratedUsedBytes + Math.max(0, rawUsed - baseline) * mult;
+    }
+  }
+  const total = ov.totalBytes && ov.totalBytes > 0 ? ov.totalBytes : raw?.total ?? 0;
+  const expire = ov.expire && ov.expire > 0 ? ov.expire : raw?.expire ?? null;
+  if (!raw && total === 0 && !expire && ov.calibratedUsedBytes == null) return null;
+  return { upload, download, total, expire };
+}
+
+export function resolveQuotaOverride(
+  prev: SubscriptionQuotaOverride | null | undefined,
+  raw: SubscriptionUserInfo | null | undefined,
+  req: UpdateSubscriptionQuotaRequest
+): SubscriptionQuotaOverride | null {
+  const rawUsed = Math.max(0, raw?.upload ?? 0) + Math.max(0, raw?.download ?? 0);
+  const calibratedUsedBytes = req.recalibrate
+    ? req.calibratedUsedBytes
+    : prev?.calibratedUsedBytes ?? null;
+  const calibratedRawBaseline = req.recalibrate
+    ? req.calibratedUsedBytes != null ? rawUsed : null
+    : prev?.calibratedRawBaseline ?? null;
+  const next: SubscriptionQuotaOverride = {
+    multiplier: req.multiplier >= 2 ? 2 : 1,
+    totalBytes: req.totalBytes && req.totalBytes > 0 ? req.totalBytes : null,
+    expire: req.expire && req.expire > 0 ? req.expire : null,
+    calibratedUsedBytes,
+    calibratedRawBaseline,
+  };
+  return isQuotaOverrideEmpty(next) ? null : next;
+}
+
 export function fixGeoipNoResolve(rules: string[]): { rules: string[]; fixedCount: number } {
   let fixedCount = 0;
   const next = rules.map((raw) => {
@@ -151,6 +259,13 @@ export function buildPreviewSubscriptions(): SubscriptionProfile[] {
         total: 1000 * 1024 ** 3,
         expire: Math.floor((Date.now() + 45 * 86_400_000) / 1000),
       },
+      rawUserInfo: {
+        upload: 18 * 1024 ** 3,
+        download: 142 * 1024 ** 3,
+        total: 1000 * 1024 ** 3,
+        expire: Math.floor((Date.now() + 45 * 86_400_000) / 1000),
+      },
+      quotaOverride: null,
       updatedAt: now,
       lastError: null,
       nodes: [

@@ -1,6 +1,7 @@
 pub mod bypass;
 pub mod chain_pool;
 pub mod compose;
+mod fetch;
 mod formats;
 mod headers;
 pub mod live;
@@ -11,100 +12,18 @@ mod refresh;
 pub mod uri;
 
 use chrono::Utc;
-use models::{
-    BatchImportNodesRequest, BatchImportNodesResult, ComposedConfigResult, CustomConfig,
-    ExportClashConfigRequest, ImportSubscriptionRequest, MihomoApplyResult, StoredSubscriptionMeta,
-    SubscriptionProfile, SubscriptionUserInfo,
-};
-use parser::{parse_subscription_content, parse_subscription_userinfo};
-use reqwest::Client;
-use std::collections::HashSet;
-use std::sync::{Arc, OnceLock};
-use std::time::Duration;
-
-const MAX_SUB_BODY_BYTES: usize = 4 * 1024 * 1024;
-static SUB_HTTP_CLIENT: OnceLock<Client> = OnceLock::new();
-
-fn sub_http_client() -> Result<&'static Client, String> {
-    if SUB_HTTP_CLIENT.get().is_none() {
-        let client = crate::platform::http::client_builder()
-            .redirect(reqwest::redirect::Policy::limited(5))
-            .timeout(Duration::from_secs(15))
-            .connect_timeout(Duration::from_secs(8))
-            .user_agent("clash-verge/v2.2.3")
-            .build()
-            .map_err(|_| "初始化订阅 HTTP 客户端失败".to_string())?;
-        let _ = SUB_HTTP_CLIENT.set(client);
-    }
-    SUB_HTTP_CLIENT
-        .get()
-        .ok_or_else(|| "订阅 HTTP 客户端不可用".to_string())
-}
-
-pub use headers::mask_url;
+use fetch::{fetch_subscription_url, MAX_SUB_BODY_BYTES};
 use headers::default_name_from_url;
-
-struct FetchedSubscription {
-    raw_text: String,
-    user_info: Option<SubscriptionUserInfo>,
-    update_interval_hours: Option<u32>,
-    remote_title: Option<String>,
-}
-
-async fn fetch_subscription_url(url: &str) -> Result<FetchedSubscription, String> {
-    let valid_url = crate::validate::http_url(url, "subscriptionUrl")?;
-    let client = sub_http_client()?;
-    let mut resp = client
-        .get(&valid_url)
-        .send()
-        .await
-        .map_err(|e| {
-            format!(
-                "拉取订阅失败（{}），请检查网络或订阅链接",
-                crate::local_probe::describe_http_error(&e)
-            )
-        })?;
-    if !resp.status().is_success() {
-        return Err(format!("订阅服务器返回 HTTP {}", resp.status().as_u16()));
-    }
-    if resp
-        .content_length()
-        .is_some_and(|len| len > MAX_SUB_BODY_BYTES as u64)
-    {
-        return Err("订阅内容超过 4 MiB 安全上限".to_string());
-    }
-    let user_info = resp
-        .headers()
-        .get("subscription-userinfo")
-        .and_then(|v| v.to_str().ok())
-        .and_then(parse_subscription_userinfo);
-    let update_interval_hours = resp
-        .headers()
-        .get("profile-update-interval")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.trim().parse::<u32>().ok())
-        .map(|h| h.clamp(1, 720));
-    let remote_title = headers::extract_remote_title(resp.headers());
-
-    let mut buf = Vec::new();
-    while let Some(chunk) = resp
-        .chunk()
-        .await
-        .map_err(|e| format!("读取订阅响应体失败（{}）", crate::local_probe::describe_http_error(&e)))?
-    {
-        if buf.len().saturating_add(chunk.len()) > MAX_SUB_BODY_BYTES {
-            return Err("订阅内容超过 4 MiB 安全上限".to_string());
-        }
-        buf.extend_from_slice(&chunk);
-    }
-    let text = String::from_utf8(buf).map_err(|_| "订阅响应不是有效的 UTF-8 文本".to_string())?;
-    Ok(FetchedSubscription {
-        raw_text: text,
-        user_info,
-        update_interval_hours,
-        remote_title,
-    })
-}
+pub use headers::mask_url;
+use models::{
+    effective_user_info, BatchImportNodesRequest, BatchImportNodesResult, ComposedConfigResult,
+    CustomConfig, ExportClashConfigRequest, ImportSubscriptionRequest, MihomoApplyResult,
+    StoredSubscriptionMeta, SubscriptionProfile, SubscriptionQuotaOverride, SubscriptionUserInfo,
+    UpdateSubscriptionQuotaRequest, MAX_QUOTA_BYTES,
+};
+use parser::parse_subscription_content;
+use std::collections::HashSet;
+use std::sync::Arc;
 
 fn build_profile_dto(
     meta: StoredSubscriptionMeta,
@@ -124,6 +43,7 @@ fn build_profile_dto(
         .unwrap_or_default();
     let has_url = meta.url.as_deref().is_some_and(|u| !u.trim().is_empty());
     let url_preview = meta.url.as_deref().map(mask_url);
+    let user_info = effective_user_info(meta.user_info.as_ref(), meta.quota_override.as_ref());
     SubscriptionProfile {
         id: meta.id,
         name: meta.name,
@@ -134,7 +54,9 @@ fn build_profile_dto(
         node_count: meta.node_count,
         rule_count: meta.rule_count,
         group_count: meta.group_count,
-        user_info: meta.user_info,
+        user_info,
+        raw_user_info: meta.user_info,
+        quota_override: meta.quota_override,
         updated_at: meta.updated_at,
         update_interval_hours: meta.update_interval_hours,
         last_error: meta.last_error,
@@ -245,6 +167,7 @@ pub mod commands {
             rule_count: parsed.rule_count,
             group_count: parsed.group_count,
             user_info,
+            quota_override: None,
             updated_at: Utc::now().to_rfc3339(),
             update_interval_hours,
             last_error: None,
@@ -296,6 +219,13 @@ pub mod commands {
         } else {
             existing.name.clone()
         };
+        let mut quota_override = existing.quota_override.clone();
+        if let (Some(ov), Some(fresh)) = (quota_override.as_mut(), fetched.user_info.as_ref()) {
+            ov.clear_stale_calibration(fresh.used_bytes());
+            if ov.is_empty() {
+                quota_override = None;
+            }
+        }
         let mut meta = StoredSubscriptionMeta {
             name: upgraded_name,
             format: parsed.format,
@@ -303,6 +233,7 @@ pub mod commands {
             rule_count: parsed.rule_count,
             group_count: parsed.group_count,
             user_info: fetched.user_info.or(existing.user_info.clone()),
+            quota_override,
             updated_at: Utc::now().to_rfc3339(),
             update_interval_hours: fetched.update_interval_hours.or(existing.update_interval_hours),
             last_error: None,
@@ -351,6 +282,61 @@ pub mod commands {
         let meta = refresh_profile(&app, state.inner(), &pid).await?;
         let hosts = fleet_hosts(&state).await;
         tokio::task::spawn_blocking(move || build_profile_dto(meta, &hosts))
+            .await
+            .map_err(|e| format!("构建订阅预览失败: {e}"))
+    }
+
+    #[tauri::command]
+    pub async fn update_subscription_quota(
+        request: UpdateSubscriptionQuotaRequest,
+        app: AppHandle,
+        state: State<'_, Arc<CockpitState>>,
+    ) -> Result<SubscriptionProfile, String> {
+        let pid = storage::validate_profile_id(&request.profile_id)?.to_string();
+        if request.multiplier != 1 && request.multiplier != 2 {
+            return Err("流量倍率仅支持 1×（单向）或 2×（双向）".to_string());
+        }
+        if request.total_bytes.is_some_and(|v| v > MAX_QUOTA_BYTES)
+            || request.calibrated_used_bytes.is_some_and(|v| v > MAX_QUOTA_BYTES)
+        {
+            return Err("流量数值超出有效范围".to_string());
+        }
+        if request.expire.is_some_and(|v| v <= 0) {
+            return Err("到期时间格式无效".to_string());
+        }
+
+        let updated = tokio::task::spawn_blocking(move || {
+            storage::update_subscription_quota(&pid, |meta| {
+                let prev = meta.quota_override.clone().unwrap_or_default();
+                let (calibrated_used_bytes, calibrated_raw_baseline) = if request.recalibrate {
+                    match request.calibrated_used_bytes {
+                        Some(used) => (
+                            Some(used),
+                            Some(meta.user_info.as_ref().map_or(0, SubscriptionUserInfo::used_bytes)),
+                        ),
+                        None => (None, None),
+                    }
+                } else {
+                    (prev.calibrated_used_bytes, prev.calibrated_raw_baseline)
+                };
+                let mut next = SubscriptionQuotaOverride {
+                    multiplier: request.multiplier,
+                    total_bytes: request.total_bytes,
+                    expire: request.expire,
+                    calibrated_used_bytes,
+                    calibrated_raw_baseline,
+                };
+                next.normalize();
+                meta.quota_override = if next.is_empty() { None } else { Some(next) };
+            })
+        })
+        .await
+        .map_err(|e| format!("保存流量校准失败: {e}"))??;
+
+        let _ = app.emit("cockpit://subscriptions-changed", ());
+        state.poll_wake.notify_one();
+        let hosts = fleet_hosts(&state).await;
+        tokio::task::spawn_blocking(move || build_profile_dto(updated, &hosts))
             .await
             .map_err(|e| format!("构建订阅预览失败: {e}"))
     }

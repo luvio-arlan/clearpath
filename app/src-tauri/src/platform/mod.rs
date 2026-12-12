@@ -2,6 +2,7 @@ pub mod fs_sec;
 pub mod http;
 pub mod power;
 pub mod process;
+pub mod sound;
 pub mod sys_proxy;
 pub mod tun_guard;
 #[cfg(any(target_os = "macos", windows, test))]

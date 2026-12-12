@@ -43,3 +43,8 @@ pub fn hide_popover(app: AppHandle) {
 pub fn quit_app(app: AppHandle) {
     app.exit(0);
 }
+
+#[tauri::command]
+pub fn play_ui_sound(cue: String, app: AppHandle) -> Result<bool, String> {
+    crate::platform::sound::play(&app, &cue)
+}

@@ -4,17 +4,21 @@ import type {
   CustomConfig,
   ImportSubscriptionRequest,
   SubscriptionProfile,
+  UpdateSubscriptionQuotaRequest,
 } from "../types/subscription";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import type { ProxyView } from "../lib/workspace";
 import { requestGate } from "../lib/requestGate";
 import { copyText } from "../lib/clipboard";
 import {
+  applyQuotaOverridePreview,
   buildPreviewComposedConfig,
   buildPreviewSubscriptions,
   DEFAULT_CUSTOM_CONFIG,
   filterProxyNodes,
+  isQuotaOverrideEmpty,
   parseMultilineText,
+  resolveQuotaOverride,
 } from "../lib/subscription";
 import { useEngine } from "./useEngine";
 import { useTransientFlag } from "./useTransientFlag";
@@ -210,6 +214,34 @@ export function useProfileStudio(onToast: (msg: string) => void, pro: boolean, v
     }
   };
 
+  const handleUpdateQuota = async (req: UpdateSubscriptionQuotaRequest) => {
+    if (!isTauriRuntime()) {
+      setProfiles((prev) =>
+        prev.map((p) => {
+          if (p.id !== req.profileId) return p;
+          const raw = p.rawUserInfo ?? (!p.quotaOverride ? p.userInfo : null) ?? null;
+          const nextOv = resolveQuotaOverride(p.quotaOverride, raw, req);
+          return {
+            ...p,
+            rawUserInfo: raw,
+            quotaOverride: nextOv,
+            userInfo: applyQuotaOverridePreview(raw, nextOv),
+          };
+        })
+      );
+      onToast("预览模式：已更新流量与到期校准");
+      return;
+    }
+    const updated = await api.updateSubscriptionQuota(req);
+    reads.current.invalidate();
+    setProfiles((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+    onToast(
+      isQuotaOverrideEmpty(updated.quotaOverride)
+        ? `已恢复「${updated.name}」默认流量统计`
+        : `已更新「${updated.name}」流量与到期校准`
+    );
+  };
+
   const handleBatchImportNodes = async () => {
     if (!activeProfile || selectedIndices.size === 0) return;
     if (!isTauriRuntime()) {
@@ -371,6 +403,7 @@ export function useProfileStudio(onToast: (msg: string) => void, pro: boolean, v
     persistConfig,
     handleImport,
     handleRefresh,
+    handleUpdateQuota,
     handleDelete,
     handleBatchImportNodes,
     handleActivateProfile,

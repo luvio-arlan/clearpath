@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cueFor, isAudioClockStalled, needsAudioResume, shouldPlayCue } from "./sound.ts";
+import { cueFor, isAudioClockStalled, needsAudioResume, playCue, setNativeSoundPlayer, shouldPlayCue } from "./sound.ts";
 
 const base = { role: null, checked: null, disabled: false, optOut: false };
 
@@ -31,4 +31,20 @@ test("WebKit suspended/interrupted states require resume and frozen audio clocks
   assert.equal(isAudioClockStalled("running", 2000, 1000, 2.2, 1.5), false);
   assert.equal(isAudioClockStalled("running", 1400, 1000, 1.5, 1.5), false);
   assert.equal(isAudioClockStalled("suspended", 2000, 1000, 1.5, 1.5), false);
+});
+
+test("native sound player receives cues on macOS desktop and clears cleanly", async () => {
+  const seen: string[] = [];
+  setNativeSoundPlayer(async (cue) => {
+    seen.push(cue);
+    return true;
+  });
+  try {
+    playCue("on", { fromGesture: true });
+    playCue("success", { fromGesture: true });
+    await Promise.resolve();
+    assert.deepEqual(seen, ["on", "success"]);
+  } finally {
+    setNativeSoundPlayer(null);
+  }
 });

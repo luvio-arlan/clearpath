@@ -119,12 +119,19 @@ function audioCtor(): AudioCtor | null {
       : null;
 }
 
+export type NativeSoundPlayer = (cue: SoundCue) => Promise<boolean>;
+
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 let lastTapAt = 0;
 let lastPlayWallMs = 0;
 let lastPlayAudioTime = -1;
 let audioNeedsReset = false;
+let nativePlayer: NativeSoundPlayer | null = null;
+
+export function setNativeSoundPlayer(player: NativeSoundPlayer | null) {
+  nativePlayer = player;
+}
 
 function resetAudio() {
   const prev = ctx;
@@ -211,11 +218,9 @@ function resumeWithFallback(
   };
   const fallback = window.setTimeout(() => {
     if (settled || a.ctx.state === "running") return;
-    resetAudio();
-    const fresh = createAudio();
-    if (!fresh) return;
-    if (fresh.ctx.state === "running") finish(fresh);
-    else void fresh.ctx.resume().then(() => finish(fresh)).catch(() => {});
+    settled = true;
+    // 不在 setTimeout（无用户手势）中新建 AudioContext，标记下次手势重建。
+    audioNeedsReset = true;
   }, 450);
   void a.ctx
     .resume()
@@ -225,23 +230,30 @@ function resumeWithFallback(
         finish(a);
         return;
       }
-      resetAudio();
-      const fresh = createAudio();
-      if (!fresh) return;
-      if (fresh.ctx.state === "running") finish(fresh);
-      else void fresh.ctx.resume().then(() => finish(fresh)).catch(() => {});
+      audioNeedsReset = true;
     })
     .catch(() => {
       window.clearTimeout(fallback);
+      audioNeedsReset = true;
     });
 }
 
 function unlockAudio() {
-  if (!soundsEnabled()) return;
+  if (!soundsEnabled() || nativePlayer) return;
   const a = ensureAudio();
   if (a && needsAudioResume(a.ctx.state)) {
     void a.ctx.resume().catch(() => {});
   }
+}
+
+function playWebAudioCue(cue: SoundCue) {
+  const a = ensureAudio();
+  if (!a) return;
+  if (needsAudioResume(a.ctx.state)) {
+    resumeWithFallback(a, (ready) => emitCue(ready, cue, 0.015));
+    return;
+  }
+  emitCue(a, cue, 0.004);
 }
 
 export function playCue(cue: SoundCue, options?: PlayCueOptions) {
@@ -251,14 +263,15 @@ export function playCue(cue: SoundCue, options?: PlayCueOptions) {
   const now = performance.now();
   if (cue === "tap" && now - lastTapAt < 35) return;
   lastTapAt = now;
-  const a = ensureAudio();
-  if (!a) return;
-  // WKWebView 首次创建或从 suspended/interrupted 唤醒时须等 resume 落定再排程，避免 70ms 短音被冷启动吞掉。
-  if (needsAudioResume(a.ctx.state)) {
-    resumeWithFallback(a, (ready) => emitCue(ready, cue, 0.015));
+  if (nativePlayer) {
+    void nativePlayer(cue)
+      .then((handled) => {
+        if (!handled) playWebAudioCue(cue);
+      })
+      .catch(() => playWebAudioCue(cue));
     return;
   }
-  emitCue(a, cue, 0.004);
+  playWebAudioCue(cue);
 }
 
 function targetOf(el: EventTarget | null): SoundTarget | null {
@@ -274,8 +287,9 @@ function targetOf(el: EventTarget | null): SoundTarget | null {
 
 let installed = false;
 
-/** 全局委托：按下即响（比 click 更跟手），键盘触发的 click（detail=0）补响；同步覆盖 WebKit 解锁与设备热切换恢复。 */
-export function installUiSounds() {
+/** 全局委托：macOS 桌面端优先原生 NSSound 避开 WKWebView 静音问题；其余端使用 WebAudio。 */
+export function installUiSounds(nativePlay?: NativeSoundPlayer) {
+  if (nativePlay) nativePlayer = nativePlay;
   if (installed || typeof document === "undefined") return;
   installed = true;
   const fire = (el: EventTarget | null) => {
@@ -284,13 +298,12 @@ export function installUiSounds() {
     if (cue) playCue(cue, { fromGesture: true });
   };
   document.addEventListener("pointerdown", (e) => e.button === 0 && fire(e.target), { capture: true, passive: true });
-  document.addEventListener("mousedown", (e) => e.button === 0 && unlockAudio(), { capture: true, passive: true });
-  document.addEventListener("click", (e) => e.detail === 0 && fire(e.target), { capture: true, passive: true });
+  document.addEventListener("mouseup", (e) => e.button === 0 && unlockAudio(), { capture: true, passive: true });
+  document.addEventListener("click", (e) => {
+    if (e.detail === 0) fire(e.target);
+    else unlockAudio();
+  }, { capture: true, passive: true });
   document.addEventListener("keydown", () => unlockAudio(), { capture: true, passive: true });
-  window.addEventListener("focus", () => unlockAudio());
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") unlockAudio();
-  });
   navigator.mediaDevices?.addEventListener?.("devicechange", () => {
     audioNeedsReset = true;
   });

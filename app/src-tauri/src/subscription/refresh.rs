@@ -39,6 +39,7 @@ mod tests {
             rule_count: 0,
             group_count: 0,
             user_info: None,
+            quota_override: None,
             updated_at: updated_at.into(),
             update_interval_hours: hours,
             last_error: None,

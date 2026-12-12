@@ -136,6 +136,30 @@ pub fn update_subscription_error(previous: &StoredSubscriptionMeta, err_msg: Str
     Ok(())
 }
 
+pub fn update_subscription_quota(
+    id: &str,
+    mutate: impl FnOnce(&mut StoredSubscriptionMeta),
+) -> Result<StoredSubscriptionMeta, String> {
+    let _guard = lock_ignoring_poison(&SUBSCRIPTIONS_LOCK);
+    let clean = validate_profile_id(id)?;
+    ensure_dirs()?;
+    let path = subscriptions_file();
+    let mut list: Vec<StoredSubscriptionMeta> =
+        load_json_for_write(&path)?.unwrap_or_default();
+    let pos = list
+        .iter()
+        .position(|item| item.id == clean)
+        .ok_or_else(|| "未找到目标订阅".to_string())?;
+    mutate(&mut list[pos]);
+    let updated = list[pos].clone();
+    let json = serde_json::to_vec_pretty(&list).map_err(|e| e.to_string())?;
+    write_atomic_file(&path, &json, true)?;
+    if let Ok(mut cache) = SUBSCRIPTIONS_CACHE.lock() {
+        *cache = Some((path, list));
+    }
+    Ok(updated)
+}
+
 pub fn remove_subscription_record(id: &str) -> Result<Vec<StoredSubscriptionMeta>, String> {
     let _guard = lock_ignoring_poison(&SUBSCRIPTIONS_LOCK);
     let clean = validate_profile_id(id)?;

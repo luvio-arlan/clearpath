@@ -35,6 +35,7 @@ import type {
   ImportSubscriptionRequest,
   MihomoApplyResult,
   SubscriptionProfile,
+  UpdateSubscriptionQuotaRequest,
 } from "../types/subscription";
 import type { AiBridgeStatus, DeepLinkImport, EngineMode, EngineStatus, ExitIpDetail, ExitProfileSnapshot, LiveRule, ProxyCatalog, RestoreSummary, RouteTrace, WebDavStatus } from "../types/engine";
 
@@ -90,6 +91,7 @@ export const api = {
   updateSettings: (patch: AppSettingsPatch): Promise<AppSettings> =>
     invoke("update_settings", { patch }),
   getPlatformInfo: (): Promise<PlatformInfo> => invoke("get_platform_info"),
+  playUiSound: (cue: string): Promise<boolean> => invoke("play_ui_sound", { cue }),
   checkGitHubRelease: (): Promise<GitHubReleaseInfo> => invoke("check_github_release_cmd"),
   prepareForUpdate: (): Promise<void> => invoke("prepare_for_update"),
   openMainWindow: (): Promise<void> => invoke("open_main_window"),
@@ -102,6 +104,8 @@ export const api = {
     invoke("import_subscription", { request }),
   refreshSubscription: (profileId: string): Promise<SubscriptionProfile> =>
     invoke("refresh_subscription", { profileId }),
+  updateSubscriptionQuota: (request: UpdateSubscriptionQuotaRequest): Promise<SubscriptionProfile> =>
+    invoke("update_subscription_quota", { request }),
   deleteSubscription: (profileId: string): Promise<SubscriptionProfile[]> =>
     invoke("delete_subscription", { profileId }),
   importSubscriptionNodes: (request: BatchImportNodesRequest): Promise<BatchImportNodesResult> =>
