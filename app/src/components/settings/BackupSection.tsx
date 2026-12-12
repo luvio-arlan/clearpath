@@ -4,106 +4,148 @@ import { relaunch } from "@tauri-apps/plugin-process";
 import { api, isTauriRuntime } from "../../lib/tauri";
 import type { WebDavStatus } from "../../types/engine";
 import { FormSection } from "../ui/Controls";
-import { ConfirmModal } from "../AnimatedModal";
+import { Select } from "../ui/Select";
+import { AnimatedModal } from "../AnimatedModal";
 
-const errText = (e: unknown, fallback: string) => (typeof e === "string" ? e : fallback);
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("zh-CN", { hour12: false }) : "从未备份");
+const sources = [
+  { value: "latest", label: "最新加密快照" },
+  { value: "previous", label: "上一份加密快照" },
+  { value: "legacy", label: "旧版明文备份" },
+] as const;
+type Source = typeof sources[number]["value"];
+type Task = "backup" | "restore";
+const btn = "lg-glass-pill inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-[13px] font-medium text-zinc-100 disabled:opacity-40";
+const cta = "lg-cta inline-flex h-9 items-center justify-center gap-2 rounded-xl px-4 text-[13px] font-medium disabled:opacity-40";
+const field = "ui-field !h-9 w-full text-[13px]";
 
-/** WebDAV 备份：订阅、自定义配置与 VPS 节点清单；SSH 凭据与 API Key 不上传。 */
 export const BackupSection: React.FC<{ onToast: (msg: string) => void }> = ({ onToast }) => {
   const [status, setStatus] = useState<WebDavStatus | null>(null);
   const [url, setUrl] = useState("");
   const [user, setUser] = useState("");
   const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState<"save" | "backup" | "restore" | null>(null);
-  const [confirmRestore, setConfirmRestore] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [task, setTask] = useState<Task | null>(null);
+  const [source, setSource] = useState<Source>("latest");
+  const [phrase, setPhrase] = useState("");
+  const [repeat, setRepeat] = useState("");
+  const [error, setError] = useState("");
+
+  const sync = (next: WebDavStatus) => {
+    setStatus(next);
+    setUrl(next.url);
+    setUser(next.username);
+    setPassword("");
+  };
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
-    void api.webdavStatus().then((s) => {
-      setStatus(s);
-      setUrl(s.url);
-      setUser(s.username);
-    }).catch(() => {});
-  }, []);
+    let alive = true;
+    void api.webdavStatus().then((next) => {
+      if (alive) sync(next);
+    }).catch(() => {
+      if (alive) onToast("读取 WebDAV 设置失败，请重新打开设置");
+    });
+    return () => { alive = false; };
+  }, [onToast]);
 
-  const dirty = Boolean(status) && (url.trim() !== status?.url || user.trim() !== status?.username || password !== "");
-  const ready = Boolean(status?.url && status.username && status.passwordSet) && !dirty;
+  const sameTarget = Boolean(status && url.trim().replace(/\/+$/, "") === status.url && user.trim() === status.username);
+  const keepPassword = status?.passwordSet && sameTarget;
+  const ready = keepPassword && !password && !busy;
+  const canSave = status && url.trim() && user.trim() && password && !busy;
+  const backingUp = task === "backup";
+  const legacy = !backingUp && source === "legacy";
+  const mismatch = backingUp && repeat && repeat !== phrase;
+  const canSubmit = legacy || (backingUp ? [...phrase.trim()].length >= 12 && repeat === phrase : phrase.length > 0);
 
-  const run = async (kind: "save" | "backup" | "restore", task: () => Promise<void>) => {
-    setBusy(kind);
+  const close = () => {
+    setTask(null);
+    setSource("latest");
+    setPhrase("");
+    setRepeat("");
+    setError("");
+  };
+
+  const save = async () => {
+    if (!canSave) return;
+    setBusy(true);
     try {
-      await task();
+      sync(await api.webdavSave(url.trim(), user.trim(), password));
+      onToast("WebDAV 已保存");
     } catch (e) {
-      onToast(errText(e, "操作失败"));
+      onToast(typeof e === "string" ? e : "保存失败");
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   };
 
-  const save = () =>
-    run("save", async () => {
-      const next = await api.webdavSave(url.trim(), user.trim(), password || null);
-      setStatus(next);
-      setPassword("");
-      onToast("WebDAV 已保存");
-    });
-  const backup = () =>
-    run("backup", async () => {
-      setStatus(await api.webdavBackup());
-      onToast("已备份到云端");
-    });
-  const restore = () =>
-    run("restore", async () => {
-      const r = await api.webdavRestore();
-      onToast(`已恢复 ${r.subscriptions} 个订阅、${r.nodesAdded} 个节点，正在重启`);
-      window.setTimeout(() => void relaunch(), 900);
-    });
-
-  const btn = "lg-glass-pill inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-[13px] font-medium text-zinc-100 disabled:opacity-40";
-  const spin = (k: typeof busy, icon: React.ReactNode) => (busy === k ? <Loader2 className="h-4 w-4 animate-spin" /> : icon);
+  const submit = async () => {
+    if (!task || !canSubmit || !ready) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (backingUp) {
+        sync(await api.webdavBackup(phrase));
+        onToast("加密备份已上传并核验");
+      } else {
+        const r = await api.webdavRestore(source, legacy ? "" : phrase);
+        onToast(`已恢复 ${r.subscriptions} 个订阅，新增 ${r.nodesAdded} 个节点，保留 ${r.nodesSkipped} 个已有节点`);
+        window.setTimeout(() => void relaunch().catch(() => {
+          setBusy(false);
+          onToast("已恢复，请手动重启应用");
+        }), 1200);
+      }
+      close();
+      if (!backingUp) return;
+    } catch (e) {
+      setError(typeof e === "string" ? e : "操作失败，请检查 WebDAV 设置");
+    }
+    setBusy(false);
+  };
 
   return (
-    <FormSection title="备份与同步" footer="备份订阅、自定义配置与 VPS 节点清单；SSH 密钥、密码与 API Key 不会上传。公网地址需 https。">
-      <div className="ui-row flex flex-col gap-2 px-3.5 py-3">
-        <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="WebDAV 地址，如 https://dav.example.com/dav" aria-label="WebDAV 地址" className="ui-field !h-9 w-full font-mono-num text-[13px]" />
+    <FormSection title="备份与同步" footer="订阅原文、自定义配置和节点清单在本机加密后上传。请使用可信的 HTTPS 目录，旧版明文文件需自行清理。">
+      <fieldset disabled={busy || !status} className="ui-row flex min-w-0 flex-col gap-2 px-3.5 py-3">
+        <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="WebDAV 目录地址" aria-label="WebDAV 地址" className={field} />
         <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2">
-          <input value={user} onChange={(e) => setUser(e.target.value)} placeholder="账号" aria-label="WebDAV 账号" className="ui-field !h-9 min-w-0 text-[13px]" />
-          <input
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder={status?.passwordSet ? "密码已保存，留空不变" : "密码 / 应用专用密码"}
-            aria-label="WebDAV 密码"
-            className="ui-field !h-9 min-w-0 text-[13px]"
-          />
-          <button type="button" disabled={!dirty || !url.trim() || !user.trim() || busy !== null} onClick={() => void save()} className="lg-cta inline-flex h-9 items-center whitespace-nowrap rounded-xl px-4 text-[13px] font-medium disabled:opacity-40">
-            {busy === "save" ? <Loader2 className="h-4 w-4 animate-spin" /> : "保存"}
-          </button>
+          <input value={user} onChange={(e) => setUser(e.target.value)} placeholder="账号" aria-label="WebDAV 账号" className={field} />
+          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
+            placeholder={keepPassword ? "已保存，可输入新密码" : "请输入 WebDAV 密码"} aria-label="WebDAV 密码" className={field} />
+          <button type="button" disabled={!canSave} onClick={() => void save()} className={cta}>保存</button>
         </div>
-      </div>
+      </fieldset>
       <div className="ui-row flex h-14 items-center gap-3 px-3.5">
         <span className="min-w-0 flex-1 truncate text-[12.5px] text-zinc-400">上次备份：{when(status?.lastBackupAt ?? null)}</span>
-        <button type="button" disabled={!ready || busy !== null} onClick={() => void backup()} className={btn}>
-          {spin("backup", <CloudUpload className="h-4 w-4" />)}
-          立即备份
+        <button type="button" disabled={!ready} onClick={() => setTask("backup")} className={btn}>
+          <CloudUpload className="h-4 w-4" />加密备份
         </button>
-        <button type="button" disabled={!ready || busy !== null} onClick={() => setConfirmRestore(true)} className={btn}>
-          {spin("restore", <CloudDownload className="h-4 w-4" />)}
-          从云端恢复
+        <button type="button" disabled={!ready} onClick={() => setTask("restore")} className={btn}>
+          <CloudDownload className="h-4 w-4" />从云端恢复
         </button>
       </div>
-      <ConfirmModal
-        open={confirmRestore}
-        title="从云端恢复"
-        message="同 ID 订阅与自定义配置会被云端版本覆盖，本机已有的 VPS 节点保留。恢复后应用自动重启。"
-        confirmLabel="恢复并重启"
-        onConfirm={() => {
-          setConfirmRestore(false);
-          void restore();
-        }}
-        onClose={() => setConfirmRestore(false)}
-      />
+      <AnimatedModal open={!!task} onClose={() => { if (!busy) close(); }} aria-label={backingUp ? "加密备份" : "从云端恢复"} panelClassName="max-w-sm">
+        <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+          <h3 className="text-[15px] font-semibold text-zinc-100">{backingUp ? "加密备份" : "从云端恢复"}</h3>
+          {!backingUp && <Select<Source> value={source} disabled={busy} aria-label="恢复版本" options={sources}
+            onChange={(next) => { setSource(next); setPhrase(""); setError(""); }} />}
+          <p className="text-[13px] leading-relaxed text-zinc-300">
+            {backingUp ? "订阅链接和原文可能包含连接凭据。请另设至少 12 个字符的备份口令，勿与 WebDAV 密码相同。口令不会保存，遗失后无法恢复。"
+              : "将覆盖同 ID 订阅和自定义配置，保留已有节点。恢复成功后应用会重启。"}
+            {legacy && "旧版文件未经加密，请仅恢复自己创建且可信的备份。"}
+          </p>
+          {!legacy && <input className={field} type="password" autoComplete="off" aria-label="备份口令" placeholder="备份口令"
+            value={phrase} disabled={busy} onChange={(e) => { setPhrase(e.target.value); setError(""); }} />}
+          {backingUp && <input className={field} type="password" autoComplete="off" aria-label="确认口令" placeholder="再次输入备份口令"
+            value={repeat} disabled={busy} onChange={(e) => setRepeat(e.target.value)} />}
+          {(error || mismatch) && <p role="alert" className="text-[13px] text-rose-400">{error || "两次输入的口令不一致"}</p>}
+          <div className="mt-1 flex justify-end gap-2">
+            <button type="button" disabled={busy} onClick={close} className={btn}>取消</button>
+            <button type="submit" disabled={busy || !canSubmit} className={cta}>
+              {busy && <Loader2 className="h-4 w-4 animate-spin" />}{backingUp ? "加密并上传" : "恢复并重启"}
+            </button>
+          </div>
+        </form>
+      </AnimatedModal>
     </FormSection>
   );
 };

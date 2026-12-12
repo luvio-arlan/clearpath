@@ -15,6 +15,8 @@ export interface EngineStatus {
   phase: EnginePhase;
   mode: EngineMode | string;
   tunEnabled: boolean;
+  tunRequested?: boolean;
+  systemProxyRequested?: boolean;
   systemProxy: boolean;
   mixedPort: number;
   composeMode: string;
@@ -139,6 +141,7 @@ export interface WebDavStatus {
 export interface RestoreSummary {
   subscriptions: number;
   nodesAdded: number;
+  nodesSkipped: number;
   createdAt: string;
 }
 

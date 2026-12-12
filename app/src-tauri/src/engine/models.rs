@@ -22,6 +22,8 @@ pub struct EngineStatus {
     pub mode: String,
     pub tun_enabled: bool,
     pub system_proxy: bool,
+    pub system_proxy_requested: bool,
+    pub tun_requested: bool,
     pub mixed_port: u16,
     pub compose_mode: String,
     pub helper_version: Option<String>,
@@ -40,6 +42,8 @@ impl Default for EngineStatus {
             mode: "rule".into(),
             tun_enabled: true,
             system_proxy: false,
+            system_proxy_requested: false,
+            tun_requested: true,
             mixed_port: 7897,
             compose_mode: "merge".into(),
             helper_version: None,
@@ -50,6 +54,12 @@ impl Default for EngineStatus {
             profile_id: None,
             profile_name: None,
         }
+    }
+}
+
+impl EngineStatus {
+    pub fn temporary_tun(&self) -> bool {
+        self.phase == EnginePhase::Running && self.tun_enabled && !self.tun_requested
     }
 }
 
@@ -67,7 +77,7 @@ pub enum Observation {
     Unsupported,
     HelperMissing,
     ProtocolMismatch,
-    Core { version: VersionInfo, core: CoreStatus },
+    Core { version: VersionInfo, core: Box<CoreStatus>, proxy: Result<bool, String> },
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -88,8 +98,10 @@ pub fn helper_outdated(v: &VersionInfo, app: AppBuild<'_>) -> bool {
 pub fn derive(prev: &EngineStatus, obs: &Observation, in_flight: Option<EnginePhase>, app: AppBuild<'_>) -> EngineStatus {
     let mut next = EngineStatus {
         mode: prev.mode.clone(),
-        tun_enabled: prev.tun_enabled,
-        system_proxy: prev.system_proxy,
+        tun_enabled: prev.tun_requested,
+        system_proxy: prev.system_proxy_requested,
+        tun_requested: prev.tun_requested,
+        system_proxy_requested: prev.system_proxy_requested,
         mixed_port: prev.mixed_port,
         compose_mode: prev.compose_mode.clone(),
         profile_id: prev.profile_id.clone(),
@@ -100,7 +112,7 @@ pub fn derive(prev: &EngineStatus, obs: &Observation, in_flight: Option<EnginePh
         Observation::Unsupported => next.phase = EnginePhase::Unsupported,
         Observation::HelperMissing => next.phase = EnginePhase::NotInstalled,
         Observation::ProtocolMismatch => next.phase = EnginePhase::NeedsUpdate,
-        Observation::Core { version, core } => {
+        Observation::Core { version, core, proxy } => {
             next.phase = match core.phase {
                 CorePhase::Stopped => EnginePhase::Stopped,
                 CorePhase::Starting => EnginePhase::Starting,
@@ -111,10 +123,19 @@ pub fn derive(prev: &EngineStatus, obs: &Observation, in_flight: Option<EnginePh
             next.helper_version = Some(version.helper.clone());
             next.update_available = helper_outdated(version, app);
             next.restarts = core.restarts;
-            if next.phase == EnginePhase::Running {
+            if next.phase.has_core() {
                 next.tun_enabled = core.tun;
+                next.system_proxy = matches!(proxy, Ok(true));
             }
-            next.last_error = core.last_error.clone().filter(|_| next.phase != EnginePhase::Running);
+            next.last_error = if next.phase != EnginePhase::Running {
+                core.last_error.clone()
+            } else if let Err(e) = proxy {
+                Some(format!("无法确认系统代理状态：{e}"))
+            } else if next.system_proxy_requested && !next.system_proxy {
+                Some("系统代理未指向当前内核，请检查系统设置后重试".into())
+            } else {
+                None
+            };
             next.started_at_ms = core.started_at_ms.filter(|_| next.phase == EnginePhase::Running);
         }
     }
@@ -149,15 +170,16 @@ mod tests {
 
     fn core(phase: CorePhase) -> Observation {
         Observation::Core {
+            proxy: Ok(false),
             version: VersionInfo { protocol: 1, helper: "1.6.3".into(), ..VersionInfo::default() },
-            core: CoreStatus {
+            core: Box::new(CoreStatus {
                 phase,
                 restarts: 2,
                 tun: true,
                 last_error: Some("boom".into()),
                 started_at_ms: Some(42),
                 ..CoreStatus::default()
-            },
+            }),
         }
     }
 
@@ -175,6 +197,19 @@ mod tests {
 
         assert_eq!(derive(&prev, &Observation::HelperMissing, None, v("x")).phase, EnginePhase::NotInstalled);
         assert_eq!(derive(&prev, &Observation::ProtocolMismatch, None, v("x")).phase, EnginePhase::NeedsUpdate);
+    }
+
+    #[test]
+    fn proxy_requested_does_not_imply_proxy_active() {
+        let prev = EngineStatus { system_proxy_requested: true, ..EngineStatus::default() };
+        let mut obs = core(CorePhase::Running);
+        let next = derive(&prev, &obs, None, v("1.6.3"));
+        assert!(!next.system_proxy && next.last_error.is_some());
+        if let Observation::Core { proxy, .. } = &mut obs {
+            *proxy = Ok(true);
+        }
+        let next = derive(&next, &obs, None, v("1.6.3"));
+        assert!(next.system_proxy && next.last_error.is_none());
     }
 
     #[test]

@@ -134,8 +134,8 @@ async fn load_config() -> Result<CustomConfig, String> {
     commands::get_custom_config().await
 }
 
-async fn save_config(app: &AppHandle, cfg: CustomConfig) -> Result<CustomConfig, String> {
-    commands::save_custom_config(cfg, app.clone(), app.state::<Arc<CockpitState>>()).await
+async fn save_config(app: &AppHandle, cfg: CustomConfig, expected: CustomConfig) -> Result<CustomConfig, String> {
+    commands::save_custom_config(cfg, expected, app.clone(), app.state::<Arc<CockpitState>>()).await
 }
 
 fn rule_key(r: &str) -> String {
@@ -209,7 +209,8 @@ async fn dispatch(app: &AppHandle, name: &str, args: &Value) -> Result<Value, St
         "get_config" => to_value(load_config().await?),
         "update_config" => {
             let patch = args.get("patch").and_then(Value::as_object).ok_or("patch 必须是对象")?;
-            let mut merged: Map<String, Value> = match to_value(load_config().await?)? {
+            let expected = load_config().await?;
+            let mut merged: Map<String, Value> = match to_value(&expected)? {
                 Value::Object(m) => m,
                 _ => return Err("配置格式异常".into()),
             };
@@ -220,11 +221,12 @@ async fn dispatch(app: &AppHandle, name: &str, args: &Value) -> Result<Value, St
                 merged.insert(k.clone(), v.clone());
             }
             let cfg: CustomConfig = serde_json::from_value(Value::Object(merged)).map_err(|e| format!("字段类型不正确：{e}"))?;
-            to_value(save_config(app, cfg).await?)
+            to_value(save_config(app, cfg, expected).await?)
         }
         "add_rules" | "remove_rules" => {
             let rules: Vec<String> = args.get("rules").and_then(Value::as_array).ok_or("rules 必须是数组")?.iter().filter_map(Value::as_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
-            let mut cfg = load_config().await?;
+            let expected = load_config().await?;
+            let mut cfg = expected.clone();
             if name == "add_rules" {
                 let check = CustomConfig { custom_rules: rules.clone(), ..cfg.clone() };
                 if let Some(bad) = crate::subscription::compose::validate_custom_config(&check, 1).into_iter().find(|i| i.severity == "error") {
@@ -236,7 +238,7 @@ async fn dispatch(app: &AppHandle, name: &str, args: &Value) -> Result<Value, St
                 let drop: Vec<String> = rules.iter().map(|r| rule_key(r)).collect();
                 cfg.custom_rules.retain(|r| !drop.contains(&rule_key(r)));
             }
-            let saved = save_config(app, cfg).await?;
+            let saved = save_config(app, cfg, expected).await?;
             Ok(json!({ "customRules": saved.custom_rules }))
         }
         "list_rules" => {

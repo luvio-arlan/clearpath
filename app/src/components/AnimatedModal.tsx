@@ -8,41 +8,30 @@ export function useAnimatedPresence(open: boolean, exitDurationMs = 190): {
   mounted: boolean;
   phase: PresencePhase;
 } {
-  const [mounted, setMounted] = useState(open);
   const [phase, setPhase] = useState<PresencePhase>(open ? "entering" : "closed");
 
-  if (open && !mounted) {
-    setMounted(true);
-    setPhase("entering");
-  }
-
-  useEffect(() => {
-    let raf1: number | null = null;
-    let raf2: number | null = null;
-    let timer: number | null = null;
-
-    if (open) {
-      raf1 = window.requestAnimationFrame(() => {
-        raf2 = window.requestAnimationFrame(() => {
-          setPhase("entered");
-        });
-      });
-    } else {
-      setPhase((prev) => (prev === "closed" ? "closed" : "exiting"));
-      timer = window.setTimeout(() => {
-        setMounted(false);
-        setPhase("closed");
-      }, exitDurationMs);
+  useLayoutEffect(() => {
+    if (!open) {
+      setPhase((prev) => prev === "closed" ? prev : "exiting");
+      const timeout = window.setTimeout(() => setPhase("closed"), exitDurationMs);
+      return () => window.clearTimeout(timeout);
     }
-
+    setPhase("entering");
+    let second = 0;
+    const entered = () => setPhase("entered");
+    const first = window.requestAnimationFrame(() => {
+      second = window.requestAnimationFrame(entered);
+    });
+    // A backgrounded WebView can suspend animation frames during the opening transition.
+    const fallback = window.setTimeout(entered, 150);
     return () => {
-      if (raf1 !== null) window.cancelAnimationFrame(raf1);
-      if (raf2 !== null) window.cancelAnimationFrame(raf2);
-      if (timer !== null) window.clearTimeout(timer);
+      window.cancelAnimationFrame(first);
+      window.cancelAnimationFrame(second);
+      window.clearTimeout(fallback);
     };
   }, [open, exitDurationMs]);
 
-  return { mounted, phase };
+  return { mounted: open || phase !== "closed", phase };
 }
 
 interface AnimatedModalProps {

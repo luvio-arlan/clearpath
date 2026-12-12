@@ -3,6 +3,19 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v4.2.0 — 2026-12-13
+
+### 备份与恢复
+- WebDAV 新备份在本机使用 age 加密，上传后回读核验，可恢复最新或上一份快照。请另设至少 12 个字符的备份口令并妥善保存，遗失后无法找回。
+- 旧版明文备份可手动恢复，不会自动加密或删除。确认新备份可用后，请自行清理旧文件。
+- 缺失或损坏的订阅将阻止备份。恢复前完整校验，写入中断可回滚。更换 WebDAV 目录或账号需要重新输入密码。
+
+### 连接与配置
+- 目标订阅失效时提示重新选择。正在使用的订阅需先切换或停用才能删除。启动预检不再改写 TUN 偏好，系统代理操作会核对实际状态。
+- 刷新订阅时保留期间保存的流量校准。编辑器与 AI 同时修改配置时合并不同字段，同一字段冲突会提示并保留草稿。
+- 设置加载后才按偏好自动检查更新。修复弹窗偶尔无法点击的问题，减少订阅预览的重复解析。
+- 更新 YAML 解析库和 JSON 依赖，增强安装包内组件与地理数据校验。
+
 ## v4.1.2 — 2026-12-12
 
 ### macOS 托盘浮窗外部点击自动收起

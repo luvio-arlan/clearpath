@@ -8,7 +8,7 @@ use crate::state::{self, CockpitState};
 use crate::storage;
 use crate::subscription::{
     compose,
-    models::{BypassEntry, CustomConfig, ALLOWED_MODES},
+    models::{BypassEntry, CustomConfig, StoredSubscriptionMeta, ALLOWED_MODES},
     parser::parse_subscription_content,
 };
 
@@ -36,44 +36,45 @@ struct Composed {
     cfg: CustomConfig,
 }
 
+fn select_profile<'a>(
+    metas: &'a [StoredSubscriptionMeta], requested: Option<&str>, remembered: Option<&str>,
+) -> Result<&'a StoredSubscriptionMeta, String> {
+    let find = |id: &str| metas.iter().find(|m| m.id == id);
+    if let Some(id) = requested {
+        return find(id).ok_or_else(|| "指定的订阅已不存在，请重新选择".into());
+    }
+    remembered.and_then(find)
+        .or_else(|| metas.iter().find(|m| m.node_count > 0 || m.format == "clash"))
+        .ok_or_else(|| "还没有可用的订阅：请在「我的订阅」中导入链接或文件".into())
+}
+
 fn compose_for_engine(
-    requested: Option<String>,
-    remembered: Option<String>,
-    ensure_takeover: bool,
+    requested: Option<String>, remembered: Option<String>, ensure_takeover: bool,
+) -> Result<Composed, String> {
+    compose_candidate(requested, remembered, ensure_takeover, storage::load_custom_config())
+}
+
+fn compose_candidate(
+    requested: Option<String>, remembered: Option<String>, ensure_takeover: bool, cfg: CustomConfig,
 ) -> Result<Composed, String> {
     let metas = storage::load_subscriptions_meta();
-    let known = |id: &String| metas.iter().any(|m| &m.id == id);
-    let id = requested
-        .filter(known)
-        .or(remembered.filter(known))
-        .or_else(|| {
-            metas
-                .iter()
-                .find(|m| m.node_count > 0 || m.format == "clash")
-                .map(|m| m.id.clone())
-        })
-        .ok_or("还没有可用的订阅：请在「我的订阅」中导入链接或文件")?;
-    storage::validate_profile_id(&id)?;
-    let name = metas
-        .iter()
-        .find(|m| m.id == id)
-        .map(|m| m.name.clone())
-        .unwrap_or_default();
+    let profile = select_profile(&metas, requested.as_deref(), remembered.as_deref())?;
+    let id = storage::validate_profile_id(&profile.id)?.to_owned();
+    let name = profile.name.clone();
     let raw = storage::load_profile_raw(&id)?;
     let parsed = parse_subscription_content(&raw)?;
     if parsed.proxies.is_empty() && parsed.provider_count == 0 {
         return Err(format!("订阅「{name}」中没有可用节点或代理集合"));
     }
-    let mut cfg = storage::load_custom_config();
-    cfg.dns_enable = true;
-    if ensure_takeover && !cfg.tun_enable && !cfg.system_proxy {
-        cfg.tun_enable = true;
-        let gen = storage::CUSTOM_CONFIG_SAVE.bump();
-        let _ = storage::CUSTOM_CONFIG_SAVE.save_if_latest(gen, || storage::save_custom_config(&cfg));
+    // 自动补齐只供本次运行使用，保留用户在停机时选择的偏好。
+    let mut runtime = cfg.clone();
+    runtime.dns_enable = true;
+    if ensure_takeover && !runtime.tun_enable && !runtime.system_proxy {
+        runtime.tun_enable = true;
     }
     let pool = crate::subscription::chain_pool::load_chain_pool(&cfg, Some(&id), &parsed.proxies);
     let composed =
-        compose::compose_for_profile(&cfg, Some(&raw), Some(&parsed.format), &parsed.proxies, &pool);
+        compose::compose_for_profile(&runtime, Some(&raw), Some(&parsed.format), &parsed.proxies, &pool);
     if let Some(issue) = composed.issues.iter().find(|i| i.severity == "error") {
         return Err(format!("自定义配置有误：{}", issue.message));
     }
@@ -117,34 +118,32 @@ async fn clear_cached_leak(app: &AppHandle, state: &Arc<CockpitState>, recheck: 
     }
 }
 
-async fn reload_running_locked(app: &AppHandle, state: &Arc<CockpitState>) -> Result<(), String> {
+async fn sync_proxy(prev: &EngineStatus, cfg: &CustomConfig) -> Result<(), String> {
+    if prev.phase.has_core() && prev.system_proxy_requested && prev.mixed_port != cfg.mixed_port {
+        sys_proxy::set(false, prev.mixed_port, &[]).await?;
+    }
+    if cfg.system_proxy || (prev.phase.has_core() && prev.system_proxy_requested) {
+        sys_proxy::set(cfg.system_proxy, cfg.mixed_port, &sys_proxy_bypass(&cfg.bypass)).await?;
+    }
+    Ok(())
+}
+
+async fn reload_running_locked(
+    app: &AppHandle, state: &Arc<CockpitState>, candidate: CustomConfig, preserve_tun: bool,
+) -> Result<(), String> {
     let cur = state.engine.snapshot().await;
     let remembered = state.settings.read().await.engine_profile_id.clone();
     let req_id = cur.profile_id.clone();
-    let composed = tokio::task::spawn_blocking(move || compose_for_engine(req_id, remembered, false))
-        .await
-        .map_err(|e| e.to_string())??;
-    let resp = helper_client::request(Command::Start(StartArgs {
-        config: composed.yaml,
-    }))
-    .await
-    .map_err(helper_error)?;
+    let composed = tokio::task::spawn_blocking(move || {
+        compose_candidate(req_id, remembered, preserve_tun, candidate)
+    }).await.map_err(|e| e.to_string())??;
+    let resp = helper_client::request(Command::Start(StartArgs { config: composed.yaml }))
+        .await.map_err(helper_error)?;
     if !resp.ok {
         return Err(resp.error.unwrap_or_else(|| "内核热重载失败".into()));
     }
-    if let Err(err) = sys_proxy::set(
-        composed.cfg.system_proxy,
-        composed.cfg.mixed_port,
-        &sys_proxy_bypass(&composed.cfg.bypass),
-    )
-    .await
-    {
-        storage::log::record("warn", &format!("system proxy sync failed on reload: {err}"));
-    }
-    state
-        .engine
-        .set_profile(app, Some(composed.profile_id), Some(composed.profile_name))
-        .await;
+    let proxy = sync_proxy(&cur, &composed.cfg).await;
+    state.engine.set_profile(app, Some(composed.profile_id), Some(composed.profile_name)).await;
     state.engine.sync_config(app, &composed.cfg).await;
     if composed.cfg.mode == "global" {
         proxies::sync_global_to_primary().await;
@@ -152,30 +151,45 @@ async fn reload_running_locked(app: &AppHandle, state: &Arc<CockpitState>) -> Re
     crate::panel_tunnel::reset_all().await;
     clear_cached_leak(app, state, composed.cfg.mode != "direct").await;
     state.poll_wake.notify_one();
+    let status = state.engine.refresh(app).await;
+    proxy.map_err(|e| format!("内核已重载，系统代理同步失败：{e}"))?;
+    verify_running(&status)
+}
+
+fn verify_running(status: &EngineStatus) -> Result<(), String> {
+    if status.phase != EnginePhase::Running {
+        return Err(status.last_error.clone().unwrap_or_else(|| "未能确认内核运行状态，请重试".into()));
+    }
+    if let Some(err) = &status.last_error {
+        return Err(err.clone());
+    }
     Ok(())
 }
 
 pub async fn reload_if_running(app: &AppHandle, state: &Arc<CockpitState>) -> Result<bool, String> {
-    if state.engine.snapshot().await.phase != EnginePhase::Running {
-        let cfg = tokio::task::spawn_blocking(storage::load_custom_config)
-            .await
-            .map_err(|e| e.to_string())?;
-        state.engine.sync_config(app, &cfg).await;
-        return Ok(false);
-    }
-    let my_gen = state.engine.bump_reload_gen();
     let _op = tokio::time::timeout(Duration::from_secs(15), state.engine.op_lock.lock())
-        .await
-        .map_err(|_| BUSY)?;
-    if state.engine.current_reload_gen() != my_gen {
-        return Ok(true);
+        .await.map_err(|_| BUSY)?;
+    reload_if_running_locked(app, state).await
+}
+
+pub(crate) async fn reload_if_running_locked(app: &AppHandle, state: &Arc<CockpitState>) -> Result<bool, String> {
+    let cfg = tokio::task::spawn_blocking(storage::load_custom_config).await.map_err(|e| e.to_string())?;
+    apply_candidate_locked(app, state, cfg).await?;
+    Ok(state.engine.snapshot().await.phase == EnginePhase::Running)
+}
+
+pub(crate) async fn apply_candidate_locked(
+    app: &AppHandle, state: &Arc<CockpitState>, cfg: CustomConfig,
+) -> Result<(), String> {
+    let cur = state.engine.snapshot().await;
+    if cur.phase.is_transient() {
+        return Err(BUSY.into());
     }
-    if state.engine.snapshot().await.phase != EnginePhase::Running {
-        return Ok(false);
+    if cur.phase != EnginePhase::Running {
+        state.engine.sync_config(app, &cfg).await;
+        return Ok(());
     }
-    reload_running_locked(app, state).await?;
-    let _ = state.engine.refresh(app).await;
-    Ok(true)
+    reload_running_locked(app, state, cfg, cur.temporary_tun()).await
 }
 
 #[tauri::command]
@@ -248,9 +262,7 @@ pub async fn engine_uninstall_helper(
 ) -> Result<EngineStatus, String> {
     let _op = state.engine.op_lock.try_lock().map_err(|_| BUSY)?;
     let cur = state.engine.snapshot().await;
-    if engine_owns_network(cur.phase) {
-        let _ = sys_proxy::set(false, cur.mixed_port, &[]).await;
-    }
+    release_proxy(&cur).await?;
     match helper_client::request(Command::Uninstall).await {
         Ok(resp) if resp.ok => tokio::time::sleep(Duration::from_millis(600)).await,
         _ => install::uninstall().await?,
@@ -272,17 +284,17 @@ pub async fn engine_start(
 async fn start_locked(app: &AppHandle, state: &Arc<CockpitState>, profile_id: Option<String>) -> Result<EngineStatus, String> {
     let app = app.clone();
     let state = Arc::clone(state);
-    let already_running = state.engine.refresh(&app).await.phase == EnginePhase::Running;
+    let prev = state.engine.refresh(&app).await;
+    let already_running = prev.phase == EnginePhase::Running;
     let remembered = state.settings.read().await.engine_profile_id.clone();
-    let ensure_takeover = !already_running;
+    let ensure_takeover = !already_running || prev.temporary_tun();
     let composed = tokio::task::spawn_blocking(move || compose_for_engine(profile_id, remembered, ensure_takeover))
         .await
         .map_err(|e| e.to_string())??;
 
     if !already_running {
-        let check_tun = composed.cfg.tun_enable;
+        let check_tun = composed.cfg.tun_enable || !composed.cfg.system_proxy;
         let check_port = composed.cfg.mixed_port;
-        let check_proxy = !composed.cfg.system_proxy;
         let (foreign_tun, port_conflict, proxy_conflict) = tokio::join!(
             async {
                 if check_tun {
@@ -292,13 +304,7 @@ async fn start_locked(app: &AppHandle, state: &Arc<CockpitState>, profile_id: Op
                 }
             },
             tun_guard::detect_port_conflict(check_port),
-            async {
-                if check_proxy {
-                    sys_proxy::foreign_proxy_conflict(check_port).await
-                } else {
-                    None
-                }
-            }
+            sys_proxy::foreign_proxy_conflict(check_port)
         );
         if let Some(iface) = foreign_tun {
             storage::log::record("warn", &format!("engine start refused: foreign tunnel {iface}"));
@@ -308,7 +314,7 @@ async fn start_locked(app: &AppHandle, state: &Arc<CockpitState>, profile_id: Op
             storage::log::record("warn", &format!("engine start refused: {port_msg}"));
             return Err(port_msg);
         }
-        if let Some(proxy_msg) = proxy_conflict {
+        if let Some(proxy_msg) = proxy_conflict? {
             storage::log::record("warn", &format!("engine start refused: {proxy_msg}"));
             return Err(proxy_msg);
         }
@@ -328,15 +334,7 @@ async fn start_locked(app: &AppHandle, state: &Arc<CockpitState>, profile_id: Op
         state.engine.refresh(&app).await;
         return Err(resp.error.unwrap_or_else(|| "内核启动失败".into()));
     }
-    if let Err(err) = sys_proxy::set(
-        composed.cfg.system_proxy,
-        composed.cfg.mixed_port,
-        &sys_proxy_bypass(&composed.cfg.bypass),
-    )
-    .await
-    {
-        storage::log::record("warn", &format!("system proxy apply failed on start: {err}"));
-    }
+    let proxy = sync_proxy(&prev, &composed.cfg).await;
     state
         .engine
         .set_profile(&app, Some(composed.profile_id.clone()), Some(composed.profile_name))
@@ -348,10 +346,10 @@ async fn start_locked(app: &AppHandle, state: &Arc<CockpitState>, profile_id: Op
         settings.clone()
     };
     let gen = storage::SETTINGS_SAVE.bump();
-    let _ = tokio::task::spawn_blocking(move || {
+    let saved = tokio::task::spawn_blocking(move || {
         storage::SETTINGS_SAVE.save_if_latest(gen, || storage::save_settings(&snapshot))
     })
-    .await;
+    .await.map_err(|e| e.to_string()).and_then(|r| r);
     clear_cached_leak(&app, &state, composed.cfg.mode != "direct").await;
     let status = state.engine.refresh(&app).await;
     if composed.cfg.mode == "global" {
@@ -359,7 +357,18 @@ async fn start_locked(app: &AppHandle, state: &Arc<CockpitState>, profile_id: Op
     }
     crate::panel_tunnel::reset_all().await;
     state.poll_wake.notify_one();
+    proxy.map_err(|e| format!("内核已启动，系统代理设置失败：{e}"))?;
+    saved.map_err(|e| format!("内核已启动，订阅选择保存失败：{e}"))?;
+    verify_running(&status)?;
     Ok(status)
+}
+
+async fn release_proxy(cur: &EngineStatus) -> Result<(), String> {
+    if (engine_owns_network(cur.phase) || cur.phase == EnginePhase::Failed) && cur.system_proxy_requested {
+        sys_proxy::set(false, cur.mixed_port, &[]).await
+            .map_err(|e| format!("系统代理清理失败，尚未停止服务，请重试：{e}"))?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -368,9 +377,10 @@ pub async fn engine_stop(
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<EngineStatus, String> {
     let _op = state.engine.op_lock.try_lock().map_err(|_| BUSY)?;
-    let port = state.engine.snapshot().await.mixed_port;
-    if let Err(err) = sys_proxy::set(false, port, &[]).await {
-        storage::log::record("warn", &format!("system proxy cleanup failed on stop: {err}"));
+    let cur = state.engine.snapshot().await;
+    if let Err(err) = release_proxy(&cur).await {
+        state.engine.refresh(&app).await;
+        return Err(err);
     }
     let resp = helper_client::request(Command::Stop)
         .await
@@ -384,6 +394,9 @@ pub async fn engine_stop(
     Ok(state.engine.refresh(&app).await)
 }
 
+#[path = "preferences.rs"]
+mod preferences;
+
 #[tauri::command]
 pub async fn engine_set_mode(
     mode: String,
@@ -393,29 +406,7 @@ pub async fn engine_set_mode(
     if !ALLOWED_MODES.contains(&mode.as_str()) {
         return Err("未知的出站模式".into());
     }
-    let _op = state.engine.op_lock.try_lock().map_err(|_| BUSY)?;
-    let prev = state.engine.snapshot().await;
-    let persisted = mode.clone();
-    let gen = storage::CUSTOM_CONFIG_SAVE.bump();
-    tokio::task::spawn_blocking(move || {
-        let mut cfg = storage::load_custom_config();
-        cfg.mode = persisted;
-        storage::CUSTOM_CONFIG_SAVE.save_if_latest(gen, || storage::save_custom_config(&cfg))
-    })
-    .await
-    .map_err(|e| e.to_string())??;
-    state.engine.set_mode(&app, &mode).await;
-    if prev.phase == EnginePhase::Running {
-        crate::mihomo::set_mode(&mode).await?;
-        if prev.mode == "direct" || mode == "direct" {
-            reload_running_locked(&app, &state).await?;
-        } else {
-            crate::panel_tunnel::reset_all().await;
-            clear_cached_leak(&app, &state, true).await;
-            state.poll_wake.notify_one();
-        }
-    }
-    Ok(state.engine.refresh(&app).await)
+    preferences::change(&app, &state, preferences::Change::Mode(mode)).await
 }
 
 #[tauri::command]
@@ -424,27 +415,7 @@ pub async fn engine_set_tun(
     app: AppHandle,
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<EngineStatus, String> {
-    let _op = state.engine.op_lock.try_lock().map_err(|_| BUSY)?;
-    let prev = state.engine.snapshot().await;
-    if enabled && !prev.tun_enabled {
-        if let Some(iface) = tun_guard::detect_foreign_tunnel().await {
-            return Err(tun_guard::conflict_message(&iface));
-        }
-    }
-    let gen = storage::CUSTOM_CONFIG_SAVE.bump();
-    let cfg = tokio::task::spawn_blocking(move || -> Result<CustomConfig, String> {
-        let mut cfg = storage::load_custom_config();
-        cfg.tun_enable = enabled;
-        storage::CUSTOM_CONFIG_SAVE.save_if_latest(gen, || storage::save_custom_config(&cfg))?;
-        Ok(cfg)
-    })
-    .await
-    .map_err(|e| e.to_string())??;
-    state.engine.sync_config(&app, &cfg).await;
-    if prev.phase == EnginePhase::Running {
-        reload_running_locked(&app, &state).await?;
-    }
-    Ok(state.engine.refresh(&app).await)
+    preferences::change(&app, &state, preferences::Change::Tun(enabled)).await
 }
 
 #[tauri::command]
@@ -453,24 +424,7 @@ pub async fn engine_set_system_proxy(
     app: AppHandle,
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<EngineStatus, String> {
-    let _op = state.engine.op_lock.try_lock().map_err(|_| BUSY)?;
-    let prev = state.engine.snapshot().await;
-    let gen = storage::CUSTOM_CONFIG_SAVE.bump();
-    let cfg = tokio::task::spawn_blocking(move || -> Result<CustomConfig, String> {
-        let mut cfg = storage::load_custom_config();
-        cfg.system_proxy = enabled;
-        storage::CUSTOM_CONFIG_SAVE.save_if_latest(gen, || storage::save_custom_config(&cfg))?;
-        Ok(cfg)
-    })
-    .await
-    .map_err(|e| e.to_string())??;
-    if prev.phase == EnginePhase::Running {
-        sys_proxy::set(enabled, cfg.mixed_port, &sys_proxy_bypass(&cfg.bypass)).await?;
-        clear_cached_leak(&app, &state, prev.mode != "direct").await;
-        state.poll_wake.notify_one();
-    }
-    state.engine.sync_config(&app, &cfg).await;
-    Ok(state.engine.refresh(&app).await)
+    preferences::change(&app, &state, preferences::Change::Proxy(enabled)).await
 }
 
 #[tauri::command]
@@ -577,15 +531,45 @@ pub fn stop_on_exit(state: &CockpitState) {
         if !engine_owns_network(cur.phase) {
             return;
         }
-        let _ = tokio::time::timeout(Duration::from_secs(2), sys_proxy::set(false, cur.mixed_port, &[])).await;
-        let _ = tokio::time::timeout(Duration::from_secs(4), helper_client::request(Command::Stop))
-            .await;
+        let released = tokio::time::timeout(Duration::from_secs(5), release_proxy(&cur))
+            .await.unwrap_or_else(|_| Err("退出时系统代理清理超时".into()));
+        if let Err(err) = released {
+            storage::log::record("warn", &err);
+            return;
+        }
+        let stopped = tokio::time::timeout(Duration::from_secs(4), helper_client::request(Command::Stop)).await;
+        if !matches!(stopped, Ok(Ok(resp)) if resp.ok) {
+            storage::log::record("warn", "退出时未能确认内核已停止");
+        }
     });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stale_explicit_id_never_falls_back_and_preflight_never_changes_preferences() {
+        storage::isolated_storage(|| {
+            let meta: StoredSubscriptionMeta = serde_json::from_value(serde_json::json!({
+                "id":"remaining", "name":"Sample", "sourceType":"manual",
+                "format":"clash", "nodeCount":1, "updatedAt":"first"
+            })).unwrap();
+            let raw = "proxies:\n  - {name: Demo, type: http, server: example.invalid, port: 8080}\n";
+            storage::upsert_subscription_record(meta, raw).unwrap();
+            assert!(compose_for_engine(Some("deleted".into()), Some("remaining".into()), false).is_err());
+            assert_eq!(compose_for_engine(None, None, false).unwrap().profile_id, "remaining");
+            let cfg = CustomConfig {
+                tun_enable: false,
+                system_proxy: false,
+                custom_rules: vec!["incomplete".into()],
+                ..Default::default()
+            };
+            storage::save_custom_config(&cfg).unwrap();
+            assert!(compose_for_engine(Some("remaining".into()), None, true).is_err());
+            assert_eq!(storage::load_custom_config(), cfg);
+        });
+    }
 
     #[test]
     fn only_owned_phases_release_network_on_exit() {

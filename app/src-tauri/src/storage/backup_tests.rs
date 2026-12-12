@@ -1,0 +1,197 @@
+use super::*;
+
+const RAW: &str = "proxies:\n  - {name: Sample, type: http, server: demo.invalid, port: 8080}\n# synthetic-marker\n";
+
+fn sample(id: &str) -> StoredSubscriptionMeta {
+    serde_json::from_value(serde_json::json!({
+        "id":id, "name":"demo", "sourceType":"manual", "format":"clash",
+        "nodeCount":1, "updatedAt":"2026-12-10T00:00:00Z"
+    }))
+    .unwrap()
+}
+
+#[test]
+fn webdav_credentials_and_completion_are_bound_to_the_original_target() {
+    isolated_storage(|| {
+        let first = "https://first.invalid/dav";
+        let second = "https://second.invalid/dav";
+        assert!(save_webdav(first, "alice", None).is_err());
+        save_webdav(first, "alice", Some("test")).unwrap();
+        let initial = load_webdav();
+        mark_backup_done("now", &initial).unwrap();
+        let saved = save_webdav(&format!("{first}/"), "alice", None).unwrap();
+        assert_eq!(saved.last_backup_at.as_deref(), Some("now"));
+        assert!(saved.password_set);
+        assert!(save_webdav(second, "alice", Some("")).is_err());
+        assert!(save_webdav(first, "bob", None).is_err());
+        assert_eq!(saved, webdav_status());
+        let old = load_webdav();
+        let changed = save_webdav(second, "alice", Some("replacement")).unwrap();
+        assert_eq!(changed.last_backup_at, None);
+        assert!(mark_backup_done("later", &old).is_err());
+        assert_eq!(webdav_status(), changed);
+    });
+}
+
+#[test]
+fn strict_backup_ignores_cache_and_never_moves_corrupt_local_data() {
+    isolated_storage(|| {
+        assert!(build_bundle().unwrap().subscriptions.is_empty());
+        for path in [subscriptions_file(), custom_config_file(), nodes_file()] {
+            ensure_dirs().unwrap();
+            fs::write(&path, b"{").unwrap();
+            assert!(build_bundle().is_err());
+            assert_eq!(fs::read(&path).unwrap(), b"{");
+            fs::remove_file(path).unwrap();
+        }
+        upsert_subscription_record(sample("one"), RAW).unwrap();
+        let bundle = build_bundle().unwrap();
+        let bytes = serde_json::to_vec(&bundle).unwrap();
+        let back: BackupBundle = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(back.profiles["one"], RAW);
+        assert_eq!(back.version, BUNDLE_VERSION);
+        let json = String::from_utf8(bytes).unwrap();
+        assert!(!json.contains("password"));
+        let duplicate = json.replace("\"profiles\":{", "\"profiles\":{\"one\":\"other\",");
+        assert!(serde_json::from_str::<BackupBundle>(&duplicate).is_err());
+        fs::remove_file(subscriptions_file()).unwrap();
+        assert!(build_bundle().is_err());
+        upsert_subscription_record(sample("one"), RAW).unwrap();
+        fs::remove_file(profile_raw_path("one").unwrap()).unwrap();
+        assert!(build_bundle().is_err());
+    });
+}
+
+#[test]
+fn invalid_bundle_never_overwrites_an_earlier_profile() {
+    isolated_storage(|| {
+        upsert_subscription_record(sample("one"), RAW).unwrap();
+        let mut bundle = build_bundle().unwrap();
+        bundle
+            .profiles
+            .insert("one".into(), RAW.replace("Sample", "Altered"));
+        let reject = |mut candidate: BackupBundle, edit: fn(&mut BackupBundle)| {
+            edit(&mut candidate);
+            assert!(restore_bundle(candidate).is_err());
+            assert_eq!(load_profile_raw("one").unwrap(), RAW);
+        };
+        reject(bundle.clone(), |b| b.version += 1);
+        reject(bundle.clone(), |b| b.profiles.clear());
+        reject(bundle.clone(), |b| b.subscriptions.push(sample("one")));
+        reject(bundle.clone(), |b| {
+            b.subscriptions.push(sample("ONE"));
+            b.profiles.insert("ONE".into(), RAW.into());
+        });
+        reject(bundle.clone(), |b| {
+            b.custom_config.custom_rules.push("broken".into())
+        });
+        reject(bundle.clone(), |b| {
+            b.custom_config.extra_yaml = "bad: [".into()
+        });
+        reject(bundle.clone(), |b| {
+            b.nodes.push(
+                serde_json::from_value(serde_json::json!({"id":"test","host":"invalid host"}))
+                    .unwrap(),
+            );
+        });
+        reject(bundle.clone(), |b| {
+            b.subscriptions.push(sample("two"));
+            b.profiles.insert("two".into(), "broken".into());
+        });
+        reject(bundle, |b| {
+            b.profiles
+                .insert("one".into(), "a".repeat(MAX_SUB_BODY_BYTES + 1));
+        });
+    });
+}
+
+#[test]
+fn restore_merges_nodes_keeps_other_subscriptions_and_refreshes_cache() {
+    isolated_storage(|| {
+        upsert_subscription_record(sample("one"), RAW).unwrap();
+        let mut bundle = build_bundle().unwrap();
+        bundle.custom_config.tun_enable = false;
+        bundle.nodes = serde_json::from_value(serde_json::json!([
+            {"id":"existing", "host":"remote.invalid"},
+            {"id":"added", "host":"added.invalid"}
+        ]))
+        .unwrap();
+        let local: Vec<NodeConfig> = serde_json::from_value(serde_json::json!([
+            {"id":"existing", "host":"local.invalid"}
+        ]))
+        .unwrap();
+        save_nodes(&local).unwrap();
+        upsert_subscription_record(sample("two"), RAW).unwrap();
+        remove_subscription_record("one").unwrap();
+        assert_eq!(load_subscriptions_meta().len(), 1);
+        let summary = restore_bundle(bundle).unwrap();
+        assert_eq!(
+            (
+                summary.nodes_added,
+                summary.nodes_skipped,
+                summary.subscriptions
+            ),
+            (1, 1, 1)
+        );
+        assert_eq!(load_subscriptions_meta().len(), 2);
+        assert_eq!(load_profile_raw("one").unwrap(), RAW);
+        assert_eq!(load_nodes()[0].host, "local.invalid");
+        assert!(!load_custom_config().tun_enable);
+        assert_eq!(build_bundle().unwrap().nodes.len(), 2);
+    });
+}
+
+#[test]
+fn checked_save_rejects_stale_draft_without_overwriting_the_newer_edit() {
+    isolated_storage(|| {
+        let base = load_custom_config();
+        let mut changed = base.clone();
+        changed.tun_enable = false;
+        save_custom_config_checked(&changed, &base).unwrap();
+        let mut stale = base.clone();
+        stale.mixed_port += 1;
+        assert!(save_custom_config_checked(&stale, &base).is_err());
+        assert_eq!(load_custom_config(), changed);
+    });
+}
+
+#[test]
+fn refresh_uses_latest_local_calibration_and_only_resets_it_on_a_new_cycle() {
+    use crate::subscription::models::{SubscriptionQuotaOverride, SubscriptionUserInfo};
+    isolated_storage(|| {
+        let mut prev = sample("one");
+        prev.user_info = Some(SubscriptionUserInfo {
+            download: 10,
+            ..Default::default()
+        });
+        upsert_subscription_record(prev.clone(), RAW).unwrap();
+        let latest = update_subscription_quota("one", |m| {
+            m.quota_override = Some(SubscriptionQuotaOverride {
+                multiplier: 2,
+                calibrated_raw_baseline: Some(10),
+                calibrated_used_bytes: Some(20),
+                ..Default::default()
+            });
+        })
+        .unwrap();
+        let mut next = prev.clone();
+        next.updated_at = "second".into();
+        next.user_info = None;
+        let stored = store_refresh(&prev, next, RAW).unwrap();
+        assert_eq!(stored.user_info, prev.user_info);
+        assert_eq!(stored.quota_override, latest.quota_override);
+        assert_eq!(
+            load_subscriptions_meta()[0].quota_override,
+            latest.quota_override
+        );
+        let mut reset = stored.clone();
+        reset.user_info = Some(SubscriptionUserInfo::default());
+        let quota = store_refresh(&stored, reset, RAW)
+            .unwrap()
+            .quota_override
+            .unwrap();
+        assert_eq!(quota.multiplier, 2);
+        assert_eq!(quota.calibrated_used_bytes, None);
+        assert_eq!(quota.calibrated_raw_baseline, None);
+    });
+}

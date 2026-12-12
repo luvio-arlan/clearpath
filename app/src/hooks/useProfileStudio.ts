@@ -209,8 +209,8 @@ export function useProfileStudio(onToast: (msg: string) => void, pro: boolean, v
       if (composeProfileId === profile.id) setComposeProfileId(rest[0]?.id ?? "");
       setSelectedIndices(new Set());
       onToast(`已删除订阅「${profile.name}」`);
-    } catch {
-      onToast("删除订阅失败");
+    } catch (err) {
+      onToast(errText(err, "删除订阅失败"));
     }
   };
 
@@ -282,7 +282,7 @@ export function useProfileStudio(onToast: (msg: string) => void, pro: boolean, v
       setConfig(nextCfg);
       setSavingConfig(true);
       try {
-        const persisted = isTauriRuntime() ? await api.saveCustomConfig(cleaned) : cleaned;
+        const persisted = isTauriRuntime() ? await api.saveCustomConfig(cleaned, savedConfig) : cleaned;
         if (saveSeqRef.current === seq) {
           setConfig((current) => current === nextCfg ? persisted : current);
           setSavedConfig(persisted);
@@ -301,7 +301,7 @@ export function useProfileStudio(onToast: (msg: string) => void, pro: boolean, v
         if (saveSeqRef.current === seq) setSavingConfig(false);
       }
     },
-    [composeProfileId, flashSaved, onToast, profiles, runCompose]
+    [composeProfileId, flashSaved, onToast, profiles, runCompose, savedConfig]
   );
 
   const handleCopyYaml = async () => {

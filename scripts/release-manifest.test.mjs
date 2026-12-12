@@ -5,6 +5,7 @@ import * as fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { assembleRelease, verifyMinisignSignature, verifyLiveRelease } from "./release-manifest.mjs";
+import { LOCK } from "./prepare-engine.mjs";
 
 const version = "1.2.3";
 const repo = "example/clearpath";
@@ -53,6 +54,7 @@ test("T1: verified release has exact assets, six updater aliases, checksums and 
   const manifest = JSON.parse(await read("latest.json"));
   assert.equal(manifest.version, version);
   assert.equal(manifest.pub_date, options.pubDate);
+  assert.deepEqual(manifest.geodata, LOCK.geodata);
   assert.deepEqual(Object.keys(manifest.platforms).sort(), Object.keys(platforms).sort());
   for (const [key, name] of Object.entries(platforms)) {
     assert.deepEqual(manifest.platforms[key], { url: `https://github.com/${repo}/releases/download/v${version}/${name}`, signature: signatures[name] });

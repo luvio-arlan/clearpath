@@ -169,6 +169,9 @@ export function useEngine(onEngaged?: () => void) {
           const next = await runStep(step, statusRef.current, profileId);
           statusRef.current = next;
           setStatus(next);
+          if (step === "start" && (next.phase !== "running" || next.lastError || (profileId && next.profileId !== profileId))) {
+            throw new Error(next.lastError || "未确认目标订阅已启用，请刷新状态后重试");
+          }
         } catch (e) {
           setError(message(e));
           setPending(null);

@@ -1,7 +1,7 @@
 use crate::protocol::{CorePhase, CoreStatus};
 use crate::sanitize::{sanitize, Controller};
 use crate::{netrestore, paths, sys};
-use serde_yaml::Value;
+use yaml_serde::Value;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -375,7 +375,7 @@ impl Actor {
 }
 
 fn config_tun_enabled(yaml: &str) -> bool {
-    serde_yaml::from_str::<Value>(yaml)
+    yaml_serde::from_str::<Value>(yaml)
         .ok()
         .and_then(|v| v.get("tun")?.get("enable")?.as_bool())
         .unwrap_or(false)

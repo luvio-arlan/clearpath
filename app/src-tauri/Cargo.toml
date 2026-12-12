@@ -3,7 +3,7 @@ members = [".", "../helper"]
 default-members = [".", "../helper"]
 
 [workspace.package]
-version = "4.1.2"
+version = "4.2.0"
 
 [package]
 name = "native-isp-cockpit"
@@ -25,6 +25,8 @@ sha2 = "0.10"
 hex = "0.4"
 
 [dependencies]
+age = "0.13"
+sha2 = "0.10"
 tauri = { version = "2", features = ["tray-icon", "macos-private-api", "image-png"] }
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
@@ -32,7 +34,7 @@ tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-serde_yaml = "0.9"
+yaml_serde = "0.10.7"
 bytes = "1"
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }

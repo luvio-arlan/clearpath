@@ -50,7 +50,7 @@ function buildPreviewRelease(): GitHubReleaseInfo {
   };
 }
 
-export function useUpdater(autoCheck = true) {
+export function useUpdater(autoCheck: boolean) {
   const urlPreviewMode = useMemo(() => !isTauriRuntime() && isUpdatePreviewRequested(), []);
   const [previewMode, setPreviewMode] = useState<boolean>(urlPreviewMode);
   const [stage, setStage] = useState<UpdateStage>(() => (urlPreviewMode ? "downloading" : "idle"));

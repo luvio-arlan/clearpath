@@ -51,6 +51,17 @@ for (const [name, budget] of Object.entries(BUDGETS)) {
     );
   }
 }
+for (const [name, scenario] of Object.entries(BUDGET_CONFIG.scenarios)) {
+  const keys = closure(entryKey);
+  for (const chunk of scenario.chunks) {
+    const key = Object.keys(manifest).find((k) => manifest[k].name === chunk);
+    if (!key) failures.push(`[BUDGET_CHECK] missing ${name} startup chunk ${chunk}`);
+    else closure(key, keys);
+  }
+  const size = bytes(keys);
+  report.push(`${name} startup ${size}/${scenario.bytes}`);
+  if (size > scenario.bytes) failures.push(`[BUDGET_CHECK] ${name} startup ${size} bytes exceeds ${scenario.bytes}.`);
+}
 const assets = path.join(DIST, "assets");
 const total = fs
   .readdirSync(assets)

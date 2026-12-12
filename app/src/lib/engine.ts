@@ -210,6 +210,8 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
     view = { ...view, tone: "busy", checked: false, busy: true, locked: true, showMode: false, headline: "正在断开…", detail: "正在恢复系统网络…" };
   } else if (opts.error && !opts.pending) {
     view = { ...view, tone: "error", headline: view.checked ? "操作未完成" : "连接失败", detail: shortError(opts.error), hint: opts.error, action: errorAction(opts.error) };
+  } else if (status.phase === "running" && status.lastError && !opts.pending) {
+    view = { ...view, tone: "warn", headline: "请检查系统代理", detail: shortError(status.lastError), hint: status.lastError };
   }
   return view;
 }

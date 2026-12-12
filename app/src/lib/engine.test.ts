@@ -161,3 +161,16 @@ test("a failed setting change does not imply that the engine disconnected", () =
   assert.equal(view.headline, "操作未完成");
   assert.equal(view.checked, true);
 });
+
+test("running kernel reports unconfirmed system proxy without hiding disconnect", () => {
+  const lastError = "无法确认系统代理状态：读取失败";
+  const current = status({ phase: "running", lastError });
+  const view = describeEngine(current, { now: NOW });
+  assert.equal(view.tone, "warn");
+  assert.equal(view.checked, true);
+  assert.equal(view.locked, false);
+  assert.equal(view.hint, lastError);
+  assert.equal(view.detail, "无法确认系统代理状态");
+  assert.equal(describeEngine(current, { now: NOW, pending: "stop" }).tone, "busy");
+  assert.equal(describeEngine(current, { now: NOW, error: "停止失败" }).tone, "error");
+});

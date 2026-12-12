@@ -166,7 +166,7 @@ export const CockpitApp: React.FC = () => {
         : null
     : null;
 
-  const updater = useUpdater(settings?.autoCheckUpdates ?? true);
+  const updater = useUpdater(settings?.autoCheckUpdates === true);
   const toastPresence = useAnimatedPresence(Boolean(toast), 180);
 
   useEffect(() => {

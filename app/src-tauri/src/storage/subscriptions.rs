@@ -1,9 +1,9 @@
 use super::*;
 use crate::models::{CustomConfig, StoredSubscriptionMeta};
 
-static SUBSCRIPTIONS_LOCK: Mutex<()> = Mutex::new(());
+pub(super) static SUBSCRIPTIONS_LOCK: Mutex<()> = Mutex::new(());
 static SUBSCRIPTIONS_CACHE: Mutex<Option<(PathBuf, Vec<StoredSubscriptionMeta>)>> = Mutex::new(None);
-pub static CUSTOM_CONFIG_SAVE: SaveGate = SaveGate::new();
+pub(super) static CUSTOM_CONFIG_LOCK: Mutex<()> = Mutex::new(());
 
 pub fn validate_profile_id(id: &str) -> Result<&str, String> {
     let trimmed = id.trim();
@@ -19,15 +19,15 @@ pub fn validate_profile_id(id: &str) -> Result<&str, String> {
     }
 }
 
-fn subscriptions_file() -> PathBuf {
+pub(super) fn subscriptions_file() -> PathBuf {
     config_dir().join("subscriptions.json")
 }
 
-fn custom_config_file() -> PathBuf {
+pub(super) fn custom_config_file() -> PathBuf {
     config_dir().join("custom_config.json")
 }
 
-fn profiles_dir() -> PathBuf {
+pub(super) fn profiles_dir() -> PathBuf {
     config_dir().join("profiles")
 }
 
@@ -35,12 +35,17 @@ fn generated_dir() -> PathBuf {
     config_dir().join("generated")
 }
 
-fn profile_raw_path(id: &str) -> Result<PathBuf, String> {
+pub(super) fn profile_raw_path(id: &str) -> Result<PathBuf, String> {
     let clean = validate_profile_id(id)?;
     Ok(profiles_dir().join(format!("{clean}.raw")))
 }
 
+pub(super) fn invalidate_subscriptions() {
+    *lock_ignoring_poison(&SUBSCRIPTIONS_CACHE) = None;
+}
+
 pub fn load_subscriptions_meta() -> Vec<StoredSubscriptionMeta> {
+    let _guard = lock_ignoring_poison(&SUBSCRIPTIONS_LOCK);
     let path = subscriptions_file();
     if let Ok(guard) = SUBSCRIPTIONS_CACHE.lock() {
         if let Some((cached_path, cached)) = guard.as_ref() {
@@ -49,7 +54,6 @@ pub fn load_subscriptions_meta() -> Vec<StoredSubscriptionMeta> {
             }
         }
     }
-    let _guard = lock_ignoring_poison(&SUBSCRIPTIONS_LOCK);
     let list = if !path.exists() {
         Vec::new()
     } else {
@@ -68,7 +72,7 @@ pub fn upsert_subscription_record(
     meta: StoredSubscriptionMeta,
     raw_content: &str,
 ) -> Result<Vec<StoredSubscriptionMeta>, String> {
-    store_record(meta, raw_content, None)
+    store_record(meta, raw_content, None).map(|(list, _)| list)
 }
 
 fn require_current(
@@ -84,15 +88,30 @@ pub fn store_refresh(
     previous: &StoredSubscriptionMeta,
     next: StoredSubscriptionMeta,
     raw_content: &str,
-) -> Result<(), String> {
-    store_record(next, raw_content, Some(previous)).map(|_| ())
+) -> Result<StoredSubscriptionMeta, String> {
+    let (list, pos) = store_record(next, raw_content, Some(previous))?;
+    Ok(list[pos].clone())
+}
+
+fn merge_refresh(stored: &StoredSubscriptionMeta, next: &mut StoredSubscriptionMeta) {
+    next.quota_override = stored.quota_override.clone();
+    if let Some(fresh) = next.user_info.as_ref() {
+        if let Some(quota) = next.quota_override.as_mut() {
+            quota.clear_stale_calibration(fresh.used_bytes());
+            if quota.is_empty() {
+                next.quota_override = None;
+            }
+        }
+    } else {
+        next.user_info = stored.user_info.clone();
+    }
 }
 
 fn store_record(
-    meta: StoredSubscriptionMeta,
+    mut meta: StoredSubscriptionMeta,
     raw_content: &str,
     expected: Option<&StoredSubscriptionMeta>,
-) -> Result<Vec<StoredSubscriptionMeta>, String> {
+) -> Result<(Vec<StoredSubscriptionMeta>, usize), String> {
     let _guard = lock_ignoring_poison(&SUBSCRIPTIONS_LOCK);
     let raw_path = profile_raw_path(&meta.id)?;
     ensure_dirs()?;
@@ -101,7 +120,11 @@ fn store_record(
         load_json_for_write(&subscriptions_file())?.unwrap_or_default();
     let pos = match expected {
         Some(prev) if prev.id != meta.id => return Err("刷新目标不匹配".into()),
-        Some(prev) => Some(require_current(&list, prev)?),
+        Some(prev) => {
+            let pos = require_current(&list, prev)?;
+            merge_refresh(&list[pos], &mut meta);
+            Some(pos)
+        }
         None => list.iter().position(|item| item.id == meta.id),
     };
     write_atomic_file(&raw_path, raw_content.as_bytes(), true)?;
@@ -116,7 +139,7 @@ fn store_record(
     if let Ok(mut cache) = SUBSCRIPTIONS_CACHE.lock() {
         *cache = Some((path, list.clone()));
     }
-    Ok(list)
+    Ok((list, pos.unwrap_or(0)))
 }
 
 pub fn update_subscription_error(previous: &StoredSubscriptionMeta, err_msg: String) -> Result<(), String> {
@@ -181,11 +204,13 @@ pub fn remove_subscription_record(id: &str) -> Result<Vec<StoredSubscriptionMeta
 }
 
 pub fn load_profile_raw(id: &str) -> Result<String, String> {
+    let _guard = lock_ignoring_poison(&SUBSCRIPTIONS_LOCK);
     let path = profile_raw_path(id)?;
     fs::read_to_string(&path).map_err(|e| format!("读取订阅原始内容失败: {e}"))
 }
 
 pub fn load_custom_config() -> CustomConfig {
+    let _guard = lock_ignoring_poison(&CUSTOM_CONFIG_LOCK);
     let path = custom_config_file();
     let mut cfg = if path.exists() {
         fs::read_to_string(&path)
@@ -199,8 +224,19 @@ pub fn load_custom_config() -> CustomConfig {
     cfg
 }
 
+#[cfg(test)]
 pub fn save_custom_config(cfg: &CustomConfig) -> Result<(), String> {
+    save_custom_config_checked(cfg, &load_custom_config())
+}
+
+pub fn save_custom_config_checked(cfg: &CustomConfig, expected: &CustomConfig) -> Result<(), String> {
+    let _guard = lock_ignoring_poison(&CUSTOM_CONFIG_LOCK);
     ensure_dirs()?;
+    let mut current: CustomConfig = load_json_for_write(&custom_config_file())?.unwrap_or_default();
+    current.normalize();
+    if &current != expected {
+        return Err("自定义配置已更改，请核对最新配置后重试".into());
+    }
     let mut normalized = cfg.clone();
     normalized.normalize();
     let json = serde_json::to_vec_pretty(&normalized).map_err(|e| e.to_string())?;

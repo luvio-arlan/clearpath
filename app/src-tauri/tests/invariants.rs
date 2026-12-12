@@ -323,8 +323,14 @@ fn frontend_default_custom_config_mirrors_backend_default() {
 #[test]
 fn composed_geosite_tags_exist_in_bundled_geodata() {
     use native_isp_cockpit_lib::subscription::{compose::compose_for_profile, models::CustomConfig};
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries/geodata/geosite.dat");
-    let Ok(dat) = std::fs::read(path) else { return };
+    let bundle = std::env::var_os("CLEARPATH_GEODATA_DIR");
+    let dir = bundle.as_ref().map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries/geodata"));
+    let dat = match std::fs::read(dir.join("geosite.dat")) {
+        Ok(dat) => dat,
+        Err(err) if bundle.is_none() && err.kind() == std::io::ErrorKind::NotFound => return,
+        Err(err) => panic!("cannot read packaged geosite.dat: {err}"),
+    };
     let yaml = compose_for_profile(&CustomConfig::default(), None, None, &[], &[]).yaml;
     let tags: Vec<String> = yaml
         .split("GEOSITE,")
@@ -332,7 +338,8 @@ fn composed_geosite_tags_exist_in_bundled_geodata() {
         .map(|rest| rest.split([',', ')']).next().unwrap().split('@').next().unwrap().to_ascii_uppercase())
         .collect();
     assert!(tags.iter().any(|t| t == "APPLE-CN"), "{yaml}");
-    for tag in tags {
+    // DNS nameserver-policy also references geosite:cn,private.
+    for tag in tags.into_iter().chain(["PRIVATE".to_string()]) {
         let mut needle = vec![0x0a, u8::try_from(tag.len()).unwrap()];
         needle.extend_from_slice(tag.as_bytes());
         assert!(dat.windows(needle.len()).any(|w| w == needle), "geosite.dat 缺少 {tag}，mihomo 会拒绝整份配置");

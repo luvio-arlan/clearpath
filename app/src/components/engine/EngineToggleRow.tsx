@@ -38,7 +38,7 @@ export const EngineToggleRow: React.FC<EngineToggleRowProps> = ({ engine, verify
   const isDirectRunning = status.phase === "running" && normalizeMode(status.mode) === "direct";
   const isPortOnly = status.phase === "running" && !isDirectRunning && !status.tunEnabled && !status.systemProxy;
   const Icon =
-    view.tone === "error" || isDirectRunning || isPortOnly
+    view.tone === "error" || (view.tone === "warn" && status.phase === "running")
       ? AlertTriangle
       : status.phase === "needsUpdate"
         ? ArrowUpCircle

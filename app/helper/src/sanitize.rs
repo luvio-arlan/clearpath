@@ -1,4 +1,4 @@
-use serde_yaml::{Mapping, Value};
+use yaml_serde::{Mapping, Value};
 
 const STRIPPED_KEYS: [&str; 13] = [
     "external-controller",
@@ -126,7 +126,7 @@ fn check_listeners(root: &Mapping) -> Result<(), String> {
 }
 
 pub fn sanitize(raw: &str, controller: &Controller) -> Result<Sanitized, String> {
-    let parsed: Value = serde_yaml::from_str(raw).map_err(|e| format!("配置不是有效的 YAML：{e}"))?;
+    let parsed: Value = yaml_serde::from_str(raw).map_err(|e| format!("配置不是有效的 YAML：{e}"))?;
     let Value::Mapping(mut root) = parsed else {
         return Err("配置顶层必须是映射".into());
     };
@@ -158,7 +158,7 @@ pub fn sanitize(raw: &str, controller: &Controller) -> Result<Sanitized, String>
         .and_then(|m| key(m, "enable"))
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let yaml = serde_yaml::to_string(&Value::Mapping(root)).map_err(|e| e.to_string())?;
+    let yaml = yaml_serde::to_string(&Value::Mapping(root)).map_err(|e| e.to_string())?;
     Ok(Sanitized { yaml, tun, tun_enabled })
 }
 
@@ -181,7 +181,7 @@ mod tests {
             &ctl(),
         )
         .unwrap();
-        let v: Value = serde_yaml::from_str(&out.yaml).unwrap();
+        let v: Value = yaml_serde::from_str(&out.yaml).unwrap();
         assert_eq!(v["external-controller"], Value::from("127.0.0.1:41234"));
         assert_eq!(v["secret"], Value::from("s3cret"));
         assert_eq!(v["log-level"], Value::from("warning"));

@@ -111,8 +111,8 @@ export const api = {
   importSubscriptionNodes: (request: BatchImportNodesRequest): Promise<BatchImportNodesResult> =>
     invoke("import_subscription_nodes", { request }),
   getCustomConfig: (): Promise<CustomConfig> => invoke("get_custom_config"),
-  saveCustomConfig: (config: CustomConfig): Promise<CustomConfig> =>
-    invoke("save_custom_config", { config }),
+  saveCustomConfig: (config: CustomConfig, expected: CustomConfig): Promise<CustomConfig> =>
+    invoke("save_custom_config", { config, expected }),
   composeClashConfig: (
     profileId?: string | null,
     config?: CustomConfig
@@ -145,8 +145,9 @@ export const api = {
   webdavStatus: (): Promise<WebDavStatus> => invoke("webdav_status"),
   webdavSave: (url: string, username: string, password: string | null): Promise<WebDavStatus> =>
     invoke("webdav_save", { url, username, password }),
-  webdavBackup: (): Promise<WebDavStatus> => invoke("webdav_backup"),
-  webdavRestore: (): Promise<RestoreSummary> => invoke("webdav_restore"),
+  webdavBackup: (passphrase: string): Promise<WebDavStatus> => invoke("webdav_backup", { passphrase }),
+  webdavRestore: (source: "latest" | "previous" | "legacy", passphrase: string): Promise<RestoreSummary> =>
+    invoke("webdav_restore", { source, passphrase }),
   lanAddress: (): Promise<string | null> => invoke("lan_address"),
   aiBridgeStatus: (): Promise<AiBridgeStatus> => invoke("ai_bridge_status"),
   aiBridgeSetEnabled: (enabled: boolean): Promise<AiBridgeStatus> => invoke("ai_bridge_set_enabled", { enabled }),

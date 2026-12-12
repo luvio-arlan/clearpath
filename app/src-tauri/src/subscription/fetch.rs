@@ -5,7 +5,7 @@ use reqwest::Client;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-pub(super) const MAX_SUB_BODY_BYTES: usize = 4 * 1024 * 1024;
+pub(crate) const MAX_SUB_BODY_BYTES: usize = 4 * 1024 * 1024;
 static SUB_HTTP_CLIENT: OnceLock<Client> = OnceLock::new();
 
 fn sub_http_client() -> Result<&'static Client, String> {

@@ -1,6 +1,7 @@
 pub mod bypass;
 pub mod chain_pool;
 pub mod compose;
+mod config_save;
 mod fetch;
 mod formats;
 mod headers;
@@ -8,11 +9,13 @@ pub mod live;
 pub mod models;
 pub mod parser;
 mod plain;
+mod preview_cache;
 mod refresh;
 pub mod uri;
 
 use chrono::Utc;
-use fetch::{fetch_subscription_url, MAX_SUB_BODY_BYTES};
+use fetch::fetch_subscription_url;
+pub(crate) use fetch::MAX_SUB_BODY_BYTES;
 use headers::default_name_from_url;
 pub use headers::mask_url;
 use models::{
@@ -31,15 +34,7 @@ fn build_profile_dto(
 ) -> SubscriptionProfile {
     let nodes = crate::storage::load_profile_raw(&meta.id)
         .ok()
-        .and_then(|raw| parse_subscription_content(&raw).ok())
-        .map(|parsed| {
-            parsed
-                .proxies
-                .iter()
-                .enumerate()
-                .map(|(i, p)| p.to_preview(i, existing_hosts))
-                .collect()
-        })
+        .map(|raw| preview_cache::nodes(&raw, existing_hosts))
         .unwrap_or_default();
     let has_url = meta.url.as_deref().is_some_and(|u| !u.trim().is_empty());
     let url_preview = meta.url.as_deref().map(mask_url);
@@ -219,29 +214,20 @@ pub mod commands {
         } else {
             existing.name.clone()
         };
-        let mut quota_override = existing.quota_override.clone();
-        if let (Some(ov), Some(fresh)) = (quota_override.as_mut(), fetched.user_info.as_ref()) {
-            ov.clear_stale_calibration(fresh.used_bytes());
-            if ov.is_empty() {
-                quota_override = None;
-            }
-        }
-        let mut meta = StoredSubscriptionMeta {
+        let to_store = StoredSubscriptionMeta {
             name: upgraded_name,
             format: parsed.format,
             node_count: parsed.proxies.len(),
             rule_count: parsed.rule_count,
             group_count: parsed.group_count,
-            user_info: fetched.user_info.or(existing.user_info.clone()),
-            quota_override,
+            user_info: fetched.user_info,
             updated_at: Utc::now().to_rfc3339(),
             update_interval_hours: fetched.update_interval_hours.or(existing.update_interval_hours),
             last_error: None,
             ..existing.clone()
         };
         let raw_text = fetched.raw_text;
-        let to_store = meta.clone();
-        tokio::task::spawn_blocking(move || storage::store_refresh(&existing, to_store, &raw_text))
+        let mut meta = tokio::task::spawn_blocking(move || storage::store_refresh(&existing, to_store, &raw_text))
             .await
             .map_err(|e| format!("更新订阅失败: {e}"))??;
         if state.engine.snapshot().await.profile_id.as_deref() == Some(pid) {
@@ -348,6 +334,11 @@ pub mod commands {
         state: State<'_, Arc<CockpitState>>,
     ) -> Result<Vec<SubscriptionProfile>, String> {
         let pid = storage::validate_profile_id(&profile_id)?.to_string();
+        let _op = state.engine.op_lock.try_lock().map_err(|_| "引擎忙，请稍后重试")?;
+        let active = state.engine.refresh(&app).await;
+        if active.phase.has_core() && active.profile_id.as_deref() == Some(pid.as_str()) {
+            return Err("该订阅正在使用，请先切换订阅或停用代理".into());
+        }
         let remaining = tokio::task::spawn_blocking({
             let pid = pid.clone();
             move || storage::remove_subscription_record(&pid)
@@ -370,6 +361,7 @@ pub mod commands {
             }
         }
 
+        drop(_op);
         state.poll_wake.notify_one();
         let hosts = fleet_hosts(&state).await;
         tokio::task::spawn_blocking(move || {
@@ -483,21 +475,14 @@ pub mod commands {
 
     #[tauri::command]
     pub async fn save_custom_config(
-        mut config: CustomConfig,
+        config: CustomConfig,
+        expected: CustomConfig,
         app: AppHandle,
         state: State<'_, Arc<CockpitState>>,
     ) -> Result<CustomConfig, String> {
-        config.normalize();
-        let to_save = config.clone();
-        let gen = storage::CUSTOM_CONFIG_SAVE.bump();
-        tokio::task::spawn_blocking(move || {
-            storage::CUSTOM_CONFIG_SAVE
-                .save_if_latest(gen, || storage::save_custom_config(&to_save))
-        })
-        .await
-        .map_err(|e| format!("保存自定义配置失败: {e}"))??;
-        crate::engine::commands::reload_if_running(&app, state.inner()).await?;
-        Ok(config)
+        // An IPC cancellation must not interrupt the apply/rollback sequence.
+        tokio::spawn(config_save::commit(app, Arc::clone(state.inner()), expected, config))
+            .await.map_err(|_| "配置保存任务异常".to_string())?
     }
 
     #[tauri::command]

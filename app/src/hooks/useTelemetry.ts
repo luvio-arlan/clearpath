@@ -166,21 +166,23 @@ export function useTelemetry(options?: UseTelemetryOptions) {
         if (!signal.aborted) setIntelKeysStatus(status);
       }).catch(() => {});
     }
+    void api.getSettings().then((cfg) => {
+      if (signal.aborted || received.has("settings")) return;
+      settingsDemoRef.current = cfg.demoMode;
+      setSettings(cfg);
+    }).catch(() => {
+      if (!signal.aborted && !received.has("settings")) showToast("载入偏好失败，已暂停自动检查更新");
+    });
     try {
-      const [n, active, snap, cfg, pInfo] = await Promise.all([
+      const [n, active, snap, pInfo] = await Promise.all([
         api.listNodes(),
         api.getActiveNodeId(),
         api.getLatestTelemetry(),
-        api.getSettings(),
         api.getPlatformInfo().catch(() => detectBrowserPlatform()),
       ]);
       if (signal.aborted) return;
       if (!received.has("nodes")) setNodes(n);
       if (!received.has("active")) { selectedId.current = active; setActiveNodeId(active); }
-      if (!received.has("settings")) {
-        settingsDemoRef.current = cfg.demoMode;
-        setSettings(cfg);
-      }
       setPlatformInfo(pInfo);
       if (snap) storeSnapshot(snap.nodeId, snap, true);
     } catch {

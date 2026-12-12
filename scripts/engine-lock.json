@@ -1,4 +1,12 @@
 {
+  "geodata": {
+    "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat",
+    "version": "7861fb5f47989d7d3b438d78cd139c5e28fd3a7b",
+    "sha256": {
+      "geoip.metadb": "90cf2cee77ab8202d4315491f9f85d7f8c6a1861907bf21ba9799d27df6010ba",
+      "geosite.dat": "abd006f37ee36c8fb3c3ea0b6ca1c5770a641798c1e38775cf5886942ed43d7f"
+    }
+  },
   "mihomo": {
     "version": "v1.19.34",
     "source": "https://github.com/MetaCubeX/mihomo",

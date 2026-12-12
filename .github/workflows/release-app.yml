@@ -28,7 +28,7 @@ jobs:
       ci: ${{ steps.ci.outputs.ci }}
       ci_run: ${{ steps.ci.outputs.run }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Check release version
         id: version
         shell: bash
@@ -77,23 +77,26 @@ jobs:
         os: [macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 10
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: pnpm
           cache-dependency-path: app/pnpm-lock.yaml
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: clippy
-      - uses: swatinem/rust-cache@v2
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: app/src-tauri -> target
       - run: pnpm --dir app install --frozen-lockfile
       - run: node scripts/check.mjs
+      - name: Check dependency advisories
+        if: runner.os == 'macOS'
+        run: bash scripts/check-advisories.sh
 
   # 与门禁并行构建；发布仍要求门禁通过。两个 Mac 架构同机先后构建，只排一次 Mac 队列。
   build-bundles:
@@ -112,23 +115,32 @@ jobs:
             rust_targets: ""
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 10
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: pnpm
           cache-dependency-path: app/pnpm-lock.yaml
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: ${{ matrix.rust_targets }}
-      - uses: swatinem/rust-cache@v2
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: app/src-tauri -> target
           key: ${{ matrix.name }}
       - run: pnpm --dir app install --frozen-lockfile
+      - name: Prepare sidecars and geodata
+        shell: bash
+        env:
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          set -euo pipefail
+          for target in $TARGETS; do
+            node scripts/prepare-engine.mjs --target "$target"
+          done
       - name: Build and stage bundles
         shell: bash
         env:
@@ -139,7 +151,6 @@ jobs:
         run: |
           set -euo pipefail
           for target in $TARGETS; do
-            node scripts/prepare-engine.mjs --target "$target"
             if [[ "$target" == *windows* ]]; then
               pnpm --dir app tauri build --config src-tauri/tauri.release.conf.json --bundles nsis
               out="dist-release/windows-x86_64"
@@ -160,7 +171,20 @@ jobs:
             fi
             for file in "$out"/*; do test -s "$file"; done
           done
-      - uses: actions/upload-artifact@v4
+      - name: Verify packaged sidecars, geodata and composed tags
+        shell: bash
+        env:
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          set -euo pipefail
+          for target in $TARGETS; do
+            if [[ "$target" == *windows* ]]; then
+              node scripts/verify-bundle.mjs "$target" dist-release/windows-x86_64/*.exe
+            else
+              node scripts/verify-bundle.mjs "$target" "app/src-tauri/target/$target/release/bundle/macos/Clearpath.app.tar.gz"
+            fi
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: bundles-${{ matrix.name }}
           path: dist-release/
@@ -182,16 +206,16 @@ jobs:
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: bundles-*
           path: all-bundles/
       - run: node scripts/release-manifest.mjs assemble --version "$VERSION" --repo "${{ github.repository }}" --bundles all-bundles --out release-out
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-manifest
           path: |

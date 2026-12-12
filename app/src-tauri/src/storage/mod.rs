@@ -89,6 +89,9 @@ fn load_json_for_write<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, St
     if schema::is_read_only() {
         return Err(schema::read_only_error());
     }
+    if matches!(path.file_name().and_then(|p| p.to_str()), Some("subscriptions.json" | "nodes.json" | "custom_config.json")) {
+        restore::ensure_ready()?;
+    }
     let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().to_string());
     let raw = match fs::read(path) {
         Ok(raw) => raw,
@@ -120,27 +123,48 @@ const LEGACY_DATA_FILES: [(&str, bool); 6] = [
     ("audit_reports.json", true),
 ];
 
+#[cfg(test)]
+thread_local! {
+    static TEST_HOME: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) fn isolated_storage(test: impl FnOnce()) {
+    let dir = std::env::temp_dir().join(format!("clearpath-{}", Uuid::new_v4()));
+    TEST_HOME.with(|home| *home.borrow_mut() = Some(dir.clone()));
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(test));
+    TEST_HOME.with(|home| *home.borrow_mut() = None);
+    let _ = fs::remove_dir_all(&dir);
+    if let Err(err) = result {
+        std::panic::resume_unwind(err);
+    }
+}
+
+fn home_dir() -> PathBuf {
+    #[cfg(test)]
+    if let Some(dir) = TEST_HOME.with(|home| home.borrow().clone()) {
+        return dir;
+    }
+    dirs::home_dir().unwrap_or_else(|| PathBuf::from("."))
+}
+
 pub fn config_dir() -> PathBuf {
-    let base = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
-    base.join(".config").join("clearpath")
+    home_dir().join(".config").join("clearpath")
 }
 
 pub fn legacy_config_dir() -> PathBuf {
-    let base = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
-    base.join(".config").join("native-isp-vps")
+    home_dir().join(".config").join("native-isp-vps")
 }
 
 pub fn inbox_dir() -> PathBuf {
-    let base = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
-    base.join(".local")
+    home_dir().join(".local")
         .join("share")
         .join("clearpath")
         .join("inbox")
 }
 
 pub fn legacy_inbox_dir() -> PathBuf {
-    let base = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
-    base.join(".local")
+    home_dir().join(".local")
         .join("share")
         .join("native-isp-vps")
         .join("inbox")
@@ -288,6 +312,7 @@ pub fn initialize() -> Result<(), String> {
     let (secrets, keys) = if schema::is_read_only() {
         (load_json_readonly(&secrets_file()), load_json_readonly(&intel_keys_file()))
     } else {
+        restore::recover()?;
         migrate_legacy_dir_inner(&legacy_config_dir(), &config_dir())?;
         (
             load_json_for_write(&secrets_file())?.unwrap_or_default(),
@@ -300,6 +325,7 @@ pub fn initialize() -> Result<(), String> {
 }
 
 pub fn load_nodes() -> Vec<NodeConfig> {
+    let _guard = lock_ignoring_poison(&NODES_LOCK);
     let path = nodes_file();
     if !path.exists() {
         return Vec::new();
@@ -363,6 +389,7 @@ pub mod ai_bridge;
 mod backup;
 pub mod log;
 mod nodes;
+mod restore;
 mod schema;
 mod secrets;
 mod stability;

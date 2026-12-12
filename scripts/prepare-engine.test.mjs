@@ -33,3 +33,21 @@ test("Windows extraction uses the system bsdtar, not Git Bash's GNU tar", () => 
   assert.equal(tarCommand("win32", {}), "C:\\Windows\\System32\\tar.exe");
   assert.equal(tarCommand("darwin", {}), "tar");
 });
+
+test("geodata cache is verified even if the cached file is large", async (t) => {
+  const { fetchGeodata } = await import("./prepare-engine.mjs");
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const os = await import("node:os");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "clearpath-geo-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const good = Buffer.from("fixture");
+  const sha = sha256(good);
+  const lock = { ...LOCK.geodata, sha256: { "geoip.metadb": sha, "geosite.dat": sha } };
+  fs.writeFileSync(path.join(dir, "geoip.metadb"), Buffer.alloc(120000));
+  fs.writeFileSync(path.join(dir, "geosite.dat"), good);
+  const get = t.mock.method(globalThis, "fetch", async () => new Response(good));
+  await fetchGeodata(dir, path.join(dir, "out"), lock);
+  assert.equal(get.mock.callCount(), 1);
+  assert.deepEqual(fs.readFileSync(path.join(dir, "out", "geoip.metadb")), good);
+});

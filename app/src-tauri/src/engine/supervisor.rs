@@ -18,7 +18,6 @@ pub struct Engine {
     last_obs: RwLock<Option<Observation>>,
     in_flight: RwLock<Option<EnginePhase>>,
     version: RwLock<Option<VersionInfo>>,
-    reload_gen: AtomicU64,
     auto_update_tried: AtomicBool,
     net_epoch: AtomicU64,
     pub op_lock: Mutex<()>,
@@ -32,6 +31,8 @@ impl Engine {
                 mode: cfg.mode.clone(),
                 tun_enabled: cfg.tun_enable,
                 system_proxy: cfg.system_proxy,
+                system_proxy_requested: cfg.system_proxy,
+                tun_requested: cfg.tun_enable,
                 mixed_port: cfg.mixed_port,
                 compose_mode: cfg.compose_mode.clone(),
                 profile_id,
@@ -40,16 +41,11 @@ impl Engine {
             last_obs: RwLock::new(None),
             in_flight: RwLock::new(None),
             version: RwLock::new(None),
-            reload_gen: AtomicU64::new(0),
             auto_update_tried: AtomicBool::new(false),
             net_epoch: AtomicU64::new(0),
             op_lock: Mutex::new(()),
             wake: Notify::new(),
         }
-    }
-
-    pub fn bump_reload_gen(&self) -> u64 {
-        self.reload_gen.fetch_add(1, Ordering::AcqRel) + 1
     }
 
     /// 出站路径换代计数：引擎阶段变化、换线、重载、唤醒都会递增；跨代的探测结果一律作废。
@@ -78,10 +74,6 @@ impl Engine {
             && !self.auto_update_tried.load(Ordering::Acquire)
     }
 
-    pub fn current_reload_gen(&self) -> u64 {
-        self.reload_gen.load(Ordering::Acquire)
-    }
-
     pub async fn snapshot(&self) -> EngineStatus {
         self.status.read().await.clone()
     }
@@ -103,7 +95,15 @@ impl Engine {
             },
         };
         match helper_client::request(Command::Status).await {
-            Ok(resp) => Some(Observation::Core { version, core: resp.status.unwrap_or_default() }),
+            Ok(resp) => {
+                let core = resp.status.unwrap_or_default();
+                let proxy = if core.phase == super::protocol::CorePhase::Running {
+                    crate::platform::sys_proxy::active(self.snapshot().await.mixed_port).await
+                } else {
+                    Ok(false)
+                };
+                Some(Observation::Core { version, core: Box::new(core), proxy })
+            }
             Err(e) => self.on_error(e).await,
         }
     }
@@ -211,16 +211,22 @@ impl Engine {
         let changed = {
             let mut s = self.status.write().await;
             if s.mode == cfg.mode
-                && s.tun_enabled == cfg.tun_enable
-                && s.system_proxy == cfg.system_proxy
+                && s.tun_requested == cfg.tun_enable
+                && s.system_proxy_requested == cfg.system_proxy
                 && s.mixed_port == cfg.mixed_port
                 && s.compose_mode == cfg.compose_mode
             {
                 None
             } else {
                 s.mode = cfg.mode.clone();
-                s.tun_enabled = cfg.tun_enable;
-                s.system_proxy = cfg.system_proxy;
+                s.tun_requested = cfg.tun_enable;
+                s.system_proxy_requested = cfg.system_proxy;
+                if !s.phase.has_core() {
+                    s.tun_enabled = cfg.tun_enable;
+                    s.system_proxy = cfg.system_proxy;
+                } else if cfg.mixed_port != s.mixed_port {
+                    s.system_proxy = false;
+                }
                 s.mixed_port = cfg.mixed_port;
                 s.compose_mode = cfg.compose_mode.clone();
                 Some(s.clone())

@@ -1,7 +1,7 @@
 use super::super::models::{ConfigValidationIssue, CustomConfig, ProxyChain};
 use super::super::parser::InternalProxy;
 use super::{proxy_field_value, set_proxy_field, yaml_str};
-use serde_yaml::{Mapping, Value};
+use yaml_serde::{Mapping, Value};
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
@@ -258,7 +258,7 @@ pub(super) fn apply_chains_value(root: &mut Mapping, cfg: &CustomConfig, pool: &
     };
     let mut taken: HashSet<String> = seq.iter().filter_map(hop_of).map(|h| h.name).collect();
     for p in pool.iter().filter(|p| !taken.contains(&p.name)) {
-        if let Ok(items) = serde_yaml::from_str::<Vec<Value>>(&p.clash_yaml) {
+        if let Ok(items) = yaml_serde::from_str::<Vec<Value>>(&p.clash_yaml) {
             seq.extend(items.into_iter().take(1));
         }
     }
@@ -338,7 +338,7 @@ mod tests {
     }
 
     fn doc(yaml: &str) -> Value {
-        serde_yaml::from_str(yaml).unwrap()
+        yaml_serde::from_str(yaml).unwrap()
     }
 
     fn find<'a>(v: &'a Value, list: &str, name: &str) -> Option<&'a Value> {

@@ -3,6 +3,7 @@ import * as fs from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { LOCK } from "./prepare-engine.mjs";
 
 const footer = "> 已安装用户可在 App 内「设置与更新」或顶部更新胶囊一键验签更新并重启；macOS (Apple Silicon / Intel) 与 Windows (NSIS) 安装包及 SHA256SUMS.txt 见下方 Assets。";
 const platforms = [
@@ -107,7 +108,7 @@ export async function assembleRelease({ version, repo, bundlesDir, outDir, pubke
   }
   const changelog = await fs.readFile(changelogPath, "utf8");
   const notes = extractReleaseNotes(changelog, version);
-  const manifest = { version, notes, pub_date: pubDate, platforms: {} };
+  const manifest = { version, notes, pub_date: pubDate, platforms: {}, geodata: LOCK.geodata };
   await fs.mkdir(path.dirname(outDir), { recursive: true });
   const stage = await fs.mkdtemp(`${path.resolve(outDir)}.stage-`);
   try {

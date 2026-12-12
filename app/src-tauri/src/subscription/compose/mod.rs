@@ -461,7 +461,7 @@ mod tests {
         };
         let res = compose_clash_yaml(&cfg, &parsed.proxies, &[]);
         assert_eq!(res.proxy_count, 4);
-        let doc: serde_yaml::Value = serde_yaml::from_str(&res.yaml).unwrap();
+        let doc: yaml_serde::Value = yaml_serde::from_str(&res.yaml).unwrap();
         let proxies = doc["proxies"].as_sequence().unwrap();
         let chained = proxies.iter().find(|p| p["name"].as_str() == Some("⛓ HK-中转 → US-落地")).unwrap();
         assert_eq!(chained["type"].as_str(), Some("vless"));
@@ -522,7 +522,7 @@ mod tests {
         let cfg = CustomConfig { client_fingerprint: "safari".into(), ..CustomConfig::default() };
         let yaml = compose_clash_yaml(&cfg, &parsed.proxies, &[]).yaml;
         assert!(!yaml.contains("global-client-fingerprint"));
-        let doc: serde_yaml::Value = serde_yaml::from_str(&yaml).unwrap();
+        let doc: yaml_serde::Value = yaml_serde::from_str(&yaml).unwrap();
         let by_name = |n: &str| {
             doc["proxies"]
                 .as_sequence()

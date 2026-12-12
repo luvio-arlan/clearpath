@@ -316,31 +316,31 @@ pub(super) fn parse_surge_conf(content: &str) -> Option<ParsedSubscription> {
 }
 
 pub(super) fn parse_clash_yaml_structured(content: &str) -> Option<ParsedSubscription> {
-    let root: serde_yaml::Value = serde_yaml::from_str(content).ok()?;
+    let root: yaml_serde::Value = yaml_serde::from_str(content).ok()?;
     let map = root.as_mapping()?;
     let has_proxies = map.get("proxies").is_some();
     let providers = map
         .get("proxy-providers")
-        .and_then(serde_yaml::Value::as_mapping)
-        .map_or(0, serde_yaml::Mapping::len);
+        .and_then(yaml_serde::Value::as_mapping)
+        .map_or(0, yaml_serde::Mapping::len);
     let group_count = map
         .get("proxy-groups")
-        .and_then(serde_yaml::Value::as_sequence)
+        .and_then(yaml_serde::Value::as_sequence)
         .map_or(0, Vec::len);
     let rule_count = map
         .get("rules")
-        .and_then(serde_yaml::Value::as_sequence)
+        .and_then(yaml_serde::Value::as_sequence)
         .map_or(0, Vec::len);
     if !has_proxies && providers == 0 {
         return None;
     }
     let mut proxies = Vec::new();
-    if let Some(items) = map.get("proxies").and_then(serde_yaml::Value::as_sequence) {
+    if let Some(items) = map.get("proxies").and_then(yaml_serde::Value::as_sequence) {
         for item in items.iter().take(MAX_PARSED_PROXIES) {
             let Some(pm) = item.as_mapping() else { continue };
-            let name = pm.get("name").and_then(serde_yaml::Value::as_str).unwrap_or_default().to_string();
-            let Some(proto) = pm.get("type").and_then(serde_yaml::Value::as_str) else { continue };
-            let Some(server) = pm.get("server").and_then(serde_yaml::Value::as_str) else { continue };
+            let name = pm.get("name").and_then(yaml_serde::Value::as_str).unwrap_or_default().to_string();
+            let Some(proto) = pm.get("type").and_then(yaml_serde::Value::as_str) else { continue };
+            let Some(server) = pm.get("server").and_then(yaml_serde::Value::as_str) else { continue };
             let Some(port) = pm
                 .get("port")
                 .and_then(|v| v.as_u64().or_else(|| v.as_str()?.trim().parse().ok()))
