@@ -4,6 +4,7 @@ import {
   checkFrontendAsyncGuards,
   checkFrontendGraph,
   checkNavTabsParity,
+  checkNoTodoMarkers,
   checkPlatformCfgRatchet,
   checkPopoverHardening,
   checkRustSafetyAndHygiene,
@@ -178,4 +179,14 @@ test("T2 negative-control: CI may not carry its own toolchain versions", () => {
     },
   ]);
   assert.deepEqual(good, []);
+});
+
+test("T2 negative-control: TODO and FIXME markers are rejected in source", () => {
+  const bad = checkNoTodoMarkers([
+    { rel: "app/src/lib/a.ts", text: "const a = 1;\n// TODO: handle errors" },
+    { rel: "app/src-tauri/src/b.rs", text: "fn b() {} // FIXME later" },
+  ]);
+  assert.equal(bad.length, 2);
+  assert.ok(bad[0].includes("a.ts:2"));
+  assert.deepEqual(checkNoTodoMarkers([{ rel: "app/src/lib/c.ts", text: "const todoList = [];\nconst stodo = 1;" }]), []);
 });

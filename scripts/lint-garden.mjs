@@ -328,3 +328,22 @@ export function checkToolchainPinned(workflows) {
   }
   return failures;
 }
+
+const TODO_MARKER = /\b(?:TODO|FIXME|XXX|HACK)\b/;
+
+/** 发布线上不留 TODO / FIXME：要么现在做，要么写进 docs/AUDIT.md 或 ADR 并说明理由。 */
+export function checkNoTodoMarkers(sources) {
+  const failures = [];
+  for (const { rel, text } of sources) {
+    text.split("\n").forEach((line, idx) => {
+      if (TODO_MARKER.test(line)) {
+        failures.push(
+          `[NO_TODO_MARKERS] ${rel}:${idx + 1}: ${line.trim().slice(0, 80)}\n` +
+            `  Why: Release builds must not ship known-unfinished work hidden in comments.\n` +
+            `  Fix: Finish it, or record it in docs/AUDIT.md / an ADR with the reason and remove the marker.`,
+        );
+      }
+    });
+  }
+  return failures;
+}
