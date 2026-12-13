@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 // 安装包冒烟：启动真实构建产物的 --smoke 模式，读取冷启动首帧、空闲 CPU 与常驻内存，按 app/budget.json 的 runtime 段卡预算。
-//   node scripts/smoke.mjs <Clearpath.app | *.dmg | *-setup.exe | 可执行文件> [--out result.json] [--no-budget]
+//   node scripts/smoke.mjs <Clearpath.app | *.dmg | *-setup.exe | 可执行文件> [--out result.json] [--no-budget] [--verify-sums SHA256SUMS.txt]
+//   node scripts/smoke.mjs --size-only <darwin-aarch64|darwin-x64|windows-x86_64> <安装包>   只查 budget.installers 体积
 // .dmg 会只读挂载后运行；NSIS 安装包会静默装到临时目录后运行（CI 一次性机器）。数据目录由 --smoke 自动隔离，不碰用户配置。
 import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const RUN_TIMEOUT_MS = 150_000;
@@ -29,6 +32,18 @@ export function checkRuntimeBudget(result, budget) {
     else if (value > limit) problems.push(`${label}: ${value} ${unit} exceeds ${limit} ${unit}`);
   }
   return problems;
+}
+
+/** 安装包体积预算的键：<矩阵名>.dmg 或 <矩阵名>-setup.exe。 */
+export function installerBudgetKey(name, file) {
+  return `${name}${/\.dmg$/i.test(file) ? ".dmg" : "-setup.exe"}`;
+}
+
+/** SHA256SUMS 里找不到或对不上都算失败：冒烟的必须是草稿里那一份。 */
+export function checkSum(sumsText, fileName, sha256) {
+  const line = sumsText.split("\n").find((l) => l.trim().endsWith(`  ${fileName}`));
+  if (!line) return `${fileName} is not listed in SHA256SUMS`;
+  return line.split(/\s+/)[0] === sha256 ? null : `${fileName} checksum differs from SHA256SUMS`;
 }
 
 function mainExeInDir(dir) {
@@ -82,14 +97,44 @@ function runSmoke(exe, out) {
   });
 }
 
+function readBudget() {
+  return JSON.parse(fs.readFileSync(path.join(ROOT, "app/budget.json"), "utf8"));
+}
+
 async function main(argv) {
-  const target = argv.find((a) => !a.startsWith("--") && argv[argv.indexOf(a) - 1] !== "--out");
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: { out: { type: "string" }, "no-budget": { type: "boolean" }, "size-only": { type: "string" }, "verify-sums": { type: "string" } },
+  });
+  const target = positionals[0];
   if (!target) {
-    console.error("Usage: node scripts/smoke.mjs <app|dmg|setup.exe|binary> [--out result.json] [--no-budget]");
+    console.error("Usage: node scripts/smoke.mjs <app|dmg|setup.exe|binary> [--out result.json] [--no-budget] [--verify-sums SHA256SUMS.txt]");
     return 2;
   }
-  const outIdx = argv.indexOf("--out");
-  const out = path.resolve(outIdx >= 0 ? argv[outIdx + 1] : path.join(os.tmpdir(), `clearpath-smoke-${process.pid}.json`));
+  if (values["size-only"]) {
+    const key = installerBudgetKey(values["size-only"], target);
+    const limit = readBudget().installers?.[key];
+    const size = fs.statSync(target).size;
+    if (typeof limit !== "number" || size > limit) {
+      console.error(
+        `[INSTALLER_BUDGET] ${key}: ${size} bytes, budget ${limit ?? "unset"}.\n  Fix: Find what grew (sidecars, geodata, assets) or raise app/budget.json installers with a reason.`,
+      );
+      return 1;
+    }
+    console.log(`installer size PASS (${key}: ${(size / 1048576).toFixed(1)} MiB of ${(limit / 1048576).toFixed(1)} MiB)`);
+    return 0;
+  }
+  if (values["verify-sums"]) {
+    const sha = createHash("sha256").update(fs.readFileSync(target)).digest("hex");
+    const problem = checkSum(fs.readFileSync(values["verify-sums"], "utf8"), path.basename(target), sha);
+    if (problem) {
+      console.error(`[SMOKE_CHECKSUM] ${problem}.`);
+      return 1;
+    }
+    console.log(`checksum PASS (${path.basename(target)})`);
+  }
+  const out = path.resolve(values.out ?? path.join(os.tmpdir(), `clearpath-smoke-${process.pid}.json`));
   const { exe, cleanup } = resolveTarget(target);
   let result;
   try {
@@ -98,13 +143,13 @@ async function main(argv) {
     cleanup();
   }
   console.log(JSON.stringify(result));
-  if (argv.includes("--no-budget")) return result.ok ? 0 : 1;
-  const budget = JSON.parse(fs.readFileSync(path.join(ROOT, "app/budget.json"), "utf8")).runtime;
-  const problems = checkRuntimeBudget(result, budget);
-  for (const p of problems)
+  if (values["no-budget"]) return result.ok ? 0 : 1;
+  const problems = checkRuntimeBudget(result, readBudget().runtime);
+  for (const p of problems) {
     console.error(
       `[RUNTIME_BUDGET] ${p}.\n  Fix: Find the regression (startup work, idle timers, retained data) or raise app/budget.json runtime with a reason in the commit.`,
     );
+  }
   if (problems.length === 0) {
     console.log(
       `smoke PASS (first paint ${result.firstPaintMs} ms, ${(result.residentBytes / 1048576).toFixed(1)} MiB resident, ${result.idleCpuPercent}% idle CPU)`,
