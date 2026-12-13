@@ -163,6 +163,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
     else paths.current.delete(key);
   };
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 动画循环只在画布几何变化时重建，数据与样式每帧经 st.current 读取最新值
   useLayoutEffect(() => {
     const s = st.current;
     const reduce = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -337,12 +338,14 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
   }, [h, mirror, plotW, padPx, canvasW]);
 
   const seriesKey = series.map((x) => `${x.id}:${x.side ?? ""}`).join("|");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 这些值只用作重绘信号，循环内经 st.current 读取
   useEffect(() => {
     const s = st.current;
     s.dirty = true;
     s.kick();
   }, [data, bands, seriesKey, scale, props.fixedMax, props.floor, props.grow, spanMs]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 线条组合变化时清除冻结的悬停态
   useEffect(() => {
     const s = st.current;
     s.frozen = false;

@@ -59,11 +59,13 @@ export function useProfileStudio(onToast: (msg: string) => void, pro: boolean, v
   editing.current = dirty || savingConfig;
   const activeProfile = useMemo(() => profiles.find((p) => p.id === selectedProfileId) ?? profiles[0] ?? null, [profiles, selectedProfileId]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 切换订阅或专业模式时重置勾选与协议筛选
   useEffect(() => {
     setSelectedIndices(new Set());
     setProtoFilter("all");
   }, [activeProfile, pro]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 切换订阅时清空节点搜索
   useEffect(() => setNodeQuery(""), [activeProfile?.id]);
 
   const runCompose = useCallback(

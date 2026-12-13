@@ -98,7 +98,7 @@ export function Select<T extends string>({
     if (!open) return;
     const onDown = (e: PointerEvent) => {
       const t = e.target as Node;
-      if (!triggerRef.current?.contains(t) && !menuRef.current?.contains(t)) close(false);
+      if (!triggerRef.current?.contains(t) && !menuRef.current?.contains(t)) keyState.current.close(false);
     };
     const onDocKey = (e: KeyboardEvent) => {
       const s = keyState.current;
@@ -127,6 +127,7 @@ export function Select<T extends string>({
     };
   }, [open]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 菜单高度变化后重新把活动项滚入视野
   useEffect(() => {
     if (!open || active < 0) return;
     menuRef.current?.querySelector<HTMLElement>(`[data-idx="${active}"]`)?.scrollIntoView({ block: "nearest" });

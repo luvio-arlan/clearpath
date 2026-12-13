@@ -15,6 +15,7 @@ export const QrModal: React.FC<QrModalProps> = ({ title, url, onClose }) => {
   const [generated, setGenerated] = useState<{ url: string; dataUrl: string | null } | null>(null);
   const [copied, flashCopied] = useTransientFlag(1800, url);
   const session = useRef(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: url 变化即开启新会话，作废上一次未完成的二维码生成
   useLayoutEffect(() => {
     session.current++;
     return () => {

@@ -45,6 +45,7 @@ export const BackupSection: React.FC<{ onToast: (msg: string) => void }> = ({ on
     setPassword("");
   };
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在挂载时读取一次 WebDAV 状态
   useEffect(() => {
     if (!isTauriRuntime()) return;
     let alive = true;

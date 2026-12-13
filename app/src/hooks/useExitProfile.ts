@@ -71,6 +71,7 @@ export function useExitSnapshot(): ExitProfileSnapshot | null {
 
 function useDemand(triggerKey: string | null, fallback = false) {
   const current = useSyncExternalStore(subscribe, snapshot, snapshot);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: revision 变化时重新安排检查，检查本身读模块级状态
   useEffect(() => {
     if (triggerKey == null) return;
     let timer = 0;

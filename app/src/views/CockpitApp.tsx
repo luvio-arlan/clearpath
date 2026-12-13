@@ -218,6 +218,7 @@ export const CockpitApp: React.FC = () => {
   const engineOn = engine.phase === "running";
   const isDirectMode = engineOn && normalizeMode(engine.mode) === "direct";
   const pageTitle = ALL_ITEMS.find((i) => i.id === nav)?.label ?? "导出配置";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 切换页面或工作区时滚回顶部
   useLayoutEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
   }, [nav, workspace, scrollRef]);

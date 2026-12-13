@@ -62,6 +62,7 @@ export const AnimatedModal: React.FC<AnimatedModalProps> = ({
     closeRef.current = onClose;
   }, [onClose]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: mounted 是触发条件，面板挂载后才能接管焦点
   useLayoutEffect(() => {
     const panel = panelRef.current;
     if (!open || !panel) return;

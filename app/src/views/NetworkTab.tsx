@@ -44,6 +44,7 @@ export const NetworkTab: React.FC<NetworkTabProps> = React.memo(
   ({ node, snapshot, history24h, aiProbes, carrierQuality, isProbing, isProbingCarriers, onRunProbe, onProbeCarriers, onLoadHistory24h }) => {
     const [windowRange, setWindowRange] = useState<"2m" | "24h">("2m");
 
+    // biome-ignore lint/correctness/useExhaustiveDependencies: 切换节点时重新加载 24 小时历史
     useEffect(() => {
       if (windowRange === "24h") onLoadHistory24h();
     }, [windowRange, node.id, onLoadHistory24h]);

@@ -134,6 +134,7 @@ export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string
     }
   }, [composeProfileId, config, profiles, runCompose, running]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在这些输入变化时重新加载，load 每次渲染都会重建
   useEffect(() => {
     void load();
   }, [running, studio.savedConfig, composeProfileId, profiles]);
@@ -167,6 +168,7 @@ export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string
     return focus ? byQuery.filter((r) => r.target === focus) : byQuery;
   }, [effective, query, focus, verdict]);
   const listRef = useRef<HTMLDivElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 命中项变化时把它滚入视野
   useEffect(() => {
     listRef.current?.querySelector<HTMLElement>("[data-hit]")?.scrollIntoView({ block: "center", behavior: "smooth" });
   }, [verdict?.hit?.index, tracedIndex]);

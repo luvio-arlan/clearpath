@@ -52,6 +52,7 @@ export const ExpertSettingsModal: React.FC<ExpertSettingsModalProps> = ({
     directDns: config.directDns.join("\n"),
     proxyDns: config.proxyDns.join("\n"),
   }));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: open 是触发条件，每次打开都从配置重新同步未改动的输入
   useEffect(() => {
     if (!dirty) {
       setPortText(String(config.mixedPort));

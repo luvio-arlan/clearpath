@@ -28,6 +28,7 @@ export const AuditTab: React.FC<AuditTabProps> = ({ node, snapshot, report, wifi
   const copyRequest = useRef(0);
   const [nowTick, setNowTick] = useState(() => Date.now());
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 切换节点时作废未完成的复制请求
   useLayoutEffect(
     () => () => {
       copyRequest.current++;
