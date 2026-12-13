@@ -69,7 +69,9 @@ const engineListeners = new Set<() => void>();
 let lastFetch = 0;
 const reads = requestGate();
 
-const notify = () => engineListeners.forEach((fn) => fn());
+const notify = () => {
+  for (const fn of engineListeners) fn();
+};
 
 function setPending(next: EngineStep | null) {
   operation = next;

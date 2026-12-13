@@ -19,7 +19,7 @@ const listeners = new Set<() => void>();
 
 const set = (patch: Partial<ExitState>) => {
   state = { ...state, ...patch };
-  listeners.forEach((fn) => fn());
+  for (const fn of listeners) fn();
 };
 
 async function previewProfile(force: boolean): Promise<ExitProfileSnapshot> {

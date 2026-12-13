@@ -318,7 +318,7 @@ export function useTelemetry(options?: UseTelemetryOptions) {
     return () => {
       lifecycle.abort();
       jobs.current.clear();
-      unlisteners.forEach((fn) => fn());
+      for (const fn of unlisteners) fn();
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
         toastTimerRef.current = null;

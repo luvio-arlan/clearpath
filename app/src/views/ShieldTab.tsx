@@ -12,7 +12,7 @@ let leakInFlight = false;
 const leakListeners = new Set<() => void>();
 const setLeakInFlight = (next: boolean) => {
   leakInFlight = next;
-  leakListeners.forEach((fn) => fn());
+  for (const fn of leakListeners) fn();
 };
 
 interface ShieldTabProps {

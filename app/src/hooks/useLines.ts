@@ -35,7 +35,7 @@ const listeners = new Set<() => void>();
 
 const set = (patch: Partial<LinesState>) => {
   st = { ...st, ...patch };
-  listeners.forEach((fn) => fn());
+  for (const fn of listeners) fn();
 };
 
 const isDocHidden = () => typeof document !== "undefined" && document.hidden;

@@ -16,7 +16,9 @@ let lastBackfillAt = 0;
 let pendingPts: TrafficPoint[] = [];
 const listeners = new Set<() => void>();
 
-const notify = () => listeners.forEach((fn) => fn());
+const notify = () => {
+  for (const fn of listeners) fn();
+};
 const toPoint = (ev: LiveTrafficEvent): TrafficPoint => ({ ts: ev.ts, down: ev.downBps, up: ev.upBps });
 
 function appendNow(pt: TrafficPoint) {
@@ -97,14 +99,20 @@ function start(): () => void {
   void subscribeEvent<LiveTrafficEvent>("cockpit://live-traffic", (ev) => {
     if (alive) ingest(toPoint(ev));
   })
-    .then((fn) => (alive ? (unlistenTraffic = fn) : fn()))
+    .then((fn) => {
+      if (alive) unlistenTraffic = fn;
+      else fn();
+    })
     .catch(reportError("traffic.subscribe"));
   void subscribeEvent<{ open?: boolean } | boolean>("cockpit://popover-visibility", (payload) => {
     if (!alive) return;
     const open = typeof payload === "boolean" ? payload : Boolean(payload?.open);
     if (open) backfill(true);
   })
-    .then((fn) => (alive ? (unlistenPopover = fn) : fn()))
+    .then((fn) => {
+      if (alive) unlistenPopover = fn;
+      else fn();
+    })
     .catch(reportError("traffic.history"));
   const syncIfStale = () => {
     if (!alive || document.hidden) return;

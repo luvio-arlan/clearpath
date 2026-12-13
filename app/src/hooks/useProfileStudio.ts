@@ -143,7 +143,7 @@ export function useProfileStudio(onToast: (msg: string) => void, pro: boolean, v
     return () => {
       active = false;
       gate.invalidate();
-      cleanup.forEach((fn) => fn());
+      for (const fn of cleanup) fn();
     };
   }, [reload, started]);
 
