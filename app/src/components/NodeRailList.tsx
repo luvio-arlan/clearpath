@@ -243,6 +243,7 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
         </span>
         {!hostless && (
           <button
+            type="button"
             onClick={onRequestAdd}
             title="接入新节点"
             aria-label="接入新节点"

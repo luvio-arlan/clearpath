@@ -257,6 +257,7 @@ export const CockpitApp: React.FC = () => {
     const showIpCareAlertDot = item.id === "ipcare" && ipCareAlertLevel !== null;
     return (
       <button
+        type="button"
         key={item.id}
         onClick={() => setNav(item.id)}
         aria-current={active ? "page" : undefined}

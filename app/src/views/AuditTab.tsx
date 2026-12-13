@@ -105,6 +105,7 @@ export const AuditTab: React.FC<AuditTabProps> = ({ node, snapshot, report, wifi
 
         <div className="flex shrink-0 items-center gap-2">
           <button
+            type="button"
             onClick={handleCopyRepair}
             className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-hairline bg-fill px-3.5 py-2 text-[12px] font-medium text-zinc-200 transition hover:bg-hover"
           >
@@ -113,6 +114,7 @@ export const AuditTab: React.FC<AuditTabProps> = ({ node, snapshot, report, wifi
           </button>
 
           <button
+            type="button"
             onClick={onRunAudit}
             disabled={isAuditing}
             className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl lg-cta px-4 py-2 text-[12px] font-medium transition disabled:opacity-50"

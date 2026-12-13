@@ -89,6 +89,7 @@ export const UsersTab: React.FC<UsersTabProps> = ({ node, clients, onShowQr, onT
                 {subUrl && (
                   <div className="mt-4 flex gap-2 border-t border-hairline pt-3.5">
                     <button
+                      type="button"
                       onClick={() => copyUrl(subUrl, client.email)}
                       className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-hairline bg-fill py-2 text-[11.5px] font-medium text-zinc-100 transition hover:bg-hover"
                     >
@@ -96,6 +97,7 @@ export const UsersTab: React.FC<UsersTabProps> = ({ node, clients, onShowQr, onT
                       复制订阅
                     </button>
                     <button
+                      type="button"
                       onClick={() => onShowQr(`${client.email} · 扫码导入`, subUrl)}
                       className="flex items-center justify-center gap-1.5 rounded-xl border border-hairline bg-fill px-3.5 py-2 text-[11.5px] font-medium text-zinc-200 transition hover:bg-hover"
                     >

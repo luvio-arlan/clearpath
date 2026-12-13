@@ -138,6 +138,7 @@ export const StabilityMonitorCard: React.FC<StabilityMonitorCardProps> = React.m
         <div className="flex items-center gap-0.5 rounded-xl border border-hairline bg-well p-0.5 text-[11px]">
           {RANGES.map((item) => (
             <button
+              type="button"
               key={item.key}
               onClick={() => setRange(item.key)}
               className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 font-medium transition ${
@@ -237,6 +238,7 @@ export const StabilityMonitorCard: React.FC<StabilityMonitorCardProps> = React.m
 
       <div className="mt-4 border-t border-hairline pt-3">
         <button
+          type="button"
           onClick={() => setLogsExpanded((prev) => !prev)}
           className="flex w-full items-center justify-between gap-2 rounded-xl border border-hairline bg-well px-3 py-2 text-left transition hover:bg-well"
         >
@@ -290,6 +292,7 @@ export const StabilityMonitorCard: React.FC<StabilityMonitorCardProps> = React.m
                       </span>
                       {inc.logSnippets.length > 0 && (
                         <button
+                          type="button"
                           onClick={() => toggleSnippet(inc.id)}
                           className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] font-medium text-sky-300 hover:underline"
                         >

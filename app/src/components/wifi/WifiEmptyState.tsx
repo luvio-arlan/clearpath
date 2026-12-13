@@ -20,6 +20,7 @@ export const WifiEmptyState: React.FC<WifiEmptyStateProps> = ({ busy, isRunningD
 
     <div className="mt-7 flex flex-wrap items-center justify-center gap-2.5">
       <button
+        type="button"
         onClick={() => onRunDiag(false)}
         disabled={busy}
         className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl lg-cta px-5 py-2.5 text-[12.5px] font-semibold transition disabled:opacity-50"
@@ -28,6 +29,7 @@ export const WifiEmptyState: React.FC<WifiEmptyStateProps> = ({ busy, isRunningD
         {isRunningDiag ? "体检中..." : "开始快速体检"}
       </button>
       <button
+        type="button"
         onClick={() => onRunDiag(true)}
         disabled={busy}
         className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-hairline bg-fill px-4 py-2.5 text-[12.5px] font-medium text-zinc-200 transition hover:bg-hover disabled:opacity-50"

@@ -109,6 +109,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
             <div className="flex shrink-0 flex-wrap items-center gap-2">
               {needsLocalTune && (
                 <button
+                  type="button"
                   onClick={() => onRunSafeFix("auto_tune_all")}
                   disabled={busy}
                   className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 px-3.5 py-2 text-[12px] font-semibold text-zinc-950 shadow-sm transition hover:brightness-105 disabled:opacity-50"
@@ -121,6 +122,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
 
               <div className="flex items-center gap-0.5 rounded-xl border border-hairline bg-well p-0.5">
                 <button
+                  type="button"
                   onClick={() => onRunDiag(false)}
                   disabled={busy}
                   className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-[12px] font-medium text-zinc-200 transition hover:bg-hover disabled:opacity-50"
@@ -129,6 +131,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
                   快速体检
                 </button>
                 <button
+                  type="button"
                   onClick={() => onRunDiag(true)}
                   disabled={busy}
                   className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-[12px] font-medium text-zinc-200 transition hover:bg-hover disabled:opacity-50"
@@ -139,6 +142,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
               </div>
 
               <button
+                type="button"
                 onClick={handleCopyPrompt}
                 className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-hairline bg-fill px-3 py-2 text-[12px] font-medium text-zinc-200 transition hover:bg-hover"
               >
@@ -398,6 +402,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
                     )}
                   </div>
                   <button
+                    type="button"
                     onClick={() => onRunDiag(true)}
                     disabled={busy}
                     className="shrink-0 whitespace-nowrap rounded-lg border border-amber-500/30 bg-amber-500/12 px-2.5 py-1 text-[11.5px] font-medium text-amber-300 transition hover:bg-amber-500/20 disabled:opacity-50"
@@ -416,6 +421,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
                 诊断结论
               </div>
               <button
+                type="button"
                 onClick={() => onRunSafeFix("flush_dns_cache")}
                 disabled={busy}
                 className="shrink-0 whitespace-nowrap rounded-lg border border-hairline bg-fill px-2.5 py-1 text-[11.5px] text-zinc-300 transition hover:bg-hover disabled:opacity-50"
@@ -440,6 +446,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
                     </div>
                     {item.code === "BAND_24GHZ_FALLBACK" && (
                       <button
+                        type="button"
                         onClick={() => onRunSafeFix("reconnect_5ghz")}
                         disabled={busy}
                         className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg lg-cta px-2.5 py-1 text-[11.5px] font-semibold transition disabled:opacity-50"
@@ -450,6 +457,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
                     )}
                     {item.code === "SERVICE_ORDER" && (
                       <button
+                        type="button"
                         onClick={() => onRunSafeFix("prioritize_wifi")}
                         disabled={busy}
                         className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg lg-cta px-2.5 py-1 text-[11.5px] font-semibold transition disabled:opacity-50"

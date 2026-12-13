@@ -218,7 +218,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({ open, inboxDir, plat
     <AnimatedModal open={open} onClose={handleClose} aria-label="接入观测节点" panelClassName="max-w-xl">
       <div className="mb-4 flex items-center justify-between">
         <h2 className="text-[16px] font-semibold text-zinc-100">接入观测节点</h2>
-        <button onClick={handleClose} aria-label="关闭" className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-hover hover:text-zinc-100">
+        <button type="button" onClick={handleClose} aria-label="关闭" className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-hover hover:text-zinc-100">
           <X className="h-4 w-4" />
         </button>
       </div>
@@ -376,6 +376,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({ open, inboxDir, plat
             <div className="mb-1.5 flex items-center justify-between">
               <span className="text-[11px] font-medium text-zinc-400">一键发给 AI 的标准部署指令</span>
               <button
+                type="button"
                 onClick={handleCopyPrompt}
                 className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-2.5 py-1 text-[11px] font-medium text-emerald-300 transition hover:bg-emerald-500/25"
               >

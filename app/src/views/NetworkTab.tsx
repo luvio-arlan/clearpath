@@ -164,6 +164,7 @@ export const NetworkTab: React.FC<NetworkTabProps> = React.memo(
           <div className="mb-4 flex items-center justify-between">
             <h3 className="text-[13px] font-semibold text-zinc-100">AI 服务连通性</h3>
             <button
+              type="button"
               onClick={onRunProbe}
               disabled={isProbing}
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/15 px-3.5 py-1.5 text-[12px] font-medium text-emerald-200 transition hover:bg-emerald-500/25 disabled:opacity-50"

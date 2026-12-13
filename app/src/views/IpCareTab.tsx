@@ -275,6 +275,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({ node, state, intelKeysStat
 
         <div className="flex shrink-0 items-center gap-2">
           <button
+            type="button"
             onClick={() => copyWithFeedback(buildIpCarePrompt(node, report), "已复制脱敏 IP 养护诊断包，可直接发给 AI", flashCopiedPrompt)}
             className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-hairline bg-fill px-3.5 py-2 text-[12px] font-medium text-zinc-200 transition hover:bg-hover"
           >
@@ -282,6 +283,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({ node, state, intelKeysStat
             {copiedPrompt ? "已复制" : "复制诊断包"}
           </button>
           <button
+            type="button"
             onClick={onRunCheck}
             disabled={isRunning}
             className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl lg-cta px-4 py-2 text-[12px] font-medium transition disabled:opacity-50"
@@ -313,6 +315,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({ node, state, intelKeysStat
             </div>
           </div>
           <button
+            type="button"
             onClick={() => appealSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" })}
             className="shrink-0 whitespace-nowrap rounded-lg border border-rose-400/35 bg-rose-500/15 px-3 py-1.5 text-[11.5px] font-medium text-rose-200 transition hover:bg-rose-500/25"
           >
@@ -486,6 +489,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({ node, state, intelKeysStat
             </span>
             {(!intelKeysStatus.abuseipdbConfigured || !intelKeysStatus.ipqsConfigured) && (
               <button
+                type="button"
                 onClick={onOpenSettings}
                 className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-hairline bg-fill px-2 py-0.5 text-[10.5px] font-medium text-zinc-200 transition hover:bg-hover"
               >
@@ -579,6 +583,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({ node, state, intelKeysStat
             异常发现与官方合规纠偏
           </span>
           <button
+            type="button"
             onClick={() => copyWithFeedback(buildIpCareAppealSummary(node, report), "已复制纠偏申诉信息，可直接粘贴到官方表单或工单", flashCopiedAppeal)}
             className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-hairline bg-fill px-3 py-1.5 text-[11.5px] font-medium text-zinc-200 transition hover:bg-hover"
           >
@@ -621,6 +626,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({ node, state, intelKeysStat
         <div className="grid grid-cols-4 gap-2.5">
           {appealLinks.map((link) => (
             <button
+              type="button"
               key={link.label}
               title={link.title}
               onClick={() => handleOpenExternal(link.url, link.label)}

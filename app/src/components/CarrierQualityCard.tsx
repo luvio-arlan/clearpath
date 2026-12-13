@@ -85,6 +85,7 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
         </div>
 
         <button
+          type="button"
           onClick={onProbe}
           disabled={isProbing}
           className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-hairline bg-fill px-2.5 py-1 text-[11px] font-medium text-zinc-200 transition hover:bg-hover disabled:opacity-50"

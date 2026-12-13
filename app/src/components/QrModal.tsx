@@ -49,7 +49,7 @@ export const QrModal: React.FC<QrModalProps> = ({ title, url, onClose }) => {
           <Smartphone className="h-4 w-4 text-emerald-400" />
           {title}
         </div>
-        <button onClick={onClose} aria-label="关闭" className="rounded-lg p-1 text-zinc-400 transition hover:bg-hover hover:text-zinc-100">
+        <button type="button" onClick={onClose} aria-label="关闭" className="rounded-lg p-1 text-zinc-400 transition hover:bg-hover hover:text-zinc-100">
           <X className="h-4 w-4" />
         </button>
       </div>
@@ -67,6 +67,7 @@ export const QrModal: React.FC<QrModalProps> = ({ title, url, onClose }) => {
       </div>
 
       <button
+        type="button"
         onClick={async () => {
           const requestSession = session.current;
           if (url && (await copyText(url)) && requestSession === session.current) flashCopied();
