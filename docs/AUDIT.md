@@ -29,6 +29,7 @@
 | A15 | P3 | 类型 | `tsconfig.json` | 未开启 `noUncheckedIndexedAccess`，开启后有 234 处报错，集中在图表与解析（大多已有长度判断） | `tsc --noUncheckedIndexedAccess` | 未改：逐处加判断或断言会大量改动热路径代码，且 `TS_ESCAPE_HATCH` 禁止用 `!` 绕过；已开启零报错的 `noImplicitOverride` 与 `noPropertyAccessFromIndexSignature`（后者修 8 处） | 部分修，有理由 |
 | A16 | P3 | 架构 | `useTelemetry.ts` 682 行、`mihomo/ipc.rs` 679 行、`commands.rs` 673 行 | 已贴近 680 行上限，属于上帝文件 | `FILE_SIZE` 规则 | Wi-Fi 诊断拆为 `hooks/useWifiDiagnostics.ts`（useTelemetry 682 → 591 行）；`mihomo/ipc.rs` 平台传输下沉到 `platform/local_ipc.rs`（679 → 574 行）；`commands.rs` 留到后续版本 | 部分修 |
 | A17 | P3 | 发布 | 三处版本号 + 锁文件 | 版本号多处手改 | — | `app/package.json` 为唯一来源，`scripts/release.mjs` 同步其余位置，`VERSION_PARITY` 校验 | 已修 |
+| A18 | P3 | 双平台 | `platform/power.rs` | Windows 未接入系统睡眠 / 唤醒通知，macOS 已接入 | 合盖睡眠后唤醒，首轮探测可能记一次超时 | 未改：接入 `RegisterSuspendResumeNotification` 需要 Windows 真机回归，本次无 Windows 真机；已写入 `docs/PARITY.md` 已知差距 | 不修，有理由 |
 
 ## 已检查且没有问题
 
