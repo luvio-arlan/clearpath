@@ -323,6 +323,9 @@ pub(super) async fn prioritize(_hint: bool) -> WifiFixStep {
     let elevated = tokio::task::spawn_blocking(move || elevate_metric(index, target_metric))
         .await
         .unwrap_or_else(|e| Err(e.to_string()));
+    if let Err(err) = elevated {
+        return step(TITLE, "failed", err);
+    }
     match network().await {
         Ok(after)
             if (!net.tun_active || after.tun_active)
@@ -343,13 +346,7 @@ pub(super) async fn prioritize(_hint: bool) -> WifiFixStep {
         {
             step(TITLE, "applied", "Wi-Fi 已置顶并核验隧道状态")
         }
-        _ => step(
-            TITLE,
-            "failed",
-            elevated
-                .err()
-                .unwrap_or_else(|| "未能确认 Wi-Fi 顺位或 TUN 状态".into()),
-        ),
+        _ => step(TITLE, "failed", "未能确认 Wi-Fi 顺位或 TUN 状态"),
     }
 }
 const RECONNECT_POLLS: u32 = 13;
@@ -372,13 +369,18 @@ pub(super) async fn reconnect(force: bool) -> (WifiFixStep, Option<String>, Opti
                 .ok_or("无法读取当前 WLAN 配置，请检查位置权限")?,
         )
         .await?;
-        let mut after = wlan::scan(false, Some(index)).await?.radio;
+        let mut after = wlan::scan(false, Some(index))
+            .await
+            .map(|s| s.radio)
+            .unwrap_or_default();
         for _ in 0..RECONNECT_POLLS {
             if after.connected && matches!(after.band.as_str(), "5GHz" | "6GHz") {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-            after = wlan::scan(false, Some(index)).await?.radio;
+            if let Ok(scanned) = wlan::scan(false, Some(index)).await {
+                after = scanned.radio;
+            }
         }
         let recovered = after.connected
             && matches!(after.band.as_str(), "5GHz" | "6GHz")

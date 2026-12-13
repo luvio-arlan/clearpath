@@ -86,7 +86,13 @@ pub async fn serve(ctx: Arc<Ctx>) -> std::io::Result<()> {
 
     let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
     loop {
-        let Ok((stream, _)) = listener.accept().await else { continue };
+        let (stream, _) = match listener.accept().await {
+            Ok(conn) => conn,
+            Err(_) => {
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                continue;
+            }
+        };
         let allowed = stream.peer_cred().is_ok_and(|c| c.uid() == ctx.record.uid || c.uid() == 0);
         let Ok(permit) = Arc::clone(&slots).try_acquire_owned() else { continue };
         if !allowed {

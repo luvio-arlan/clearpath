@@ -367,6 +367,7 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
                       type="button"
                       aria-pressed={selected}
                       aria-keyshortcuts={canReorder ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
+                      title={exitTags?.[n.id] ? EXIT_TAG_HINT[exitTags[n.id]] : undefined}
                       onClick={() => onSelectNode(n.id)}
                       onDoubleClick={(e) => {
                         e.stopPropagation();

@@ -324,7 +324,9 @@ async fn enrich_ip(ip: &str, existing: Option<IpapiData>, fb: &Fallback) -> Exit
     let checked = dnsbl_items.iter().filter(|d| d.error.is_none()).count() as u32;
     let listed = dnsbl_items.iter().filter(|d| d.listed).count() as u32;
     let detail = build_detail(ip, &intel, Some((checked, listed)), fb);
-    store_detail(&detail);
+    if detail.purity_score.is_some() || checked > 0 {
+        store_detail(&detail);
+    }
     detail
 }
 
@@ -534,7 +536,11 @@ pub async fn probe_exit_profile(
 
     let gpt = gpt.unwrap_or_default();
     let claude = claude.unwrap_or_default();
-    let ai_trace_ip = gpt.ip.clone().or_else(|| claude.ip.clone()).filter(|ip| ip.parse::<Ipv4Addr>().is_ok());
+    let ai_trace_ip = [gpt.ip.as_deref(), claude.ip.as_deref()]
+        .into_iter()
+        .flatten()
+        .find(|ip| ip.parse::<Ipv4Addr>().is_ok())
+        .map(str::to_string);
     let primary_ip = seed.as_ref().map(|s| s.ip.clone()).or_else(|| ai_trace_ip.clone());
     let ai_split_ip = match (primary_ip.as_deref(), ai_trace_ip.as_deref()) {
         (Some(p), Some(a)) if p != a => Some(a.to_string()),

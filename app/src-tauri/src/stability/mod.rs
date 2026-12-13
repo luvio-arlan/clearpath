@@ -230,7 +230,7 @@ impl StabilityStore {
             let last_hb = node.last_heartbeat_ms.unwrap_or(inc.started_at).max(inc.started_at);
             if now_ms.saturating_sub(last_hb) > RESTART_STALE_MS {
                 inc.ended_at = Some(last_hb);
-                inc.duration_ms = inc.duration_ms.max(last_hb.saturating_sub(inc.started_at) as u64);
+                inc.duration_ms = inc.duration_ms.max((last_hb.saturating_sub(inc.started_at) as u64).saturating_sub(inc.sleep_excluded_ms));
                 inc.status = IncidentStatus::InterruptedByExit;
                 push_unique_snippet(&mut inc.log_snippets, Some("应用退出或重启时仍处于异常状态，已截断至退出前最后观测时刻".into()));
                 push_incident_capped(&mut node.incidents, inc);
@@ -270,10 +270,15 @@ impl StabilityStore {
     pub fn prepare_for_exit(&mut self, now_ms: i64) {
         for (node_id, node) in &mut self.by_node {
             if let Some(inc) = node.open_incident.as_mut() {
-                if let Some(rt) = self.runtime.get(node_id) {
-                    if let Some(last_ts) = rt.last_active_fault_ts {
-                        let extra = now_ms.saturating_sub(last_ts).clamp(0, 30_000) as u64;
-                        inc.duration_ms = inc.duration_ms.saturating_add(extra);
+                if let Some(rt) = self.runtime.get_mut(node_id) {
+                    if rt.pending_sleep_excluded_ms > 0 {
+                        inc.sleep_excluded_ms = inc.sleep_excluded_ms.saturating_add(rt.pending_sleep_excluded_ms);
+                        rt.pending_sleep_excluded_ms = 0;
+                    }
+                    if rt.frozen_at.is_none() {
+                        if let Some(last_ts) = rt.last_active_fault_ts {
+                            inc.duration_ms = inc.duration_ms.saturating_add(now_ms.saturating_sub(last_ts).clamp(0, 30_000) as u64);
+                        }
                     }
                 }
                 node.last_heartbeat_ms = Some(now_ms);
@@ -298,11 +303,7 @@ impl StabilityStore {
                 rt.local_offline_logged = true;
                 storage::log::record("info", "本机物理网络不可达，跳过本次节点断线计数");
             }
-            return SampleOutcome {
-                effective_state: Self::effective_state(node),
-                state_changed: false,
-                update_event: None,
-            };
+            return SampleOutcome { effective_state: Self::effective_state(node), state_changed: false, update_event: None };
         }
         rt.local_offline_logged = false;
 
@@ -328,9 +329,7 @@ impl StabilityStore {
             bucket.rtt_sum_ms += rtt;
             bucket.rtt_count = bucket.rtt_count.saturating_add(1);
             bucket.p95_rtt_ms = Some(bucket.p95_rtt_ms.map_or(rtt, |p| p.max(rtt)));
-        } else {
-            bucket.loss_samples = bucket.loss_samples.saturating_add(1);
-        }
+        } else { bucket.loss_samples = bucket.loss_samples.saturating_add(1); }
         if sample.rtt_method.is_some() {
             bucket.rtt_method = sample.rtt_method.clone();
         }
@@ -421,13 +420,14 @@ impl StabilityStore {
                     }
                     push_unique_snippet(&mut inc.log_snippets, sample.log_snippet);
                 } else {
-                    if rt.pending_kind.is_none() {
+                    if rt.pending_kind != Some(kind) {
                         rt.pending_since = sample.ts;
-                    }
-                    if kind == IncidentKind::Offline || rt.pending_kind.is_none() {
                         rt.pending_kind = Some(kind);
                         rt.pending_reason_code = code;
                         rt.pending_reason_summary = summary;
+                        rt.pending_streak = 0;
+                        rt.pending_bucket_secs.clear();
+                        rt.pending_logs.clear();
                     }
                     rt.pending_streak += 1;
                     rt.pending_bucket_secs.push((hour_ts, delta_secs));
@@ -643,14 +643,12 @@ mod tests {
         let t0 = 1_700_000_000_000_i64;
         store.record_sample("n1", sample(t0, NodeState::Offline, None));
         store.record_sample("n1", sample(t0 + 2_000, NodeState::Offline, None));
-        store.prepare_for_exit(t0 + 5_000);
-        let persisted = store.take_persist_snapshot(true).unwrap();
-
-        let reloaded = StabilityStore::from_persisted(persisted, t0 + HOUR_MS);
-        assert!(reloaded.by_node["n1"].open_incident.is_none());
-        assert_eq!(reloaded.by_node["n1"].incidents.len(), 1);
-        assert_eq!(reloaded.by_node["n1"].incidents[0].status, IncidentStatus::InterruptedByExit);
-        assert_eq!(reloaded.by_node["n1"].incidents[0].ended_at, Some(t0 + 5_000));
+        store.on_system_resume(t0 + 3_000, t0 + 3_000 + HOUR_MS);
+        store.prepare_for_exit(t0 + 5_000 + HOUR_MS);
+        let reloaded = StabilityStore::from_persisted(store.take_persist_snapshot(true).unwrap(), t0 + 2 * HOUR_MS);
+        let inc = &reloaded.by_node["n1"].incidents[0];
+        assert!(reloaded.by_node["n1"].open_incident.is_none() && reloaded.by_node["n1"].incidents.len() == 1);
+        assert_eq!((inc.status, inc.ended_at, inc.duration_ms), (IncidentStatus::InterruptedByExit, Some(t0 + 5_000 + HOUR_MS), 5_000));
     }
 
     #[test]

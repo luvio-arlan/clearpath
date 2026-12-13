@@ -12,8 +12,6 @@
     --stability-outage-band: rgba(225, 29, 72, 0.16);
     --stability-degraded-band: rgba(217, 119, 6, 0.13);
     --stability-outage-stroke: #be123c;
-    --tooltip-bg: rgb(255 255 255 / calc(0.93 - var(--glass-t) * 0.22));
-    --tooltip-border: rgb(255 255 255 / 0.85);
     --update-canvas-bg: rgb(246 248 252 / calc(0.94 - var(--glass-t) * 0.44));
     --update-surface-btn: rgba(255, 255, 255, 0.92);
     --update-surface-btn-hover: rgba(241, 244, 249, 0.98);

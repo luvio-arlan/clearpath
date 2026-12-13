@@ -75,6 +75,7 @@ export function Select<T extends string>({
   };
   const show = () => {
     if (disabled) return;
+    triggerRef.current?.focus();
     setActive(selectedIdx >= 0 ? selectedIdx : step(-1, 1));
     setOpen(true);
   };
@@ -89,14 +90,40 @@ export function Select<T extends string>({
     close();
   };
 
+  const keyState = useRef({ active, options, step, commit, close });
+  keyState.current = { active, options, step, commit, close };
+
   useEffect(() => {
     if (!open) return;
     const onDown = (e: PointerEvent) => {
       const t = e.target as Node;
       if (!triggerRef.current?.contains(t) && !menuRef.current?.contains(t)) close(false);
     };
+    const onDocKey = (e: KeyboardEvent) => {
+      const s = keyState.current;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        s.close();
+      } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        setActive((i) => s.step(i, e.key === "ArrowDown" ? 1 : -1));
+      } else if (e.key === "Home" || e.key === "End") {
+        e.preventDefault();
+        setActive(e.key === "Home" ? s.step(-1, 1) : s.step(s.options.length, -1));
+      } else if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        s.commit(s.active);
+      } else if (e.key === "Tab") {
+        s.close(false);
+      }
+    };
     document.addEventListener("pointerdown", onDown, true);
-    return () => document.removeEventListener("pointerdown", onDown, true);
+    document.addEventListener("keydown", onDocKey, true);
+    return () => {
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("keydown", onDocKey, true);
+    };
   }, [open]);
 
   useEffect(() => {
@@ -105,28 +132,9 @@ export function Select<T extends string>({
   }, [open, active, place?.maxHeight]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (!open) {
-      if (["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) {
-        e.preventDefault();
-        show();
-      }
-      return;
-    }
-    if (e.key === "Escape") {
+    if (!open && ["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) {
       e.preventDefault();
-      e.stopPropagation();
-      close();
-    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      setActive((i) => step(i, e.key === "ArrowDown" ? 1 : -1));
-    } else if (e.key === "Home" || e.key === "End") {
-      e.preventDefault();
-      setActive(e.key === "Home" ? step(-1, 1) : step(options.length, -1));
-    } else if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      commit(active);
-    } else if (e.key === "Tab") {
-      close(false);
+      show();
     }
   };
 

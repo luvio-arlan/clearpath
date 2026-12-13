@@ -52,7 +52,7 @@ pub fn parse_bss_ie_channel_width(mut ies: &[u8]) -> Option<u32> {
                 };
                 20 << (control & 3)
             }
-            (255, [106, flags, _, _, _, _, control, _, _, _, ..])
+            (255, [106, flags, _, _, _, _, control, _, _, ..])
                 if flags & 1 != 0 && control & 7 <= 4 =>
             {
                 20 << (control & 7)
@@ -133,6 +133,7 @@ mod tests {
                 &[255, 16, 36, 0, 0xc0, 2, 0, 0, 0, 0, 0, 0, 0, 5, 3, 0, 0, 0],
                 160,
             ),
+            (&[255, 9, 106, 1, 0, 0, 0, 0, 4, 0, 0], 320),
             (&[255, 10, 106, 1, 0, 0, 0, 0, 4, 0, 0, 0], 320),
         ] {
             assert_eq!(parse_bss_ie_channel_width(ies), Some(width));

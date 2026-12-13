@@ -517,5 +517,12 @@ mod tests {
         assert_eq!(crate::wifi::macos_parse::parse_macos_mtu("Active MTU: 1500 (Current Setting: 1500)\n"), Some(1500));
         let pmtu = crate::wifi::macos_parse::pmtu_blackhole_finding("en0", 1500);
         assert_eq!((pmtu.severity.as_str(), pmtu.code.as_str()), ("P0", "PMTU_BLACKHOLE"));
+        let dup = crate::wifi::macos_parse::parse_macos_ping_output(
+            "gw",
+            "网关",
+            "192.168.1.1",
+            "10 packets transmitted, 10 packets received, +1 duplicates, 0.0% packet loss\nround-trip min/avg/max/stddev = 1.1/2.0/3.5/0.6 ms\n",
+        );
+        assert_eq!((dup.received, dup.loss_pct), (10, 0.0));
     }
 }

@@ -3,6 +3,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkCoreSpawn, checkHelperAllowlist } from "./lint-engine.mjs";
+import {
+  checkCleanWorkspace,
+  checkFrontendAsyncGuards,
+  checkNavTabsParity,
+  checkPopoverHardening,
+  checkRustSafetyAndHygiene,
+} from "./lint-garden.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MAX_LINES = 680;
@@ -303,7 +310,14 @@ for (const file of helperRsFiles) {
   }
 }
 const engineRsSources = [...rsFiles, ...helperRsFiles].map((f) => ({ rel: rel(f), text: fs.readFileSync(f, "utf8") }));
-failures.push(...checkHelperAllowlist(engineRsSources), ...checkCoreSpawn(engineRsSources));
+const feSources = feFiles.map((f) => ({ rel: rel(f), text: fs.readFileSync(f, "utf8") }));
+failures.push(
+  ...checkHelperAllowlist(engineRsSources),
+  ...checkCoreSpawn(engineRsSources),
+  ...checkRustSafetyAndHygiene(engineRsSources),
+  ...checkFrontendAsyncGuards(feSources),
+  ...checkCleanWorkspace(ROOT),
+);
 
 const tauriTsPath = path.join(ROOT, "app/src/lib/tauri.ts");
 const rustLibPath = path.join(ROOT, "app/src-tauri/src/lib.rs");
@@ -358,6 +372,13 @@ for (const [ev, src] of emittedEvents) {
 }
 
 const tauriConf = JSON.parse(fs.readFileSync(path.join(ROOT, "app/src-tauri/tauri.conf.json"), "utf8"));
+failures.push(
+  ...checkPopoverHardening({ tauriConf, rsSources: engineRsSources }),
+  ...checkNavTabsParity({
+    workspaceTs: fs.readFileSync(path.join(ROOT, "app/src/lib/workspace.ts"), "utf8"),
+    windowCommandsRs: fs.readFileSync(path.join(ROOT, "app/src-tauri/src/window_commands.rs"), "utf8"),
+  }),
+);
 const csp = tauriConf?.app?.security?.csp;
 const scriptSrc = typeof csp === "string" ? csp : csp?.["script-src"] ?? csp?.["default-src"] ?? "";
 if (!csp || /unsafe-inline|unsafe-eval/.test(scriptSrc)) {

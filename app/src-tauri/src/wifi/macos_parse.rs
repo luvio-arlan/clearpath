@@ -270,8 +270,8 @@ pub(crate) fn parse_macos_ping_output(
                     .and_then(|n| n.parse::<u32>().ok())
                     .unwrap_or(0);
             }
-            if let Some(p2) = parts.get(2) {
-                if let Some(pct) = p2
+            if let Some(loss_part) = parts.iter().find(|p| p.contains("packet loss") || p.contains('%')) {
+                if let Some(pct) = loss_part
                     .split('%')
                     .next()
                     .and_then(|s| s.split_whitespace().last())

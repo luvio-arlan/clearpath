@@ -163,7 +163,8 @@ pub(crate) fn classify_router_brand(gateway_ip: &str, fingerprint: &str) -> Opti
     } else if lower.contains("tp-link")
         || lower.contains("tplink")
         || lower.contains("mercury")
-        || lower.contains("fast")
+        || lower.contains("falogin")
+        || lower.contains("迅捷")
     {
         Some("TP-Link / 水星".to_string())
     } else if lower.contains("asus") || lower.contains("merlin") || lower.contains("华硕") {

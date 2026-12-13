@@ -77,7 +77,6 @@ pub fn set_managed_controller(controller: Option<(String, String)>) -> bool {
         if *g != controller {
             *g = controller;
             remember(None);
-            clear_pool();
             return true;
         }
     }
@@ -130,6 +129,24 @@ fn build_request(
     request.body(body).map_err(|_| "构造内核控制请求失败".to_string())
 }
 
+enum SendErr {
+    Transport(String),
+    Final(String),
+}
+
+impl SendErr {
+    fn into_string(self) -> String {
+        match self {
+            Self::Transport(msg) | Self::Final(msg) => msg,
+        }
+    }
+
+    fn is_retryable(&self, method: &hyper::Method) -> bool {
+        matches!(self, Self::Transport(_))
+            && matches!(*method, hyper::Method::GET | hyper::Method::HEAD)
+    }
+}
+
 async fn send_on_sender(
     sender: &mut PooledSender,
     method: hyper::Method,
@@ -138,15 +155,22 @@ async fn send_on_sender(
     secret: Option<&str>,
     json_body: Option<bytes::Bytes>,
     timeout: Duration,
-) -> Result<hyper::body::Incoming, String> {
-    sender.ready().await.map_err(|_| "代理内核连接已断开".to_string())?;
-    let request = build_request(method, endpoint, host, secret, json_body)?;
+) -> Result<hyper::body::Incoming, SendErr> {
+    sender
+        .ready()
+        .await
+        .map_err(|_| SendErr::Transport("代理内核连接已断开".to_string()))?;
+    let request = build_request(method, endpoint, host, secret, json_body)
+        .map_err(SendErr::Final)?;
     let response = tokio::time::timeout(timeout, sender.send_request(request))
         .await
-        .map_err(|_| "代理内核响应超时".to_string())?
-        .map_err(|_| "代理内核连接已断开".to_string())?;
+        .map_err(|_| SendErr::Final("代理内核响应超时".to_string()))?
+        .map_err(|_| SendErr::Transport("代理内核连接已断开".to_string()))?;
     if !response.status().is_success() {
-        return Err(format!("代理内核返回 HTTP {}", response.status().as_u16()));
+        return Err(SendErr::Final(format!(
+            "代理内核返回 HTTP {}",
+            response.status().as_u16()
+        )));
     }
     Ok(response.into_body())
 }
@@ -172,7 +196,9 @@ pub(super) async fn ipc_response(
     secret: Option<&str>,
 ) -> Result<hyper::body::Incoming, String> {
     let mut sender = handshake_stream(stream).await?;
-    send_on_sender(&mut sender, hyper::Method::GET, endpoint, host, secret, None, DEFAULT_REQ_TIMEOUT).await
+    send_on_sender(&mut sender, hyper::Method::GET, endpoint, host, secret, None, DEFAULT_REQ_TIMEOUT)
+        .await
+        .map_err(SendErr::into_string)
 }
 
 fn top_level_scalar(content: &str, key: &str) -> Option<String> {
@@ -376,7 +402,7 @@ async fn connect(
     let host = ep.host_header();
     if use_pool {
         if let Some(mut sender) = take_pooled(ep) {
-            if let Ok(body) = send_on_sender(
+            match send_on_sender(
                 &mut sender,
                 method.clone(),
                 endpoint,
@@ -387,12 +413,16 @@ async fn connect(
             )
             .await
             {
-                return Ok((body, Some((ep.clone(), sender))));
+                Ok(body) => return Ok((body, Some((ep.clone(), sender)))),
+                Err(err) if err.is_retryable(&method) => {}
+                Err(err) => return Err(err.into_string()),
             }
         }
     }
     let mut sender = open_sender(ep).await?;
-    let body = send_on_sender(&mut sender, method, endpoint, host, secret, json_body, timeout).await?;
+    let body = send_on_sender(&mut sender, method, endpoint, host, secret, json_body, timeout)
+        .await
+        .map_err(SendErr::into_string)?;
     Ok((body, use_pool.then(|| (ep.clone(), sender))))
 }
 

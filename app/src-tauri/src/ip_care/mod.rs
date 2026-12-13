@@ -259,7 +259,13 @@ pub(crate) fn merge_ip_intel(primary: IpapiData, supplemental: IpapiData) -> Ipa
         is_tor: primary.is_tor.or(supplemental.is_tor),
         is_abuser: supplemental.is_abuser.or(primary.is_abuser),
         abuser_score: primary.abuser_score.or(supplemental.abuser_score),
-        geo: primary.geo,
+        geo: if primary.geo.ok {
+            primary.geo
+        } else if supplemental.geo.ok {
+            supplemental.geo
+        } else {
+            primary.geo
+        },
     }
 }
 
@@ -331,7 +337,7 @@ async fn fetch_ipinfo(ip: &str) -> IpCareGeoCrossCheck {
     item.city = v.get("city").and_then(Value::as_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     if let Some(trimmed) = v.get("org").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
         if let Some((first, rest)) = trimmed.split_once(' ') {
-            if first.starts_with("AS") && first[2..].chars().all(|c| c.is_ascii_digit()) {
+            if first.len() > 2 && first.starts_with("AS") && first[2..].chars().all(|c| c.is_ascii_digit()) {
                 item.asn = Some(first.to_string());
                 item.org = Some(rest.trim().to_string());
             } else {

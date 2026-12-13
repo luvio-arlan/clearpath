@@ -1,6 +1,6 @@
 use super::{ipc, proxies::encode_segment};
 use crate::exit_profile::{probe_exit_via, probe_host_exit_via, ExitIpDetail};
-use crate::subscription::compose::{probe_candidates, PROBE_GROUP};
+use crate::subscription::compose::{probe_candidates, probe_port, PROBE_GROUP};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -70,8 +70,13 @@ fn outcome_of(leaf: &str) -> &'static str {
 fn find_conn(conns: Conns, local_port: u16, host: &str) -> Option<RouteTrace> {
     conns.connections.into_iter().find_map(|c| {
         let m = &c.metadata;
-        let ours = m.get("sourcePort").is_some_and(|p| same_port(p, local_port))
-            && m.get("host").and_then(Value::as_str).is_some_and(|h| h.eq_ignore_ascii_case(host));
+        let host_match = m
+            .get("host")
+            .and_then(Value::as_str)
+            .filter(|h| !h.is_empty())
+            .or_else(|| m.get("destinationIP").and_then(Value::as_str))
+            .is_some_and(|h| h.eq_ignore_ascii_case(host));
+        let ours = m.get("sourcePort").is_some_and(|p| same_port(p, local_port)) && host_match;
         ours.then(|| RouteTrace {
             host: host.to_string(),
             outcome: outcome_of(c.chains.first().map_or("", String::as_str)).into(),
@@ -116,9 +121,10 @@ async fn claim_via(port: u16, host: &str, budget: Duration) -> Result<RouteTrace
         if closed {
             break;
         }
-        // 读到 EOF 说明内核已断开（拦截或出站失败）；再查一次连接表后收尾。
-        if let Ok(Ok(0)) = tokio::time::timeout(Duration::from_millis(150), stream.read(&mut buf)).await {
-            closed = true;
+        // 读到 EOF 或连接复位说明内核已断开（拦截或出站失败）；再查一次连接表后收尾。
+        match tokio::time::timeout(Duration::from_millis(150), stream.read(&mut buf)).await {
+            Ok(Ok(0)) | Ok(Err(_)) => closed = true,
+            _ => {}
         }
     }
     let outcome = if closed { "closed" } else { "timeout" };
@@ -148,8 +154,16 @@ async fn select_probe(endpoint: &str, name: &str) -> Result<(), String> {
 async fn locate_probe_port(endpoint: &str, mixed_port: u16) -> Result<u16, String> {
     select_probe(endpoint, "DIRECT").await?;
     let cached = VERIFIED_PORT.load(Ordering::Relaxed);
+    let fixed = probe_port(mixed_port);
     let mut order = vec![cached];
-    order.extend(probe_candidates(mixed_port).into_iter().filter(|p| *p != cached));
+    if fixed != cached {
+        order.push(fixed);
+    }
+    for p in probe_candidates(mixed_port) {
+        if !order.contains(&p) {
+            order.push(p);
+        }
+    }
     for port in order.into_iter().filter(|p| *p > 0) {
         if claim_via(port, VERIFY_HOST, VERIFY_BUDGET).await.is_ok_and(|t| via_probe_group(&t)) {
             VERIFIED_PORT.store(port, Ordering::Relaxed);
@@ -247,5 +261,14 @@ mod tests {
         assert_eq!(outcome_of("⛓ HK → US"), "proxy");
         let probe = RouteTrace { host: VERIFY_HOST.into(), outcome: "direct".into(), rule: String::new(), rule_payload: String::new(), chains: vec!["DIRECT".into(), PROBE_GROUP.into()] };
         assert!(via_probe_group(&probe) && !via_probe_group(&t));
+
+        let ip_conns: Conns = serde_json::from_value(serde_json::json!({
+            "connections": [
+                { "metadata": { "sourcePort": "50003", "host": "", "destinationIP": "1.1.1.1" }, "chains": ["HK", "Proxy"], "rule": "IP-CIDR", "rulePayload": "1.1.1.1/32" }
+            ]
+        }))
+        .unwrap();
+        let ip_trace = find_conn(ip_conns, 50003, "1.1.1.1").unwrap();
+        assert_eq!((ip_trace.outcome.as_str(), ip_trace.rule.as_str()), ("proxy", "IP-CIDR"));
     }
 }

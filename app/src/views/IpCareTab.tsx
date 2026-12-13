@@ -476,10 +476,6 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
                 <div id={port25HelpId} hidden={!port25PopoverOpen} className="absolute right-0 top-full z-30 pt-2">
                   <div
                     role="tooltip"
-                    style={{
-                      background: "var(--tooltip-bg)",
-                      borderColor: "var(--tooltip-border)",
-                    }}
                     className="w-[272px] rounded-xl border p-3 text-left shadow-xl backdrop-blur-md"
                   >
                     <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-zinc-100">

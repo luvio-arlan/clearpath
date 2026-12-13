@@ -82,6 +82,7 @@ const GroupTitle: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 
 interface CustomConfigEditorProps {
   config: CustomConfig;
+  savedConfig: CustomConfig;
   saving: boolean;
   dirty: boolean;
   onChange: (next: CustomConfig) => void;
@@ -92,7 +93,7 @@ interface CustomConfigEditorProps {
   onToast: (msg: string) => void;
 }
 
-export const CustomConfigEditor: React.FC<CustomConfigEditorProps> = ({ config, saving, dirty, onChange, onCommit, onSave, onResetDraft, onOpenShield, onToast }) => {
+export const CustomConfigEditor: React.FC<CustomConfigEditorProps> = ({ config, savedConfig, saving, dirty, onChange, onCommit, onSave, onResetDraft, onOpenShield, onToast }) => {
   const [expertOpen, setExpertOpen] = useState(false);
   const [safeOpen, setSafeOpen] = useState(false);
   const [lanIp, setLanIp] = useState<string | null>(null);
@@ -303,6 +304,7 @@ export const CustomConfigEditor: React.FC<CustomConfigEditorProps> = ({ config, 
       <ExpertSettingsModal
         open={expertOpen}
         config={config}
+        savedConfig={savedConfig}
         saving={saving}
         dirty={dirty}
         onClose={() => setExpertOpen(false)}

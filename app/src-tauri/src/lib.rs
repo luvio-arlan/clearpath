@@ -184,7 +184,6 @@ pub fn run() {
             commands::update_settings,
             commands::check_github_release_cmd,
             commands::prepare_for_update,
-            commands::open_main_window,
             commands::open_main_tab,
             commands::collapse_to_tray,
             commands::hide_popover,
@@ -248,7 +247,7 @@ pub fn run() {
             tauri::RunEvent::Exit => {
                 if let Some(state) = _app_handle.try_state::<Arc<CockpitState>>() {
                     persist_on_exit(&state);
-                    if state.settings.try_read().is_ok_and(|s| s.engine_stop_on_quit) {
+                    if write_on_exit(&state.settings).is_some_and(|s| s.engine_stop_on_quit) {
                         engine::commands::stop_on_exit(&state);
                     }
                 }

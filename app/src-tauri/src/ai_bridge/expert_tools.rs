@@ -360,8 +360,7 @@ pub(crate) async fn dispatch(app: &AppHandle, name: &str, args: &Value) -> Resul
                 Ok(json!({ "closed": id }))
             } else if args.get("all").and_then(Value::as_bool) == Some(true) {
                 commands::proxy_close_all_connections().await?;
-                crate::mihomo::reset_connections().await;
-                Ok(json!({ "closedAll": true, "dnsCacheFlushed": true }))
+                Ok(json!({ "closedAll": true }))
             } else {
                 Err("请传 id 关闭单条连接，或传 all: true 关闭全部连接并刷新 DNS 缓存".into())
             }

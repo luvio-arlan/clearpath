@@ -1,10 +1,9 @@
-#![allow(dead_code)]
-
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 pub const PROTOCOL_VERSION: u32 = 1;
 pub const MAX_FRAME: usize = 64 * 1024;
+#[allow(dead_code)] // helper 服务端解码大帧上限；app 端仅发送
 pub const MAX_START_FRAME: usize = 2 * 1024 * 1024;
 
 #[cfg(unix)]
@@ -20,6 +19,7 @@ pub struct StartArgs {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "cmd", content = "args", rename_all = "camelCase")]
+#[allow(dead_code)] // 供 app/src-tauri 与 helper 双端共享，Restore 变体为保留恢复协议
 pub enum Command {
     Start(StartArgs),
     Stop,
@@ -78,6 +78,7 @@ pub struct Response {
     pub version: Option<VersionInfo>,
 }
 
+#[allow(dead_code)] // helper 服务端构造响应；app 端仅反序列化
 impl Response {
     pub fn ok() -> Self {
         Self { protocol: PROTOCOL_VERSION, ok: true, ..Self::default() }
@@ -89,6 +90,7 @@ impl Response {
 
 pub const ERR_PROTOCOL_MISMATCH: &str = "PROTOCOL_MISMATCH";
 
+#[allow(dead_code)] // helper 服务端解码请求；app 端仅编码发送
 pub fn decode_request(bytes: &[u8]) -> Result<Request, String> {
     if bytes.len() > MAX_START_FRAME {
         return Err("frame too large".into());

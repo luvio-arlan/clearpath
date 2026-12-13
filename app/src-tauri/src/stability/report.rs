@@ -17,7 +17,7 @@ fn bucket_from_minute(b: &HistoryBucket) -> StabilityRollupBucket {
     } else {
         (total, 0, 0)
     };
-    let sum_n = (online_n + degraded_n + offline_n).max(1);
+    let sum_n = online_n.saturating_add(degraded_n).saturating_add(offline_n).max(1);
     let offline_secs = ((f64::from(offline_n) / f64::from(sum_n)) * 60.0).round() as u32;
     let degraded_secs = ((f64::from(degraded_n) / f64::from(sum_n)) * 60.0).round() as u32;
     let online_secs = 60_u32.saturating_sub(offline_secs.saturating_add(degraded_secs));
@@ -52,6 +52,7 @@ pub fn rollup_from_history_buckets(
         }
         let mut sorted: Vec<&HistoryBucket> = ring.iter().collect();
         sorted.sort_by_key(|b| b.ts);
+        let last_heartbeat_ms = sorted.last().map(|b| b.ts + MIN_MS);
         let mut by_hour: HashMap<i64, StabilityRollupBucket> = HashMap::new();
         let mut prev_offline_ts: Option<i64> = None;
         for b in sorted {
@@ -70,7 +71,6 @@ pub fn rollup_from_history_buckets(
         }
         let mut hourly: Vec<StabilityRollupBucket> = by_hour.into_values().collect();
         hourly.sort_by_key(|b| b.ts);
-        let last_heartbeat_ms = ring.back().map(|b| b.ts + MIN_MS);
         out.insert(
             node_id.clone(),
             PersistedNodeStability {
@@ -229,9 +229,14 @@ fn count_unlogged_offline_runs(
             in_run = false;
             continue;
         }
-        let end = b.ts.saturating_add(bucket_span_ms);
+        let span = if b.online_secs.saturating_add(b.degraded_secs).saturating_add(b.offline_secs) > 3600 {
+            DAY_MS
+        } else {
+            bucket_span_ms
+        };
+        let end = b.ts.saturating_add(span);
         if in_run {
-            if let Some((_, last_end)) = runs.last_mut().filter(|(_, le)| b.ts <= *le + bucket_span_ms) {
+            if let Some((_, last_end)) = runs.last_mut().filter(|(_, le)| b.ts <= *le + span) {
                 *last_end = (*last_end).max(end);
                 continue;
             }
@@ -292,7 +297,12 @@ fn compute_summary(
     let incident_offline_ms: u64 = incidents
         .iter()
         .filter(|i| i.kind == IncidentKind::Offline)
-        .map(|i| i.duration_ms)
+        .map(|i| {
+            let start = i.started_at.max(window_start);
+            let end = i.ended_at.unwrap_or(window_end).min(window_end);
+            let clipped = end.saturating_sub(start).max(0) as u64;
+            i.duration_ms.min(clipped)
+        })
         .sum();
     let total_offline_ms = (offline_secs * 1000).max(incident_offline_ms);
 
@@ -381,7 +391,8 @@ pub fn build_report(
             } else if span <= 45 * DAY_MS {
                 12 * HOUR_MS
             } else {
-                ((span / 90).max(DAY_MS) / DAY_MS) * DAY_MS
+                let days = ((span + 90 * DAY_MS - 1) / (90 * DAY_MS)).max(1);
+                days * DAY_MS
             };
             let curve_step = if span <= 3 * DAY_MS {
                 3 * HOUR_MS

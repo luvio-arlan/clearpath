@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Cable, FileCode2, Network, Save, ShieldCheck, Waypoints, X } from "lucide-react";
 import type { CustomConfig } from "../../types/subscription";
 import { parseMultilineText } from "../../lib/subscription";
@@ -23,6 +23,7 @@ const TEXTAREA = "w-full rounded-xl border border-hairline bg-well p-2.5 font-mo
 interface ExpertSettingsModalProps {
   open: boolean;
   config: CustomConfig;
+  savedConfig: CustomConfig;
   saving: boolean;
   dirty: boolean;
   onClose: () => void;
@@ -32,10 +33,24 @@ interface ExpertSettingsModalProps {
   onResetDraft: () => void;
 }
 
-export const ExpertSettingsModal: React.FC<ExpertSettingsModalProps> = ({ open, config, saving, dirty, onClose, onChange, onCommit, onSave, onResetDraft }) => {
+export const ExpertSettingsModal: React.FC<ExpertSettingsModalProps> = ({ open, config, savedConfig, saving, dirty, onClose, onChange, onCommit, onSave, onResetDraft }) => {
   const [section, setSection] = useState<Section>("entry");
+  const [portText, setPortText] = useState(() => String(config.mixedPort));
+  const [dnsText, setDnsText] = useState<{ directDns: string; proxyDns: string }>(() => ({
+    directDns: config.directDns.join("\n"),
+    proxyDns: config.proxyDns.join("\n"),
+  }));
+  useEffect(() => {
+    if (!dirty) {
+      setPortText(String(config.mixedPort));
+      setDnsText({ directDns: config.directDns.join("\n"), proxyDns: config.proxyDns.join("\n") });
+    }
+  }, [open, dirty, config.mixedPort, config.directDns, config.proxyDns]);
   const draft = (partial: Partial<CustomConfig>) => onChange({ ...config, ...partial });
-  const live = (partial: Partial<CustomConfig>) => onCommit({ ...config, ...partial });
+  const live = (partial: Partial<CustomConfig>) => {
+    onCommit({ ...savedConfig, ...partial });
+    if (dirty) onChange({ ...config, ...partial });
+  };
   const close = () => {
     if (dirty) onResetDraft();
     onClose();
@@ -80,10 +95,20 @@ export const ExpertSettingsModal: React.FC<ExpertSettingsModalProps> = ({ open, 
                     min={1}
                     max={65535}
                     aria-label="混合端口"
-                    value={config.mixedPort}
+                    value={portText}
                     onChange={(e) => {
-                      const num = Number(e.target.value);
-                      if (Number.isInteger(num) && num >= 0 && num <= 65535) draft({ mixedPort: num || 7897 });
+                      const raw = e.target.value;
+                      setPortText(raw);
+                      const num = Number(raw);
+                      if (raw !== "" && Number.isInteger(num) && num >= 1 && num <= 65535) {
+                        draft({ mixedPort: num });
+                      }
+                    }}
+                    onBlur={() => {
+                      const num = Number(portText);
+                      if (!Number.isInteger(num) || num < 1 || num > 65535) {
+                        setPortText(String(config.mixedPort));
+                      }
                     }}
                     className="ui-field w-[100px] text-right font-mono-num text-[12px]"
                   />
@@ -154,7 +179,16 @@ export const ExpertSettingsModal: React.FC<ExpertSettingsModalProps> = ({ open, 
                     ] as const).map(([label, key]) => (
                       <label key={key} className="block">
                         <span className="mb-1 block px-1 text-[11.5px] font-medium text-zinc-400">{label}（每行一个）</span>
-                        <textarea rows={4} value={config[key].join("\n")} onChange={(e) => draft({ [key]: parseMultilineText(e.target.value) })} className={TEXTAREA} />
+                        <textarea
+                          rows={4}
+                          value={dnsText[key]}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            setDnsText((prev) => ({ ...prev, [key]: raw }));
+                            draft({ [key]: parseMultilineText(raw) });
+                          }}
+                          className={TEXTAREA}
+                        />
                       </label>
                     ))}
                   </div>

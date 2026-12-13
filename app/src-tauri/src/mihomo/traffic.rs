@@ -167,7 +167,7 @@ pub fn ensure_traffic_stream() {
     TRAFFIC_STREAM_STARTED.get_or_init(|| {
         let _ = live_traffic_tx();
         let notify = reconnect_notify();
-        tokio::spawn(async move {
+        tauri::async_runtime::spawn(async move {
             let mut backoff = RECONNECT_MIN;
             loop {
                 let mut connected = false;

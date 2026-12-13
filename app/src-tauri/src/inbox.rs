@@ -54,6 +54,23 @@ async fn drain_dir(dir: &Path, out: &mut InboxDrain) {
             break;
         };
         let path = entry.path();
+        if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+            if let Some(stem) = name.split_once(".json.claiming-").map(|(s, _)| s) {
+                let stale = tokio::fs::symlink_metadata(&path)
+                    .await
+                    .ok()
+                    .and_then(|m| m.modified().ok())
+                    .and_then(|t| t.elapsed().ok())
+                    .is_some_and(|age| age >= PARSE_GRACE * 3);
+                if stale {
+                    let restored = path.with_file_name(format!("{stem}.json"));
+                    if tokio::fs::rename(&path, &restored).await.is_err() {
+                        shred_file_async(&path).await;
+                    }
+                }
+                continue;
+            }
+        }
         if path.extension().and_then(|e| e.to_str()) != Some("json") {
             continue;
         }

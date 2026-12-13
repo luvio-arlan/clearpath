@@ -9,7 +9,8 @@
 - [检查入口](app/package.json) 快检用 `bash scripts/check.sh --fast`，提交前用 `bash scripts/check.sh`。无 Bash 时用 `node scripts/check.mjs`，参数相同。
 
 ## 按任务找代码
-- IPC 从 [前端调用](app/src/lib/tauri.ts) 查 [命令注册](app/src-tauri/src/lib.rs) 和 [实现](app/src-tauri/src/commands.rs)。新增命令需通过 [契约检查](scripts/lint-arch.mjs)。
+- IPC 从 [前端调用](app/src/lib/tauri.ts) 查 [命令注册](app/src-tauri/src/lib.rs) 和 [实现](app/src-tauri/src/commands.rs)。新增命令与安全/防回归约束均由 [架构契约](scripts/lint-arch.mjs) 和 [花园门禁](scripts/lint-garden.mjs) 机械化检查。
+- 托盘浮窗从 [浮窗视图](app/src/views/PopoverHud.tsx) 查 [交互状态](app/src/hooks/usePopoverMotion.ts)、[托盘调度](app/src-tauri/src/tray/mod.rs)、[窗口配置](app/src-tauri/src/platform/window.rs) 与 [外部点击收起](app/src-tauri/src/platform/popover_dismiss.rs)。
 - 连接状态从 [共享缓存](app/src/hooks/useEngine.ts) 查 [状态合并](app/src-tauri/src/engine/models.rs)、[启停与切换](app/src-tauri/src/engine/commands.rs)、[系统代理](app/src-tauri/src/platform/sys_proxy.rs) 与 [特权服务](app/helper/src/main.rs)。
 - 订阅从 [编辑器](app/src/hooks/useProfileStudio.ts) 查 [并发保存](app/src-tauri/src/subscription/config_save.rs)、[配置合成](app/src-tauri/src/subscription/compose/mod.rs) 与 [默认值测试](app/src-tauri/tests/invariants.rs)。
 - 备份从 [加密与传输](app/src-tauri/src/webdav.rs) 查 [校验](app/src-tauri/src/storage/backup.rs)、[恢复事务](app/src-tauri/src/storage/restore.rs) 与 [隔离测试](app/src-tauri/src/storage/backup_tests.rs)。

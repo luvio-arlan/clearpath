@@ -8,6 +8,11 @@ import { api, isTauriRuntime } from "../lib/tauri";
 import type { LeakCheckResult, LocalShieldStatus } from "../types/telemetry";
 
 let leakInFlight = false;
+const leakListeners = new Set<() => void>();
+const setLeakInFlight = (next: boolean) => {
+  leakInFlight = next;
+  leakListeners.forEach((fn) => fn());
+};
 
 interface ShieldTabProps {
   shield: LocalShieldStatus | null;
@@ -28,20 +33,26 @@ const Reading: React.FC<{ label: string; icon: React.ReactNode; text: string; de
 const enabled = (flag: boolean | null | undefined) => flag == null ? "未读取" : flag ? "已开启" : "已关闭";
 
 export const ShieldTab: React.FC<ShieldTabProps> = ({ shield, leakResult, nodeHost, onOpenConfig }) => {
-  const [checking, setChecking] = useState(false);
+  const [checking, setChecking] = useState(() => leakInFlight);
   const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const sync = () => setChecking(leakInFlight);
+    leakListeners.add(sync);
+    sync();
+    return () => {
+      leakListeners.delete(sync);
+    };
+  }, []);
   const check = useCallback(async (force = false) => {
     if (!isTauriRuntime() || leakInFlight || (!force && !leakNeedsCheck(leakResult, Date.now()))) return;
-    leakInFlight = true;
-    setChecking(true);
+    setLeakInFlight(true);
     setFailed(false);
     try {
       await api.runLeakCheck();
     } catch {
       setFailed(true);
     } finally {
-      leakInFlight = false;
-      setChecking(false);
+      setLeakInFlight(false);
     }
   }, [leakResult]);
   useEffect(() => void check(), [check]);
@@ -49,7 +60,7 @@ export const ShieldTab: React.FC<ShieldTabProps> = ({ shield, leakResult, nodeHo
 
   const connected = !!shield?.mihomoConnected;
   const device = connected ? shield : null;
-  const direct = device?.mode === "direct";
+  const direct = device?.mode?.toLowerCase() === "direct";
   const result = leakSummary(device, leakResult, nodeHost);
   const checked = formatCheckedAt(leakResult?.checkedAt);
   const total = (device?.proxyConnections ?? 0) + (device?.directConnections ?? 0);

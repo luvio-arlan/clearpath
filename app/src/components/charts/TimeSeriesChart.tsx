@@ -338,6 +338,13 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
     s.kick();
   }, [data, bands, seriesKey, scale, props.fixedMax, props.floor, props.grow, spanMs]);
 
+  useEffect(() => {
+    const s = st.current;
+    s.frozen = false;
+    setHover(null);
+    s.kick();
+  }, [seriesKey]);
+
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const s = st.current;
     if (data.length < 2 || !Number.isFinite(s.view)) return;
@@ -347,6 +354,10 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
     const row = data[idx];
     const x = PAD_X + plotW - (s.view - row.ts) * s.px;
     if (x < PAD_X - 1 || x > PAD_X + plotW + 1 || row.ts > s.end + 1) {
+      if (s.frozen) {
+        s.frozen = false;
+        s.kick();
+      }
       setHover(null);
       return;
     }
@@ -430,9 +441,12 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
           {hover && (
             <g>
               <line x1={hover.x} x2={hover.x} y1={f.top} y2={f.base} stroke="var(--chart-cursor)" strokeWidth="1" strokeDasharray="2 3" />
-              {hover.ys.map((y, i) =>
-                y == null ? null : <circle key={series[i].id} cx={hover.x} cy={y} r="3.2" fill="var(--chart-dot-fill)" stroke={series[i].color} strokeWidth="1.8" />
-              )}
+              {hover.ys.map((y, i) => {
+                const ser = series[i];
+                return y == null || !ser ? null : (
+                  <circle key={ser.id} cx={hover.x} cy={y} r="3.2" fill="var(--chart-dot-fill)" stroke={ser.color} strokeWidth="1.8" />
+                );
+              })}
             </g>
           )}
         </svg>

@@ -37,10 +37,13 @@ if [ -L /etc/resolv.conf.clearpath.bak ] || { [ -e /etc/resolv.conf.clearpath.ba
   echo 'Resolver backup path is not a regular file' >&2
   exit 1
 fi
+backup=""
+TMP=""
+trap 'rm -f "$backup" "$TMP"' EXIT
 if [ ! -f /etc/resolv.conf.clearpath.bak ]; then
   backup=$(mktemp /etc/resolv.conf.backup.XXXXXX)
-  trap 'rm -f "$backup"' EXIT
   cp -p /etc/resolv.conf "$backup" && mv "$backup" /etc/resolv.conf.clearpath.bak || { echo 'Resolver backup failed' >&2; exit 1; }
+  backup=""
 fi
 TMP=$(mktemp /etc/resolv.conf.XXXXXX)
 {
@@ -49,4 +52,5 @@ TMP=$(mktemp /etc/resolv.conf.XXXXXX)
 } >"$TMP"
 chmod 0644 "$TMP"
 mv -f "$TMP" /etc/resolv.conf
+TMP=""
 cat /etc/resolv.conf

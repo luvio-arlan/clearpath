@@ -26,6 +26,11 @@ export const BackupSection: React.FC<{ onToast: (msg: string) => void }> = ({ on
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [task, setTask] = useState<Task | null>(null);
+  const [renderedTask, setRenderedTask] = useState<Task>("backup");
+  const openTask = (next: Task) => {
+    setRenderedTask(next);
+    setTask(next);
+  };
   const [source, setSource] = useState<Source>("latest");
   const [phrase, setPhrase] = useState("");
   const [repeat, setRepeat] = useState("");
@@ -53,7 +58,7 @@ export const BackupSection: React.FC<{ onToast: (msg: string) => void }> = ({ on
   const keepPassword = status?.passwordSet && sameTarget;
   const ready = keepPassword && !password && !busy;
   const canSave = status && url.trim() && user.trim() && password && !busy;
-  const backingUp = task === "backup";
+  const backingUp = renderedTask === "backup";
   const legacy = !backingUp && source === "legacy";
   const mismatch = backingUp && repeat && repeat !== phrase;
   const canSubmit = legacy || (backingUp ? [...phrase.trim()].length >= 12 && repeat === phrase : phrase.length > 0);
@@ -116,10 +121,10 @@ export const BackupSection: React.FC<{ onToast: (msg: string) => void }> = ({ on
       </fieldset>
       <div className="ui-row flex h-14 items-center gap-3 px-3.5">
         <span className="min-w-0 flex-1 truncate text-[12.5px] text-zinc-400">上次备份：{when(status?.lastBackupAt ?? null)}</span>
-        <button type="button" disabled={!ready} onClick={() => setTask("backup")} className={btn}>
+        <button type="button" disabled={!ready} onClick={() => openTask("backup")} className={btn}>
           <CloudUpload className="h-4 w-4" />加密备份
         </button>
-        <button type="button" disabled={!ready} onClick={() => setTask("restore")} className={btn}>
+        <button type="button" disabled={!ready} onClick={() => openTask("restore")} className={btn}>
           <CloudDownload className="h-4 w-4" />从云端恢复
         </button>
       </div>

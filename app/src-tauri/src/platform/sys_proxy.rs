@@ -289,6 +289,9 @@ mod win_impl {
         let status = unsafe {
             RegQueryValueExW(key, wname.as_ptr(), null_mut(), null_mut(), buf.as_mut_ptr().cast(), &mut size)
         };
+        if status == 2 {
+            return Ok(String::new());
+        }
         if status != 0 {
             return Err(format!("读取系统代理地址失败（{status}）"));
         }

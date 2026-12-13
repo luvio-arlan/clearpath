@@ -53,31 +53,51 @@ fn is_inline_material(s: &str) -> bool {
             && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '=')))
 }
 
-fn check_port(path: &str, v: &Value) -> Result<(), String> {
-    match v.as_u64() {
-        Some(p) if p != 0 && p < 1024 => Err(format!("{path} 使用特权端口 {p}，已拒绝")),
-        Some(p) if p > 65535 => Err(format!("{path} 端口无效")),
-        _ => Ok(()),
+fn check_port_num(path: &str, p: u64) -> Result<(), String> {
+    if p != 0 && p < 1024 {
+        Err(format!("{path} 使用特权端口 {p}，已拒绝"))
+    } else if p > 65535 {
+        Err(format!("{path} 端口无效"))
+    } else {
+        Ok(())
     }
+}
+
+fn check_port(path: &str, v: &Value) -> Result<(), String> {
+    if let Some(p) = v.as_u64() {
+        return check_port_num(path, p);
+    }
+    if let Some(s) = v.as_str() {
+        for part in s.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+            for bound in part.split(['-', '/']).map(str::trim).filter(|p| !p.is_empty()) {
+                let p = bound.parse::<u64>().map_err(|_| format!("{path} 端口无效"))?;
+                check_port_num(path, p)?;
+            }
+        }
+        return Ok(());
+    }
+    Ok(())
+}
+
+fn walk_mapping_file_keys(m: &Mapping, path: &str) -> Result<(), String> {
+    for (k, child) in m {
+        let name = k.as_str().unwrap_or_default();
+        let here = format!("{path}.{name}");
+        if FILE_KEYS.contains(&name) {
+            if let Some(s) = child.as_str() {
+                if !is_inline_material(s) && !is_contained_path(s) {
+                    return Err(format!("{here} 引用了运行目录之外的文件"));
+                }
+            }
+        }
+        walk_file_keys(child, &here)?;
+    }
+    Ok(())
 }
 
 fn walk_file_keys(v: &Value, path: &str) -> Result<(), String> {
     match v {
-        Value::Mapping(m) => {
-            for (k, child) in m {
-                let name = k.as_str().unwrap_or_default();
-                let here = format!("{path}.{name}");
-                if FILE_KEYS.contains(&name) {
-                    if let Some(s) = child.as_str() {
-                        if !is_inline_material(s) && !is_contained_path(s) {
-                            return Err(format!("{here} 引用了运行目录之外的文件"));
-                        }
-                    }
-                }
-                walk_file_keys(child, &here)?;
-            }
-            Ok(())
-        }
+        Value::Mapping(m) => walk_mapping_file_keys(m, path),
         Value::Sequence(items) => items
             .iter()
             .enumerate()
@@ -121,6 +141,9 @@ fn check_listeners(root: &Mapping) -> Result<(), String> {
         if let Some(port) = key(l, "port") {
             check_port(&format!("listeners[{i}].port"), port)?;
         }
+        if let Some(ports) = key(l, "ports") {
+            check_port(&format!("listeners[{i}].ports"), ports)?;
+        }
     }
     Ok(())
 }
@@ -140,7 +163,7 @@ pub fn sanitize(raw: &str, controller: &Controller) -> Result<Sanitized, String>
     }
     check_listeners(&root)?;
     check_providers(&root)?;
-    walk_file_keys(&Value::Mapping(root.clone()), "$")?;
+    walk_mapping_file_keys(&root, "$")?;
 
     if let Some(Value::Mapping(tun)) = root.get_mut(Value::String("tun".into())) {
         tun.remove(Value::String("file-descriptor".into()));
@@ -194,7 +217,9 @@ mod tests {
     #[test]
     fn rejects_privileged_ports_extra_tun_and_escaping_paths() {
         assert!(reject("mixed-port: 80\n").contains("特权端口"));
+        assert!(reject("mixed-port: \"80\"\n").contains("特权端口"));
         assert!(reject("listeners:\n  - {name: a, type: http, port: 443}\n").contains("listeners[0].port"));
+        assert!(reject("listeners:\n  - {name: a, type: http, ports: \"80,443\"}\n").contains("listeners[0].ports"));
         assert!(reject("listeners:\n  - {name: t, type: tun}\n").contains("TUN"));
         assert!(reject("rule-providers:\n  r: {type: file, path: /etc/passwd, behavior: domain}\n").contains("越出运行目录"));
         assert!(reject("proxy-providers:\n  p: {type: http, url: 'https://x', path: ../../x.yaml}\n").contains("越出运行目录"));

@@ -111,21 +111,26 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   const [copied, flashCopied] = useTransientFlag(1800, node.id);
   const [chartRef, chartHeight] = useElementHeight<HTMLDivElement>(200);
 
-  const useLocal = source === "local" && Boolean(snapshot?.localShield.mihomoConnected);
+  const isLocal = source === "local";
+  const localOnline = Boolean(snapshot?.localShield.mihomoConnected);
   const vpsPanelOffline =
-    !useLocal &&
+    !isLocal &&
     Boolean(snapshot?.xui.panelTransport && snapshot.xui.panelTransport !== "none") &&
     !snapshot?.xui.connected;
-  const throughput = useThroughput(snapshot?.history, useLocal);
-  const downBps = throughput.tip ? throughput.tip.down : useLocal
-    ? snapshot?.localShield.localDownBps ?? 0
+  const throughput = useThroughput(isLocal ? undefined : snapshot?.history, isLocal && localOnline);
+  const downBps = throughput.tip ? throughput.tip.down : isLocal
+    ? (localOnline ? snapshot?.localShield.localDownBps ?? 0 : 0)
     : snapshot?.xui.netDownBps ?? 0;
-  const upBps = throughput.tip ? throughput.tip.up : useLocal
-    ? snapshot?.localShield.localUpBps ?? 0
+  const upBps = throughput.tip ? throughput.tip.up : isLocal
+    ? (localOnline ? snapshot?.localShield.localUpBps ?? 0 : 0)
     : snapshot?.xui.netUpBps ?? 0;
 
-  const downFmt = vpsPanelOffline ? { value: "离线", unit: "" } : formatSpeed(downBps);
-  const upFmt = vpsPanelOffline ? { value: "--", unit: "" } : formatSpeed(upBps);
+  const downFmt = isLocal && !localOnline
+    ? { value: "未开启", unit: "" }
+    : vpsPanelOffline
+      ? { value: "离线", unit: "" }
+      : formatSpeed(downBps);
+  const upFmt = (isLocal && !localOnline) || vpsPanelOffline ? { value: "--", unit: "" } : formatSpeed(upBps);
 
 
   const xui = snapshot?.xui;
@@ -253,13 +258,15 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
 
         <div className="mt-2 flex items-center justify-between gap-4 font-mono-num text-[11.5px] text-zinc-500">
           <span>
-            ↑ {formatBytes(useLocal ? snapshot?.localShield.localUpTotal ?? 0 : xui?.netSentTotal ?? 0)}
+            ↑ {formatBytes(isLocal ? snapshot?.localShield.localUpTotal ?? 0 : xui?.netSentTotal ?? 0)}
             <span className="mx-2 text-zinc-600">·</span>↓{" "}
-            {formatBytes(useLocal ? snapshot?.localShield.localDownTotal ?? 0 : xui?.netRecvTotal ?? 0)}
+            {formatBytes(isLocal ? snapshot?.localShield.localDownTotal ?? 0 : xui?.netRecvTotal ?? 0)}
           </span>
           <span>
-            {useLocal
-              ? `代理 ${snapshot?.localShield.proxyConnections ?? 0} · 直连 ${snapshot?.localShield.directConnections ?? 0}`
+            {isLocal
+              ? localOnline
+                ? `代理 ${snapshot?.localShield.proxyConnections ?? 0} · 直连 ${snapshot?.localShield.directConnections ?? 0}`
+                : "本机代理未开启"
               : `TCP ${xui?.tcpCount ?? 0} · UDP ${xui?.udpCount ?? 0}`}
           </span>
         </div>

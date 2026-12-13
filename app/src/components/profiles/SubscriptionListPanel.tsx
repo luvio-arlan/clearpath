@@ -152,7 +152,7 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
                 </span>
                 <div className="flex min-w-0 flex-1 flex-col gap-[4px]">
                   <div className="flex h-[21px] items-center gap-2">
-                    <span className="truncate text-[15px] font-semibold tracking-[-0.01em] text-zinc-100" title={profile.urlPreview || undefined}>
+                    <span className="relative z-10 truncate text-[15px] font-semibold tracking-[-0.01em] text-zinc-100" title={profile.urlPreview || undefined}>
                       {cleanLabel(profile.name)}
                     </span>
                     {isActiveInEngine && (
@@ -224,7 +224,7 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
                   ))}
                 </div>
                 {info && info.totalBytes > 0 && (
-                  <div className="h-1 w-full overflow-hidden rounded-full bg-track" title={`已用 ${info.pct.toFixed(1)}%`}>
+                  <div className="relative z-10 h-1 w-full overflow-hidden rounded-full bg-track" title={`已用 ${info.pct.toFixed(1)}%`}>
                     <div
                       className={`h-full rounded-full transition-all duration-500 ${info.pct > 90 ? "bg-rose-400" : info.pct > 75 ? "bg-amber-400" : "bg-[var(--sys-accent)]"}`}
                       style={{ width: `${info.pct}%` }}
@@ -233,7 +233,7 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
                 )}
               </div>
 
-              {profile.lastError && <div role="status" title={profile.lastError} className="truncate rounded-xl bg-amber-500/10 px-3 py-2 text-[12px] text-amber-300">{profile.lastError}</div>}
+              {profile.lastError && <div role="status" title={profile.lastError} className="relative z-10 truncate rounded-xl bg-amber-500/10 px-3 py-2 text-[12px] text-amber-300">{profile.lastError}</div>}
             </div>
           );
         })}

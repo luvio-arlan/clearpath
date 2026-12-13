@@ -233,8 +233,10 @@ pub async fn webdav_backup(passphrase: String) -> Result<WebDavStatus, String> {
 pub async fn webdav_restore(
     source: RestoreSource,
     passphrase: String,
+    app: tauri::AppHandle,
     state: tauri::State<'_, Arc<crate::state::CockpitState>>,
 ) -> Result<RestoreSummary, String> {
+    use tauri::Emitter;
     let _guard = TRANSFER.try_lock().map_err(|_| "已有备份或恢复任务正在进行")?;
     let cloud = Cloud::open().await?;
     let encrypted = !matches!(source, RestoreSource::Legacy);
@@ -254,11 +256,34 @@ pub async fn webdav_restore(
         }
         serde_json::from_slice::<BackupBundle>(&json).map_err(|_| "无效的 Clearpath 备份".to_string())
     }).await.map_err(|_| "读取备份任务失败")??;
+    let _change = state.node_change_lock.lock().await;
     let _op = state.engine.op_lock.try_lock().map_err(|_| "引擎忙，请稍后再恢复")?;
     if state.engine.snapshot().await.phase.is_transient() {
         return Err("引擎正在切换，请稍后再恢复".into());
     }
-    tokio::task::spawn_blocking(move || storage::restore_bundle(bundle)).await.map_err(|_| "恢复任务异常")?
+    let summary = tokio::task::spawn_blocking(move || storage::restore_bundle(bundle))
+        .await
+        .map_err(|_| "恢复任务异常")??;
+    let (nodes, cfg) = tokio::task::spawn_blocking(|| (storage::load_nodes(), storage::load_custom_config()))
+        .await
+        .map_err(|_| "重载已恢复配置失败")?;
+    {
+        let mut guard = state.nodes.write().await;
+        *guard = nodes.clone();
+    }
+    let next_active = {
+        let mut active = state.active_node_id.write().await;
+        if active.as_ref().is_none_or(|id| !nodes.iter().any(|n| &n.id == id)) {
+            *active = nodes.first().map(|n| n.id.clone());
+        }
+        active.clone()
+    };
+    let _ = app.emit("cockpit://nodes-updated", &nodes);
+    let _ = app.emit("cockpit://active-node-updated", &next_active);
+    let _ = app.emit("cockpit://subscriptions-changed", ());
+    state.engine.sync_config(&app, &cfg).await;
+    state.poll_wake.notify_one();
+    Ok(summary)
 }
 
 #[cfg(test)]

@@ -1,0 +1,188 @@
+import fs from "node:fs";
+import path from "node:path";
+
+/** Strip #[cfg(test)] tail from a Rust source file so static rules inspect production code only. */
+export function prodRustBody(text) {
+  const idx = text.search(/^\s*#\[cfg\(test\)\]/m);
+  return idx >= 0 ? text.slice(0, idx) : text;
+}
+
+export function checkPopoverHardening({ tauriConf, rsSources }) {
+  const failures = [];
+  const popoverWin = tauriConf?.app?.windows?.find((w) => w.label === "popover");
+  if (!popoverWin || popoverWin.acceptFirstMouse !== true) {
+    failures.push(
+      `[POPOVER_ACCEPT_FIRST_MOUSE] app/src-tauri/tauri.conf.json: 'popover' window must set "acceptFirstMouse": true.\n` +
+        `  Why: macOS WryWebView inside a non-activating NSPanel swallows the first click unless acceptsFirstMouse returns YES.\n` +
+        `  Fix: Keep "acceptFirstMouse": true on the "popover" window entry.`
+    );
+  }
+
+  for (const { rel, text } of rsSources) {
+    const body = prodRustBody(text);
+    if (body.includes("addGlobalMonitorForEventsMatchingMask") && !body.includes("should_dismiss_for_mouse_down")) {
+      failures.push(
+        `[MACOS_POPOVER_DISMISS_EXEMPT] ${rel}: addGlobalMonitorForEventsMatchingMask must gate dismiss via should_dismiss_for_mouse_down.\n` +
+          `  Why: Unconditional global mouseDown dismiss eats tray popover button clicks whenever another app is active (v4.1.2-v4.2.1).\n` +
+          `  Fix: Filter click coordinates, hit window, and StatusBar window through should_dismiss_for_mouse_down before dismissing.`
+      );
+    }
+    if (rel.startsWith("app/src-tauri/src/tray/")) {
+      const lines = body.split("\n");
+      lines.forEach((line, idx) => {
+        if (line.trim().startsWith("//")) return;
+        if (/\.set_focusable\s*\(/.test(line)) {
+          const context = lines.slice(Math.max(0, idx - 6), idx + 1).join("\n");
+          if (!/#\[cfg\(not\(target_os\s*=\s*"macos"\)\)\]/.test(context)) {
+            failures.push(
+              `[NO_TAO_SET_FOCUSABLE_ON_PANEL] ${rel}:${idx + 1}: set_focusable() called without #[cfg(not(target_os = "macos"))].\n` +
+                `  Why: On macOS the popover isa is swizzled to ClearpathPopoverPanel; TaoWindow::set_focusable writes mismatched ivars.\n` +
+                `  Fix: Gate interactive key-window focus via POPOVER_INTERACTIVE in platform/window.rs and guard set_focusable to non-macOS.`
+            );
+          }
+        }
+      });
+    }
+  }
+  return failures;
+}
+
+export function checkRustSafetyAndHygiene(rsSources) {
+  const failures = [];
+  for (const { rel, text } of rsSources) {
+    const body = prodRustBody(text);
+    const lines = body.split("\n");
+    lines.forEach((line, idx) => {
+      const trimmed = line.trim();
+      if (trimmed.startsWith("//")) return;
+      if (/^#!\[allow\([^)]*\bdead_code\b/.test(trimmed)) {
+        failures.push(
+          `[NO_CRATE_WIDE_ALLOW_DEAD_CODE] ${rel}:${idx + 1}: crate/module-wide #![allow(dead_code)] detected.\n` +
+            `  Why: Module-wide dead_code suppression hides unused code and weakens clippy across the whole file.\n` +
+            `  Fix: Use targeted item-level #[allow(dead_code)] with a brief reason, or delete the unused code.`
+        );
+      }
+      if (/\.accept\(\)\.await\s+else\s*\{\s*continue\s*;?\s*\}/.test(trimmed)) {
+        failures.push(
+          `[NO_SILENT_ACCEPT_SPIN] ${rel}:${idx + 1}: accept().await error loop continues without backoff (${trimmed}).\n` +
+            `  Why: Persistent EMFILE/EBADF accept errors spin a Tokio worker at 100% CPU.\n` +
+            `  Fix: Match Err(_) => { tokio::time::sleep(Duration::from_millis(50)).await; continue; }.`
+        );
+      }
+      if (/\[\s*[A-Za-z0-9_.]+\.len\(\)\s*-\s*[^\]]+\]/.test(trimmed) && !trimmed.includes("as_bytes")) {
+        const nearby = lines.slice(Math.max(0, idx - 3), idx + 1).join("\n");
+        if (!nearby.includes("is_char_boundary")) {
+          failures.push(
+            `[NO_UNSAFE_UTF8_TAIL_SLICE] ${rel}:${idx + 1}: raw byte-offset string slice using '.len() -' (${trimmed}).\n` +
+              `  Why: Slicing UTF-8 &str by byte offset panics on multi-byte characters (e.g. Chinese subscription filenames).\n` +
+              `  Fix: Guard with checked_sub + is_char_boundary(), or operate on .as_bytes() / .get().`
+          );
+        }
+      }
+    });
+
+    // Forbid raw tokio::spawn inside sync pub fn in app/src-tauri/src (outside tokio runtime panics).
+    if (rel.startsWith("app/src-tauri/src/")) {
+      let inSyncPubFn = false;
+      let braceDepth = 0;
+      lines.forEach((line, idx) => {
+        const trimmed = line.trim();
+        if (trimmed.startsWith("//")) return;
+        if (!inSyncPubFn && /^pub(?:\([^)]*\))?\s+fn\b/.test(trimmed) && !/\basync\s+fn\b/.test(trimmed)) {
+          inSyncPubFn = true;
+          braceDepth = 0;
+        }
+        if (inSyncPubFn) {
+          for (const ch of trimmed) {
+            if (ch === "{") braceDepth++;
+            else if (ch === "}") braceDepth--;
+          }
+          if (/\btokio::spawn\s*\(/.test(trimmed)) {
+            failures.push(
+              `[NO_SYNC_TOKIO_SPAWN] ${rel}:${idx + 1}: raw tokio::spawn() inside synchronous function.\n` +
+                `  Why: tokio::spawn panics if invoked outside a Tokio runtime thread.\n` +
+                `  Fix: Use tauri::async_runtime::spawn(...) instead.`
+            );
+          }
+          if (braceDepth <= 0 && trimmed.includes("}")) inSyncPubFn = false;
+        }
+      });
+    }
+  }
+  return failures;
+}
+
+export function checkNavTabsParity({ workspaceTs, windowCommandsRs }) {
+  const failures = [];
+  const proxyMatch = workspaceTs.match(/const\s+PROXY_PAGES\s*=\s*\{([\s\S]*?)\}\s*as\s+const/);
+  const hostMatch = workspaceTs.match(/const\s+HOST_PAGES\s*=\s*\[([\s\S]*?)\]\s*as\s+const/);
+  const rustMatch = windowCommandsRs.match(/const\s+NAV_TABS\s*:\s*\[&str;\s*\d+\]\s*=\s*\[([\s\S]*?)\]/);
+  if (!proxyMatch || !hostMatch || !rustMatch) return failures;
+
+  const proxyTabs = [...proxyMatch[1].matchAll(/^\s*([a-z0-9_]+)\s*:/gm)].map((m) => m[1]).filter((t) => t !== "compose");
+  const hostTabs = [...hostMatch[1].matchAll(/"([a-z0-9_]+)"/g)].map((m) => m[1]);
+  const expected = new Set([...proxyTabs, ...hostTabs, "wifi", "shield", "settings"]);
+  const actual = new Set([...rustMatch[1].matchAll(/"([a-z0-9_]+)"/g)].map((m) => m[1]));
+
+  for (const tab of expected) {
+    if (!actual.has(tab)) {
+      failures.push(
+        `[NAV_TABS_PARITY] app/src-tauri/src/window_commands.rs: NAV_TABS is missing frontend tab '${tab}'.\n` +
+          `  Why: Missing tabs silently fall back when opened from the tray or deep-link.\n` +
+          `  Fix: Add "${tab}" to NAV_TABS in app/src-tauri/src/window_commands.rs.`
+      );
+    }
+  }
+  return failures;
+}
+
+export function checkFrontendAsyncGuards(feSources) {
+  const failures = [];
+  for (const { rel, text } of feSources) {
+    text.split("\n").forEach((line, idx) => {
+      const trimmed = line.trim();
+      if (trimmed.startsWith("//")) return;
+      if (/\bunlisten\.then\s*\(\s*\(?fn\)?\s*=>\s*fn\(\)\s*\)\s*;/.test(trimmed)) {
+        failures.push(
+          `[NO_UNCAUGHT_UNLISTEN] ${rel}:${idx + 1}: unlisten promise lacks .catch() (${trimmed}).\n` +
+            `  Why: Rejecting event registration during unmount emits an unhandledRejection.\n` +
+            `  Fix: Append .catch(() => {}) to unlisten.then((fn) => fn()).`
+        );
+      }
+      if (/\bvoid\s+openUrl\s*\([^)]*\)\s*;/.test(trimmed)) {
+        failures.push(
+          `[NO_UNCAUGHT_OPENURL] ${rel}:${idx + 1}: fire-and-forget openUrl() lacks .catch() (${trimmed}).\n` +
+            `  Why: OS URL opener errors surface as unhandled promise rejections.\n` +
+            `  Fix: Validate https:// URL and append .catch(() => {}) (or await inside try/catch).`
+        );
+      }
+    });
+  }
+  return failures;
+}
+
+export function checkCleanWorkspace(rootDir) {
+  const failures = [];
+  const appDir = path.join(rootDir, "app");
+  if (!fs.existsSync(appDir)) return failures;
+  const stack = [appDir];
+  while (stack.length > 0) {
+    const dir = stack.pop();
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (["node_modules", "dist", "target", ".git"].includes(entry.name)) continue;
+      if (!entry.isDirectory()) continue;
+      const full = path.join(dir, entry.name);
+      if (entry.name === ".claude") {
+        const rel = path.relative(rootDir, full).split(path.sep).join("/");
+        failures.push(
+          `[NO_SCATTERED_CLAUDE_SCRATCH] ${rel}: untracked agent scratch directory inside app/.\n` +
+            `  Why: Scattered .claude/.cc-writes directories pollute the project tree.\n` +
+            `  Fix: Remove ${rel} (keep IDE config only at repository root .claude/ if needed).`
+        );
+      } else {
+        stack.push(full);
+      }
+    }
+  }
+  return failures;
+}

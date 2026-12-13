@@ -3,22 +3,16 @@ use crate::tray;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, EventTarget, State};
 
-const NAV_TABS: [&str; 10] = [
-    "overview", "proxy", "network", "profiles", "ipcare", "wifi", "users", "audit", "shield", "settings",
+const NAV_TABS: [&str; 13] = [
+    "overview", "proxy", "rules", "activity", "config", "network", "profiles", "ipcare", "wifi", "users", "audit", "shield", "settings",
 ];
-
-#[tauri::command]
-pub fn open_main_window(app: AppHandle, state: State<'_, Arc<CockpitState>>) {
-    tray::show_main_window_internal(&app, &state);
-    state.wake_on_window_shown();
-}
 
 #[tauri::command]
 pub fn open_main_tab(tab: String, app: AppHandle, state: State<'_, Arc<CockpitState>>) {
     let target = if NAV_TABS.contains(&tab.as_str()) {
         tab
     } else {
-        "overview".to_string()
+        "proxy".to_string()
     };
     tray::show_main_window_internal(&app, &state);
     let _ = app.emit_to(
@@ -26,7 +20,6 @@ pub fn open_main_tab(tab: String, app: AppHandle, state: State<'_, Arc<CockpitSt
         "cockpit://navigate-tab",
         target,
     );
-    state.wake_on_window_shown();
 }
 
 #[tauri::command]

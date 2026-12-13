@@ -50,7 +50,10 @@ async fn persist(file: BridgeFile) -> Result<(), String> {
     tokio::task::spawn_blocking(move || save_bridge_file(&file)).await.map_err(|e| e.to_string())?
 }
 
+static FILE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 pub async fn set_enabled(enabled: bool) -> Result<(), String> {
+    let _guard = FILE_LOCK.lock().await;
     let mut file = tokio::task::spawn_blocking(load_bridge_file).await.map_err(|e| e.to_string())?;
     file.enabled = enabled;
     file.port = port();
@@ -105,21 +108,38 @@ pub fn spawn(app: AppHandle) {
         };
         let Ok(addr) = listener.local_addr() else { return };
         PORT.store(addr.port(), Ordering::Relaxed);
-        let mut file = tokio::task::spawn_blocking(load_bridge_file).await.unwrap_or_default();
-        file.port = addr.port();
-        if file.token.is_empty() {
-            file.token = new_token();
+        {
+            let _guard = FILE_LOCK.lock().await;
+            let mut file = tokio::task::spawn_blocking(load_bridge_file).await.unwrap_or_default();
+            file.port = addr.port();
+            if file.token.is_empty() {
+                file.token = new_token();
+            }
+            ENABLED.store(file.enabled, Ordering::Relaxed);
+            if let Err(e) = persist(file).await {
+                crate::storage::log::record("warn", &format!("ai bridge persist failed: {e}"));
+            }
         }
-        ENABLED.store(file.enabled, Ordering::Relaxed);
-        if let Err(e) = persist(file).await {
-            crate::storage::log::record("warn", &format!("ai bridge persist failed: {e}"));
-        }
+        let slots = std::sync::Arc::new(tokio::sync::Semaphore::new(16));
         loop {
-            let Ok((stream, peer)) = listener.accept().await else { continue };
+            let (stream, peer) = match listener.accept().await {
+                Ok(conn) => conn,
+                Err(_) => {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    continue;
+                }
+            };
             if !peer.ip().is_loopback() {
                 continue;
             }
-            tauri::async_runtime::spawn(handle(app.clone(), stream));
+            let Ok(permit) = std::sync::Arc::clone(&slots).try_acquire_owned() else {
+                continue;
+            };
+            let app_clone = app.clone();
+            tauri::async_runtime::spawn(async move {
+                handle(app_clone, stream).await;
+                drop(permit);
+            });
         }
     });
 }

@@ -169,18 +169,21 @@ export const AiBridgePanel: React.FC<{ onToast: (msg: string) => void; onDone: (
 
   const apply = () =>
     run("apply", async () => {
-      for (const a of plan.add) {
-        if (isTauriRuntime()) await api.aiBridgeInstall(a.id);
-        else PREVIEW.agents = PREVIEW.agents.map((x) => (x.id === a.id ? { ...x, installed: true } : x));
+      try {
+        for (const a of plan.add) {
+          if (isTauriRuntime()) await api.aiBridgeInstall(a.id);
+          else PREVIEW.agents = PREVIEW.agents.map((x) => (x.id === a.id ? { ...x, installed: true } : x));
+        }
+        for (const a of plan.remove) {
+          if (isTauriRuntime()) await api.aiBridgeUninstall(a.id);
+          else PREVIEW.agents = PREVIEW.agents.map((x) => (x.id === a.id ? { ...x, installed: false } : x));
+        }
+        if (!isTauriRuntime() && plan.add.length > 0) PREVIEW.enabled = true;
+        const names = plan.add.map((a) => a.name).join("、");
+        onToast(plan.add.length > 0 ? `已接入 ${names}，重启或重载 MCP 后生效` : "已移除所选助手");
+      } finally {
+        await scan();
       }
-      for (const a of plan.remove) {
-        if (isTauriRuntime()) await api.aiBridgeUninstall(a.id);
-        else PREVIEW.agents = PREVIEW.agents.map((x) => (x.id === a.id ? { ...x, installed: false } : x));
-      }
-      if (!isTauriRuntime() && plan.add.length > 0) PREVIEW.enabled = true;
-      const names = plan.add.map((a) => a.name).join("、");
-      onToast(plan.add.length > 0 ? `已接入 ${names}，重启或重载 MCP 后生效` : "已移除所选助手");
-      await scan();
     });
 
   const toggle = (id: string) =>
@@ -365,6 +368,6 @@ export const AiBridgePanel: React.FC<{ onToast: (msg: string) => void; onDone: (
 
 export const AiBridgeModal: React.FC<{ open: boolean; onClose: () => void; onToast: (msg: string) => void }> = ({ open, onClose, onToast }) => (
   <AnimatedModal open={open} onClose={onClose} aria-label="AI Agent 接入" panelClassName="max-w-[560px] !p-0 !overflow-hidden">
-    {open && <AiBridgePanel onToast={onToast} onDone={onClose} />}
+    <AiBridgePanel onToast={onToast} onDone={onClose} />
   </AnimatedModal>
 );

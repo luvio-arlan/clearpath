@@ -107,6 +107,8 @@ async fn daemon(stop: Arc<Notify>) -> Result<(), String> {
         () = ctx.uninstall.notified() => true,
     };
     core.stop().await;
+    #[cfg(unix)]
+    let _ = std::fs::remove_file(crate::protocol::SOCKET_PATH);
     if removing {
         remove_self();
     }

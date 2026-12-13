@@ -199,7 +199,7 @@ pub fn poll(after: u64, level: &str) -> Result<KernelLogBatch, String> {
     }
     if !s.running {
         s.running = true;
-        tokio::spawn(run());
+        tauri::async_runtime::spawn(run());
     }
     let entries = s
         .entries

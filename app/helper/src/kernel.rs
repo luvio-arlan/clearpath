@@ -27,6 +27,7 @@ enum Msg {
 
 struct Running {
     gen: u64,
+    pid: Option<u32>,
     kill: Option<oneshot::Sender<()>>,
     done: oneshot::Receiver<()>,
     since: Instant,
@@ -179,7 +180,11 @@ impl Actor {
                 });
                 return;
             }
-            let tun = config_tun_enabled(&std::fs::read_to_string(paths::config_file()).unwrap_or_default());
+            let raw = std::fs::read_to_string(paths::config_file()).unwrap_or_default();
+            let tun = config_tun_enabled(&raw);
+            self.applied_tun = yaml_serde::from_str::<Value>(&raw)
+                .ok()
+                .and_then(|v| v.as_mapping().and_then(|m| m.get(Value::String("tun".into())).cloned()));
             self.set(|s| s.tun = tun);
             self.begin_session().await;
             if let Err(e) = self.respawn_now().await {
@@ -242,7 +247,7 @@ impl Actor {
         self.set(|s| s.phase = CorePhase::Starting);
         self.gen += 1;
         let mut running = spawn_core(self.gen, self.tx.clone())?;
-        let pid = std::fs::read_to_string(paths::core_pid_file()).ok().and_then(|p| p.trim().parse().ok());
+        let pid = running.pid;
         let ready = wait_ready(&self.controller, &mut running.done).await;
         self.running = Some(running);
         match ready {
@@ -315,7 +320,8 @@ impl Actor {
             return;
         }
         self.health_fails = 0;
-        let ran = self.running.take().map_or(Duration::ZERO, |r| r.since.elapsed());
+        let ran = self.running.as_ref().map_or(Duration::ZERO, |r| r.since.elapsed());
+        self.stop_core().await;
         netrestore::restore(self.snapshot.as_ref()).await;
         if ran >= STABLE_AFTER {
             self.restarts = 0;
@@ -441,7 +447,8 @@ fn spawn_core(gen: u64, tx: mpsc::Sender<Msg>) -> Result<Running, String> {
         .stderr(log_err)
         .spawn()
         .map_err(|e| format!("无法启动内核：{e}"))?;
-    if let Some(pid) = child.id() {
+    let pid = child.id();
+    if let Some(pid) = pid {
         let _ = sys::write_private(&paths::core_pid_file(), pid.to_string().as_bytes());
     }
     let (kill_tx, kill_rx) = oneshot::channel::<()>();
@@ -456,7 +463,7 @@ fn spawn_core(gen: u64, tx: mpsc::Sender<Msg>) -> Result<Running, String> {
         }
         let _ = done_tx.send(());
     });
-    Ok(Running { gen, kill: Some(kill_tx), done: done_rx, since: Instant::now() })
+    Ok(Running { gen, pid, kill: Some(kill_tx), done: done_rx, since: Instant::now() })
 }
 
 async fn terminate(child: &mut tokio::process::Child) {

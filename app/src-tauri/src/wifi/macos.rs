@@ -210,6 +210,7 @@ where
     );
     if let Some((iface, active_mtu)) = pmtu_blackhole {
         score = score.saturating_sub(18);
+        findings.retain(|f| f.code != "ALL_OPTIMAL");
         findings.insert(0, pmtu_blackhole_finding(&iface, active_mtu));
         if attribution_source != "local_wifi" {
             attribution_source = "local_wifi".to_string();
@@ -280,7 +281,7 @@ fn sanitize_service_name(name: &str) -> Option<&str> {
     }
     if trimmed
         .chars()
-        .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.' | '/' | '(' | ')'))
+        .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.' | '/' | '(' | ')' | '\'' | ',' | '+' | '&'))
     {
         Some(trimmed)
     } else {
@@ -328,7 +329,7 @@ pub(super) async fn run_prioritize_wifi_macos(mihomo_tun_hint: bool) -> WifiFixS
     } else {
         let safe_names: Option<Vec<String>> = reordered
             .iter()
-            .map(|s| sanitize_service_name(s).map(|v| format!("'{}'", v)))
+            .map(|s| sanitize_service_name(s).map(|v| format!("'{}'", v.replace('\'', "'\\''"))))
             .collect();
         if let Some(quoted) = safe_names {
             let shell_cmd = format!(

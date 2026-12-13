@@ -102,7 +102,8 @@ export const StabilityMonitorCard: React.FC<StabilityMonitorCardProps> = React.m
     };
   }, [node.id, range, loadReport]);
 
-  const hasOngoing = report?.incidents.some((inc) => inc.status === "ongoing") ?? false;
+  const activeReport = report?.nodeId === node.id ? report : null;
+  const hasOngoing = activeReport?.incidents.some((inc) => inc.status === "ongoing") ?? false;
   useEffect(() => {
     if (hasOngoing) setLogsExpanded(true);
   }, [hasOngoing]);
@@ -110,10 +111,10 @@ export const StabilityMonitorCard: React.FC<StabilityMonitorCardProps> = React.m
   const liveState =
     snapshot && snapshot.nodeId === node.id && snapshot.nodeState
       ? snapshot.nodeState
-      : report?.currentState ?? "online";
+      : activeReport?.currentState ?? "online";
   const stateMeta = describeNodeState(liveState);
-  const summary = report?.summary;
-  const incidents = report?.incidents ?? [];
+  const summary = activeReport?.summary;
+  const incidents = activeReport?.incidents ?? [];
   const latestIncident = incidents[0] ?? null;
 
   const toggleSnippet = (id: string) => {
@@ -129,9 +130,9 @@ export const StabilityMonitorCard: React.FC<StabilityMonitorCardProps> = React.m
             节点稳定性
           </div>
           <StatusBadge status={stateMeta.badgeStatus} label={stateMeta.label} />
-          {report?.observedSince != null && range === "all" && (
+          {activeReport?.observedSince != null && range === "all" && (
             <span className="shrink-0 whitespace-nowrap font-mono-num text-[11px] text-zinc-500">
-              始于 {formatStabilityTime(report.observedSince, "all")}
+              始于 {formatStabilityTime(activeReport.observedSince, "all")}
             </span>
           )}
         </div>
@@ -223,7 +224,7 @@ export const StabilityMonitorCard: React.FC<StabilityMonitorCardProps> = React.m
           </div>
         </div>
         <div className="flex items-center gap-[3px]">
-          {(report?.statusBars ?? []).map((slot, idx) => {
+          {(activeReport?.statusBars ?? []).map((slot, idx) => {
             const label = !slot.observed
               ? "未观测（应用未运行或系统休眠）"
               : slot.state === "offline" || slot.outageCount > 0
@@ -243,7 +244,7 @@ export const StabilityMonitorCard: React.FC<StabilityMonitorCardProps> = React.m
       </div>
 
       <div className="mt-4">
-        <StabilityChart data={report?.curve ?? []} range={range} height={142} />
+        <StabilityChart data={activeReport?.curve ?? []} range={range} height={142} />
       </div>
 
       <div className="mt-4 border-t border-hairline pt-3">

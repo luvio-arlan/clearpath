@@ -1,5 +1,7 @@
 pub mod fs_sec;
 pub mod http;
+#[cfg(any(target_os = "macos", test))]
+mod popover_dismiss;
 pub mod power;
 pub mod process;
 pub mod sound;

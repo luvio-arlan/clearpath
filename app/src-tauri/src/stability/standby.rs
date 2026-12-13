@@ -61,6 +61,11 @@ async fn poll_standby_nodes_once(app: &AppHandle, state: &CockpitState) {
     let mut cached_local_offline: Option<bool> = None;
 
     for (idx, node) in standby.into_iter().enumerate() {
+        if crate::platform::power::is_system_asleep()
+            || crate::platform::power::in_resume_grace(crate::clock::now_ms(), 15_000)
+        {
+            break;
+        }
         if idx > 0 {
             tokio::time::sleep(STANDBY_PACING).await;
         }

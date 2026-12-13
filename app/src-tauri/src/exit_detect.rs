@@ -79,7 +79,7 @@ fn parse_exit_ipinfo(val: &serde_json::Value) -> Option<ExitGeoHint> {
     let (asn, org) = match raw_org {
         Some(text) => match text.split_once(' ') {
             Some((first, rest))
-                if first.starts_with("AS") && first[2..].chars().all(|c| c.is_ascii_digit()) =>
+                if first.len() > 2 && first.starts_with("AS") && first[2..].chars().all(|c| c.is_ascii_digit()) =>
             {
                 (Some(first.to_string()), Some(rest.trim().to_string()))
             }

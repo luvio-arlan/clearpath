@@ -338,7 +338,9 @@ pub fn detect_drift(prev: Option<&IpCareHistoryPoint>, curr: &IpCareReport) -> V
     }
     let curr_clean = curr.ai_risks.iter().filter(|r| r.status == "clean").count() as u32;
     let curr_total = curr.ai_risks.iter().filter(|r| r.status != "unavailable").count() as u32;
-    if p.ai_total_count > 0 && curr_total > 0 && curr_clean < p.ai_clean_count {
+    let prev_blocked = p.ai_total_count.saturating_sub(p.ai_clean_count);
+    let curr_blocked = curr_total.saturating_sub(curr_clean);
+    if p.ai_total_count > 0 && curr_total > 0 && curr_blocked > prev_blocked {
         alerts.push(format!("AI 平台洁净通过数下降：{}/{} → {}/{}", p.ai_clean_count, p.ai_total_count, curr_clean, curr_total));
     }
     alerts

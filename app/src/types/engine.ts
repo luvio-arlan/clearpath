@@ -39,6 +39,8 @@ export interface ProxyNode {
 
 export interface ProxyGroup {
   name: string;
+  kind?: string;
+  selectable?: boolean;
   now: string | null;
   leaf: string | null;
   nodes: ProxyNode[];

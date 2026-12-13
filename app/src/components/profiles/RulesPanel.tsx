@@ -87,30 +87,39 @@ export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string
   const [target, setTarget] = useState("");
   const [query, setQuery] = useState("");
   const [focus, setFocus] = useState<string | null>(null);
+  const loadSeqRef = useRef(0);
 
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoadingLive(true);
     try {
       if (running && isTauriRuntime()) {
         const [rules, catalog] = await Promise.all([api.proxyRules(), api.proxyCatalog()]);
+        if (loadSeqRef.current !== seq) return;
         setLive(rules ? rules.map(fromLive) : null);
         setGroups((catalog.groups ?? []).filter((g) => g.name !== "GLOBAL").map((g) => ({ name: g.name, leaf: g.leaf })));
       } else {
         setLive(null);
         if (!isTauriRuntime()) {
           const { buildPreviewCatalog } = await import("../../lib/preview");
+          if (loadSeqRef.current !== seq) return;
           setGroups((buildPreviewCatalog().groups ?? []).map((g) => ({ name: g.name, leaf: g.leaf })));
         } else setGroups([]);
         await runCompose(composeProfileId, config, profiles);
       }
+    } catch {
+      if (loadSeqRef.current === seq) {
+        setLive(null);
+        setGroups([]);
+      }
     } finally {
-      setLoadingLive(false);
+      if (loadSeqRef.current === seq) setLoadingLive(false);
     }
   }, [composeProfileId, config, profiles, runCompose, running]);
 
   useEffect(() => {
     void load();
-  }, [running, studio.savedConfig, composeProfileId]);
+  }, [running, studio.savedConfig, composeProfileId, profiles]);
 
   const effective = useMemo(() => live ?? (composed ? parseYamlRules(composed.yaml) : []), [live, composed]);
   const targetOptions = useMemo(() => {

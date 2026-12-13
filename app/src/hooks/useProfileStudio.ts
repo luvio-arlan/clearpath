@@ -31,6 +31,8 @@ export function useProfileStudio(onToast: (msg: string) => void, pro: boolean, v
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
   const [config, setConfig] = useState<CustomConfig>(DEFAULT_CUSTOM_CONFIG);
   const [savedConfig, setSavedConfig] = useState<CustomConfig>(DEFAULT_CUSTOM_CONFIG);
+  const savedConfigRef = useRef<CustomConfig>(DEFAULT_CUSTOM_CONFIG);
+  savedConfigRef.current = savedConfig;
   const [composed, setComposed] = useState<ComposedConfigResult | null>(null);
   const [composeProfileId, setComposeProfileId] = useState("");
   const [loading, setLoading] = useState(true);
@@ -269,7 +271,7 @@ export function useProfileStudio(onToast: (msg: string) => void, pro: boolean, v
     setActivatingId(profile.id);
     try {
       if (await engine.startProfile(profile.id)) onToast(`已启用订阅「${profile.name}」`);
-      else onToast("未能启用订阅，请检查网络服务和配置");
+      else onToast(engine.error || engine.status.lastError || "未能启用订阅，请检查网络服务和配置");
     } finally {
       setActivatingId(null);
     }
@@ -282,7 +284,8 @@ export function useProfileStudio(onToast: (msg: string) => void, pro: boolean, v
       setConfig(nextCfg);
       setSavingConfig(true);
       try {
-        const persisted = isTauriRuntime() ? await api.saveCustomConfig(cleaned, savedConfig) : cleaned;
+        const persisted = isTauriRuntime() ? await api.saveCustomConfig(cleaned, savedConfigRef.current) : cleaned;
+        savedConfigRef.current = persisted;
         if (saveSeqRef.current === seq) {
           setConfig((current) => current === nextCfg ? persisted : current);
           setSavedConfig(persisted);
@@ -301,7 +304,7 @@ export function useProfileStudio(onToast: (msg: string) => void, pro: boolean, v
         if (saveSeqRef.current === seq) setSavingConfig(false);
       }
     },
-    [composeProfileId, flashSaved, onToast, profiles, runCompose, savedConfig]
+    [composeProfileId, flashSaved, onToast, profiles, runCompose]
   );
 
   const handleCopyYaml = async () => {

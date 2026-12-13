@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 
@@ -25,9 +25,12 @@ export function usePopoverMotion(defaultPlacement: PopoverPlacement) {
     () => asMode(new URLSearchParams(window.location.search).get("mode")) ?? "hud"
   );
   const [placement, setPlacement] = useState<PopoverPlacement>(defaultPlacement);
+  const receivedPlacementRef = useRef(false);
 
   useEffect(() => {
-    if (defaultPlacement === "bottom") setPlacement((p) => (p === "top" ? "bottom" : p));
+    if (defaultPlacement === "bottom" && !receivedPlacementRef.current) {
+      setPlacement((p) => (p === "top" ? "bottom" : p));
+    }
   }, [defaultPlacement]);
 
   useEffect(() => {
@@ -79,7 +82,10 @@ export function usePopoverMotion(defaultPlacement: PopoverPlacement) {
       const nextMode = asMode(p.mode);
       const nextPlacement = asPlacement(p.placement);
       if (nextMode) setMode(nextMode);
-      if (nextPlacement) setPlacement(nextPlacement);
+      if (nextPlacement) {
+        receivedPlacementRef.current = true;
+        setPlacement(nextPlacement);
+      }
       if (p.open) enter(p.anchorX);
       else exit(p.anchorX);
     })

@@ -10,6 +10,17 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 #[cfg(any(windows, test))]
+pub fn is_proxy_tun_adapter(name: &str, desc: &str) -> bool {
+    name.trim().eq_ignore_ascii_case("meta")
+        || [name, desc].iter().any(|text| {
+            let s = text.to_lowercase();
+            ["mihomo", "clash", "wintun"]
+                .iter()
+                .any(|word| s.contains(word))
+        })
+}
+
+#[cfg(any(windows, test))]
 pub fn is_virtual_tunnel_adapter(name: &str, desc: &str) -> bool {
     [name, desc].iter().any(|text| {
         let s = text.to_lowercase();
@@ -79,7 +90,7 @@ async fn uplink_index() -> Option<NonZeroU32> {
 pub use native::network;
 #[cfg(windows)]
 mod native {
-    use super::is_virtual_tunnel_adapter;
+    use super::{is_proxy_tun_adapter, is_virtual_tunnel_adapter};
     use std::{
         io,
         net::Ipv4Addr,
@@ -161,11 +172,7 @@ mod native {
                             }
                         }
                     }
-                    let name = format!("{alias} {desc}").to_lowercase();
-                    net.tun_active |= benchmark
-                        || ["mihomo", "meta", "clash", "wintun"]
-                            .iter()
-                            .any(|s| name.contains(s));
+                    net.tun_active |= benchmark || is_proxy_tun_adapter(&alias, &desc);
                     if benchmark
                         || matches!(a.IfType, IF_TYPE_SOFTWARE_LOOPBACK | IF_TYPE_TUNNEL)
                         || is_virtual_tunnel_adapter(&alias, &desc)
@@ -477,6 +484,10 @@ mod tests {
             "Ethernet",
             "Red Hat VirtIO Ethernet Adapter"
         ));
+        assert!(is_proxy_tun_adapter("Meta", "Wintun Userspace Tunnel"));
+        assert!(is_proxy_tun_adapter("Clash Meta", "Network Adapter"));
+        assert!(!is_proxy_tun_adapter("Ethernet", "Meta Quest Virtual Adapter"));
+        assert!(!is_proxy_tun_adapter("WLAN", "Metal USB NIC"));
     }
 
     #[test]

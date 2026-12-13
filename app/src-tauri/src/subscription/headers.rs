@@ -38,8 +38,12 @@ fn parse_profile_title(raw: &str) -> Option<String> {
     if trimmed.is_empty() {
         return None;
     }
-    let decoded = if trimmed.len() >= 7 && trimmed[..7].eq_ignore_ascii_case("base64:") {
-        decode_base64_lossy(trimmed[7..].trim())?
+    let decoded = if let Some(rest) = trimmed
+        .get(..7)
+        .filter(|prefix| prefix.eq_ignore_ascii_case("base64:"))
+        .and_then(|_| trimmed.get(7..))
+    {
+        decode_base64_lossy(rest.trim())?
     } else {
         trimmed.to_string()
     };
@@ -49,8 +53,13 @@ fn parse_profile_title(raw: &str) -> Option<String> {
 
 fn strip_config_ext(name: &str) -> &str {
     for ext in [".yaml", ".yml", ".json", ".conf", ".txt"] {
-        if name.len() > ext.len() && name[name.len() - ext.len()..].eq_ignore_ascii_case(ext) {
-            return &name[..name.len() - ext.len()];
+        if let Some(split) = name.len().checked_sub(ext.len()) {
+            if split > 0
+                && name.is_char_boundary(split)
+                && name[split..].eq_ignore_ascii_case(ext)
+            {
+                return &name[..split];
+            }
         }
     }
     name
@@ -141,5 +150,13 @@ mod tests {
             HeaderValue::from_static("attachment; filename=\"fallback.yaml\""),
         );
         assert_eq!(extract_remote_title(&h).as_deref(), Some("Primary Title"));
+    }
+
+    #[test]
+    fn handles_non_ascii_filenames_without_char_boundary_panic() {
+        assert_eq!(strip_config_ext("节点.yml"), "节点");
+        assert_eq!(strip_config_ext("节点订阅"), "节点订阅");
+        assert_eq!(strip_config_ext("日本专线.YAML"), "日本专线");
+        assert_eq!(parse_profile_title("日本节点订阅").as_deref(), Some("日本节点订阅"));
     }
 }

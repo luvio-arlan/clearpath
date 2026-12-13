@@ -63,8 +63,6 @@ export function applyGlassTransparency(value: number, persist = true): void {
   const factor = clamped / MAX_GLASS_TRANSPARENCY;
   const root = document.documentElement;
   root.style.setProperty("--glass-t", factor.toFixed(4));
-  root.style.setProperty("--glass-pct", `${clamped}%`);
-  root.setAttribute("data-glass-mode", clamped >= 60 ? "clear" : clamped <= 15 ? "solid" : "regular");
   if (!persist) return;
   try {
     window.localStorage.setItem(GLASS_STORAGE_KEY, String(clamped));

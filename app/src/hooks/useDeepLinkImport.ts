@@ -10,12 +10,13 @@ export function useDeepLinkImport() {
     let alive = true;
     void api.takeDeepLinkImport().then((req) => alive && req && setPending(req)).catch(() => {});
     const unlisten = subscribeEvent<DeepLinkImport>("cockpit://deep-link-import", (req) => {
+      if (!alive) return;
       setPending(req);
       void api.takeDeepLinkImport().catch(() => {});
     });
     return () => {
       alive = false;
-      void unlisten.then((fn) => fn());
+      void unlisten.then((fn) => fn()).catch(() => {});
     };
   }, []);
   const clear = useCallback(() => setPending(null), []);

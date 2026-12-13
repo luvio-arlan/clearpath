@@ -44,6 +44,7 @@ function dnsChoice(entry: BypassEntry, directDns: string[]): DnsChoice {
 
 export const BypassSection: React.FC<BypassSectionProps> = ({ config, onChange }) => {
   const [draft, setDraft] = useState("");
+  const [dnsDrafts, setDnsDrafts] = useState<Record<string, string>>({});
   const parsed = useMemo(() => parseBypassInput(draft), [draft]);
   const valid = parsed.flatMap((r) => (r.entry ? [r.entry] : []));
   const errors = parsed.filter((r) => r.error);
@@ -51,6 +52,18 @@ export const BypassSection: React.FC<BypassSectionProps> = ({ config, onChange }
   const setEntries = (bypass: BypassEntry[]) => onChange({ bypass });
   const patchEntry = (key: string, partial: Partial<BypassEntry>) =>
     setEntries(config.bypass.map((e) => (bypassKey(e) === key ? { ...e, ...partial } : e)));
+  const commitDns = (key: string, raw: string) => {
+    const next = raw.split(/[,，\s]+/).filter(Boolean);
+    setDnsDrafts((prev) => {
+      const rest = { ...prev };
+      delete rest[key];
+      return rest;
+    });
+    const current = config.bypass.find((e) => bypassKey(e) === key);
+    if (current && current.dns.join(",") !== next.join(",")) {
+      patchEntry(key, { dns: next });
+    }
+  };
   const commit = (entries: BypassEntry[]) => {
     if (entries.length === 0) return;
     setEntries(mergeBypass(config.bypass, entries));
@@ -155,18 +168,30 @@ export const BypassSection: React.FC<BypassSectionProps> = ({ config, onChange }
                 size="sm"
                 className="w-[112px] shrink-0"
                 menuMinWidth={140}
-                value={choice}
-                onChange={(next) => patchEntry(key, { dns: next === "system" ? [] : next === "direct" ? config.directDns : ["10.0.0.53"] })}
+                value={key in dnsDrafts ? "custom" : choice}
+                onChange={(next) => {
+                  setDnsDrafts((prev) => {
+                    const rest = { ...prev };
+                    delete rest[key];
+                    return rest;
+                  });
+                  patchEntry(key, { dns: next === "system" ? [] : next === "direct" ? config.directDns : ["10.0.0.53"] });
+                }}
                 options={DNS_CHOICES}
               />
             )}
-            {isDomain && choice === "custom" && (
+            {isDomain && (key in dnsDrafts || choice === "custom") && (
               <input
                 aria-label={`${e.value} 指定 DNS`}
-                value={e.dns.join(", ")}
-                onChange={(ev) =>
-                  patchEntry(key, { dns: ev.target.value.split(/[,，\s]+/).filter(Boolean) })
-                }
+                value={key in dnsDrafts ? dnsDrafts[key] : e.dns.join(", ")}
+                onChange={(ev) => setDnsDrafts((prev) => ({ ...prev, [key]: ev.target.value }))}
+                onBlur={(ev) => commitDns(key, ev.target.value)}
+                onKeyDown={(ev) => {
+                  if (ev.key === "Enter" && !ev.nativeEvent.isComposing) {
+                    ev.preventDefault();
+                    commitDns(key, ev.currentTarget.value);
+                  }
+                }}
                 className="ui-field h-7 w-[124px] shrink-0 font-mono-num text-[11.5px]"
               />
             )}

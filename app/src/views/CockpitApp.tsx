@@ -66,19 +66,24 @@ export const CockpitApp: React.FC = () => {
   const pro = workspace === "pro";
   const proxyView = proxyPage(nav);
   const dirtyDraft = useRef(false);
-  const [leaveFor, setLeaveFor] = useState<NavKey | null>(null);
+  const [leaveFor, setLeaveFor] = useState<{ page: NavKey; mode?: WorkspaceMode } | null>(null);
   const recordDraft = useCallback((dirty: boolean) => { dirtyDraft.current = dirty; }, []);
   const setNav = useCallback((key: NavKey) => {
     if (discardsProxyDraft(dirtyDraft.current, key)) {
-      setLeaveFor(key);
+      setLeaveFor({ page: key });
       return;
     }
     setWorkspace((prev) => workspaceFor(key, prev));
     setPage(key);
   }, []);
   const switchMode = (mode: WorkspaceMode) => {
+    const nextPage = switchWorkspace(mode, nav);
+    if (dirtyDraft.current && mode === "daily" && nextPage !== nav) {
+      setLeaveFor({ page: nextPage, mode });
+      return;
+    }
     setWorkspace(mode);
-    setPage(switchWorkspace(mode, nav));
+    setPage(nextPage);
     try {
       localStorage.setItem(MODE_KEY, mode);
     } catch {
@@ -579,7 +584,10 @@ export const CockpitApp: React.FC = () => {
         danger
         onConfirm={() => {
           dirtyDraft.current = false;
-          if (leaveFor) setNav(leaveFor);
+          if (leaveFor) {
+            if (leaveFor.mode) switchMode(leaveFor.mode);
+            else setNav(leaveFor.page);
+          }
         }}
         onClose={() => setLeaveFor(null)}
       />

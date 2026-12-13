@@ -3,6 +3,24 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v4.2.2 — 2026-12-13
+
+### 托盘浮窗与交互稳定性修复
+- 修复 macOS 状态栏托盘浮窗在非激活态下点击底部按钮（「检测网络」「切换线路」「打开概览」等）无响应的问题：全局与局部鼠标按下监听统一按浮窗坐标、子窗口与状态栏图标放行，`NSWorkspace` 激活通知忽略本进程，开启 `popover` 窗口 `acceptFirstMouse`，并在主线程串行校验悬停、收起与重定位序号，彻底消除非激活态吞击与竞态穿透。
+- 修复 macOS `WKWebView` 下 `Select` 下拉菜单无法键盘导航及在弹窗内按 `Escape` 死锁的问题；修复图表切换曲线序列时悬停崩溃与滚动冻结卡死问题。
+- 修复高级设置 DNS 文本框吞掉回车键、混合端口无法清空及切开关顺带提交未应用草稿的问题；修复直连白名单自定义 DNS 逐字保存与清空失焦问题。
+- 修复引擎接管开关在系统代理/TUN 异常提示下无法关闭的卡死状态、总览页本机代理关闭时误回退显示 VPS 流量、稳定性卡片切节点闪现旧数据、规则页并发加载与卸载监听异常。
+
+### 后端内核、诊断与稳定性修复
+- 修复中文等非 ASCII 订阅文件名在去掉配置后缀时触发 UTF-8 字节边界 panic 的问题。
+- 修复 Mihomo IPC 连接池误重试 HTTP 错误/超时/写请求的问题；修复路由追踪不支持裸 IP 且连接复位时 6 秒空转的问题；修复 WebDAV 恢复后内存节点与前端状态未同步刷新、删节点与改设置并发竞态、服务监听异常空转 CPU 与收件箱 `.claiming-*` 残留清理。
+- 修复特权网络服务在 macOS 退出未清理 socket 文件、Windows 服务停止信号竞态、字符串端口与多端口范围校验遗漏及自启 TUN 状态缓存问题。
+- 修复 Windows WLAN 空指针释放风险、Wi-Fi 7 (802.11be) 9 字节 EHT IE 频宽解析偏一位、Windows `ping` 重复包误报 100% 丢包、UAC 取消误报置顶成功、`Meta` 网卡子串误判、macOS 带撇号网络服务名置顶失败及 PMTU 黑洞与「状态极佳」冲突告警；修复稳定性统计休眠扣除在重启后回弹、长区间桶截断与跨窗离线时长溢出问题。
+
+### 工程质量门禁与仓库清理
+- 新增 `scripts/lint-garden.mjs` 机械化防回归门禁及 T2 负样本红灯测试（覆盖托盘 `acceptFirstMouse` / 全局点击放行 / `NSPanel` 焦点守卫、Rust UTF-8 切片与无退避 accept 循环检查、前后端导航页签一致性和工作区整洁守卫）。
+- 清理死 IPC 命令、未使用的 CSS 变量/样式与散落的本地临时目录。
+
 ## v4.2.1 — 2026-12-13
 
 ### 依赖与构建

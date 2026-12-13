@@ -204,11 +204,11 @@ async fn install_and_wait(update: bool) -> Result<(), String> {
     install::install(update).await?;
     for _ in 0..30 {
         if helper_client::request(Command::Version).await.is_ok() {
-            break;
+            return Ok(());
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
-    Ok(())
+    Err("网络服务已安装但未在预期时间内就绪，请稍后重试".into())
 }
 
 #[tauri::command]

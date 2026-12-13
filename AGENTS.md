@@ -22,7 +22,7 @@
 | `bash scripts/check-advisories.sh` | Apple Silicon 与 CI 检查前端和 Rust 依赖，警告阻断发布 |
 | `pnpm --dir app tauri dev` | 启动桌面端；`pnpm --dir app dev` 为浏览器预览（`lib/preview.ts` 样本） |
 
-架构守卫、IPC/事件双向契约、CSP、禁用原语、体积预算、对比度、液态玻璃通透度区间与 Rust/TS 严格选项均由 `scripts/lint-arch.mjs`、`app/src/lib/*.test.ts`、`Cargo.toml`、`tsconfig.json` 机械化阻断；违规时门禁自带 `Why` / `Fix`，勿在此复述。
+架构守卫、IPC/事件/导航页签契约、托盘浮窗防吞击、Rust UTF-8/并发安全、CSP、禁用原语、体积预算、对比度、液态玻璃通透度区间与 Rust/TS 严格选项均由 `scripts/lint-arch.mjs`、`scripts/lint-garden.mjs`、`app/src/lib/*.test.ts`、`Cargo.toml`、`tsconfig.json` 机械化阻断；违规时门禁自带 `Why` / `Fix`，勿在此复述。
 
 ## 人工判断与防踩坑约束
 

@@ -169,6 +169,7 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({ view, pro, onNavigate, onDra
           <div className="mx-auto flex w-full max-w-[820px] flex-col gap-5 pb-4">
             <CustomConfigEditor
               config={studio.config}
+              savedConfig={studio.savedConfig}
               saving={studio.savingConfig}
               dirty={studio.dirty}
               onChange={studio.setConfig}

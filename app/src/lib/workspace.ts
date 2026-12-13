@@ -1,4 +1,4 @@
-export const PROXY_PAGES = {
+const PROXY_PAGES = {
   proxy: "overview",
   profiles: "subs",
   rules: "rules",

@@ -1,0 +1,82 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  checkFrontendAsyncGuards,
+  checkNavTabsParity,
+  checkPopoverHardening,
+  checkRustSafetyAndHygiene,
+} from "./lint-garden.mjs";
+
+test("T2 negative-control: popover hardening rejects missing acceptFirstMouse, unconditional global dismiss, and macOS set_focusable", () => {
+  const bad = checkPopoverHardening({
+    tauriConf: { app: { windows: [{ label: "popover", focus: false }] } },
+    rsSources: [
+      {
+        rel: "app/src-tauri/src/platform/window.rs",
+        text: "fn arm() { NSEvent::addGlobalMonitorForEventsMatchingMask_handler(mask, &blk); }",
+      },
+      {
+        rel: "app/src-tauri/src/tray/mod.rs",
+        text: "fn open(pop: &W) {\n  let _ = pop.set_focusable(true);\n}",
+      },
+    ],
+  });
+  assert.ok(bad.some((m) => m.includes("[POPOVER_ACCEPT_FIRST_MOUSE]")));
+  assert.ok(bad.some((m) => m.includes("[MACOS_POPOVER_DISMISS_EXEMPT]")));
+  assert.ok(bad.some((m) => m.includes("[NO_TAO_SET_FOCUSABLE_ON_PANEL]")));
+
+  const good = checkPopoverHardening({
+    tauriConf: { app: { windows: [{ label: "popover", acceptFirstMouse: true }] } },
+    rsSources: [
+      {
+        rel: "app/src-tauri/src/platform/popover_dismiss.rs",
+        text: "fn arm() { should_dismiss_for_mouse_down(); NSEvent::addGlobalMonitorForEventsMatchingMask_handler(mask, &blk); }",
+      },
+      {
+        rel: "app/src-tauri/src/tray/mod.rs",
+        text: '#[cfg(not(target_os = "macos"))]\n{\n  let _ = pop.set_focusable(interactive);\n}',
+      },
+    ],
+  });
+  assert.deepEqual(good, []);
+});
+
+test("T2 negative-control: Rust safety gate rejects crate-wide allow(dead_code), accept spin, raw UTF-8 tail slice, and sync tokio::spawn", () => {
+  const bad = checkRustSafetyAndHygiene([
+    { rel: "app/helper/src/protocol.rs", text: "#![allow(dead_code)]\npub const X: u8 = 1;" },
+    { rel: "app/helper/src/server.rs", text: "async fn serve() { loop { let Ok(c) = listener.accept().await else { continue }; } }" },
+    { rel: "app/src-tauri/src/subscription/headers.rs", text: "fn f(s: &str) -> &str { &s[s.len() - 4..] }" },
+    { rel: "app/src-tauri/src/mihomo/logs.rs", text: "pub fn poll() {\n  tokio::spawn(run());\n}" },
+  ]);
+  assert.ok(bad.some((m) => m.includes("[NO_CRATE_WIDE_ALLOW_DEAD_CODE]")));
+  assert.ok(bad.some((m) => m.includes("[NO_SILENT_ACCEPT_SPIN]")));
+  assert.ok(bad.some((m) => m.includes("[NO_UNSAFE_UTF8_TAIL_SLICE]")));
+  assert.ok(bad.some((m) => m.includes("[NO_SYNC_TOKIO_SPAWN]")));
+
+  const good = checkRustSafetyAndHygiene([
+    { rel: "app/helper/src/protocol.rs", text: "#[allow(dead_code)]\npub const X: u8 = 1;" },
+    { rel: "app/src-tauri/src/subscription/headers.rs", text: "fn f(s: &str) -> &str {\n  if s.is_char_boundary(s.len() - 4) { return &s[s.len() - 4..]; }\n  s\n}\n#[cfg(test)]\nmod tests { fn t(s: &str) { let _ = &s[s.len() - 1..]; } }" },
+    { rel: "app/src-tauri/src/mihomo/logs.rs", text: "pub fn poll() {\n  tauri::async_runtime::spawn(run());\n}" },
+  ]);
+  assert.deepEqual(good, []);
+});
+
+test("T2 negative-control: NAV_TABS parity and frontend async guards catch drift and uncaught promises", () => {
+  const navBad = checkNavTabsParity({
+    workspaceTs: 'const PROXY_PAGES = {\n  proxy: "overview",\n  rules: "rules",\n} as const;\nexport const HOST_PAGES = ["overview"] as const;',
+    windowCommandsRs: 'const NAV_TABS: [&str; 4] = ["overview", "proxy", "wifi", "settings"];',
+  });
+  assert.ok(navBad.some((m) => m.includes("'rules'")));
+  assert.ok(navBad.some((m) => m.includes("'shield'")));
+
+  const feBad = checkFrontendAsyncGuards([
+    { rel: "app/src/hooks/x.ts", text: "void unlisten.then((fn) => fn());\nvoid openUrl(url);" },
+  ]);
+  assert.ok(feBad.some((m) => m.includes("[NO_UNCAUGHT_UNLISTEN]")));
+  assert.ok(feBad.some((m) => m.includes("[NO_UNCAUGHT_OPENURL]")));
+
+  const feGood = checkFrontendAsyncGuards([
+    { rel: "app/src/hooks/x.ts", text: "void unlisten.then((fn) => fn()).catch(() => {});\nvoid openUrl(url).catch(() => {});" },
+  ]);
+  assert.deepEqual(feGood, []);
+});

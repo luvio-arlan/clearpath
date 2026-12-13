@@ -153,6 +153,9 @@ export function useEngine(onEngaged?: () => void) {
 
   const running = status.phase === "running";
   useEffect(() => {
+    if (running && !status.lastError) setError(null);
+  }, [running, status.lastError]);
+  useEffect(() => {
     if (!running || !engagedRef.current) return;
     setNow(Date.now());
     const id = window.setInterval(() => setNow(Date.now()), 30_000);
@@ -226,8 +229,7 @@ export function useEngine(onEngaged?: () => void) {
     try {
       if (isTauriRuntime()) {
         const next = await apply();
-        if (shared === optimistic) publish(next);
-        else refresh();
+        publish(next);
       }
     } catch (e) {
       if (shared === optimistic) publish(prev);
@@ -244,11 +246,17 @@ export function useEngine(onEngaged?: () => void) {
   }, [update]);
 
   const setTun = useCallback((enabled: boolean) => {
-    if (shared.tunEnabled !== enabled) void update({ tunEnabled: enabled }, () => api.engineSetTun(enabled));
+    const current = shared.tunRequested ?? shared.tunEnabled;
+    if (current !== enabled || shared.tunEnabled !== enabled) {
+      void update({ tunEnabled: enabled, tunRequested: enabled }, () => api.engineSetTun(enabled));
+    }
   }, [update]);
 
   const setSystemProxy = useCallback((enabled: boolean) => {
-    if (shared.systemProxy !== enabled) void update({ systemProxy: enabled }, () => api.engineSetSystemProxy(enabled));
+    const current = shared.systemProxyRequested ?? shared.systemProxy;
+    if (current !== enabled || shared.systemProxy !== enabled) {
+      void update({ systemProxy: enabled, systemProxyRequested: enabled }, () => api.engineSetSystemProxy(enabled));
+    }
   }, [update]);
 
   const uninstall = useCallback(async () => {

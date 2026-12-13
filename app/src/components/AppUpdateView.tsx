@@ -152,11 +152,17 @@ export const AppUpdateView: React.FC<AppUpdateViewProps> = ({
   }, [onMinimize]);
 
   const handleOpenReleasePage = () => {
-    if (isTauriRuntime()) {
-      void openUrl(releaseUrl);
-      return;
+    try {
+      const url = new URL(releaseUrl);
+      if (!releaseUrl.startsWith("https://") || url.username || url.password) return;
+      if (isTauriRuntime()) {
+        void openUrl(url.href).catch(() => {});
+        return;
+      }
+      window.open(url.href, "_blank", "noopener,noreferrer");
+    } catch {
+      /* 忽略异常链接 */
     }
-    window.open(releaseUrl, "_blank", "noopener,noreferrer");
   };
 
   return (

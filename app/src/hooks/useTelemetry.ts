@@ -108,9 +108,7 @@ export function useTelemetry(options?: UseTelemetryOptions) {
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
-    if (toastTimerRef.current !== null) {
-      window.clearTimeout(toastTimerRef.current);
-    }
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => {
       setToast((prev) => (prev === msg ? null : prev));
       toastTimerRef.current = null;
@@ -623,6 +621,12 @@ export function useTelemetry(options?: UseTelemetryOptions) {
     }
   }, [showToast]);
 
+  const refreshNow = useCallback(async () => {
+    if (!isTauriRuntime()) return;
+    const s = await api.triggerRefresh();
+    if (s) storeSnapshot(s.nodeId, s);
+  }, [storeSnapshot]);
+
   const theme: ThemeId = settings ? normalizeTheme(settings.theme) : readCachedTheme();
   const glassTransparency = settings ? normalizeGlassTransparency(settings.glassTransparency) : readCachedGlassTransparency();
   useEffect(() => { applyAppearance(theme, glassTransparency); }, [theme, glassTransparency]);
@@ -669,11 +673,6 @@ export function useTelemetry(options?: UseTelemetryOptions) {
     runWifiDiag,
     runWifiSafeFix,
     saveSettings,
-    refreshNow: async () => {
-      if (isTauriRuntime()) {
-        const s = await api.triggerRefresh();
-        if (s) storeSnapshot(s.nodeId, s);
-      }
-    },
+    refreshNow,
   };
 }

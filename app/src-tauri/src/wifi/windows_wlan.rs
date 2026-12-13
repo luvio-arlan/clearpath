@@ -75,8 +75,10 @@ impl Drop for Wlan {
 struct Memory<T>(*mut T);
 impl<T> Drop for Memory<T> {
     fn drop(&mut self) {
-        unsafe {
-            WlanFreeMemory(self.0.cast());
+        if !self.0.is_null() {
+            unsafe {
+                WlanFreeMemory(self.0.cast());
+            }
         }
     }
 }
@@ -155,8 +157,11 @@ impl Wlan {
             &mut p,
             null_mut(),
         ))?;
+        if p.is_null() {
+            return Err(io::Error::other("invalid WLAN response"));
+        }
         let memory = Memory(p.cast::<T>());
-        if (size as usize) < std::mem::size_of::<T>() || p.is_null() {
+        if (size as usize) < std::mem::size_of::<T>() {
             return Err(io::Error::other("invalid WLAN response"));
         }
         Ok(*memory.0)

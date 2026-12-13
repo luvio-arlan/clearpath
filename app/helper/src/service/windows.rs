@@ -139,11 +139,11 @@ unsafe extern "system" fn handler(control: u32, _: u32, _: *mut std::ffi::c_void
 }
 
 unsafe extern "system" fn service_main(_argc: u32, _argv: *mut windows_sys::core::PWSTR) {
+    let stop = Arc::clone(STOP.get_or_init(|| Arc::new(Notify::new())));
     let name = wide(SERVICE_NAME);
     let handle = unsafe { RegisterServiceCtrlHandlerExW(name.as_ptr(), Some(handler), std::ptr::null()) };
     STATUS_HANDLE.store(handle as usize, Ordering::SeqCst);
     report(SERVICE_RUNNING);
-    let stop = Arc::clone(STOP.get_or_init(|| Arc::new(Notify::new())));
     if let Ok(rt) = super::runtime() {
         let _ = rt.block_on(super::daemon(stop));
     }

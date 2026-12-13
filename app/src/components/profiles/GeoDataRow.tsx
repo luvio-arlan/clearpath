@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Database, Loader2 } from "lucide-react";
-import { api } from "../../lib/tauri";
+import { api, isTauriRuntime } from "../../lib/tauri";
 import { useEngineStatus } from "../../hooks/useEngine";
 import { FormRow, IconTile } from "../ui/Controls";
 
@@ -9,6 +9,10 @@ export const GeoDataRow: React.FC<{ onToast: (msg: string) => void }> = ({ onToa
   const running = useEngineStatus().phase === "running";
   const [busy, setBusy] = useState(false);
   const update = async () => {
+    if (!isTauriRuntime()) {
+      onToast("预览模式下不更新规则数据库");
+      return;
+    }
     setBusy(true);
     try {
       await api.updateGeoData();

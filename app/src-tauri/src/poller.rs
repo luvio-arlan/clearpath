@@ -475,12 +475,14 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
                 };
                 tray::local_delay(snap)
             };
-            let settings = tray_state.settings.read().await;
-            let mode = settings.tray_display.as_str();
-            if !cfg!(windows) && (mode == "dot-only" || mode == "rtt-only") {
+            if cfg!(windows) {
                 continue;
             }
-            tray::update_tray_title_values(&tray_app, Some(s.down_bps), rtt_opt, mode);
+            let mode = tray_state.settings.read().await.tray_display.clone();
+            if mode == "dot-only" || mode == "rtt-only" {
+                continue;
+            }
+            tray::update_tray_title_values(&tray_app, Some(s.down_bps), rtt_opt, &mode);
         }
     });
 

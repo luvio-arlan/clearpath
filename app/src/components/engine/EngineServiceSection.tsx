@@ -113,7 +113,8 @@ export const EngineServiceSection: React.FC<EngineServiceSectionProps> = ({ pro,
           >
             <Switch
               label="TUN 虚拟网卡"
-              checked={status.tunEnabled}
+              disabled={busy}
+              checked={status.tunRequested ?? status.tunEnabled}
               onChange={(on) => void setTun(on)}
             />
           </FormRow>
@@ -124,7 +125,8 @@ export const EngineServiceSection: React.FC<EngineServiceSectionProps> = ({ pro,
           >
             <Switch
               label="系统代理"
-              checked={status.systemProxy}
+              disabled={busy}
+              checked={status.systemProxyRequested ?? status.systemProxy}
               onChange={(on) => void setSystemProxy(on)}
             />
           </FormRow>

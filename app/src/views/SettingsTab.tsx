@@ -98,7 +98,13 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   const [sounds, setSounds] = useState(soundsEnabled);
   const [savingKey, setSavingKey] = useState<"abuseipdb" | "ipqs" | null>(null);
 
-  if (!settings) return null;
+  if (!settings) {
+    return (
+      <div role="status" className="mx-auto flex max-w-[680px] items-center justify-center rounded-2xl border border-hairline bg-well px-6 py-10 text-[13px] text-zinc-400">
+        正在读取偏好设置…
+      </div>
+    );
+  }
 
   const dailyIpCareEnabled = settings.ipCareDailyCheck ?? true;
   const currentTag = formatTagVersion(releaseInfo?.currentVersion ?? pkg.version) ?? `v${pkg.version}`;

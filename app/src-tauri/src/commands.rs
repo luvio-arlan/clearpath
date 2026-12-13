@@ -121,6 +121,10 @@ pub async fn delete_node(
     let nodes = tokio::task::spawn_blocking(move || storage::remove_node(&id))
         .await
         .map_err(|e| format!("移除节点失败: {e}"))??;
+    {
+        let mut guard = state.nodes.write().await;
+        *guard = nodes.clone();
+    }
     xui::evict_client(&node_id);
     if let Some(host) = removed_host.as_deref() {
         local_probe::evict_node(&node_id, host);
@@ -186,10 +190,6 @@ pub async fn delete_node(
         }
     }
     state.auto_audited_nodes.lock().await.remove(&node_id);
-    {
-        let mut guard = state.nodes.write().await;
-        *guard = nodes.clone();
-    }
     let ip_care_cleanup = {
         let mut store = state.ip_care_store.write().await;
         if store.remove(&node_id).is_some() {
@@ -633,43 +633,41 @@ pub async fn update_settings(
     }
 
     let prev_demo = previous.demo_mode;
-    {
+    let final_settings = {
         let mut guard = state.settings.write().await;
+        // 保留期间由引擎并发写入的 engine_profile_id，避免设置保存覆盖活跃订阅。
+        let engine_profile_id = guard.engine_profile_id.clone();
         *guard = candidate.clone();
-        if patch.theme.is_some() {
-            crate::platform::window::sync_window_appearance(&app, &guard.theme);
-        }
+        guard.engine_profile_id = engine_profile_id;
+        guard.clone()
+    };
+    if patch.theme.is_some() {
+        crate::platform::window::sync_window_appearance(&app, &final_settings.theme);
     }
-    let _ = app.emit("cockpit://settings-updated", &candidate);
-    if prev_demo != candidate.demo_mode {
+    let _ = app.emit("cockpit://settings-updated", &final_settings);
+    if prev_demo != final_settings.demo_mode {
         let state = Arc::clone(&state);
         let active_id = state.active_node_id.read().await.clone();
         poller::activate_node_state(&app, &state, active_id).await;
-        if candidate.demo_mode {
+        if final_settings.demo_mode {
             jobs::spawn_auto_audit_if_needed(app.clone(), Arc::clone(&state), None, 1);
         }
     }
     state.poll_wake.notify_one();
-    Ok(candidate)
+    Ok(final_settings)
 }
 
 #[tauri::command]
 pub async fn prepare_for_update(state: State<'_, Arc<CockpitState>>) -> Result<(), String> {
     let state = Arc::clone(state.inner());
-    tokio::task::spawn_blocking(move || crate::persist_on_exit(&state))
-        .await
-        .map_err(|err| err.to_string())
+    tokio::task::spawn_blocking(move || crate::persist_on_exit(&state)).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub async fn check_github_release_cmd(app: AppHandle) -> Result<GitHubReleaseInfo, String> {
     let info = updater::check_github_release().await;
     if info.has_update {
-        let _ = app.emit_to(
-            EventTarget::webview_window("popover"),
-            "cockpit://update-available",
-            &info,
-        );
+        let _ = app.emit_to(EventTarget::webview_window("popover"), "cockpit://update-available", &info);
     }
     Ok(info)
 }
