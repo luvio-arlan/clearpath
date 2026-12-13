@@ -27,7 +27,11 @@ export const GeoDataRow: React.FC<{ onToast: (msg: string) => void }> = ({ onToa
     <FormRow
       title="规则数据库"
       subtitle={running ? "GeoIP / GeoSite 每 24 小时自动更新" : "开启代理后可更新 GeoIP / GeoSite"}
-      icon={<IconTile tone="bg-teal-500"><Database className="h-[14px] w-[14px]" /></IconTile>}
+      icon={
+        <IconTile tone="bg-teal-500">
+          <Database className="h-[14px] w-[14px]" />
+        </IconTile>
+      }
     >
       <button
         type="button"

@@ -4,13 +4,7 @@ export interface VerticalSpan {
 }
 
 export function moveItem<T>(items: readonly T[], fromIndex: number, toIndex: number): T[] {
-  if (
-    fromIndex === toIndex ||
-    fromIndex < 0 ||
-    toIndex < 0 ||
-    fromIndex >= items.length ||
-    toIndex >= items.length
-  ) {
+  if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0 || fromIndex >= items.length || toIndex >= items.length) {
     return items.slice();
   }
   const next = items.slice();
@@ -19,10 +13,7 @@ export function moveItem<T>(items: readonly T[], fromIndex: number, toIndex: num
   return next;
 }
 
-export function reorderNodesByIds<T extends { id: string }>(
-  items: readonly T[],
-  orderedIds: readonly string[]
-): T[] {
+export function reorderNodesByIds<T extends { id: string }>(items: readonly T[], orderedIds: readonly string[]): T[] {
   const byId = new Map<string, T>();
   for (const item of items) {
     byId.set(item.id, item);
@@ -43,11 +34,7 @@ export function reorderNodesByIds<T extends { id: string }>(
   return reordered;
 }
 
-export function resolveDropIndex(
-  dragCenterY: number,
-  spans: readonly VerticalSpan[],
-  fromIndex: number
-): number {
+export function resolveDropIndex(dragCenterY: number, spans: readonly VerticalSpan[], fromIndex: number): number {
   if (spans.length === 0 || fromIndex < 0 || fromIndex >= spans.length) {
     return fromIndex;
   }
@@ -91,11 +78,7 @@ export function normalizeNodeName(raw: string): string {
   return out.trim();
 }
 
-export function renameNodeInList<T extends { id: string; name: string; city: string }>(
-  items: readonly T[],
-  nodeId: string,
-  rawName: string
-): T[] {
+export function renameNodeInList<T extends { id: string; name: string; city: string }>(items: readonly T[], nodeId: string, rawName: string): T[] {
   const next = normalizeNodeName(rawName);
   if (!next) return items.slice();
   return items.map((item) => (item.id === nodeId ? { ...item, city: next, name: next } : item));

@@ -54,11 +54,7 @@ function mcpSnippet(status: AiBridgeStatus): string {
 
 function formatUniversalSnippet(status: AiBridgeStatus, kind: SnippetKind): string {
   if (kind === "opencode") {
-    return JSON.stringify(
-      { mcp: { clearpath: { type: "local", command: [status.command, ...status.args], enabled: true } } },
-      null,
-      2,
-    );
+    return JSON.stringify({ mcp: { clearpath: { type: "local", command: [status.command, ...status.args], enabled: true } } }, null, 2);
   }
   if (kind === "toml") {
     const escaped = status.command.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
@@ -210,7 +206,13 @@ const AiBridgePanel: React.FC<{ onToast: (msg: string) => void; onDone: () => vo
 
   const changes = plan.add.length + plan.remove.length;
   const cta =
-    changes === 0 ? "完成" : plan.remove.length === 0 ? `接入 ${plan.add.length} 个助手` : plan.add.length === 0 ? `移除 ${plan.remove.length} 个助手` : "应用更改";
+    changes === 0
+      ? "完成"
+      : plan.remove.length === 0
+        ? `接入 ${plan.add.length} 个助手`
+        : plan.add.length === 0
+          ? `移除 ${plan.remove.length} 个助手`
+          : "应用更改";
   const snippet = formatUniversalSnippet(status, snippetKind);
 
   return (
@@ -229,12 +231,7 @@ const AiBridgePanel: React.FC<{ onToast: (msg: string) => void; onDone: () => vo
         <div className="flex shrink-0 items-center gap-2.5">
           {busy === "toggle" && <Loader2 className="h-3.5 w-3.5 animate-spin text-zinc-400" />}
           <Switch label="允许 AI 接管" checked={status.enabled} onChange={(on) => void setEnabled(on)} disabled={busy !== null} />
-          <button
-            type="button"
-            aria-label="关闭"
-            onClick={onDone}
-            className="rounded-lg p-1 text-zinc-400 transition hover:bg-hover hover:text-zinc-100"
-          >
+          <button type="button" aria-label="关闭" onClick={onDone} className="rounded-lg p-1 text-zinc-400 transition hover:bg-hover hover:text-zinc-100">
             <X className="h-4 w-4" />
           </button>
         </div>

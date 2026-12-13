@@ -26,13 +26,7 @@ export function summarizeReleaseNotes(raw?: string | null, maxLen = 88): string 
   const lines = raw
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .filter(
-      (line) =>
-        line.length > 0 &&
-        !line.startsWith("#") &&
-        !line.startsWith("---") &&
-        !line.startsWith(">"),
-    )
+    .filter((line) => line.length > 0 && !line.startsWith("#") && !line.startsWith("---") && !line.startsWith(">"))
     .map((line) =>
       line
         .replace(/^(?:[-*•]|\d+\.)\s+/, "")
@@ -78,11 +72,7 @@ export function formatUpdateError(err: unknown): string {
   return "自动更新未能完成，请重试或点击下方手动下载最新版本";
 }
 
-export function isPeriodicCheckDue(
-  lastCheckedAt: number | null,
-  nowMs: number,
-  intervalMs = PERIODIC_UPDATE_CHECK_MS,
-): boolean {
+export function isPeriodicCheckDue(lastCheckedAt: number | null, nowMs: number, intervalMs = PERIODIC_UPDATE_CHECK_MS): boolean {
   if (lastCheckedAt === null) return true;
   return nowMs - lastCheckedAt >= intervalMs;
 }

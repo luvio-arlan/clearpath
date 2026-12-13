@@ -164,15 +164,7 @@ export const LiquidTooltipLayer: React.FC = () => {
       return;
     }
     const tipRect = tipRef.current.getBoundingClientRect();
-    setLayout(
-      computeTooltipLayout(
-        tooltipAnchor(anchorRect, tip.pointer),
-        tipRect.width,
-        tipRect.height,
-        window.innerWidth,
-        window.innerHeight,
-      ),
-    );
+    setLayout(computeTooltipLayout(tooltipAnchor(anchorRect, tip.pointer), tipRect.width, tipRect.height, window.innerWidth, window.innerHeight));
   }, [tip]);
 
   if (!tip) return null;

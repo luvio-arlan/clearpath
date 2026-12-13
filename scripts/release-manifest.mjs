@@ -5,7 +5,8 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { LOCK } from "./prepare-engine.mjs";
 
-const footer = "> 已安装用户可在 App 内「设置与更新」或顶部更新胶囊一键验签更新并重启；macOS (Apple Silicon / Intel) 与 Windows (NSIS) 安装包及 SHA256SUMS.txt 见下方 Assets。";
+const footer =
+  "> 已安装用户可在 App 内「设置与更新」或顶部更新胶囊一键验签更新并重启；macOS (Apple Silicon / Intel) 与 Windows (NSIS) 安装包及 SHA256SUMS.txt 见下方 Assets。";
 const platforms = [
   ["windows-x86_64", "windows-x86_64-nsis"],
   ["darwin-aarch64", "darwin-aarch64-app"],
@@ -21,7 +22,10 @@ function decode(text, label, length) {
 }
 
 function lines(text, label, count) {
-  const decoded = decode(text.trim(), label).toString("utf8").replace(/\r?\n$/, "").split(/\r?\n/);
+  const decoded = decode(text.trim(), label)
+    .toString("utf8")
+    .replace(/\r?\n$/, "")
+    .split(/\r?\n/);
   if (decoded.length !== count || !decoded[0].startsWith("untrusted comment: ")) {
     throw new Error(`Invalid minisign ${label} format`);
   }
@@ -39,16 +43,14 @@ export async function verifyMinisignSignature({ filePath, sigBase64, pubkeyBase6
   if (!key.subarray(2, 10).equals(sig.subarray(2, 10))) throw new Error(`Key ID mismatch for ${filePath}`);
   if (!commentLine.startsWith("trusted comment: ")) throw new Error(`Missing trusted comment for ${filePath}`);
   const comment = commentLine.slice("trusted comment: ".length);
-  const keyObj = createPublicKey({ format: "der", type: "spki", key: Buffer.concat([
-    Buffer.from("302a300506032b6570032100", "hex"), key.subarray(10),
-  ]) });
+  const keyObj = createPublicKey({ format: "der", type: "spki", key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), key.subarray(10)]) });
   const signature = sig.subarray(10);
   if (!verify(null, Buffer.concat([signature, Buffer.from(comment)]), keyObj, decode(global, "global signature", 64))) {
     throw new Error(`Global signature verification failed for ${filePath}`);
   }
   const versions = [...comment.matchAll(/(?:^|\s)version:(\S*)/g)].map(([, v]) => v);
   if (expectedVersion !== undefined) {
-    if (!versions.length || versions.some(v => v !== expectedVersion)) {
+    if (!versions.length || versions.some((v) => v !== expectedVersion)) {
       throw new Error(`Trusted comment version mismatch for ${filePath}: ${versions.join(",") || "<missing>"} (expected ${expectedVersion})`);
     }
   }
@@ -59,11 +61,14 @@ export async function verifyMinisignSignature({ filePath, sigBase64, pubkeyBase6
 
 export function extractReleaseNotes(changelogText, version) {
   const rows = changelogText.split(/\r?\n/);
-  const start = rows.findIndex(row => /^## v(\S+)/.exec(row)?.[1] === version);
+  const start = rows.findIndex((row) => /^## v(\S+)/.exec(row)?.[1] === version);
   if (start < 0) throw new Error(`Missing CHANGELOG section for v${version}`);
   const body = rows.slice(start + 1);
-  const end = body.findIndex(row => row.startsWith("## v"));
-  const notes = body.slice(0, end < 0 ? body.length : end).join("\n").replace(/^(?:[^\S\n]*\n)+|(?:\n[^\S\n]*)+$/g, "");
+  const end = body.findIndex((row) => row.startsWith("## v"));
+  const notes = body
+    .slice(0, end < 0 ? body.length : end)
+    .join("\n")
+    .replace(/^(?:[^\S\n]*\n)+|(?:\n[^\S\n]*)+$/g, "");
   if (!notes.trim()) throw new Error(`Empty CHANGELOG section for v${version}`);
   return `${notes}\n\n${footer}`;
 }
@@ -71,8 +76,8 @@ export function extractReleaseNotes(changelogText, version) {
 // GitHub 发布页 = 更新日志 + 下载区；App 内更新提示只用 extractReleaseNotes（不含表格与链接）。
 export function renderReleasePage(changelogText, version, repo) {
   const notes = extractReleaseNotes(changelogText, version).replace(/\n\n> [^\n]*$/, "");
-  const url = name => `https://github.com/${repo}/releases/download/v${version}/${name}`;
-  const link = name => `[${name}](${url(name)})`;
+  const url = (name) => `https://github.com/${repo}/releases/download/v${version}/${name}`;
+  const link = (name) => `[${name}](${url(name)})`;
   return [
     notes,
     "",
@@ -94,9 +99,9 @@ export function renderReleasePage(changelogText, version, repo) {
 
 export async function assembleRelease({ version, repo, bundlesDir, outDir, pubkeyBase64, changelogPath = "CHANGELOG.md", pubDate = new Date().toISOString() }) {
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`Invalid release version: ${version}`);
-  const dmgs = ["aarch64", "x64"].map(arch => `Clearpath_${version}_${arch}.dmg`);
+  const dmgs = ["aarch64", "x64"].map((arch) => `Clearpath_${version}_${arch}.dmg`);
   const updates = [`Clearpath_${version}_x64-setup.exe`, "Clearpath_aarch64.app.tar.gz", "Clearpath_x64.app.tar.gz"];
-  const required = [...dmgs, ...updates, ...updates.map(name => `${name}.sig`)];
+  const required = [...dmgs, ...updates, ...updates.map((name) => `${name}.sig`)];
   const sources = new Map();
   for (const entry of await fs.readdir(bundlesDir, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile() || !required.includes(entry.name)) continue;
@@ -125,7 +130,9 @@ export async function assembleRelease({ version, repo, bundlesDir, outDir, pubke
     }
     const sums = [];
     for (const name of [...dmgs, ...updates].sort()) {
-      const hash = createHash("sha256").update(await fs.readFile(path.join(stage, name))).digest("hex");
+      const hash = createHash("sha256")
+        .update(await fs.readFile(path.join(stage, name)))
+        .digest("hex");
       sums.push(`${hash}  ${name}`);
     }
     await fs.writeFile(path.join(stage, "SHA256SUMS.txt"), `${sums.join("\n")}\n`);
@@ -137,7 +144,13 @@ export async function assembleRelease({ version, repo, bundlesDir, outDir, pubke
   }
 }
 
-export async function verifyLiveRelease({ url = "https://github.com/luvio-arlan/clearpath/releases/latest/download/latest.json", expectedVersion, expectedSha256Url, retries = 8, delayMs = 4000 }) {
+export async function verifyLiveRelease({
+  url = "https://github.com/luvio-arlan/clearpath/releases/latest/download/latest.json",
+  expectedVersion,
+  expectedSha256Url,
+  retries = 8,
+  delayMs = 4000,
+}) {
   for (let attempt = 0; ; attempt++) {
     try {
       const response = await fetch(url, { signal: AbortSignal.timeout(30000) });
@@ -152,38 +165,55 @@ export async function verifyLiveRelease({ url = "https://github.com/luvio-arlan/
         }
         urls.add(asset.url);
       }
-      await Promise.all([...urls].map(async asset => {
-        const head = await fetch(asset, { method: "HEAD", redirect: "follow", signal: AbortSignal.timeout(30000) });
-        if (head.status !== 200 || !(Number(head.headers.get("content-length")) > 0)) {
-          throw new Error(`Live asset missing or empty: ${asset} (HTTP ${head.status})`);
-        }
-      }));
+      await Promise.all(
+        [...urls].map(async (asset) => {
+          const head = await fetch(asset, { method: "HEAD", redirect: "follow", signal: AbortSignal.timeout(30000) });
+          if (head.status !== 200 || !(Number(head.headers.get("content-length")) > 0)) {
+            throw new Error(`Live asset missing or empty: ${asset} (HTTP ${head.status})`);
+          }
+        }),
+      );
       return;
     } catch (error) {
       if (attempt >= retries) throw error;
-      await new Promise(resolve => setTimeout(resolve, delayMs));
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
   }
 }
 
 async function main([command, ...args]) {
-  const { values } = parseArgs({ args, options: Object.fromEntries(
-    ["version", "repo", "bundles", "out", "tauri-conf", "changelog"].map(key => [key, { type: "string" }])
-  ) });
+  const { values } = parseArgs({
+    args,
+    options: Object.fromEntries(["version", "repo", "bundles", "out", "tauri-conf", "changelog"].map((key) => [key, { type: "string" }])),
+  });
   const { version, repo } = values;
   if (!version || !repo) throw new Error("Required: --version X.Y.Z --repo owner/repo");
   if (command === "assemble") {
     if (!values.bundles || !values.out) throw new Error("Required: --bundles DIR --out DIR");
     const config = JSON.parse(await fs.readFile(values["tauri-conf"] ?? "app/src-tauri/tauri.conf.json", "utf8"));
-    await assembleRelease({ version, repo, bundlesDir: values.bundles, outDir: values.out, pubkeyBase64: config.plugins.updater.pubkey, changelogPath: values.changelog });
+    await assembleRelease({
+      version,
+      repo,
+      bundlesDir: values.bundles,
+      outDir: values.out,
+      pubkeyBase64: config.plugins.updater.pubkey,
+      changelogPath: values.changelog,
+    });
   } else if (command === "page") {
     process.stdout.write(`${renderReleasePage(await fs.readFile(values.changelog ?? "CHANGELOG.md", "utf8"), version, repo)}\n`);
   } else if (command === "verify-live") {
     const releases = `https://github.com/${repo}/releases`;
-    await verifyLiveRelease({ url: `${releases}/latest/download/latest.json`, expectedVersion: version, expectedSha256Url: `${releases}/download/v${version}/SHA256SUMS.txt` });
+    await verifyLiveRelease({
+      url: `${releases}/latest/download/latest.json`,
+      expectedVersion: version,
+      expectedSha256Url: `${releases}/download/v${version}/SHA256SUMS.txt`,
+    });
   } else throw new Error("Expected subcommand: assemble, page or verify-live");
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  main(process.argv.slice(2)).catch(error => { console.error(error.message); process.exitCode = 1; });
+  main(process.argv.slice(2)).catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
 }

@@ -46,9 +46,16 @@ const TrafficCard: React.FC<{ shield?: TelemetrySnapshot["localShield"]; isDirec
   const fresh = tip && isFreshSample(tip.ts, Date.now()) ? tip : null;
   const down = formatSpeed(fresh ? fresh.down : shield?.mihomoConnected ? shield.localDownBps : 0);
   const up = formatSpeed(fresh ? fresh.up : shield?.mihomoConnected ? shield.localUpBps : 0);
-  const session = shield && (shield.localDownTotal > 0 || shield.localUpTotal > 0) ? `本次累计 ↓${formatBytes(shield.localDownTotal)} · ↑${formatBytes(shield.localUpTotal)}` : undefined;
+  const session =
+    shield && (shield.localDownTotal > 0 || shield.localUpTotal > 0)
+      ? `本次累计 ↓${formatBytes(shield.localDownTotal)} · ↑${formatBytes(shield.localUpTotal)}`
+      : undefined;
   const rtt = isDirect ? null : lineDelay;
-  const latency = isDirect ? { value: "直连", unit: undefined } : rtt == null ? { value: "--", unit: undefined } : { value: String(Math.round(rtt)), unit: "ms" };
+  const latency = isDirect
+    ? { value: "直连", unit: undefined }
+    : rtt == null
+      ? { value: "--", unit: undefined }
+      : { value: String(Math.round(rtt)), unit: "ms" };
 
   return (
     <section aria-label="实时流量" className="glass-card traffic-panel flex min-h-0 flex-1 flex-col gap-3 rounded-2xl px-5 py-4">
@@ -109,14 +116,22 @@ const ConnectionPlan: React.FC<{ profile?: SubscriptionProfile; engine: ReturnTy
           </div>
         ))}
       </dl>
-      {profile?.lastError && <div role="status" className="truncate text-[12px] text-amber-300" title={profile.lastError}>上次更新失败，仍使用本地副本</div>}
+      {profile?.lastError && (
+        <div role="status" className="truncate text-[12px] text-amber-300" title={profile.lastError}>
+          上次更新失败，仍使用本地副本
+        </div>
+      )}
     </section>
   );
 };
 
 const ProfilePreview: React.FC<{ profile: SubscriptionProfile }> = ({ profile }) => (
   <section className="glass-card flex min-h-0 min-w-0 flex-1 flex-col gap-3 rounded-2xl p-5">
-    <CardHeader title={cleanLabel(profile.name)} subtitle={`${profile.nodeCount} 条线路 · 连接后可切换`} accessory={<Rss size={17} className="text-zinc-400" />} />
+    <CardHeader
+      title={cleanLabel(profile.name)}
+      subtitle={`${profile.nodeCount} 条线路 · 连接后可切换`}
+      accessory={<Rss size={17} className="text-zinc-400" />}
+    />
     <div className="min-h-0 flex-1 divide-y divide-hairline overflow-y-auto">
       {profile.nodes.slice(0, 30).map((node) => (
         <div key={node.index} className="flex h-12 items-center gap-3">
@@ -134,8 +149,9 @@ export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({ pro, loading, 
   const mode = normalizeMode(engine.status.mode);
   const running = engine.status.phase === "running";
   const showLive = running || (engine.status.phase === "unsupported" && !!snapshot?.localShield.mihomoConnected);
-  const exitProfile = useExitProfile(engine.ready && showLive
-    ? `${engine.status.phase}|${mode}|${engine.status.profileId ?? ""}|${live?.proxyName ?? ""}` : null);
+  const exitProfile = useExitProfile(
+    engine.ready && showLive ? `${engine.status.phase}|${mode}|${engine.status.profileId ?? ""}|${live?.proxyName ?? ""}` : null,
+  );
   const shield = snapshot?.localShield;
   const isDirect = running && mode === "direct";
   const shieldView = describeShieldTile({
@@ -152,7 +168,12 @@ export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({ pro, loading, 
   const busy = isProbing || exitProfile.loading;
   const handleRefresh = exitProfile.refresh;
 
-  if (loading && !profile && !live && !showLive) return <div role="status" className="page-loading">正在读取订阅…</div>;
+  if (loading && !profile && !live && !showLive)
+    return (
+      <div role="status" className="page-loading">
+        正在读取订阅…
+      </div>
+    );
   if (!profile && !live && !showLive && !engine.pending && !engine.status.profileId && !pro && engine.ready) {
     return (
       <section className="glass-card flex flex-1 flex-col items-center justify-center gap-5 rounded-2xl p-6 text-center">
@@ -162,18 +183,22 @@ export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({ pro, loading, 
           <p className="text-[13px] text-zinc-400">使用你的订阅链接、配置文本或本地文件。</p>
         </div>
         <button type="button" onClick={onImport} className="lg-cta inline-flex h-12 items-center gap-2 rounded-xl px-6 text-[14px] font-medium">
-          <Plus size={16} />导入订阅
+          <Plus size={16} />
+          导入订阅
         </button>
       </section>
     );
   }
 
   const details = { profile: exitProfile.profile, loading: busy, error: exitProfile.error, onRefresh: handleRefresh };
-  const lines = !showLive && profile ? <ProfilePreview profile={profile} /> : (
-    <section className="glass-card line-panel flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl p-4">
-      <LinePicker primaryOnly={!pro} footer={pro && live ? <SubscriptionFooter live={live} /> : null} />
-    </section>
-  );
+  const lines =
+    !showLive && profile ? (
+      <ProfilePreview profile={profile} />
+    ) : (
+      <section className="glass-card line-panel flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl p-4">
+        <LinePicker primaryOnly={!pro} footer={pro && live ? <SubscriptionFooter live={live} /> : null} />
+      </section>
+    );
   const traffic = showLive ? <TrafficCard shield={shield} isDirect={isDirect} /> : null;
   return (
     <div className="dashboard flex min-h-0 flex-1 flex-col">
@@ -185,7 +210,9 @@ export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({ pro, loading, 
             <section className="glass-card exit-panel flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl">
               <ExitProfilePanel {...details} shield={shieldBadge} />
             </section>
-          ) : traffic}
+          ) : (
+            traffic
+          )}
           {pro ? traffic : showLive ? <NetworkSummary {...details} direct={isDirect} /> : <ConnectionPlan profile={profile} engine={engine} />}
         </div>
       </div>

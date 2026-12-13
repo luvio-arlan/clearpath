@@ -29,10 +29,11 @@ function verifyBundle(target, archive) {
     else execFileSync("tar", ["-xzf", archive, "-C", tmp]);
     const dir = verifyResources(windows ? tmp : path.join(tmp, "Clearpath.app"), target);
     const test = "composed_geosite_tags_exist_in_bundled_geodata";
-    const output = execFileSync("cargo", [
-      "test", "--locked", "--manifest-path", "app/src-tauri/Cargo.toml",
-      "--test", "invariants", test, "--", "--exact",
-    ], { env: { ...process.env, CLEARPATH_GEODATA_DIR: dir }, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+    const output = execFileSync("cargo", ["test", "--locked", "--manifest-path", "app/src-tauri/Cargo.toml", "--test", "invariants", test, "--", "--exact"], {
+      env: { ...process.env, CLEARPATH_GEODATA_DIR: dir },
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "inherit"],
+    });
     if (!output.includes("1 passed")) throw new Error(`Did not run ${test}`);
     console.log(`Verified ${target} sidecars, geodata hashes and composed tags`);
   } finally {

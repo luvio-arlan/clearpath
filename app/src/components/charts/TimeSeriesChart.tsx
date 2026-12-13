@@ -189,7 +189,12 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
       const gap = gapMs ?? Math.max(3_500, medianInterval(d) * 3.5);
       for (const ser of list) {
         const g = groupOf(ser);
-        const geo = buildSeriesGeometry(buildRuns(slice, ser.value, gap), toX, yFor(f, g, s.max[g] ?? 1, s.props.scale ?? "linear"), g === "main" ? f.base : f.mid);
+        const geo = buildSeriesGeometry(
+          buildRuns(slice, ser.value, gap),
+          toX,
+          yFor(f, g, s.max[g] ?? 1, s.props.scale ?? "linear"),
+          g === "main" ? f.base : f.mid,
+        );
         s.geo.set(ser.id, geo.runs);
         setPath(`${ser.id}:line`, "d", geo.line);
         setPath(`${ser.id}:area`, "d", geo.area);
@@ -393,12 +398,27 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
         </svg>
 
         <div ref={clipRef} className="pointer-events-none absolute inset-y-0 overflow-hidden" style={{ left: PAD_X, width: plotW }}>
-          <svg ref={layerRef} width={canvasW} height={h} viewBox={`0 0 ${canvasW} ${h}`} className="absolute left-0 top-0 block" style={{ willChange: "transform" }}>
+          <svg
+            ref={layerRef}
+            width={canvasW}
+            height={h}
+            viewBox={`0 0 ${canvasW} ${h}`}
+            className="absolute left-0 top-0 block"
+            style={{ willChange: "transform" }}
+          >
             <defs>
               {series.map((ser) => {
                 const below = groupOf(ser) === "below";
                 return (
-                  <linearGradient key={ser.id} id={`${uid}-${ser.id}`} x1="0" x2="0" gradientUnits="userSpaceOnUse" y1={below ? f.mid : f.top} y2={below ? f.base : groupOf(ser) === "above" ? f.mid : f.base}>
+                  <linearGradient
+                    key={ser.id}
+                    id={`${uid}-${ser.id}`}
+                    x1="0"
+                    x2="0"
+                    gradientUnits="userSpaceOnUse"
+                    y1={below ? f.mid : f.top}
+                    y2={below ? f.base : groupOf(ser) === "above" ? f.mid : f.base}
+                  >
                     <stop offset="0%" stopColor={ser.color} stopOpacity={below ? 0.02 : 0.28} />
                     <stop offset="100%" stopColor={ser.color} stopOpacity={below ? 0.24 : 0.02} />
                   </linearGradient>
@@ -412,9 +432,20 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
               </g>
             ))}
             {series.map((ser) => ser.area && <path key={`${ser.id}-a`} ref={pathRef(`${ser.id}:area`)} fill={`url(#${uid}-${ser.id})`} />)}
-            {series.map((ser) => ser.bridge && (
-              <path key={`${ser.id}-b`} ref={pathRef(`${ser.id}:bridge`)} fill="none" stroke={ser.color} strokeWidth="1.4" strokeDasharray="3 4" opacity="0.45" />
-            ))}
+            {series.map(
+              (ser) =>
+                ser.bridge && (
+                  <path
+                    key={`${ser.id}-b`}
+                    ref={pathRef(`${ser.id}:bridge`)}
+                    fill="none"
+                    stroke={ser.color}
+                    strokeWidth="1.4"
+                    strokeDasharray="3 4"
+                    opacity="0.45"
+                  />
+                ),
+            )}
             {series.map((ser) => (
               <path
                 key={`${ser.id}-l`}
@@ -483,7 +514,10 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
       </div>
 
       {timeAxis && !spanMs && data.length > 1 && (
-        <div className="mt-1 flex items-center justify-between font-mono-num text-[11px] text-zinc-500" style={{ paddingLeft: PAD_X, paddingRight: PAD_X + (axis ? GUTTER : 0) }}>
+        <div
+          className="mt-1 flex items-center justify-between font-mono-num text-[11px] text-zinc-500"
+          style={{ paddingLeft: PAD_X, paddingRight: PAD_X + (axis ? GUTTER : 0) }}
+        >
           <span>{timeLabel(data[0].ts)}</span>
           {data.length > 2 && <span>{timeLabel(Math.round((data[0].ts + data[data.length - 1].ts) / 2))}</span>}
           <span>{timeLabel(data[data.length - 1].ts)}</span>

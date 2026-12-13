@@ -1,8 +1,22 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
-  AlertTriangle, Check, CheckCircle2, Clock, Copy, ExternalLink, Globe, HelpCircle,
-  KeyRound, Radar, RefreshCw, Server, ShieldAlert, ShieldCheck, Sparkles, TrendingUp,
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Clock,
+  Copy,
+  ExternalLink,
+  Globe,
+  HelpCircle,
+  KeyRound,
+  Radar,
+  RefreshCw,
+  Server,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  TrendingUp,
 } from "lucide-react";
 import type { IpCareNodeState, IpCareReport, IpIntelKeysStatus, NodeConfig } from "../types/telemetry";
 import { GaugeRing } from "../components/GaugeRing";
@@ -38,13 +52,7 @@ const riskBadgeMeta = (report: IpCareReport | null) => {
 };
 
 const probeModeLabel = (mode?: string | null) =>
-  mode === "ssh+local"
-    ? "SSH 出口实测"
-    : mode === "proxy+local"
-      ? "代理出口实测"
-      : mode === "local-only"
-        ? "本地情报"
-        : "出口探测";
+  mode === "ssh+local" ? "SSH 出口实测" : mode === "proxy+local" ? "代理出口实测" : mode === "local-only" ? "本地情报" : "出口探测";
 
 const ispHeadline = (report: IpCareReport | null) => {
   if (!report) return { label: "待检测", cls: "text-zinc-400" };
@@ -98,8 +106,7 @@ const port25BadgeMeta = (status?: string | null) => {
       cls: "border-hairline bg-fill text-zinc-400 hover:bg-hover",
       dotCls: "bg-zinc-400",
       heading: "邮件发信端口（SMTP 25）探测不可达",
-      detail:
-        "未能连通探测目标的 25 端口；可能被过滤，也可能是目标或链路不可达。",
+      detail: "未能连通探测目标的 25 端口；可能被过滤，也可能是目标或链路不可达。",
       note: "无法确认防火墙配置",
     };
   }
@@ -108,8 +115,7 @@ const port25BadgeMeta = (status?: string | null) => {
     cls: "border-hairline bg-fill text-zinc-400 hover:bg-hover",
     dotCls: "bg-zinc-400",
     heading: "邮件发信端口（SMTP 25）暂未探测",
-    detail:
-      "仅在 SSH 出口实测时检测服务器是否关闭 25 端口直连发信；关闭该端口可降低 IP 因垃圾邮件进入黑名单的风险。",
+    detail: "仅在 SSH 出口实测时检测服务器是否关闭 25 端口直连发信；关闭该端口可降低 IP 因垃圾邮件进入黑名单的风险。",
     note: null,
   };
 };
@@ -125,15 +131,7 @@ const formatShortDate = (ts: number) => {
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 
-export const IpCareTab: React.FC<IpCareTabProps> = ({
-  node,
-  state,
-  intelKeysStatus,
-  isRunning,
-  onRunCheck,
-  onOpenSettings,
-  onToast,
-}) => {
+export const IpCareTab: React.FC<IpCareTabProps> = ({ node, state, intelKeysStatus, isRunning, onRunCheck, onOpenSettings, onToast }) => {
   const [copiedPrompt, flashCopiedPrompt] = useTransientFlag(2000);
   const [copiedAppeal, flashCopiedAppeal] = useTransientFlag();
   const [port25Hovered, setPort25Hovered] = useState(false);
@@ -182,24 +180,13 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
   const encodedIp = encodeURIComponent(targetIp);
 
   const recentHistory = useMemo(() => history.slice(-30), [history]);
-  const trendSeries = useMemo(
-    () => recentHistory.map((pt) => ({ ts: pt.checkedAtMs, score: pt.score })),
-    [recentHistory]
-  );
+  const trendSeries = useMemo(() => recentHistory.map((pt) => ({ ts: pt.checkedAtMs, score: pt.score })), [recentHistory]);
   const avgScore = useMemo(
-    () =>
-      recentHistory.length > 0
-        ? Math.round(recentHistory.reduce((acc, item) => acc + item.score, 0) / recentHistory.length)
-        : null,
-    [recentHistory]
+    () => (recentHistory.length > 0 ? Math.round(recentHistory.reduce((acc, item) => acc + item.score, 0) / recentHistory.length) : null),
+    [recentHistory],
   );
-  const abnormalFindings = useMemo(
-    () => (report ? report.findings.filter((f) => f.severity !== "OK") : []),
-    [report]
-  );
-  const showAlertBanner = Boolean(
-    report && (report.driftAlerts.length > 0 || report.googleRadar.status === "cn_locked" || report.dnsblListed > 0)
-  );
+  const abnormalFindings = useMemo(() => (report ? report.findings.filter((f) => f.severity !== "OK") : []), [report]);
+  const showAlertBanner = Boolean(report && (report.driftAlerts.length > 0 || report.googleRadar.status === "cn_locked" || report.dnsblListed > 0));
   const proxyFlags = report
     ? [
         { label: report.isProxy == null ? "代理未知" : report.isProxy ? "Proxy" : "非代理", warn: Boolean(report.isProxy) },
@@ -211,9 +198,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
     ? report.geoChecks.map((g) => `${g.provider}: ${g.ok ? `${g.countryCode ?? "--"} ${g.city ?? ""}`.trim() : "失败"}`).join("\n")
     : undefined;
   const dnsblTooltip = report?.dnsblItems.length
-    ? report.dnsblItems
-        .map((d) => `${d.label}: ${d.listed ? `命中 (${d.returnCode ?? "listed"})` : d.error ? `异常 (${d.error})` : "正常"}`)
-        .join("\n")
+    ? report.dnsblItems.map((d) => `${d.label}: ${d.listed ? `命中 (${d.returnCode ?? "listed"})` : d.error ? `异常 (${d.error})` : "正常"}`).join("\n")
     : undefined;
 
   const handleOpenExternal = async (url: string, label: string) => {
@@ -253,7 +238,9 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-[15.5px] font-semibold tracking-tight text-zinc-100">IP 养护雷达</h3>
-              <span className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${riskBadge.cls}`}>
+              <span
+                className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${riskBadge.cls}`}
+              >
                 {riskBadge.label}
               </span>
               <span className="shrink-0 whitespace-nowrap rounded-full border border-hairline bg-well px-2.5 py-0.5 font-mono-num text-[11px] text-zinc-300">
@@ -270,9 +257,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
                   {checkedTime.label} · {checkedTime.relative}
                 </span>
               ) : (
-                <span className="text-[12px] text-zinc-400">
-                  公网属性 · Google 地区判定 · 5 大黑名单 · AI 服务可用性
-                </span>
+                <span className="text-[12px] text-zinc-400">公网属性 · Google 地区判定 · 5 大黑名单 · AI 服务可用性</span>
               )}
               {report && (
                 <span
@@ -289,13 +274,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
 
         <div className="flex shrink-0 items-center gap-2">
           <button
-            onClick={() =>
-              copyWithFeedback(
-                buildIpCarePrompt(node, report),
-                "已复制脱敏 IP 养护诊断包，可直接发给 AI",
-                flashCopiedPrompt
-              )
-            }
+            onClick={() => copyWithFeedback(buildIpCarePrompt(node, report), "已复制脱敏 IP 养护诊断包，可直接发给 AI", flashCopiedPrompt)}
             className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-hairline bg-fill px-3.5 py-2 text-[12px] font-medium text-zinc-200 transition hover:bg-hover"
           >
             {copiedPrompt ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <AiMark className="text-sky-400" />}
@@ -422,9 +401,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
                 { label: "YT Music", gl: report?.googleRadar.youtubeMusicGl },
               ].map((pill) => {
                 const isCn = pill.gl?.toUpperCase() === "CN";
-                const mismatch =
-                  Boolean(pill.gl && report?.expectedCountry) &&
-                  pill.gl?.toUpperCase() !== report?.expectedCountry?.toUpperCase();
+                const mismatch = Boolean(pill.gl && report?.expectedCountry) && pill.gl?.toUpperCase() !== report?.expectedCountry?.toUpperCase();
                 const isJumpDirect = pill.label === "Jump" && pill.gl == null && report?.googleRadar.status === "ok";
                 return (
                   <span
@@ -456,12 +433,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
               <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
               风险库与黑名单
             </span>
-            <div
-              ref={port25WrapRef}
-              className="relative shrink-0"
-              onMouseEnter={() => setPort25Hovered(true)}
-              onMouseLeave={() => setPort25Hovered(false)}
-            >
+            <div ref={port25WrapRef} className="relative shrink-0" onMouseEnter={() => setPort25Hovered(true)} onMouseLeave={() => setPort25Hovered(false)}>
               <button
                 type="button"
                 aria-expanded={port25PopoverOpen}
@@ -473,29 +445,26 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
                 <span>{port25Meta.label}</span>
                 <HelpCircle className="h-3 w-3 shrink-0 opacity-75" />
               </button>
-                <div id={port25HelpId} hidden={!port25PopoverOpen} className="absolute right-0 top-full z-30 pt-2">
-                  <div
-                    role="tooltip"
-                    className="w-[272px] rounded-xl border p-3 text-left shadow-xl backdrop-blur-md"
-                  >
-                    <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-zinc-100">
-                      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${port25Meta.dotCls}`} />
-                      <span>{port25Meta.heading}</span>
-                    </div>
-                    <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-300">
-                      {port25Meta.detail}
-                    </p>
-                    {port25Meta.note && (
-                      <div className="mt-2 inline-flex items-center rounded-md border border-hairline bg-fill px-2 py-0.5 text-[10px] font-medium text-zinc-300">
-                        {port25Meta.note}
-                      </div>
-                    )}
+              <div id={port25HelpId} hidden={!port25PopoverOpen} className="absolute right-0 top-full z-30 pt-2">
+                <div role="tooltip" className="w-[272px] rounded-xl border p-3 text-left shadow-xl backdrop-blur-md">
+                  <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-zinc-100">
+                    <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${port25Meta.dotCls}`} />
+                    <span>{port25Meta.heading}</span>
                   </div>
+                  <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-300">{port25Meta.detail}</p>
+                  {port25Meta.note && (
+                    <div className="mt-2 inline-flex items-center rounded-md border border-hairline bg-fill px-2 py-0.5 text-[10px] font-medium text-zinc-300">
+                      {port25Meta.note}
+                    </div>
+                  )}
                 </div>
+              </div>
             </div>
           </div>
           <div className="my-2.5" title={dnsblTooltip}>
-            <div className={`font-mono-num text-[21px] font-semibold tracking-tight ${!report?.dnsblChecked ? "text-zinc-400" : report.dnsblListed > 0 ? "text-rose-300" : "text-emerald-300"}`}>
+            <div
+              className={`font-mono-num text-[21px] font-semibold tracking-tight ${!report?.dnsblChecked ? "text-zinc-400" : report.dnsblListed > 0 ? "text-rose-300" : "text-emerald-300"}`}
+            >
               {!report || !report.dnsblChecked ? "黑名单未核验" : report.dnsblListed > 0 ? `命中 ${report.dnsblListed} 项` : `黑名单 0/${report.dnsblChecked}`}
             </div>
             <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono-num text-[11px] text-zinc-300">
@@ -535,7 +504,9 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
               AI 服务可用性
             </span>
             <span className="shrink-0 whitespace-nowrap font-mono-num text-[11px] text-zinc-400">
-              {report?.aiRisks.some((a) => a.status !== "unavailable") ? `${report.aiRisks.filter((a) => a.status === "clean").length}/${report.aiRisks.length} 纯净` : "未测"}
+              {report?.aiRisks.some((a) => a.status !== "unavailable")
+                ? `${report.aiRisks.filter((a) => a.status === "clean").length}/${report.aiRisks.length} 纯净`
+                : "未测"}
             </span>
           </div>
           {report && report.aiRisks.length > 0 ? (
@@ -552,9 +523,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
                       <AiBrandIcon brand={item.key} className="h-[18px] w-[18px] shrink-0" />
                       <span className="truncate text-[12.5px] font-medium text-zinc-100">{item.name}</span>
                     </div>
-                    <span className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${badge.cls}`}>
-                      {badge.label}
-                    </span>
+                    <span className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${badge.cls}`}>{badge.label}</span>
                   </div>
                 );
               })}
@@ -609,13 +578,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
             异常发现与官方合规纠偏
           </span>
           <button
-            onClick={() =>
-              copyWithFeedback(
-                buildIpCareAppealSummary(node, report),
-                "已复制纠偏申诉信息，可直接粘贴到官方表单或工单",
-                flashCopiedAppeal
-              )
-            }
+            onClick={() => copyWithFeedback(buildIpCareAppealSummary(node, report), "已复制纠偏申诉信息，可直接粘贴到官方表单或工单", flashCopiedAppeal)}
             className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-hairline bg-fill px-3 py-1.5 text-[11.5px] font-medium text-zinc-200 transition hover:bg-hover"
           >
             {copiedAppeal ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5 text-sky-400" />}
@@ -632,21 +595,25 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({
                 className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline bg-well px-3.5 py-2.5 text-[12px]"
               >
                 <div className="flex min-w-0 items-center gap-2.5">
-                  <span className={`shrink-0 whitespace-nowrap rounded-md border px-2 py-0.5 font-mono-num text-[10.5px] font-semibold ${severityCls(item.severity)}`}>
+                  <span
+                    className={`shrink-0 whitespace-nowrap rounded-md border px-2 py-0.5 font-mono-num text-[10.5px] font-semibold ${severityCls(item.severity)}`}
+                  >
                     {item.severity}
                   </span>
-                  <span className="truncate font-medium text-zinc-100" title={item.title}>{item.title}</span>
+                  <span className="truncate font-medium text-zinc-100" title={item.title}>
+                    {item.title}
+                  </span>
                 </div>
-                <span className="truncate text-[11.5px] text-zinc-400" title={item.action}>{item.action}</span>
+                <span className="truncate text-[11.5px] text-zinc-400" title={item.action}>
+                  {item.action}
+                </span>
               </div>
             ))}
           </div>
         ) : (
           <div className="mb-3.5 flex items-center gap-2 rounded-xl border border-hairline bg-fill px-3.5 py-2.5 text-[12px] text-zinc-300">
             {score === null ? <Radar className="h-4 w-4 shrink-0" /> : <CheckCircle2 className="h-4 w-4 shrink-0" />}
-            <span>
-              {!report ? "执行首次 IP 体检后将在此列出异常发现与修复建议" : score === null ? "检测证据不足，无法判断风险" : "本次报告未列出异常项"}
-            </span>
+            <span>{!report ? "执行首次 IP 体检后将在此列出异常发现与修复建议" : score === null ? "检测证据不足，无法判断风险" : "本次报告未列出异常项"}</span>
           </div>
         )}
 

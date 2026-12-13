@@ -2,20 +2,10 @@ import React, { useEffect } from "react";
 import { ArrowDownToLine, ExternalLink, Minimize2, RotateCw, Sparkles, X } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { isTauriRuntime } from "../lib/tauri";
-import {
-  FALLBACK_RELEASES_URL,
-  formatTagVersion,
-  formatTransferProgress,
-  summarizeReleaseNotes,
-} from "../lib/updater";
+import { FALLBACK_RELEASES_URL, formatTagVersion, formatTransferProgress, summarizeReleaseNotes } from "../lib/updater";
 import type { GitHubReleaseInfo } from "../types/telemetry";
 import type { UpdateStage } from "../hooks/useUpdater";
-import {
-  UpdateMeterBar,
-  UpdateOrbitalSpinner,
-  UpdateShimmerText,
-  type OrbitalSpinnerStatus,
-} from "./UpdatePrimitives";
+import { UpdateMeterBar, UpdateOrbitalSpinner, UpdateShimmerText, type OrbitalSpinnerStatus } from "./UpdatePrimitives";
 import pkg from "../../package.json";
 import { reportError } from "../lib/report";
 
@@ -116,12 +106,7 @@ export const AppUpdateView: React.FC<AppUpdateViewProps> = ({
   const isBusy = stage === "checking" || stage === "downloading" || stage === "installing";
   const isShimmering = isBusy || stage === "available";
   const isIndeterminate = stage === "checking" || (stage === "downloading" && totalBytes <= 0);
-  const progressValue =
-    stage === "downloading"
-      ? Math.max(0, Math.min(1, progressPct / 100))
-      : stage === "installing" || stage === "up-to-date"
-        ? 1
-        : 0;
+  const progressValue = stage === "downloading" ? Math.max(0, Math.min(1, progressPct / 100)) : stage === "installing" || stage === "up-to-date" ? 1 : 0;
   const transferText = formatTransferProgress(downloadedBytes, totalBytes);
   const progressCaption =
     stage === "checking"
@@ -132,7 +117,7 @@ export const AppUpdateView: React.FC<AppUpdateViewProps> = ({
           ? "已是最新"
           : totalBytes > 0
             ? `${Math.round(progressValue * 100)}%`
-            : transferText ?? "正在连接…";
+            : (transferText ?? "正在连接…");
 
   const releaseUrl = releaseInfo?.releaseUrl || FALLBACK_RELEASES_URL;
   const ambientBg =
@@ -175,17 +160,9 @@ export const AppUpdateView: React.FC<AppUpdateViewProps> = ({
       className="update-condense-in fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden px-6 py-8 backdrop-blur-2xl"
       style={{ background: "var(--update-canvas-bg)" }}
     >
-      <div
-        aria-hidden="true"
-        className={`pointer-events-none absolute inset-0 ${isBusy ? "update-ambient-glow" : ""}`}
-        style={{ background: ambientBg }}
-      />
+      <div aria-hidden="true" className={`pointer-events-none absolute inset-0 ${isBusy ? "update-ambient-glow" : ""}`} style={{ background: ambientBg }} />
 
-      <div
-        data-tauri-drag-region
-        onMouseDown={onDragMouseDown}
-        className="titlebar-drag absolute inset-x-0 top-0 flex items-center justify-between px-6 pt-5"
-      >
+      <div data-tauri-drag-region onMouseDown={onDragMouseDown} className="titlebar-drag absolute inset-x-0 top-0 flex items-center justify-between px-6 pt-5">
         <div data-no-drag className="titlebar-nodrag flex items-center gap-2">
           {previewMode && (
             <span
@@ -244,18 +221,12 @@ export const AppUpdateView: React.FC<AppUpdateViewProps> = ({
         </p>
 
         {targetTag && stage !== "up-to-date" && (
-          <div
-            className="font-mono-num mt-2 text-[12px] font-medium tracking-[0.01em]"
-            style={{ color: "var(--update-subtle)" }}
-          >
+          <div className="font-mono-num mt-2 text-[12px] font-medium tracking-[0.01em]" style={{ color: "var(--update-subtle)" }}>
             {currentTag} → {targetTag}
           </div>
         )}
 
-        {(stage === "checking" ||
-          stage === "downloading" ||
-          stage === "installing" ||
-          stage === "up-to-date") && (
+        {(stage === "checking" || stage === "downloading" || stage === "installing" || stage === "up-to-date") && (
           <div className="mt-7 flex w-full max-w-[332px] flex-col items-center">
             <UpdateMeterBar
               value={progressValue}
@@ -264,17 +235,11 @@ export const AppUpdateView: React.FC<AppUpdateViewProps> = ({
               indeterminate={isIndeterminate}
               tone={stage === "installing" || stage === "up-to-date" ? "verify" : "progress"}
             />
-            <div
-              className="font-mono-num mt-3.5 text-[14.5px] font-medium"
-              style={{ color: "var(--update-ink)" }}
-            >
+            <div className="font-mono-num mt-3.5 text-[14.5px] font-medium" style={{ color: "var(--update-ink)" }}>
               {progressCaption}
             </div>
             {stage === "downloading" && totalBytes > 0 && transferText && (
-              <div
-                className="font-mono-num mt-1 text-[11.5px]"
-                style={{ color: "var(--update-subtle)" }}
-              >
+              <div className="font-mono-num mt-1 text-[11.5px]" style={{ color: "var(--update-subtle)" }}>
                 {transferText}
               </div>
             )}

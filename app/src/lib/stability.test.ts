@@ -1,13 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  buildCurveSegments,
-  describeIncidentBadge,
-  describeNodeState,
-  formatDurationMs,
-  formatUptimePct,
-  keepReportAfterFailure,
-} from "./stability.ts";
+import { buildCurveSegments, describeIncidentBadge, describeNodeState, formatDurationMs, formatUptimePct, keepReportAfterFailure } from "./stability.ts";
 import { buildPreviewStabilityReport } from "./preview.ts";
 import type { StabilityCurvePoint } from "../types/telemetry";
 

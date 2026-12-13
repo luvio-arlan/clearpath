@@ -16,7 +16,8 @@ export const RoutingEditor: React.FC<RoutingEditorProps> = ({ config, profiles, 
   const nodes = useMemo(() => {
     const byName = new Map<string, ChainNode>();
     for (const p of profiles) {
-      for (const n of p.nodes) if (!byName.has(n.name)) byName.set(n.name, { name: n.name, server: n.server, source: profiles.length > 1 ? p.name : undefined });
+      for (const n of p.nodes)
+        if (!byName.has(n.name)) byName.set(n.name, { name: n.name, server: n.server, source: profiles.length > 1 ? p.name : undefined });
     }
     return [...byName.values()];
   }, [profiles]);
@@ -27,12 +28,7 @@ export const RoutingEditor: React.FC<RoutingEditorProps> = ({ config, profiles, 
     <>
       <FakeIpWhitelistSection config={config} onChange={patch} onToast={onToast} />
       <BypassSection config={config} onChange={patch} />
-      <ChainSection
-        chains={config.chains}
-        nodes={nodes}
-        suggestions={suggestions}
-        onChange={(chains) => patch({ chains })}
-      />
+      <ChainSection chains={config.chains} nodes={nodes} suggestions={suggestions} onChange={(chains) => patch({ chains })} />
     </>
   );
 };

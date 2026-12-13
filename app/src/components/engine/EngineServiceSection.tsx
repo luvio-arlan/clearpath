@@ -53,14 +53,28 @@ export const EngineServiceSection: React.FC<EngineServiceSectionProps> = ({ pro,
   return (
     <FormSection
       title="澄径引擎"
-      footer={error && <span role="alert" className="text-rose-300">{error}</span>}
+      footer={
+        error && (
+          <span role="alert" className="text-rose-300">
+            {error}
+          </span>
+        )
+      }
     >
       <FormRow
         title="网络服务"
         subtitle={unavailable ? "无法读取网络服务状态" : serviceSubtitle(status, busy)}
-        icon={<IconTile tone="bg-sky-500"><Waypoints className="h-[15px] w-[15px]" /></IconTile>}
+        icon={
+          <IconTile tone="bg-sky-500">
+            <Waypoints className="h-[15px] w-[15px]" />
+          </IconTile>
+        }
       >
-        {unavailable && <button type="button" className={PILL} onClick={refresh}>重试</button>}
+        {unavailable && (
+          <button type="button" className={PILL} onClick={refresh}>
+            重试
+          </button>
+        )}
         {outdated && (
           <button type="button" disabled={busy} onClick={() => void reinstall()} className={`${PILL} text-sky-300`}>
             更新
@@ -81,59 +95,62 @@ export const EngineServiceSection: React.FC<EngineServiceSectionProps> = ({ pro,
       <FormRow
         title="退出澄径时断开代理"
         subtitle={settings.engineStopOnQuit ? "退出后恢复系统默认线路" : "退出应用后仍保持连接"}
-        icon={<IconTile tone="bg-zinc-500"><LogOut className="h-[14px] w-[14px]" /></IconTile>}
+        icon={
+          <IconTile tone="bg-zinc-500">
+            <LogOut className="h-[14px] w-[14px]" />
+          </IconTile>
+        }
       >
-        <Switch
-          label="退出澄径时断开代理"
-          checked={settings.engineStopOnQuit ?? false}
-          onChange={(engineStopOnQuit) => onSaveSettings({ engineStopOnQuit })}
-        />
+        <Switch label="退出澄径时断开代理" checked={settings.engineStopOnQuit ?? false} onChange={(engineStopOnQuit) => onSaveSettings({ engineStopOnQuit })} />
       </FormRow>
-      {pro && <FormRow
-        title="高级接管选项"
-        subtitle="TUN、系统代理与终端命令"
-        icon={<IconTile tone="bg-indigo-500"><SlidersHorizontal className="h-[14px] w-[14px]" /></IconTile>}
-      >
-        <button
-          type="button"
-          aria-expanded={showAdvanced}
-          onClick={() => setShowAdvanced((v) => !v)}
-          className={`${PILL} text-zinc-300`}
+      {pro && (
+        <FormRow
+          title="高级接管选项"
+          subtitle="TUN、系统代理与终端命令"
+          icon={
+            <IconTile tone="bg-indigo-500">
+              <SlidersHorizontal className="h-[14px] w-[14px]" />
+            </IconTile>
+          }
         >
-          {showAdvanced ? "收起" : "展开"}
-          <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showAdvanced ? "rotate-180" : ""}`} />
-        </button>
-      </FormRow>}
+          <button type="button" aria-expanded={showAdvanced} onClick={() => setShowAdvanced((v) => !v)} className={`${PILL} text-zinc-300`}>
+            {showAdvanced ? "收起" : "展开"}
+            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showAdvanced ? "rotate-180" : ""}`} />
+          </button>
+        </FormRow>
+      )}
       {pro && showAdvanced && (
         <>
           <FormRow
             title="TUN 虚拟网卡"
             subtitle="接管支持虚拟网卡的应用流量"
-            icon={<IconTile tone="bg-emerald-500"><ShieldCheck className="h-[15px] w-[15px]" /></IconTile>}
+            icon={
+              <IconTile tone="bg-emerald-500">
+                <ShieldCheck className="h-[15px] w-[15px]" />
+              </IconTile>
+            }
           >
-            <Switch
-              label="TUN 虚拟网卡"
-              disabled={busy}
-              checked={status.tunRequested ?? status.tunEnabled}
-              onChange={(on) => void setTun(on)}
-            />
+            <Switch label="TUN 虚拟网卡" disabled={busy} checked={status.tunRequested ?? status.tunEnabled} onChange={(on) => void setTun(on)} />
           </FormRow>
           <FormRow
             title="系统代理"
             subtitle={`为遵循系统设置的应用指定 127.0.0.1:${status.mixedPort}`}
-            icon={<IconTile tone="bg-sky-500"><Globe2 className="h-[15px] w-[15px]" /></IconTile>}
+            icon={
+              <IconTile tone="bg-sky-500">
+                <Globe2 className="h-[15px] w-[15px]" />
+              </IconTile>
+            }
           >
-            <Switch
-              label="系统代理"
-              disabled={busy}
-              checked={status.systemProxyRequested ?? status.systemProxy}
-              onChange={(on) => void setSystemProxy(on)}
-            />
+            <Switch label="系统代理" disabled={busy} checked={status.systemProxyRequested ?? status.systemProxy} onChange={(on) => void setSystemProxy(on)} />
           </FormRow>
           <FormRow
             title="终端代理环境变量"
             subtitle={`本地端口 :${status.mixedPort}（开启 TUN 时终端已自动接管）`}
-            icon={<IconTile tone="bg-zinc-500"><Terminal className="h-[14px] w-[14px]" /></IconTile>}
+            icon={
+              <IconTile tone="bg-zinc-500">
+                <Terminal className="h-[14px] w-[14px]" />
+              </IconTile>
+            }
           >
             <button type="button" onClick={() => void handleCopyTerminal()} className={`${PILL} text-zinc-200`}>
               {copiedCmd ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}

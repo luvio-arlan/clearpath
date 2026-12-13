@@ -25,9 +25,21 @@ function contrast(a: string, b: string): number {
 }
 
 const TEXT_TOKENS = [
-  "c-label-0", "c-label-1", "c-label-2", "c-label-3", "c-label-4",
-  "c-green-300", "c-green-400", "c-blue-300", "c-blue-400", "c-orange-300", "c-orange-400",
-  "c-red-300", "c-red-400", "c-teal-400", "c-indigo-400",
+  "c-label-0",
+  "c-label-1",
+  "c-label-2",
+  "c-label-3",
+  "c-label-4",
+  "c-green-300",
+  "c-green-400",
+  "c-blue-300",
+  "c-blue-400",
+  "c-orange-300",
+  "c-orange-400",
+  "c-red-300",
+  "c-red-400",
+  "c-teal-400",
+  "c-indigo-400",
 ];
 
 test("titanium text tokens keep >= 4.5:1 on white and window tint", () => {

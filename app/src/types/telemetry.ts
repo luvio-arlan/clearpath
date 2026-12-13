@@ -393,11 +393,7 @@ interface WifiFixStep {
   detail: string;
 }
 
-export type WifiFixAction =
-  | "auto_tune_all"
-  | "prioritize_wifi"
-  | "reconnect_5ghz"
-  | "flush_dns_cache";
+export type WifiFixAction = "auto_tune_all" | "prioritize_wifi" | "reconnect_5ghz" | "flush_dns_cache";
 
 export interface WifiQuickFixResult {
   action: string;

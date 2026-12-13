@@ -21,8 +21,7 @@ export const WifiTuneDiffCard: React.FC<WifiTuneDiffCardProps> = ({ lastFix, rep
         {prevReport && report && (
           <div className="flex flex-wrap items-center gap-2 font-mono-num text-[11.5px]">
             <span className="rounded-lg border border-hairline bg-well px-2.5 py-0.5 text-zinc-300">
-              评分 {prevReport.score} <ArrowRight className="inline h-3 w-3 text-emerald-400" />{" "}
-              <strong className="text-emerald-300">{report.score}</strong>
+              评分 {prevReport.score} <ArrowRight className="inline h-3 w-3 text-emerald-400" /> <strong className="text-emerald-300">{report.score}</strong>
             </span>
             <span className="rounded-lg border border-hairline bg-well px-2.5 py-0.5 text-zinc-300">
               {prevReport.radio.band} <ArrowRight className="inline h-3 w-3 text-emerald-400" />{" "}
@@ -30,8 +29,7 @@ export const WifiTuneDiffCard: React.FC<WifiTuneDiffCardProps> = ({ lastFix, rep
             </span>
             {prevGwHop?.avgMs != null && gwHop?.avgMs != null && (
               <span className="rounded-lg border border-hairline bg-well px-2.5 py-0.5 text-zinc-300">
-                网关 {prevGwHop.avgMs}ms <ArrowRight className="inline h-3 w-3 text-emerald-400" />{" "}
-                <strong className="text-sky-300">{gwHop.avgMs}ms</strong>
+                网关 {prevGwHop.avgMs}ms <ArrowRight className="inline h-3 w-3 text-emerald-400" /> <strong className="text-sky-300">{gwHop.avgMs}ms</strong>
               </span>
             )}
           </div>
@@ -40,11 +38,7 @@ export const WifiTuneDiffCard: React.FC<WifiTuneDiffCardProps> = ({ lastFix, rep
 
       <div className="mt-2.5 grid grid-cols-2 gap-2">
         {lastFix.steps.map((s) => (
-          <div
-            key={s.title}
-            className="flex items-center gap-2 rounded-xl border border-hairline bg-well px-3 py-2 text-[12px]"
-            title={s.detail}
-          >
+          <div key={s.title} className="flex items-center gap-2 rounded-xl border border-hairline bg-well px-3 py-2 text-[12px]" title={s.detail}>
             {s.status === "applied" ? (
               <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
             ) : s.status === "failed" ? (

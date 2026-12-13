@@ -9,7 +9,10 @@ export function useDeepLinkImport() {
   useEffect(() => {
     if (!isTauriRuntime()) return;
     let alive = true;
-    void api.takeDeepLinkImport().then((req) => alive && req && setPending(req)).catch(reportError("deeplink.take"));
+    void api
+      .takeDeepLinkImport()
+      .then((req) => alive && req && setPending(req))
+      .catch(reportError("deeplink.take"));
     const unlisten = subscribeEvent<DeepLinkImport>("cockpit://deep-link-import", (req) => {
       if (!alive) return;
       setPending(req);

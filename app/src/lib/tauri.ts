@@ -37,10 +37,21 @@ import type {
   SubscriptionProfile,
   UpdateSubscriptionQuotaRequest,
 } from "../types/subscription";
-import type { AiBridgeStatus, DeepLinkImport, EngineMode, EngineStatus, ExitIpDetail, ExitProfileSnapshot, LiveRule, ProxyCatalog, RestoreSummary, RouteTrace, WebDavStatus } from "../types/engine";
+import type {
+  AiBridgeStatus,
+  DeepLinkImport,
+  EngineMode,
+  EngineStatus,
+  ExitIpDetail,
+  ExitProfileSnapshot,
+  LiveRule,
+  ProxyCatalog,
+  RestoreSummary,
+  RouteTrace,
+  WebDavStatus,
+} from "../types/engine";
 
-export const isTauriRuntime = (): boolean =>
-  typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+export const isTauriRuntime = (): boolean => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 function previewMain(tab: string): Promise<void> {
   const url = new URL(window.location.href);
@@ -61,93 +72,68 @@ export const api = {
   upsertNode: (payload: HandoffPayload): Promise<NodeConfig> => invoke("upsert_node", { payload }),
   deleteNode: (nodeId: string): Promise<NodeConfig[]> => invoke("delete_node", { nodeId }),
   reorderNodes: (nodeIds: string[]): Promise<NodeConfig[]> => invoke("reorder_nodes", { nodeIds }),
-  renameNode: (nodeId: string, name: string): Promise<NodeConfig[]> =>
-    invoke("rename_node", { nodeId, name }),
+  renameNode: (nodeId: string, name: string): Promise<NodeConfig[]> => invoke("rename_node", { nodeId, name }),
   getLatestTelemetry: (): Promise<TelemetrySnapshot | null> => invoke("get_latest_telemetry"),
   getLiveTrafficHistory: (): Promise<LiveTrafficEvent[]> => invoke("get_live_traffic_history"),
   getCachedDiagnostics: (): Promise<CachedDiagnostics> => invoke("get_cached_diagnostics"),
-  getHistory24h: (nodeId?: string): Promise<HistoryBucket[]> =>
-    invoke("get_history_24h", { nodeId: nodeId ?? null }),
+  getHistory24h: (nodeId?: string): Promise<HistoryBucket[]> => invoke("get_history_24h", { nodeId: nodeId ?? null }),
   getStabilityReport: (nodeId?: string, range: StabilityRange = "24h"): Promise<StabilityReport> =>
     invoke("get_stability_report", { nodeId: nodeId ?? null, range }),
   triggerRefresh: (): Promise<TelemetrySnapshot | null> => invoke("trigger_refresh"),
   probeAiEndpoints: (): Promise<AiProbeResult[]> => invoke("probe_ai_endpoints_cmd"),
-  probeCarrierQuality: (): Promise<CarrierQualitySnapshot | null> =>
-    invoke("probe_carrier_quality_cmd"),
+  probeCarrierQuality: (): Promise<CarrierQualitySnapshot | null> => invoke("probe_carrier_quality_cmd"),
   runLeakCheck: (): Promise<LeakCheckResult> => invoke("run_leak_check_cmd"),
-  probeExitProfile: (force = false): Promise<ExitProfileSnapshot> =>
-    invoke("probe_exit_profile_cmd", { force }),
-  runSshAudit: (nodeId?: string): Promise<AuditReport> =>
-    invoke("run_ssh_audit_cmd", { nodeId: nodeId ?? null }),
-  runIpCare: (nodeId?: string): Promise<IpCareNodeState> =>
-    invoke("run_ip_care_cmd", { nodeId: nodeId ?? null }),
+  probeExitProfile: (force = false): Promise<ExitProfileSnapshot> => invoke("probe_exit_profile_cmd", { force }),
+  runSshAudit: (nodeId?: string): Promise<AuditReport> => invoke("run_ssh_audit_cmd", { nodeId: nodeId ?? null }),
+  runIpCare: (nodeId?: string): Promise<IpCareNodeState> => invoke("run_ip_care_cmd", { nodeId: nodeId ?? null }),
   getIntelKeysStatus: (): Promise<IpIntelKeysStatus> => invoke("get_intel_keys_status"),
-  saveIntelKeys: (patch: IpIntelKeysPatch): Promise<IpIntelKeysStatus> =>
-    invoke("save_intel_keys", { patch }),
-  runLocalWifiDiag: (includeSpeedTest: boolean): Promise<LocalWifiReport> =>
-    invoke("run_local_wifi_diag_cmd", { includeSpeedTest }),
-  runWifiSafeFix: (action: WifiFixAction): Promise<WifiQuickFixResult> =>
-    invoke("run_wifi_safe_fix_cmd", { action }),
+  saveIntelKeys: (patch: IpIntelKeysPatch): Promise<IpIntelKeysStatus> => invoke("save_intel_keys", { patch }),
+  runLocalWifiDiag: (includeSpeedTest: boolean): Promise<LocalWifiReport> => invoke("run_local_wifi_diag_cmd", { includeSpeedTest }),
+  runWifiSafeFix: (action: WifiFixAction): Promise<WifiQuickFixResult> => invoke("run_wifi_safe_fix_cmd", { action }),
   getSettings: (): Promise<AppSettings> => invoke("get_settings"),
-  updateSettings: (patch: AppSettingsPatch): Promise<AppSettings> =>
-    invoke("update_settings", { patch }),
+  updateSettings: (patch: AppSettingsPatch): Promise<AppSettings> => invoke("update_settings", { patch }),
   getPlatformInfo: (): Promise<PlatformInfo> => invoke("get_platform_info"),
   playUiSound: (cue: string): Promise<boolean> => invoke("play_ui_sound", { cue }),
   checkGitHubRelease: (): Promise<GitHubReleaseInfo> => invoke("check_github_release_cmd"),
   prepareForUpdate: (): Promise<void> => invoke("prepare_for_update"),
-  openMainTab: (tab: string): Promise<void> => isTauriRuntime() ? invoke("open_main_tab", { tab }) : previewMain(tab),
+  openMainTab: (tab: string): Promise<void> => (isTauriRuntime() ? invoke("open_main_tab", { tab }) : previewMain(tab)),
   collapseToTray: (): Promise<void> => invoke("collapse_to_tray"),
   hidePopover: (): Promise<void> => invoke("hide_popover"),
-  quitApp: (): Promise<void> => isTauriRuntime() ? invoke("quit_app") : previewMain("proxy"),
+  quitApp: (): Promise<void> => (isTauriRuntime() ? invoke("quit_app") : previewMain("proxy")),
   listSubscriptions: (): Promise<SubscriptionProfile[]> => invoke("list_subscriptions"),
-  importSubscription: (request: ImportSubscriptionRequest): Promise<SubscriptionProfile> =>
-    invoke("import_subscription", { request }),
-  refreshSubscription: (profileId: string): Promise<SubscriptionProfile> =>
-    invoke("refresh_subscription", { profileId }),
-  updateSubscriptionQuota: (request: UpdateSubscriptionQuotaRequest): Promise<SubscriptionProfile> =>
-    invoke("update_subscription_quota", { request }),
-  deleteSubscription: (profileId: string): Promise<SubscriptionProfile[]> =>
-    invoke("delete_subscription", { profileId }),
-  importSubscriptionNodes: (request: BatchImportNodesRequest): Promise<BatchImportNodesResult> =>
-    invoke("import_subscription_nodes", { request }),
+  importSubscription: (request: ImportSubscriptionRequest): Promise<SubscriptionProfile> => invoke("import_subscription", { request }),
+  refreshSubscription: (profileId: string): Promise<SubscriptionProfile> => invoke("refresh_subscription", { profileId }),
+  updateSubscriptionQuota: (request: UpdateSubscriptionQuotaRequest): Promise<SubscriptionProfile> => invoke("update_subscription_quota", { request }),
+  deleteSubscription: (profileId: string): Promise<SubscriptionProfile[]> => invoke("delete_subscription", { profileId }),
+  importSubscriptionNodes: (request: BatchImportNodesRequest): Promise<BatchImportNodesResult> => invoke("import_subscription_nodes", { request }),
   getCustomConfig: (): Promise<CustomConfig> => invoke("get_custom_config"),
-  saveCustomConfig: (config: CustomConfig, expected: CustomConfig): Promise<CustomConfig> =>
-    invoke("save_custom_config", { config, expected }),
-  composeClashConfig: (
-    profileId?: string | null,
-    config?: CustomConfig
-  ): Promise<ComposedConfigResult> =>
+  saveCustomConfig: (config: CustomConfig, expected: CustomConfig): Promise<CustomConfig> => invoke("save_custom_config", { config, expected }),
+  composeClashConfig: (profileId?: string | null, config?: CustomConfig): Promise<ComposedConfigResult> =>
     invoke("compose_clash_config", {
       profileId: profileId ?? null,
       config: config ?? null,
     }),
-  exportClashConfig: (request: ExportClashConfigRequest): Promise<MihomoApplyResult> =>
-    invoke("export_clash_config", { request }),
+  exportClashConfig: (request: ExportClashConfigRequest): Promise<MihomoApplyResult> => invoke("export_clash_config", { request }),
   engineStatus: (): Promise<EngineStatus> => invoke("engine_status"),
   engineInstallHelper: (): Promise<EngineStatus> => invoke("engine_install_helper"),
   engineUninstallHelper: (): Promise<EngineStatus> => invoke("engine_uninstall_helper"),
-  engineStart: (profileId?: string | null): Promise<EngineStatus> =>
-    invoke("engine_start", { profileId: profileId ?? null }),
+  engineStart: (profileId?: string | null): Promise<EngineStatus> => invoke("engine_start", { profileId: profileId ?? null }),
   engineStop: (): Promise<EngineStatus> => invoke("engine_stop"),
   engineSetMode: (mode: EngineMode): Promise<EngineStatus> => invoke("engine_set_mode", { mode }),
   engineSetTun: (enabled: boolean): Promise<EngineStatus> => invoke("engine_set_tun", { enabled }),
-  engineSetSystemProxy: (enabled: boolean): Promise<EngineStatus> =>
-    invoke("engine_set_system_proxy", { enabled }),
+  engineSetSystemProxy: (enabled: boolean): Promise<EngineStatus> => invoke("engine_set_system_proxy", { enabled }),
   proxyCatalog: (): Promise<ProxyCatalog> => invoke("proxy_catalog"),
   proxySelect: (group: string, name: string): Promise<ProxyCatalog> => invoke("proxy_select", { group, name }),
   proxyTest: (group: string): Promise<ProxyCatalog> => invoke("proxy_test", { group }),
   proxyRules: (): Promise<LiveRule[] | null> => invoke("proxy_rules"),
   traceRoute: (host: string): Promise<RouteTrace> => invoke("trace_route", { host }),
-  probeNodeExit: (name: string, fresh = false, host?: string): Promise<ExitIpDetail> =>
-    invoke("probe_node_exit", { name, fresh, host: host ?? null }),
+  probeNodeExit: (name: string, fresh = false, host?: string): Promise<ExitIpDetail> => invoke("probe_node_exit", { name, fresh, host: host ?? null }),
   updateGeoData: (): Promise<void> => invoke("update_geo_data"),
   takeDeepLinkImport: (): Promise<DeepLinkImport | null> => invoke("take_deep_link_import"),
   webdavStatus: (): Promise<WebDavStatus> => invoke("webdav_status"),
-  webdavSave: (url: string, username: string, password: string | null): Promise<WebDavStatus> =>
-    invoke("webdav_save", { url, username, password }),
+  webdavSave: (url: string, username: string, password: string | null): Promise<WebDavStatus> => invoke("webdav_save", { url, username, password }),
   webdavBackup: (passphrase: string): Promise<WebDavStatus> => invoke("webdav_backup", { passphrase }),
-  webdavRestore: (source: "latest" | "previous" | "legacy", passphrase: string): Promise<RestoreSummary> =>
-    invoke("webdav_restore", { source, passphrase }),
+  webdavRestore: (source: "latest" | "previous" | "legacy", passphrase: string): Promise<RestoreSummary> => invoke("webdav_restore", { source, passphrase }),
   lanAddress: (): Promise<string | null> => invoke("lan_address"),
   aiBridgeStatus: (): Promise<AiBridgeStatus> => invoke("ai_bridge_status"),
   aiBridgeSetEnabled: (enabled: boolean): Promise<AiBridgeStatus> => invoke("ai_bridge_set_enabled", { enabled }),
@@ -156,14 +142,10 @@ export const api = {
   proxyConnections: (): Promise<ConnectionsSnapshot> => invoke("proxy_connections"),
   proxyCloseConnection: (id: string): Promise<void> => invoke("proxy_close_connection", { id }),
   proxyCloseAllConnections: (): Promise<void> => invoke("proxy_close_all_connections"),
-  proxyKernelLogs: (after: number, level: KernelLogLevel): Promise<KernelLogBatch> =>
-    invoke("proxy_kernel_logs", { after, level }),
+  proxyKernelLogs: (after: number, level: KernelLogLevel): Promise<KernelLogBatch> => invoke("proxy_kernel_logs", { after, level }),
 };
 
-export async function subscribeEvent<T>(
-  event: string,
-  handler: (payload: T) => void
-): Promise<UnlistenFn> {
+export async function subscribeEvent<T>(event: string, handler: (payload: T) => void): Promise<UnlistenFn> {
   if (!isTauriRuntime()) {
     return () => {};
   }

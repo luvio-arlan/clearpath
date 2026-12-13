@@ -140,10 +140,7 @@ const WebCell: React.FC<{ name: string; status: ToneBadge; title?: string }> = (
 const AiExitStrip: React.FC<{ exit: ExitIpDetail; pending: boolean }> = ({ exit, pending }) => {
   const purity = describePurity(exit.purityScore, exit.purityLevel);
   return (
-    <div
-      title={[exit.regionLabel, exit.asn, exit.org].filter(Boolean).join(" · ")}
-      className="exit-strip flex shrink-0 items-center gap-2.5 px-3"
-    >
+    <div title={[exit.regionLabel, exit.asn, exit.org].filter(Boolean).join(" · ")} className="exit-strip flex shrink-0 items-center gap-2.5 px-3">
       <span className="shrink-0 text-[12px] text-zinc-400">AI 出口</span>
       <RegionMark cc={exit.countryCode} flag={exit.flag} />
       <CopyIp ip={exit.ip} title="AI 服务看到的出口 IP" className="font-mono-num text-[13.5px] font-semibold text-zinc-50" />
@@ -171,7 +168,11 @@ export const ExitProfilePanel: React.FC<ExitProfilePanelProps> = ({ profile, loa
       title={
         <span className="flex min-w-0 items-center gap-2.5">
           <span className="shrink-0">出口与 AI 检测</span>
-          {ai && <span className={`truncate text-[11.5px] font-medium ${TEXT[ai.tone]}`} data-tip-overflow="">{ai.label}</span>}
+          {ai && (
+            <span className={`truncate text-[11.5px] font-medium ${TEXT[ai.tone]}`} data-tip-overflow="">
+              {ai.label}
+            </span>
+          )}
         </span>
       }
       accessory={
@@ -229,7 +230,10 @@ export const ExitProfilePanel: React.FC<ExitProfilePanelProps> = ({ profile, loa
   const webCells = [
     {
       name: "Google",
-      status: { label: profile.googleRegion ? `${profile.googleRegion} 区` : !google ? "未测" : google.ok ? "可达" : "未连通", tone: profile.googleRegion || google?.ok ? web.tone : google ? "rose" : "zinc" } as ToneBadge,
+      status: {
+        label: profile.googleRegion ? `${profile.googleRegion} 区` : !google ? "未测" : google.ok ? "可达" : "未连通",
+        tone: profile.googleRegion || google?.ok ? web.tone : google ? "rose" : "zinc",
+      } as ToneBadge,
       title: `${google?.detail ?? "Google"}${ms(google?.latencyMs)}`,
     },
     {
@@ -239,7 +243,9 @@ export const ExitProfilePanel: React.FC<ExitProfilePanelProps> = ({ profile, loa
     },
     {
       name: "国内",
-      status: (direct ? { label: direct.isDirect ? "直连" : "经代理", tone: direct.isDirect ? "emerald" : "amber" } : { label: "未测", tone: "zinc" }) as ToneBadge,
+      status: (direct
+        ? { label: direct.isDirect ? "直连" : "经代理", tone: direct.isDirect ? "emerald" : "amber" }
+        : { label: "未测", tone: "zinc" }) as ToneBadge,
       title: direct ? `${[direct.ip, direct.location].filter(Boolean).join(" · ")}${ms(direct.latencyMs)}` : undefined,
     },
   ];
@@ -254,12 +260,20 @@ export const ExitProfilePanel: React.FC<ExitProfilePanelProps> = ({ profile, loa
               <div className="flex min-w-0 items-center gap-2.5">
                 <RegionMark cc={overseas?.countryCode} flag={overseas?.flag} size="md" />
                 {overseas ? (
-                  <CopyIp ip={overseas.ip} title="当前出口 IP" iconCls="h-3.5 w-3.5" className="font-mono-num text-[21px] font-semibold tracking-tight text-zinc-50" />
+                  <CopyIp
+                    ip={overseas.ip}
+                    title="当前出口 IP"
+                    iconCls="h-3.5 w-3.5"
+                    className="font-mono-num text-[21px] font-semibold tracking-tight text-zinc-50"
+                  />
                 ) : (
                   <span className="truncate text-[16px] font-semibold text-zinc-300">海外出口暂不可达</span>
                 )}
               </div>
-              <div className="truncate text-[12.5px] text-zinc-400" title={overseas ? [overseas.regionLabel, overseas.asn, overseas.org].filter(Boolean).join(" · ") : undefined}>
+              <div
+                className="truncate text-[12.5px] text-zinc-400"
+                title={overseas ? [overseas.regionLabel, overseas.asn, overseas.org].filter(Boolean).join(" · ") : undefined}
+              >
                 {where}
               </div>
             </div>
@@ -268,21 +282,27 @@ export const ExitProfilePanel: React.FC<ExitProfilePanelProps> = ({ profile, loa
           {(badges.length > 0 || showShield) && (
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
               {showShield && shield && <Pill badge={shield} title={shield.detail} />}
-              {badges.map((b) => <Pill key={b.label} badge={b} />)}
+              {badges.map((b) => (
+                <Pill key={b.label} badge={b} />
+              ))}
             </div>
           )}
         </div>
 
         <div className="flex flex-auto flex-col divide-y divide-hairline rounded-xl bg-fill">
           {profile.aiExit && <AiExitStrip exit={profile.aiExit} pending={profile.partial} />}
-          {profile.aiServices.map((svc) => <AiRow key={svc.key} svc={svc} expectIp={aiIp} />)}
+          {profile.aiServices.map((svc) => (
+            <AiRow key={svc.key} svc={svc} expectIp={aiIp} />
+          ))}
           {!profile.aiServices.length && (
             <div className="grid min-h-10 flex-1 place-items-center text-[12px] text-zinc-400">{loading ? "正在检测 AI 服务…" : "暂无 AI 检测结果"}</div>
           )}
         </div>
 
         <div className="grid shrink-0 grid-cols-3 gap-2">
-          {webCells.map((c) => <WebCell key={c.name} {...c} />)}
+          {webCells.map((c) => (
+            <WebCell key={c.name} {...c} />
+          ))}
         </div>
       </div>
     </>

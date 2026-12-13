@@ -30,7 +30,9 @@ export const EngineToggleRow: React.FC<EngineToggleRowProps> = ({ engine, verify
       <section role="alert" className={`glass-card flex shrink-0 items-center gap-2 rounded-2xl px-4 ${hero ? "connection-bar" : "h-[60px]"}`}>
         <AlertTriangle className="h-4 w-4 text-amber-400" />
         <span className="min-w-0 flex-1 truncate text-[13px]">无法读取连接状态</span>
-        <button type="button" className="lg-glass-pill h-9 rounded-xl px-3 text-[12px]" onClick={engine.refresh}>重试</button>
+        <button type="button" className="lg-glass-pill h-9 rounded-xl px-3 text-[12px]" onClick={engine.refresh}>
+          重试
+        </button>
       </section>
     );
   }
@@ -116,7 +118,12 @@ export const EngineToggleRow: React.FC<EngineToggleRowProps> = ({ engine, verify
           {!engine.ready || (view.busy && view.locked) ? "请稍候" : label}
         </button>
       ) : (
-        <Switch checked={view.checked} onChange={(on) => void toggle(on)} label={label} disabled={!engine.ready || engine.updating || !!pending || view.locked} />
+        <Switch
+          checked={view.checked}
+          onChange={(on) => void toggle(on)}
+          label={label}
+          disabled={!engine.ready || engine.updating || !!pending || view.locked}
+        />
       )}
     </section>
   );

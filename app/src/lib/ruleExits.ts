@@ -61,11 +61,7 @@ export function isAiHost(raw: string): boolean {
 }
 
 /** 复用当前出口画像时区分普通出海与 AI 二次分流：服务端若把 AI 转发到落地机，查询 claude.ai 等应显示 aiExit。 */
-export function reuseExitForHost(
-  host: string,
-  leaf: string | undefined,
-  profile: ExitProfileSnapshot | null
-): ExitIpDetail | null {
+export function reuseExitForHost(host: string, leaf: string | undefined, profile: ExitProfileSnapshot | null): ExitIpDetail | null {
   if (!leaf || !profile || profile.activeProxy !== leaf) return null;
   if (isAiHost(host)) return profile.aiExit ?? profile.overseas ?? null;
   return profile.overseas ?? null;
@@ -96,7 +92,7 @@ export function resolveRouteExits(
   targets: string[],
   groups: GroupLeaf[],
   profile: ExitProfileSnapshot | null,
-  aiTarget: string | null
+  aiTarget: string | null,
 ): Map<string, RouteExit> {
   const byName = new Map(groups.map((g) => [g.name, g.leaf]));
   const leafOf = (target: string): string | null => {

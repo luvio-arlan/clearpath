@@ -30,4 +30,3 @@ export const TrafficChart: React.FC<{ data: TrafficPoint[]; height: number; span
     formatValue={formatSpeedInline}
   />
 );
-

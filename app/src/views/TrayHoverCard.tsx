@@ -18,7 +18,9 @@ export const TrayIdentity: React.FC<{
   <div className="flex min-w-0 flex-1 items-center gap-[10px]">
     {cc || flag ? <RegionMark cc={cc} flag={flag} size="md" /> : <img alt="" src={brandIcon} width={30} height={30} />}
     <div className="flex min-w-0 flex-col gap-[3px]">
-      <div className="truncate text-[14px] font-semibold leading-[20px]" data-tip-overflow="">{title}</div>
+      <div className="truncate text-[14px] font-semibold leading-[20px]" data-tip-overflow="">
+        {title}
+      </div>
       {subtitle && <div className="truncate text-[11.5px] leading-[17px] text-zinc-500">{subtitle}</div>}
     </div>
   </div>
@@ -35,14 +37,23 @@ export const TraySpeed: React.FC<{ up?: boolean; rate?: number | null }> = ({ up
   const Icon = up ? ArrowUp : ArrowDown;
   const speed = rate == null ? null : formatSpeed(rate);
   return (
-    <TrayMetric label={<><Icon className={`h-3.5 w-3.5 ${up ? "text-sky-400" : "text-emerald-400"}`} />{up ? "上传" : "下载"}</>}>
+    <TrayMetric
+      label={
+        <>
+          <Icon className={`h-3.5 w-3.5 ${up ? "text-sky-400" : "text-emerald-400"}`} />
+          {up ? "上传" : "下载"}
+        </>
+      }
+    >
       {speed?.value ?? "—"} <span className="text-[11px] font-medium text-zinc-400">{speed?.unit}</span>
     </TrayMetric>
   );
 };
 
 export const TrayDelay: React.FC<{ delay: number | null; vps?: boolean }> = ({ delay, vps }) => (
-  <TrayMetric label={vps ? "VPS 延迟" : "线路延迟"} color={LATENCY_TEXT[latencyGrade(delay)]}>{formatDelay(delay)}</TrayMetric>
+  <TrayMetric label={vps ? "VPS 延迟" : "线路延迟"} color={LATENCY_TEXT[latencyGrade(delay)]}>
+    {formatDelay(delay)}
+  </TrayMetric>
 );
 
 export const TrayHoverCard: React.FC<{ snapshot: TelemetrySnapshot | null }> = ({ snapshot }) => {

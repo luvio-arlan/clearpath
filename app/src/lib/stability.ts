@@ -1,11 +1,4 @@
-import type {
-  IncidentKind,
-  IncidentStatus,
-  NodeState,
-  StabilityCurvePoint,
-  StabilityRange,
-  StabilityReport,
-} from "../types/telemetry";
+import type { IncidentKind, IncidentStatus, NodeState, StabilityCurvePoint, StabilityRange, StabilityReport } from "../types/telemetry";
 
 const pad2 = (n: number): string => String(n).padStart(2, "0");
 
@@ -46,9 +39,7 @@ export function formatIncidentWindow(startedAt: number, endedAt?: number | null)
   const s = new Date(startedAt);
   const e = new Date(endedAt);
   const sameDay = s.getFullYear() === e.getFullYear() && s.getMonth() === e.getMonth() && s.getDate() === e.getDate();
-  return sameDay
-    ? `${fmt(startedAt)} ~ ${pad2(e.getHours())}:${pad2(e.getMinutes())}`
-    : `${fmt(startedAt)} ~ ${fmt(endedAt)}`;
+  return sameDay ? `${fmt(startedAt)} ~ ${pad2(e.getHours())}:${pad2(e.getMinutes())}` : `${fmt(startedAt)} ~ ${fmt(endedAt)}`;
 }
 
 export function describeNodeState(state?: NodeState | null): {
@@ -60,10 +51,7 @@ export function describeNodeState(state?: NodeState | null): {
   return { label: "运行正常", badgeStatus: "optimal" };
 }
 
-export function describeIncidentBadge(
-  status: IncidentStatus,
-  kind: IncidentKind
-): { label: string; tone: "rose" | "amber" | "emerald" | "zinc" } {
+export function describeIncidentBadge(status: IncidentStatus, kind: IncidentKind): { label: string; tone: "rose" | "amber" | "emerald" | "zinc" } {
   if (status === "ongoing") {
     return { label: kind === "offline" ? "断线进行中" : "降级进行中", tone: kind === "offline" ? "rose" : "amber" };
   }
@@ -73,9 +61,7 @@ export function describeIncidentBadge(
   if (status === "interrupted_by_sleep") {
     return { label: "休眠前异常", tone: "zinc" };
   }
-  return kind === "offline"
-    ? { label: "断线已恢复", tone: "rose" }
-    : { label: "降级已恢复", tone: "amber" };
+  return kind === "offline" ? { label: "断线已恢复", tone: "rose" } : { label: "降级已恢复", tone: "amber" };
 }
 
 interface CurveSegments {

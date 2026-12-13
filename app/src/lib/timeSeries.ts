@@ -134,12 +134,7 @@ export function buildRuns<T extends { ts: number }>(rows: T[], value: (r: T) => 
 const fmt = (n: number) => n.toFixed(1);
 
 /** 每段单调三次曲线；单点段画成零长度圆头线（可见的点）；area 闭合到 baseY。 */
-export function buildSeriesGeometry(
-  runs: Run[],
-  toX: (ts: number) => number,
-  toY: (v: number) => number,
-  baseY: number
-): SeriesGeometry {
+export function buildSeriesGeometry(runs: Run[], toX: (ts: number) => number, toY: (v: number) => number, baseY: number): SeriesGeometry {
   const pts = runs.map((run) => run.pts.map((p) => ({ x: toX(p.ts), y: toY(p.v) })));
   let line = "";
   let area = "";

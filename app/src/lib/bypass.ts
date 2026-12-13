@@ -181,10 +181,7 @@ function parseFakeIpLine(line: string): FakeIpParseResult | null {
   const trimmed = host.replace(/\.$/, "");
   const prefix = trimmed.startsWith("+.") ? "+." : trimmed.startsWith("*.") ? "*." : trimmed.startsWith(".") ? "+." : "";
   const body = prefix ? trimmed.slice(trimmed.startsWith(".") ? 1 : 2) : trimmed;
-  const valid =
-    body.length > 0 &&
-    body.length <= 253 &&
-    body.split(".").every((label) => label === "*" || LABEL.test(label));
+  const valid = body.length > 0 && body.length <= 253 && body.split(".").every((label) => label === "*" || LABEL.test(label));
   return valid ? { raw, filter: `${prefix}${body}` } : { raw, error: "无法识别为域名、通配符或 IP 段" };
 }
 
@@ -220,7 +217,12 @@ const LANDING_HINT = /落地|出口|家宽|原生|landing|egress|exit|residentia
 
 type ChainNode = Pick<ParsedProxyPreview, "name"> & { server?: string };
 
-const normHost = (s = "") => s.trim().replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
+const normHost = (s = "") =>
+  s
+    .trim()
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.$/, "")
+    .toLowerCase();
 
 export function sharedEntryHost(relay: string, landing: string, nodes: ChainNode[]): string | null {
   const host = (name: string) => normHost(nodes.find((n) => n.name === name)?.server);

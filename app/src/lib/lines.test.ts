@@ -1,6 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { AUTO_PROBE_INTERVAL_MS, RESUME_PROBE_STALE_MS, buildSections, catalogGroups, leafDelay, describeQuota, expireLabel, formatDelay, groupCopy, lineHeadline, resolveActiveGroup, shouldAutoProbe, stripFlag } from "./lines.ts";
+import {
+  AUTO_PROBE_INTERVAL_MS,
+  RESUME_PROBE_STALE_MS,
+  buildSections,
+  catalogGroups,
+  leafDelay,
+  describeQuota,
+  expireLabel,
+  formatDelay,
+  groupCopy,
+  lineHeadline,
+  resolveActiveGroup,
+  shouldAutoProbe,
+  stripFlag,
+} from "./lines.ts";
 import type { ProxyCatalog, ProxyNode } from "../types/engine.ts";
 import type { SubscriptionLive } from "../types/subscription.ts";
 
@@ -28,16 +42,28 @@ test("delays read as short labels", () => {
 
 test("sections keep subscription order and push unknown regions last", () => {
   const { groups, sections, total } = buildSections(NODES, "", "default");
-  assert.deepEqual(groups.map((g) => g.name), ["⚡ 自动测速"]);
-  assert.deepEqual(sections.map((s) => s.region), ["香港", "日本", "其他地区"]);
-  assert.deepEqual(sections[1].nodes.map((n) => n.name), ["🇯🇵 东京 01", "🇯🇵 大阪 02"]);
+  assert.deepEqual(
+    groups.map((g) => g.name),
+    ["⚡ 自动测速"],
+  );
+  assert.deepEqual(
+    sections.map((s) => s.region),
+    ["香港", "日本", "其他地区"],
+  );
+  assert.deepEqual(
+    sections[1].nodes.map((n) => n.name),
+    ["🇯🇵 东京 01", "🇯🇵 大阪 02"],
+  );
   assert.equal(total, 4);
 });
 
 test("delay sort puts the fastest region and node first, failures last", () => {
   const { sections } = buildSections(NODES, "", "delay");
   assert.equal(sections[0].region, "日本");
-  assert.deepEqual(sections[0].nodes.map((n) => n.name), ["🇯🇵 大阪 02", "🇯🇵 东京 01"]);
+  assert.deepEqual(
+    sections[0].nodes.map((n) => n.name),
+    ["🇯🇵 大阪 02", "🇯🇵 东京 01"],
+  );
 });
 
 test("search matches names and regions and hides auto groups", () => {
@@ -94,7 +120,10 @@ test("multi-group catalog resolves active group and keeps DIRECT option in group
   const ai = resolveActiveGroup(catalog, "AI");
   assert.equal(ai?.name, "AI");
   const { groups, total } = buildSections(ai?.nodes ?? [], "", "default");
-  assert.deepEqual(groups.map((g) => g.name), ["DIRECT"]);
+  assert.deepEqual(
+    groups.map((g) => g.name),
+    ["DIRECT"],
+  );
   assert.equal(total, 1);
 });
 
@@ -120,14 +149,8 @@ test("shouldAutoProbe refreshes on first load, interval expiry, and focus resume
   assert.equal(shouldAutoProbe({ connected: false, hidden: false, busy: false, lastProbedAt: 0, now: 1_000 }), false);
   assert.equal(shouldAutoProbe({ connected: true, hidden: true, busy: false, lastProbedAt: 0, now: 1_000 }), false);
   assert.equal(shouldAutoProbe({ connected: true, hidden: false, busy: true, lastProbedAt: 0, now: 1_000 }), false);
-  assert.equal(
-    shouldAutoProbe({ connected: true, hidden: false, busy: false, lastProbedAt: 10_000, now: 10_000 + AUTO_PROBE_INTERVAL_MS - 1 }),
-    false
-  );
-  assert.equal(
-    shouldAutoProbe({ connected: true, hidden: false, busy: false, lastProbedAt: 10_000, now: 10_000 + AUTO_PROBE_INTERVAL_MS }),
-    true
-  );
+  assert.equal(shouldAutoProbe({ connected: true, hidden: false, busy: false, lastProbedAt: 10_000, now: 10_000 + AUTO_PROBE_INTERVAL_MS - 1 }), false);
+  assert.equal(shouldAutoProbe({ connected: true, hidden: false, busy: false, lastProbedAt: 10_000, now: 10_000 + AUTO_PROBE_INTERVAL_MS }), true);
   assert.equal(
     shouldAutoProbe({
       connected: true,
@@ -137,7 +160,7 @@ test("shouldAutoProbe refreshes on first load, interval expiry, and focus resume
       now: 10_000 + RESUME_PROBE_STALE_MS,
       minIntervalMs: RESUME_PROBE_STALE_MS,
     }),
-    true
+    true,
   );
 });
 

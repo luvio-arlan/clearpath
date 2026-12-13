@@ -8,7 +8,10 @@ export function useTransientFlag(duration = 2000, scope?: string | null | boolea
   useLayoutEffect(() => {
     activeKey.current = scopeKey;
     setActive(false);
-    return () => { activeKey.current = null; window.clearTimeout(timer.current); };
+    return () => {
+      activeKey.current = null;
+      window.clearTimeout(timer.current);
+    };
   }, [scopeKey]);
   const flash = useCallback(() => {
     if (activeKey.current !== scopeKey) return;

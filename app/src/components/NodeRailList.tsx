@@ -161,10 +161,7 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
       let scrollStep = 0;
       if (lastClientY < bounds.top + EDGE_SCROLL_PX && listEl.scrollTop > 0) {
         scrollStep = -6;
-      } else if (
-        lastClientY > bounds.bottom - EDGE_SCROLL_PX &&
-        listEl.scrollTop + listEl.clientHeight < listEl.scrollHeight
-      ) {
+      } else if (lastClientY > bounds.bottom - EDGE_SCROLL_PX && listEl.scrollTop + listEl.clientHeight < listEl.scrollHeight) {
         scrollStep = 6;
       }
       if (scrollStep !== 0) {
@@ -215,8 +212,12 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
       }
     };
 
-    const onPointerUp = (ev: PointerEvent) => { if (ev.pointerId === pointerId) finish(true); };
-    const onPointerCancel = (ev: PointerEvent) => { if (ev.pointerId === pointerId) finish(false); };
+    const onPointerUp = (ev: PointerEvent) => {
+      if (ev.pointerId === pointerId) finish(true);
+    };
+    const onPointerCancel = (ev: PointerEvent) => {
+      if (ev.pointerId === pointerId) finish(false);
+    };
     const onCancel = () => finish(false);
     const onKeyDown = (ev: KeyboardEvent) => {
       if (ev.key === "Escape") {
@@ -236,10 +237,7 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
   return (
     <div className="shrink-0 px-3 pt-1">
       <div className="mb-1.5 flex h-6 items-center justify-between pl-3 pr-1">
-        <span
-          title={canReorder ? "上下拖拽可调整节点顺序，首位将作为启动默认节点" : undefined}
-          className="text-[11px] font-semibold text-zinc-500"
-        >
+        <span title={canReorder ? "上下拖拽可调整节点顺序，首位将作为启动默认节点" : undefined} className="text-[11px] font-semibold text-zinc-500">
           VPS 节点
         </span>
         {!hostless && (
@@ -324,9 +322,7 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
                     <span
                       title="上下拖拽排序（或 Alt+↑/↓）"
                       className={`absolute -left-0.5 shrink-0 touch-none text-zinc-500 transition-opacity ${
-                        isDragged
-                          ? "cursor-grabbing opacity-85 text-emerald-400"
-                          : "cursor-grab opacity-0 group-hover:opacity-60"
+                        isDragged ? "cursor-grabbing opacity-85 text-emerald-400" : "cursor-grab opacity-0 group-hover:opacity-60"
                       }`}
                     >
                       <GripVertical className="h-3.5 w-3.5" />
@@ -358,9 +354,7 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
                           className="h-[20px] min-w-0 flex-1 rounded-md border border-emerald-500/50 bg-well px-1.5 text-[13px] font-medium leading-[18px] text-zinc-100 outline-none"
                         />
                       </div>
-                      <span className="mt-1 block truncate pl-[34px] font-mono-num text-[11px] text-zinc-500">
-                        {n.host}
-                      </span>
+                      <span className="mt-1 block truncate pl-[34px] font-mono-num text-[11px] text-zinc-500">{n.host}</span>
                     </div>
                   ) : (
                     <button
@@ -384,9 +378,7 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
                         <RegionMark flag={n.flag} />
                         <span className="truncate">{label}</span>
                       </span>
-                      <span className="mt-1 block truncate pl-[34px] font-mono-num text-[11px] text-zinc-500">
-                        {n.host}
-                      </span>
+                      <span className="mt-1 block truncate pl-[34px] font-mono-num text-[11px] text-zinc-500">{n.host}</span>
                     </button>
                   )}
                 </div>

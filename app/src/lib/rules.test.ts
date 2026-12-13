@@ -1,6 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildRule, filterRules, fromLive, hasQuickRule, locateTracedRule, matchHost, normalizeHost, parseRuleLine, parseYamlGroupNames, parseYamlRules, QUICK_RULES, ruleTypeLabel, targetTone, toggleQuickRule } from "./rules.ts";
+import {
+  buildRule,
+  filterRules,
+  fromLive,
+  hasQuickRule,
+  locateTracedRule,
+  matchHost,
+  normalizeHost,
+  parseRuleLine,
+  parseYamlGroupNames,
+  parseYamlRules,
+  QUICK_RULES,
+  ruleTypeLabel,
+  targetTone,
+  toggleQuickRule,
+} from "./rules.ts";
 
 test("buildRule normalizes payloads and appends no-resolve for IP rules", () => {
   assert.equal(buildRule("DOMAIN-SUFFIX", "https://OpenAI.com/chat", "PROXY"), "DOMAIN-SUFFIX,openai.com,PROXY");
@@ -59,9 +74,22 @@ test("composed YAML rules and group names are extracted", () => {
 });
 
 test("serde_yaml style unindented sequences are parsed", () => {
-  const yaml = ["proxy-groups:", "- name: 节点选择", "  type: select", "- name: GLOBAL", "rules:", "- DOMAIN-SUFFIX,cn,DIRECT", "- MATCH,节点选择", "dns:", "  enable: true"].join("\n");
+  const yaml = [
+    "proxy-groups:",
+    "- name: 节点选择",
+    "  type: select",
+    "- name: GLOBAL",
+    "rules:",
+    "- DOMAIN-SUFFIX,cn,DIRECT",
+    "- MATCH,节点选择",
+    "dns:",
+    "  enable: true",
+  ].join("\n");
   assert.deepEqual(parseYamlGroupNames(yaml), ["节点选择"]);
-  assert.deepEqual(parseYamlRules(yaml).map((r) => r.type), ["DOMAIN-SUFFIX", "MATCH"]);
+  assert.deepEqual(
+    parseYamlRules(yaml).map((r) => r.type),
+    ["DOMAIN-SUFFIX", "MATCH"],
+  );
 });
 
 test("quick rules toggle by type and payload regardless of target", () => {
@@ -73,7 +101,9 @@ test("quick rules toggle by type and payload regardless of target", () => {
 });
 
 test("matchHost walks rules top-down and flags unknowable sets before the hit", () => {
-  const rules = ["DOMAIN-KEYWORD,google,P", "AND,((NETWORK,UDP),(DST-PORT,443)),REJECT", "GEOSITE,cn,DIRECT", "DOMAIN-SUFFIX,openai.com,AI", "MATCH,Final"].map((l) => parseRuleLine(l)!);
+  const rules = ["DOMAIN-KEYWORD,google,P", "AND,((NETWORK,UDP),(DST-PORT,443)),REJECT", "GEOSITE,cn,DIRECT", "DOMAIN-SUFFIX,openai.com,AI", "MATCH,Final"].map(
+    (l) => parseRuleLine(l)!,
+  );
   assert.equal(normalizeHost("https://Chat.OpenAI.com/c/1"), "chat.openai.com");
   assert.equal(normalizeHost("openai"), null);
   const v = matchHost(rules, "chat.openai.com")!;

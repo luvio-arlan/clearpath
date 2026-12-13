@@ -22,7 +22,7 @@ export function checkHelperAllowlist(files) {
     failures.push(
       `[HELPER_COMMAND_ALLOWLIST] ${PROTOCOL_FILE}: 'enum Command' must list exactly ${HELPER_COMMANDS.join(" / ")} (found: ${variants?.join(", ") ?? "none"}).\n` +
         `  Why: The helper runs as root/SYSTEM; every extra verb is new privileged attack surface.\n` +
-        `  Fix: Keep the six allowlisted commands; express new needs as arguments the helper validates, after a design review.`
+        `  Fix: Keep the six allowlisted commands; express new needs as arguments the helper validates, after a design review.`,
     );
   }
   for (const { rel, text } of files) {
@@ -32,7 +32,7 @@ export function checkHelperAllowlist(files) {
       if (/\benum\s+(?:Helper)?Command\b/.test(line) || /#\[serde\([^)]*tag\s*=\s*"cmd"/.test(line)) {
         failures.push(
           `[HELPER_COMMAND_ALLOWLIST] ${rel}:${idx + 1}: helper command type declared outside ${PROTOCOL_FILE}.\n` +
-            `  Fix: Use the shared enum from ${PROTOCOL_FILE} (the app includes it via #[path]).`
+            `  Fix: Use the shared enum from ${PROTOCOL_FILE} (the app includes it via #[path]).`,
         );
       }
     });
@@ -54,7 +54,7 @@ export function checkCoreSpawn(files) {
         failures.push(
           `[NO_CORE_SPAWN_OUTSIDE_HELPER] ${rel}:${idx + 1}: mihomo process spawned outside ${KERNEL_FILE} (${line.trim()}).\n` +
             `  Why: Only the helper's kernel supervisor verifies the SHA-256, sanitizes the config and runs '-t' first.\n` +
-            `  Fix: Send an allowlisted Start/Stop to the helper (engine::helper_client) instead of launching the core.`
+            `  Fix: Send an allowlisted Start/Stop to the helper (engine::helper_client) instead of launching the core.`,
         );
       }
     });

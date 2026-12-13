@@ -15,15 +15,33 @@ export function validateNodeInput(payload: HandoffPayload): HandoffPayload {
 }
 
 const textFields = [
-  "name", "flag", "city", "ispTag", "panelUsername", "panelPassword", "apiToken", "subUrl",
-  "mihomoSubUrl", "sshUser", "sshKeyPath", "realityTarget", "source", "panelUrl",
+  "name",
+  "flag",
+  "city",
+  "ispTag",
+  "panelUsername",
+  "panelPassword",
+  "apiToken",
+  "subUrl",
+  "mihomoSubUrl",
+  "sshUser",
+  "sshKeyPath",
+  "realityTarget",
+  "source",
+  "panelUrl",
 ] as const;
 const numericFields = ["vlessPort", "sshPort", "monthlyTotalGb", "resetDay"] as const;
 
 export function parseNodeInput(rawJson: string): HandoffPayload {
   const value: unknown = JSON.parse(rawJson);
-  if (!value || typeof value !== "object" || Object.getPrototypeOf(value) !== Object.prototype ||
-      !("host" in value) || typeof value.host !== "string" || !value.host.trim()) {
+  if (
+    !value ||
+    typeof value !== "object" ||
+    Object.getPrototypeOf(value) !== Object.prototype ||
+    !("host" in value) ||
+    typeof value.host !== "string" ||
+    !value.host.trim()
+  ) {
     throw new Error("JSON 需至少包含 host 字段");
   }
   const fields: Record<string, unknown> = { ...value };

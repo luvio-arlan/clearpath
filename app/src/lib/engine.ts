@@ -44,11 +44,7 @@ export function formatUptime(startedAtMs: number | null, now: number): string {
   return `${Math.floor(hours / 24)} 天`;
 }
 
-export function engineToggleSteps(
-  phase: EnginePhase,
-  on: boolean,
-  updateAvailable = false
-): EngineStep[] {
+export function engineToggleSteps(phase: EnginePhase, on: boolean, updateAvailable = false): EngineStep[] {
   if (phase === "unsupported" || phase === "installing") return [];
   if (!on) return isEngineOn(phase) || phase === "failed" ? ["stop"] : [];
   if (phase === "notInstalled" || phase === "needsUpdate") return ["install", "start"];
@@ -118,7 +114,16 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
       break;
     case "installing":
       view = status.helperVersion
-        ? { ...base, tone: "busy", checked: true, busy: true, locked: true, headline: "正在更新服务", detail: "同步更新网络服务…", hint: "请在系统弹窗中输入密码，完成后自动恢复连接" }
+        ? {
+            ...base,
+            tone: "busy",
+            checked: true,
+            busy: true,
+            locked: true,
+            headline: "正在更新服务",
+            detail: "同步更新网络服务…",
+            hint: "请在系统弹窗中输入密码，完成后自动恢复连接",
+          }
         : { ...base, tone: "busy", checked: true, busy: true, locked: true, headline: "等待授权", detail: "等待系统授权…", hint: "请在系统弹窗中完成授权" };
       break;
     case "starting":
@@ -193,12 +198,8 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
     default:
       view = {
         ...base,
-        detail: status.updateAvailable
-          ? "开启代理时自动同步网络服务"
-          : `开启后${modeCopy}`,
-        hint: status.updateAvailable
-          ? "开启代理时将顺带升级网络服务（需授权一次）并立即启动"
-          : `线路：${profile}`,
+        detail: status.updateAvailable ? "开启代理时自动同步网络服务" : `开启后${modeCopy}`,
+        hint: status.updateAvailable ? "开启代理时将顺带升级网络服务（需授权一次）并立即启动" : `线路：${profile}`,
       };
   }
 
@@ -209,7 +210,14 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
   } else if (opts.pending === "stop") {
     view = { ...view, tone: "busy", checked: false, busy: true, locked: true, showMode: false, headline: "正在断开…", detail: "正在恢复系统网络…" };
   } else if (opts.error && !opts.pending) {
-    view = { ...view, tone: "error", headline: view.checked ? "操作未完成" : "连接失败", detail: shortError(opts.error), hint: opts.error, action: errorAction(opts.error) };
+    view = {
+      ...view,
+      tone: "error",
+      headline: view.checked ? "操作未完成" : "连接失败",
+      detail: shortError(opts.error),
+      hint: opts.error,
+      action: errorAction(opts.error),
+    };
   } else if (status.phase === "running" && status.lastError && !opts.pending) {
     view = { ...view, tone: "warn", headline: "请检查系统代理", detail: shortError(status.lastError), hint: status.lastError };
   }

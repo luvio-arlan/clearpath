@@ -5,7 +5,9 @@ import { buildPreviewSubscriptions } from "../src/lib/subscription";
 
 const state = process.argv[2];
 globalThis.window = { location: { search: `?sub=${state}` } };
-globalThis.fetch = async () => { throw new Error("Unexpected network access in static render"); };
+globalThis.fetch = async () => {
+  throw new Error("Unexpected network access in static render");
+};
 
 const { LineOverviewTab } = await import("../src/views/LineOverviewTab");
 const { ExitProfilePanel } = await import("../src/components/engine/ExitProfilePanel");
@@ -110,8 +112,19 @@ assert.match(multiMenu, /aria-label="切换 VPS"/);
 assert.match(multiMenu, /演示城市 0/);
 assert.doesNotMatch(multiMenu, /演示城市 7/);
 assert.equal(multiMenu.match(/aria-label="复制 VPS 地址"/g)?.length, 1);
-const view = (pro) => render(<SubscriptionListPanel profiles={profiles} activeProfile={profile} filteredNodes={profile?.nodes ?? []}
-  pro={pro} selectedIndices={new Set()} nodeQuery="" availableProtos={["a", "b"]} protoFilter="all" />);
+const view = (pro) =>
+  render(
+    <SubscriptionListPanel
+      profiles={profiles}
+      activeProfile={profile}
+      filteredNodes={profile?.nodes ?? []}
+      pro={pro}
+      selectedIndices={new Set()}
+      nodeQuery=""
+      availableProtos={["a", "b"]}
+      protoFilter="all"
+    />,
+  );
 assert.doesNotMatch(view(false), /加入监控|按协议筛选线路/);
 if (profile) assert.match(view(true), /按协议筛选线路/);
 else assert.match(view(false), /导入订阅/);

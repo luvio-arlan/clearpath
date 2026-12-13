@@ -11,9 +11,7 @@ const BUDGETS = BUDGET_CONFIG.entries;
 const MAX_TOTAL_BYTES = BUDGET_CONFIG.maxTotalBytes;
 
 if (!fs.existsSync(MANIFEST)) {
-  console.error(
-    "[BUDGET_CHECK] app/dist/.vite/manifest.json missing.\n  Fix: run 'pnpm --dir app build' (vite build.manifest must stay enabled)."
-  );
+  console.error("[BUDGET_CHECK] app/dist/.vite/manifest.json missing.\n  Fix: run 'pnpm --dir app build' (vite build.manifest must stay enabled).");
   process.exit(1);
 }
 const manifest = JSON.parse(fs.readFileSync(MANIFEST, "utf8"));
@@ -47,7 +45,7 @@ for (const [name, budget] of Object.entries(BUDGETS)) {
   report.push(`${name} ${total}/${budget}`);
   if (total > budget) {
     failures.push(
-      `[BUDGET_CHECK] ${name} cold-load closure ${total} bytes exceeds ${budget}.\n  Fix: lazy-load heavy views/libraries (React.lazy / dynamic import()).`
+      `[BUDGET_CHECK] ${name} cold-load closure ${total} bytes exceeds ${budget}.\n  Fix: lazy-load heavy views/libraries (React.lazy / dynamic import()).`,
     );
   }
 }

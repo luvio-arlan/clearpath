@@ -7,12 +7,13 @@ export const SOURCES = [
 ] as const;
 
 export type ImportSource = (typeof SOURCES)[number]["id"];
-export interface FileContent { name: string; text: string }
+export interface FileContent {
+  name: string;
+  text: string;
+}
 export const MAX_FILE_BYTES = 4 * 1024 * 1024;
 
-export function subscriptionRequest(
-  source: ImportSource, name: string, url: string, paste: string, file: FileContent | null
-): ImportSubscriptionRequest {
+export function subscriptionRequest(source: ImportSource, name: string, url: string, paste: string, file: FileContent | null): ImportSubscriptionRequest {
   const title = name.trim() || undefined;
   if (source === "url") {
     const link = url.trim();

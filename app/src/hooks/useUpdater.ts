@@ -2,12 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
-import {
-  FALLBACK_RELEASES_URL,
-  formatUpdateError,
-  isPeriodicCheckDue,
-  nextPreviewVersion,
-} from "../lib/updater";
+import { FALLBACK_RELEASES_URL, formatUpdateError, isPeriodicCheckDue, nextPreviewVersion } from "../lib/updater";
 import type { GitHubReleaseInfo } from "../types/telemetry";
 import pkg from "../../package.json";
 import { reportError } from "../lib/report";
@@ -16,14 +11,7 @@ const UPDATER_CHECK_TIMEOUT_MS = 20_000;
 const UPDATER_DOWNLOAD_TIMEOUT_MS = 180_000;
 const PERIODIC_WAKE_POLL_MS = 30 * 60 * 1000;
 
-export type UpdateStage =
-  | "idle"
-  | "checking"
-  | "up-to-date"
-  | "available"
-  | "downloading"
-  | "installing"
-  | "error";
+export type UpdateStage = "idle" | "checking" | "up-to-date" | "available" | "downloading" | "installing" | "error";
 
 function isUpdatePreviewRequested(): boolean {
   if (typeof window === "undefined") return false;
@@ -56,7 +44,7 @@ export function useUpdater(autoCheck: boolean) {
   const [previewMode, setPreviewMode] = useState<boolean>(urlPreviewMode);
   const [stage, setStage] = useState<UpdateStage>(() => (urlPreviewMode ? "downloading" : "idle"));
   const [releaseInfo, setReleaseInfo] = useState<GitHubReleaseInfo | null>(null);
-  const previewRelease = useMemo(() => previewMode ? buildPreviewRelease() : null, [previewMode]);
+  const previewRelease = useMemo(() => (previewMode ? buildPreviewRelease() : null), [previewMode]);
   const [tauriUpdate, setTauriUpdate] = useState<Update | null>(null);
   const [progressPct, setProgressPct] = useState<number>(() => (urlPreviewMode ? 24 : 0));
   const [downloadedBytes, setDownloadedBytes] = useState<number>(0);
@@ -261,10 +249,12 @@ export function useUpdater(autoCheck: boolean) {
       if (info.updaterReady) {
         hydrateTauriHandle(seq, info.latestVersion);
       }
-    }).then((fn) => {
-      if (active) unlisten = fn;
-      else fn();
-    }).catch(reportError("updater.subscribe"));
+    })
+      .then((fn) => {
+        if (active) unlisten = fn;
+        else fn();
+      })
+      .catch(reportError("updater.subscribe"));
     return () => {
       active = false;
       unlisten?.();

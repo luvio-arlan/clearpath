@@ -1,26 +1,6 @@
 import React from "react";
-import {
-  Activity,
-  AlertTriangle,
-  ArrowUpCircle,
-  Check,
-  Gauge,
-  Radio,
-  RefreshCw,
-  Sparkles,
-  Wand2,
-  Wifi,
-  Wrench,
-  Zap,
-} from "lucide-react";
-import type {
-  LocalWifiReport,
-  PlatformInfo,
-  TelemetrySnapshot,
-  WifiDiagProgress,
-  WifiFixAction,
-  WifiQuickFixResult,
-} from "../types/telemetry";
+import { Activity, AlertTriangle, ArrowUpCircle, Check, Gauge, Radio, RefreshCw, Sparkles, Wand2, Wifi, Wrench, Zap } from "lucide-react";
+import type { LocalWifiReport, PlatformInfo, TelemetrySnapshot, WifiDiagProgress, WifiFixAction, WifiQuickFixResult } from "../types/telemetry";
 import { GaugeRing } from "../components/GaugeRing";
 import { AiMark } from "../components/AiBrandIcon";
 import { WifiEmptyState } from "../components/wifi/WifiEmptyState";
@@ -91,24 +71,13 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
   const rttMethod = describeRttMethod(snapshot?.rttMethod);
   const tunOnline = report?.tunActive ?? Boolean(snapshot?.localShield.tunEnabled);
   const gwHop = report?.hops.find((h) => h.key === "gateway");
-  const needsLocalTune = Boolean(
-    report && (report.radio.band === "2.4GHz" || (report.wifiServiceRank != null && report.wifiServiceRank > 1))
-  );
+  const needsLocalTune = Boolean(report && (report.radio.band === "2.4GHz" || (report.wifiServiceRank != null && report.wifiServiceRank > 1)));
 
   const showProgressBar = busy || Boolean(progress?.running);
   const progressPct = Math.max(8, Math.min(100, progress?.percent ?? 12));
-  const stepNames =
-    progress?.mode === "tune"
-      ? TUNE_STEPS
-      : progress?.mode === "deep"
-        ? DEEP_STEPS
-        : QUICK_STEPS;
+  const stepNames = progress?.mode === "tune" ? TUNE_STEPS : progress?.mode === "deep" ? DEEP_STEPS : QUICK_STEPS;
 
-  const maxHopMs = Math.max(
-    20,
-    ...(report?.hops.map((h) => h.avgMs ?? 0) ?? [0]),
-    snapshot?.rttMs ?? 0
-  );
+  const maxHopMs = Math.max(20, ...(report?.hops.map((h) => h.avgMs ?? 0) ?? [0]), snapshot?.rttMs ?? 0);
 
   return (
     <div className="space-y-3.5">
@@ -124,9 +93,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
             )}
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-[15.5px] font-semibold tracking-tight text-zinc-100">
-                  Wi-Fi 诊断
-                </h3>
+                <h3 className="text-[15.5px] font-semibold tracking-tight text-zinc-100">Wi-Fi 诊断</h3>
                 <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-emerald-500/30 bg-emerald-500/12 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                   {tunOnline ? "TUN 保护中" : "零改动护盾"}
@@ -175,11 +142,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
                 onClick={handleCopyPrompt}
                 className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-hairline bg-fill px-3 py-2 text-[12px] font-medium text-zinc-200 transition hover:bg-hover"
               >
-                {copiedPrompt ? (
-                  <Check className="h-3.5 w-3.5 text-emerald-400" />
-                ) : (
-                  <AiMark className="text-sky-400" />
-                )}
+                {copiedPrompt ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <AiMark className="text-sky-400" />}
                 {copiedPrompt ? "已复制" : "AI 诊断包"}
               </button>
             </div>
@@ -193,9 +156,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
                 <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin text-emerald-400" />
                 <span className="truncate">{progress?.stageLabel ?? "串行诊断中..."}</span>
               </div>
-              <span className="shrink-0 font-mono-num text-[14px] font-semibold text-emerald-300">
-                {progressPct}%
-              </span>
+              <span className="shrink-0 font-mono-num text-[14px] font-semibold text-emerald-300">{progressPct}%</span>
             </div>
 
             <div className="relative mt-2 h-2 w-full overflow-hidden rounded-full bg-track">
@@ -232,9 +193,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
         )}
       </div>
 
-      {lastFix && lastFix.steps.length > 0 && (
-        <WifiTuneDiffCard lastFix={lastFix} report={report} prevReport={prevReport} />
-      )}
+      {lastFix && lastFix.steps.length > 0 && <WifiTuneDiffCard lastFix={lastFix} report={report} prevReport={prevReport} />}
 
       {report?.error && (
         <div className="flex items-center gap-2.5 rounded-2xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-[12.5px] text-amber-200">
@@ -256,16 +215,10 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
                 </span>
               </div>
               <div className="mt-2 flex items-baseline gap-1.5 font-mono-num">
-                <span
-                  className={`text-[22px] font-semibold leading-none ${
-                    report.radio.band === "2.4GHz" ? "text-rose-300" : "text-emerald-300"
-                  }`}
-                >
+                <span className={`text-[22px] font-semibold leading-none ${report.radio.band === "2.4GHz" ? "text-rose-300" : "text-emerald-300"}`}>
                   {report.radio.band}
                 </span>
-                <span className="text-[13px] font-medium text-zinc-300">
-                  CH {report.radio.channel ?? "--"}
-                </span>
+                <span className="text-[13px] font-medium text-zinc-300">CH {report.radio.channel ?? "--"}</span>
               </div>
             </div>
 
@@ -276,23 +229,17 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
               </div>
               <div className="mt-2 flex items-baseline justify-between font-mono-num">
                 <div className="flex items-baseline gap-1">
-                  <span className="text-[22px] font-semibold leading-none text-zinc-100">
-                    {report.radio.snrDb ?? "--"}
-                  </span>
+                  <span className="text-[22px] font-semibold leading-none text-zinc-100">{report.radio.snrDb ?? "--"}</span>
                   <span className="text-[12px] text-zinc-400">dB</span>
                 </div>
-                <span className="text-[11px] text-zinc-500">
-                  {report.radio.rssiDbm ?? "--"} dBm
-                </span>
+                <span className="text-[11px] text-zinc-500">{report.radio.rssiDbm ?? "--"} dBm</span>
               </div>
             </div>
 
             <div className="glass-card glass-card-hover rounded-2xl p-3.5">
               <div className="flex items-center justify-between text-[11.5px] text-zinc-400">
                 <span>协商速率</span>
-                <span className="font-mono-num text-[11px] text-zinc-500">
-                  {report.radio.phyMode?.replace("802.11", "Wi-Fi ") ?? "--"}
-                </span>
+                <span className="font-mono-num text-[11px] text-zinc-500">{report.radio.phyMode?.replace("802.11", "Wi-Fi ") ?? "--"}</span>
               </div>
               <div className="mt-2 flex items-baseline gap-1 font-mono-num">
                 <span className="text-[22px] font-semibold leading-none text-sky-300">
@@ -305,24 +252,16 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
             <div className="glass-card glass-card-hover rounded-2xl p-3.5">
               <div className="flex items-center justify-between text-[11.5px] text-zinc-400">
                 <span>网关延迟</span>
-                <span
-                  className={`font-mono-num text-[11px] ${
-                    report.wifiServiceRank === 1 ? "text-emerald-400" : "text-amber-400"
-                  }`}
-                >
+                <span className={`font-mono-num text-[11px] ${report.wifiServiceRank === 1 ? "text-emerald-400" : "text-amber-400"}`}>
                   顺位 #{report.wifiServiceRank ?? "--"}
                 </span>
               </div>
               <div className="mt-2 flex items-baseline justify-between font-mono-num">
                 <div className="flex items-baseline gap-1">
-                  <span className="text-[22px] font-semibold leading-none text-zinc-100">
-                    {gwHop?.avgMs != null ? gwHop.avgMs : "--"}
-                  </span>
+                  <span className="text-[22px] font-semibold leading-none text-zinc-100">{gwHop?.avgMs != null ? gwHop.avgMs : "--"}</span>
                   <span className="text-[12px] text-zinc-400">ms</span>
                 </div>
-                <span className="text-[11px] text-zinc-500">
-                  ±{gwHop?.jitterMs ?? "--"}ms
-                </span>
+                <span className="text-[11px] text-zinc-500">±{gwHop?.jitterMs ?? "--"}ms</span>
               </div>
             </div>
           </div>
@@ -356,9 +295,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
                           <span className="shrink-0 font-mono-num text-[11px] text-zinc-500">{hop.target}</span>
                         </div>
                         <div className="flex shrink-0 items-center gap-3 whitespace-nowrap font-mono-num text-[12px]">
-                          <strong className="text-zinc-100">
-                            {hop.avgMs != null ? `${hop.avgMs}ms` : "--"}
-                          </strong>
+                          <strong className="text-zinc-100">{hop.avgMs != null ? `${hop.avgMs}ms` : "--"}</strong>
                           <span className={(hop.jitterMs ?? 0) > 8 && hop.key === "gateway" ? "text-rose-300" : "text-emerald-300"}>
                             ±{hop.jitterMs ?? "--"}ms
                           </span>
@@ -422,14 +359,10 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
                           <div className="flex min-w-0 items-center gap-1.5 font-medium text-zinc-200">
                             <span className="truncate">{block.bandLabel}</span>
                             {block.isCurrent && (
-                              <span className="shrink-0 whitespace-nowrap rounded bg-sky-500/20 px-1.5 py-0.5 text-[11px] text-sky-300">
-                                当前
-                              </span>
+                              <span className="shrink-0 whitespace-nowrap rounded bg-sky-500/20 px-1.5 py-0.5 text-[11px] text-sky-300">当前</span>
                             )}
                             {block.recommended && (
-                              <span className="shrink-0 whitespace-nowrap rounded bg-emerald-500/20 px-1.5 py-0.5 text-[11px] text-emerald-300">
-                                优选
-                              </span>
+                              <span className="shrink-0 whitespace-nowrap rounded bg-emerald-500/20 px-1.5 py-0.5 text-[11px] text-emerald-300">优选</span>
                             )}
                           </div>
                           <span className="shrink-0 whitespace-nowrap font-mono-num text-[11.5px] text-zinc-400">
@@ -458,14 +391,10 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
                         <span className="font-semibold text-emerald-300">
                           ↓{report.bufferbloat.downlinkMbps ?? "--"} / ↑{report.bufferbloat.uplinkMbps ?? "--"} Mbps
                         </span>
-                        <span className="font-semibold text-amber-300">
-                          {report.bufferbloat.rpm ?? "--"} RPM
-                        </span>
+                        <span className="font-semibold text-amber-300">{report.bufferbloat.rpm ?? "--"} RPM</span>
                       </div>
                     ) : (
-                      <span className="truncate text-[12px] text-zinc-400">
-                        吞吐与 Bufferbloat（未压测）
-                      </span>
+                      <span className="truncate text-[12px] text-zinc-400">吞吐与 Bufferbloat（未压测）</span>
                     )}
                   </div>
                   <button
@@ -497,23 +426,17 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
 
             <div className={report.findings.length > 1 ? "grid grid-cols-2 gap-2.5" : "space-y-2.5"}>
               {report.findings.map((item) => (
-                <div
-                  key={`${item.code}-${item.title}`}
-                  className="rounded-xl border border-hairline bg-well px-3.5 py-3"
-                  title={item.evidence}
-                >
+                <div key={`${item.code}-${item.title}`} className="rounded-xl border border-hairline bg-well px-3.5 py-3" title={item.evidence}>
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2">
                       <span
                         className={`shrink-0 whitespace-nowrap rounded-md border px-2 py-0.5 font-mono-num text-[11px] font-semibold ${severityStyle(
-                          item.severity
+                          item.severity,
                         )}`}
                       >
                         {item.severity}
                       </span>
-                      <span className="truncate text-[13px] font-semibold text-zinc-100">
-                        {item.title}
-                      </span>
+                      <span className="truncate text-[13px] font-semibold text-zinc-100">{item.title}</span>
                     </div>
                     {item.code === "BAND_24GHZ_FALLBACK" && (
                       <button
@@ -536,9 +459,7 @@ export const WifiDoctorTab: React.FC<WifiDoctorTabProps> = ({
                       </button>
                     )}
                   </div>
-                  <div className="mt-1.5 truncate text-[12px] text-zinc-400">
-                    {item.evidence}
-                  </div>
+                  <div className="mt-1.5 truncate text-[12px] text-zinc-400">{item.evidence}</div>
                 </div>
               ))}
             </div>

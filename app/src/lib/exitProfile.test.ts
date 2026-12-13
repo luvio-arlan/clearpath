@@ -58,14 +58,14 @@ test("purity, IP kind, and risk badges reflect clean ISP vs flagged datacenter",
   const cleanBadges = buildRiskBadges(sampleIp(), false);
   assert.deepEqual(
     cleanBadges.map((b) => b.label),
-    ["DNSBL 0/5", "未发现风险标记", "未发现 IPv6 泄露"]
+    ["DNSBL 0/5", "未发现风险标记", "未发现 IPv6 泄露"],
   );
 
-  assert.deepEqual(buildRiskBadges(sampleIp({ isVpn: null }), null).map((b) => b.label), ["DNSBL 0/5"]);
-  const riskyBadges = buildRiskBadges(
-    sampleIp({ dnsblListed: 1, isProxy: true, isTor: true }),
-    true
+  assert.deepEqual(
+    buildRiskBadges(sampleIp({ isVpn: null }), null).map((b) => b.label),
+    ["DNSBL 0/5"],
   );
+  const riskyBadges = buildRiskBadges(sampleIp({ dnsblListed: 1, isProxy: true, isTor: true }), true);
   assert.equal(riskyBadges[0].tone, "rose");
   assert.equal(riskyBadges[1].tone, "rose");
   assert.equal(riskyBadges[2].label, "IPv6 泄露");

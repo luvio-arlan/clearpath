@@ -51,9 +51,7 @@ function billingCycle(resetDay: number, now: Date = new Date()): { start: Date; 
   const y = now.getFullYear();
   const m = now.getMonth();
   const thisMonth = resetDateFor(y, m, resetDay);
-  return now >= thisMonth
-    ? { start: thisMonth, end: resetDateFor(y, m + 1, resetDay) }
-    : { start: resetDateFor(y, m - 1, resetDay), end: thisMonth };
+  return now >= thisMonth ? { start: thisMonth, end: resetDateFor(y, m + 1, resetDay) } : { start: resetDateFor(y, m - 1, resetDay), end: thisMonth };
 }
 
 export function billingCycleElapsedMs(resetDay: number, now: Date = new Date()): number {
@@ -71,7 +69,7 @@ export function forecastCycleUsage(
   usedBytes: number,
   totalBytes: number,
   resetDay: number,
-  now: Date = new Date()
+  now: Date = new Date(),
 ): {
   projectedBytes: number;
   willExceed: boolean;
@@ -92,10 +90,7 @@ function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
 
-export function formatCheckedAt(
-  iso?: string | null,
-  now: Date = new Date()
-): { label: string; relative: string; full: string } | null {
+export function formatCheckedAt(iso?: string | null, now: Date = new Date()): { label: string; relative: string; full: string } | null {
   if (!iso) return null;
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return null;
@@ -156,9 +151,7 @@ interface PanelTransportInfo {
   hint: string;
 }
 
-export function describePanelTransport(
-  transport: PanelTransport | "" | undefined
-): PanelTransportInfo | null {
+export function describePanelTransport(transport: PanelTransport | "" | undefined): PanelTransportInfo | null {
   switch (transport) {
     case "ssh-tunnel":
       return { label: "SSH 加密隧道", secure: true, hint: "Token / 密码经 SSH 加密传输，从不明文出网" };
@@ -197,10 +190,7 @@ export function buildNodeSwitchLabelMap(nodes: readonly NodeLabel[]): CityCounts
   return counts;
 }
 
-export function formatNodeSwitchLabel(
-  node: NodeLabel,
-  counts: CityCounts,
-): string {
+export function formatNodeSwitchLabel(node: NodeLabel, counts: CityCounts): string {
   const city = node.city.trim();
   if (!city) return node.host;
   const group = counts.get(city);

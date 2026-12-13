@@ -172,14 +172,35 @@ export function buildBrowserPreviewData() {
       { key: "ecn", label: "TCP ECN (防运营商丢包)", passed: true, actual: "0", expected: "0 (禁用)", severity: "warn" },
       { key: "keepalive", label: "TCP Keepalive 保活周期", passed: true, actual: "120s", expected: "120s", severity: "warn" },
       { key: "initcwnd", label: "默认路由初始拥塞窗口 (防首 RTT 爆丢)", passed: true, actual: "默认 (10)", expected: "默认或 <= 64", severity: "critical" },
-      { key: "conntrack_loose", label: "Conntrack 乱序宽容 (防 UFW 误丢业务包)", passed: true, actual: "1 (放行乱序重连)", expected: "1", severity: "critical" },
+      {
+        key: "conntrack_loose",
+        label: "Conntrack 乱序宽容 (防 UFW 误丢业务包)",
+        passed: true,
+        actual: "1 (放行乱序重连)",
+        expected: "1",
+        severity: "critical",
+      },
       { key: "tcp_reordering", label: "TCP 乱序重传阈值", passed: true, actual: "3", expected: "3 (<= 16)", severity: "warn" },
       { key: "socket_buf", label: "Socket 缓冲上限 (防小内存坍塌)", passed: true, actual: "16 MB", expected: "<= 32 MB (1GB 推荐 16 MB)", severity: "warn" },
       { key: "xui", label: "3x-ui / Xray 守护进程", passed: true, actual: "active", expected: "active", severity: "critical" },
       { key: "ufw", label: "UFW 最小暴露防火墙", passed: true, actual: "Status: active", expected: "Status: active", severity: "critical" },
-      { key: "dns", label: "DNS 上游可达性 (防握手 2s 卡顿)", passed: true, actual: "2 个上游均可达", expected: "仅保留可达上游 · timeout:1", severity: "critical" },
+      {
+        key: "dns",
+        label: "DNS 上游可达性 (防握手 2s 卡顿)",
+        passed: true,
+        actual: "2 个上游均可达",
+        expected: "仅保留可达上游 · timeout:1",
+        severity: "critical",
+      },
       { key: "swap", label: "小内存 Swap 防 OOM 保护", passed: true, actual: "已启用 (1GB)", expected: ">= 1GB Swap", severity: "info" },
-      { key: "fail2ban", label: "Fail2ban SSH 防爆破", passed: true, actual: "运行中（当前封禁 2 / 累计 148）", expected: "sshd jail active", severity: "warn" },
+      {
+        key: "fail2ban",
+        label: "Fail2ban SSH 防爆破",
+        passed: true,
+        actual: "运行中（当前封禁 2 / 累计 148）",
+        expected: "sshd jail active",
+        severity: "warn",
+      },
       { key: "bt_block", label: "Xray 路由防 BT 污染", passed: true, actual: "已拦截", expected: "bittorrent -> blocked", severity: "warn" },
     ],
     error: null,
@@ -401,15 +422,10 @@ export function buildBrowserPreviewData() {
   return { snapshot, probes, audit, history24h, carrierQuality, wifiReport, ipCareState, leakResult };
 }
 
-export function buildPreviewStabilityReport(
-  nodeId: string,
-  range: StabilityRange,
-  nowMs: number = Date.now()
-): StabilityReport {
+export function buildPreviewStabilityReport(nodeId: string, range: StabilityRange, nowMs: number = Date.now()): StabilityReport {
   const hourMs = 3_600_000;
   const barCount = range === "24h" ? 48 : range === "7d" ? 56 : 60;
-  const spanMs =
-    range === "24h" ? 24 * hourMs : range === "7d" ? 7 * 24 * hourMs : range === "30d" ? 30 * 24 * hourMs : 45 * 24 * hourMs;
+  const spanMs = range === "24h" ? 24 * hourMs : range === "7d" ? 7 * 24 * hourMs : range === "30d" ? 30 * 24 * hourMs : 45 * 24 * hourMs;
   const stepMs = Math.floor(spanMs / barCount);
   const start = nowMs - barCount * stepMs;
   const outageIdx = Math.floor(barCount * 0.72);
@@ -455,10 +471,7 @@ export function buildPreviewStabilityReport(
       reasonCode: "tun_fake_syn_blocked",
       reasonSummary: "全端口探测超时（已拦截本地 TUN 伪造握手）",
       failedProbes: 28,
-      logSnippets: [
-        "[Offline] 物理直连全端口超时，已拦截本地 TUN 2ms 假握手",
-        "[Offline] 面板 HEAD 与 SSH 横幅探测均超时",
-      ],
+      logSnippets: ["[Offline] 物理直连全端口超时，已拦截本地 TUN 2ms 假握手", "[Offline] 面板 HEAD 与 SSH 横幅探测均超时"],
     },
   ];
   if (range !== "24h") {
@@ -611,9 +624,36 @@ export function buildPreviewExitProfile(): ExitProfileSnapshot {
     },
     aiSameAsOverseas: false,
     aiServices: [
-      { key: "chatgpt", name: "ChatGPT", status: "clean", region: "US", exitIp: "198.51.100.24", exitSource: "cloudflare", latencyMs: 405, detail: "HTTP 200 · trace=US · warp=off" },
-      { key: "claude", name: "Claude", status: "clean", region: "US", exitIp: "198.51.100.24", exitSource: "cloudflare", latencyMs: 168, detail: "API HTTP 404 · trace=US · warp=off" },
-      { key: "gemini", name: "Gemini", status: "clean", region: "US", exitIp: "203.0.113.88", exitSource: "google", latencyMs: 152, detail: "HTTP 200 · 出口正常可访问" },
+      {
+        key: "chatgpt",
+        name: "ChatGPT",
+        status: "clean",
+        region: "US",
+        exitIp: "198.51.100.24",
+        exitSource: "cloudflare",
+        latencyMs: 405,
+        detail: "HTTP 200 · trace=US · warp=off",
+      },
+      {
+        key: "claude",
+        name: "Claude",
+        status: "clean",
+        region: "US",
+        exitIp: "198.51.100.24",
+        exitSource: "cloudflare",
+        latencyMs: 168,
+        detail: "API HTTP 404 · trace=US · warp=off",
+      },
+      {
+        key: "gemini",
+        name: "Gemini",
+        status: "clean",
+        region: "US",
+        exitIp: "203.0.113.88",
+        exitSource: "google",
+        latencyMs: 152,
+        detail: "HTTP 200 · 出口正常可访问",
+      },
     ],
     webChecks: [
       { key: "google", name: "Google", ok: true, region: "US", latencyMs: 141, detail: "区域 US" },

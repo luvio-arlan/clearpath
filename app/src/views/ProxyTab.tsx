@@ -35,7 +35,20 @@ interface ProxyTabProps {
   onPendingImportTaken?: () => void;
 }
 
-export const ProxyTab: React.FC<ProxyTabProps> = ({ view, pro, onNavigate, onDraftChange, toolbarSlot, snapshot, live, isProbing, onProbe, onToast, pendingImport, onPendingImportTaken }) => {
+export const ProxyTab: React.FC<ProxyTabProps> = ({
+  view,
+  pro,
+  onNavigate,
+  onDraftChange,
+  toolbarSlot,
+  snapshot,
+  live,
+  isProbing,
+  onProbe,
+  onToast,
+  pendingImport,
+  onPendingImportTaken,
+}) => {
   const studio = useProfileStudio(onToast, pro, view);
   useLayoutEffect(() => {
     onDraftChange(studio.dirty);
@@ -66,7 +79,9 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({ view, pro, onNavigate, onDra
     return (
       <section role="alert" className="page-loading justify-items-center gap-4">
         暂时无法读取订阅与配置
-        <button type="button" className="lg-glass-pill h-9 rounded-xl px-4" onClick={studio.retryLoad}>重试</button>
+        <button type="button" className="lg-glass-pill h-9 rounded-xl px-4" onClick={studio.retryLoad}>
+          重试
+        </button>
       </section>
     );
   }
@@ -84,7 +99,11 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({ view, pro, onNavigate, onDra
 
       <div className="ml-auto flex items-center gap-2">
         {view === "subs" && studio.profiles.length > 0 && (
-          <button type="button" onClick={() => setImportOpen(true)} className="lg-cta inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[12px] font-medium">
+          <button
+            type="button"
+            onClick={() => setImportOpen(true)}
+            className="lg-cta inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[12px] font-medium"
+          >
             <Plus className="h-3.5 w-3.5" />
             导入订阅
           </button>
@@ -111,10 +130,22 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({ view, pro, onNavigate, onDra
   );
 
   return (
-    <div className={view === "overview" || view === "rules" || view === "activity" ? "proxy-view flex h-full min-h-[510px] flex-col gap-3" : "proxy-view flex flex-col gap-4"}>
+    <div
+      className={
+        view === "overview" || view === "rules" || view === "activity"
+          ? "proxy-view flex h-full min-h-[510px] flex-col gap-3"
+          : "proxy-view flex flex-col gap-4"
+      }
+    >
       {toolbarSlot && createPortal(toolbar, toolbarSlot)}
 
-      <Suspense fallback={<div role="status" className="page-loading">正在加载…</div>}>
+      <Suspense
+        fallback={
+          <div role="status" className="page-loading">
+            正在加载…
+          </div>
+        }
+      >
         {view === "overview" && (
           <LineOverviewTab
             pro={pro}
@@ -160,7 +191,11 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({ view, pro, onNavigate, onDra
           />
         )}
 
-        {editing && studio.loading && <div role="status" className="page-loading">正在读取配置…</div>}
+        {editing && studio.loading && (
+          <div role="status" className="page-loading">
+            正在读取配置…
+          </div>
+        )}
         {view === "rules" && !studio.loading && <RulesPanel studio={studio} onToast={onToast} />}
 
         {view === "activity" && <ActivityPanel onToast={onToast} />}
@@ -179,12 +214,7 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({ view, pro, onNavigate, onDra
               onOpenShield={() => onNavigate("shield")}
               onToast={onToast}
             />
-            <RoutingEditor
-              config={studio.config}
-              profiles={studio.profiles}
-              onCommit={(next) => void studio.persistConfig(next)}
-              onToast={onToast}
-            />
+            <RoutingEditor config={studio.config} profiles={studio.profiles} onCommit={(next) => void studio.persistConfig(next)} onToast={onToast} />
             <button
               type="button"
               onClick={() => openCompose(studio.composeProfileId)}
@@ -222,7 +252,6 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({ view, pro, onNavigate, onDra
             onExport={(apply) => void studio.handleExport(apply)}
           />
         )}
-
       </Suspense>
       <ImportSubscriptionModal
         open={importOpen}
@@ -236,11 +265,7 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({ view, pro, onNavigate, onDra
           onNavigate("profiles");
         }}
       />
-      <SubscriptionQuotaModal
-        profile={calibrating}
-        onClose={() => setCalibrating(null)}
-        onSave={studio.handleUpdateQuota}
-      />
+      <SubscriptionQuotaModal profile={calibrating} onClose={() => setCalibrating(null)} onSave={studio.handleUpdateQuota} />
       <ConfirmModal
         open={Boolean(pendingDelete)}
         title="移除订阅"

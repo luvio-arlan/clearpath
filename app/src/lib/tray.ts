@@ -15,18 +15,15 @@ export function vpsTray(node: NodeConfig, snapshot: TelemetrySnapshot | null) {
   const transport = describePanelTransport(xui?.panelTransport);
   const xray = xui?.xrayState === "running" ? "Xray 运行中" : xui?.xrayState && xui.xrayState !== "unknown" ? `Xray ${xui.xrayState}` : "面板已连接";
   const subtitle = connected
-    ? transport ? `${transport.label} · ${xray}` : xray
+    ? transport
+      ? `${transport.label} · ${xray}`
+      : xray
     : !configured
       ? "未配置 3x-ui 面板"
       : xui?.error || (transport ? `${transport.label}…` : "正在连接主机面板…");
-  const emptyTrafficText = !configured
-    ? "未配置主机面板，暂无法采集流量"
-    : xui?.error || "正在连接主机面板…";
+  const emptyTrafficText = !configured ? "未配置主机面板，暂无法采集流量" : xui?.error || "正在连接主机面板…";
   const quotaKnown =
-    connected ||
-    (snapshot?.clients.length ?? 0) > 0 ||
-    (xui?.hostMonthlyBytes ?? 0) > 0 ||
-    ((xui?.netSentTotal ?? 0) + (xui?.netRecvTotal ?? 0)) > 0;
+    connected || (snapshot?.clients.length ?? 0) > 0 || (xui?.hostMonthlyBytes ?? 0) > 0 || (xui?.netSentTotal ?? 0) + (xui?.netRecvTotal ?? 0) > 0;
   return { connected, configured, subtitle, emptyTrafficText, quotaKnown };
 }
 
@@ -50,14 +47,12 @@ export function localTray(snapshot: TelemetrySnapshot | null) {
     online,
     badge,
     title: direct ? "本机直连" : line?.title || "澄径 Clearpath",
-    subtitle: direct ? "当前流量不经过代理线路"
-      : active && live.proxyName ? line?.subtitle
-      : live ? `${live.nodeCount} 条线路` : "本机代理",
+    subtitle: direct ? "当前流量不经过代理线路" : active && live.proxyName ? line?.subtitle : live ? `${live.nodeCount} 条线路` : "本机代理",
     cc: active ? line?.cc : null,
     down: online ? shield?.localDownBps : null,
     up: online ? shield?.localUpBps : null,
-    delay: active ? live.delayMs ?? null : null,
-    connections: online ? shield?.activeConnections ?? null : null,
+    delay: active ? (live.delayMs ?? null) : null,
+    connections: online ? (shield?.activeConnections ?? null) : null,
     ipv6: online && !direct && shield?.ipv6Leak != null ? (shield.ipv6Leak ? "有泄露" : "未发现") : "—",
   };
 }

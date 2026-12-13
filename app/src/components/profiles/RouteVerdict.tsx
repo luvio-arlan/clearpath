@@ -15,7 +15,9 @@ const TONE: Record<TargetTone, string> = {
 };
 
 export const Target: React.FC<{ target: string }> = ({ target }) => (
-  <span className={`inline-flex h-[22px] max-w-[140px] shrink-0 items-center truncate whitespace-nowrap rounded-md px-2 text-[11.5px] font-medium ${TONE[targetTone(target)]}`}>
+  <span
+    className={`inline-flex h-[22px] max-w-[140px] shrink-0 items-center truncate whitespace-nowrap rounded-md px-2 text-[11.5px] font-medium ${TONE[targetTone(target)]}`}
+  >
     {routeName(target)}
   </span>
 );
@@ -62,7 +64,9 @@ const LiveRoute: React.FC<{ live: Props["live"]; direct: DirectExitInfo | null }
           <>
             <Arrow />
             <RegionMark cc={live.exit?.countryCode ?? flagToCc(leaf)} flag={live.exit?.flag} />
-            <span className="truncate text-[13px] text-zinc-200" title={leaf}>{cleanLabel(leaf)}</span>
+            <span className="truncate text-[13px] text-zinc-200" title={leaf}>
+              {cleanLabel(leaf)}
+            </span>
           </>
         )}
       </div>
@@ -110,7 +114,10 @@ export const RouteVerdict: React.FC<Props> = ({ verdict, live, tracedIndex, stat
     <div className="mt-3 flex flex-col gap-2.5 rounded-xl bg-fill px-3.5 py-3">
       <div className="flex min-w-0 items-baseline justify-between gap-3">
         <span className="truncate font-mono-num text-[14px] font-semibold text-zinc-50">{verdict.host}</span>
-        <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[12px] text-zinc-500" title={t ? `${t.rule} ${t.rulePayload}`.trim() : verdict.hit?.rule.raw}>
+        <span
+          className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[12px] text-zinc-500"
+          title={t ? `${t.rule} ${t.rulePayload}`.trim() : verdict.hit?.rule.raw}
+        >
           {live.tracing && <Loader2 className="h-3 w-3 animate-spin" />}
           {live.tracing ? "内核实测中" : header}
         </span>

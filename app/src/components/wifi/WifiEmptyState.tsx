@@ -7,19 +7,13 @@ interface WifiEmptyStateProps {
   onRunDiag: (deep: boolean) => void;
 }
 
-export const WifiEmptyState: React.FC<WifiEmptyStateProps> = ({
-  busy,
-  isRunningDiag,
-  onRunDiag,
-}) => (
+export const WifiEmptyState: React.FC<WifiEmptyStateProps> = ({ busy, isRunningDiag, onRunDiag }) => (
   <div className="glass-card rounded-2xl px-8 py-14 text-center">
     <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-emerald-500/25 bg-emerald-500/10">
       <Wifi className="h-6 w-6 text-emerald-400" />
     </div>
 
-    <h4 className="mt-5 text-[18px] font-semibold tracking-tight text-zinc-100">
-      本地 Wi-Fi 射频与链路诊断
-    </h4>
+    <h4 className="mt-5 text-[18px] font-semibold tracking-tight text-zinc-100">本地 Wi-Fi 射频与链路诊断</h4>
     <p className="mx-auto mt-2 max-w-[440px] text-[12.5px] leading-relaxed text-zinc-400">
       检测频段信道、5GHz 邻频干扰与网关延迟，仅提供可安全落地的本机调优。
     </p>

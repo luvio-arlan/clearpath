@@ -1,5 +1,19 @@
 import React, { useEffect, useState } from "react";
-import { AlertTriangle, Check, ChevronRight, Copy, Globe2, Layers, Network, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Wifi, Zap } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  ChevronRight,
+  Copy,
+  Globe2,
+  Layers,
+  Network,
+  ShieldAlert,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
+  Wifi,
+  Zap,
+} from "lucide-react";
 import { api, isTauriRuntime } from "../../lib/tauri";
 import { copyText } from "../../lib/clipboard";
 import { useTransientFlag } from "../../hooks/useTransientFlag";
@@ -64,7 +78,9 @@ const ChoiceCard: React.FC<ChoiceCardProps> = ({ selected, tone, icon, title, su
         <span className="truncate text-[14.5px] font-semibold text-zinc-100">{title}</span>
         {badge && <span className="shrink-0 whitespace-nowrap rounded-full bg-fill px-2 py-px text-[11px] font-medium text-zinc-400">{badge}</span>}
       </span>
-      <span className="truncate text-[12px] text-zinc-400" data-tip-overflow="">{subtitle}</span>
+      <span className="truncate text-[12px] text-zinc-400" data-tip-overflow="">
+        {subtitle}
+      </span>
     </span>
     <span
       aria-hidden
@@ -94,7 +110,18 @@ interface CustomConfigEditorProps {
   onToast: (msg: string) => void;
 }
 
-export const CustomConfigEditor: React.FC<CustomConfigEditorProps> = ({ config, savedConfig, saving, dirty, onChange, onCommit, onSave, onResetDraft, onOpenShield, onToast }) => {
+export const CustomConfigEditor: React.FC<CustomConfigEditorProps> = ({
+  config,
+  savedConfig,
+  saving,
+  dirty,
+  onChange,
+  onCommit,
+  onSave,
+  onResetDraft,
+  onOpenShield,
+  onToast,
+}) => {
   const [expertOpen, setExpertOpen] = useState(false);
   const [safeOpen, setSafeOpen] = useState(false);
   const [lanIp, setLanIp] = useState<string | null>(null);
@@ -106,7 +133,10 @@ export const CustomConfigEditor: React.FC<CustomConfigEditorProps> = ({ config, 
       return;
     }
     let alive = true;
-    void api.lanAddress().then((ip) => alive && setLanIp(ip)).catch(reportError("config.lan-address"));
+    void api
+      .lanAddress()
+      .then((ip) => alive && setLanIp(ip))
+      .catch(reportError("config.lan-address"));
     return () => {
       alive = false;
     };
@@ -176,7 +206,11 @@ export const CustomConfigEditor: React.FC<CustomConfigEditorProps> = ({ config, 
         <FormRow
           title="DNS 防泄露"
           subtitle="内核统一加密解析并接管系统 DNS，避免本地运营商 DNS 泄露"
-          icon={<IconTile tone="bg-emerald-500"><Network className="h-[15px] w-[15px]" /></IconTile>}
+          icon={
+            <IconTile tone="bg-emerald-500">
+              <Network className="h-[15px] w-[15px]" />
+            </IconTile>
+          }
         >
           {config.dnsEnable && (
             <SegmentedControl
@@ -195,14 +229,22 @@ export const CustomConfigEditor: React.FC<CustomConfigEditorProps> = ({ config, 
         <FormRow
           title="IPv6 防泄露"
           subtitle="禁用内核与系统 IPv6 绕行，防止真实 IPv6 地址外泄"
-          icon={<IconTile tone="bg-teal-500"><ShieldCheck className="h-[15px] w-[15px]" /></IconTile>}
+          icon={
+            <IconTile tone="bg-teal-500">
+              <ShieldCheck className="h-[15px] w-[15px]" />
+            </IconTile>
+          }
         >
           <Switch label="IPv6 防泄露" checked={!config.ipv6} onChange={(off) => patchLive({ ipv6: !off })} />
         </FormRow>
         <FormRow
           title="拦截 QUIC (UDP/443)"
           subtitle="强制海外 HTTPS 走 TCP，防止浏览器 HTTP/3 绕开分流"
-          icon={<IconTile tone="bg-amber-500"><ShieldAlert className="h-[15px] w-[15px]" /></IconTile>}
+          icon={
+            <IconTile tone="bg-amber-500">
+              <ShieldAlert className="h-[15px] w-[15px]" />
+            </IconTile>
+          }
         >
           <Switch label="拦截 QUIC" checked={config.blockQuic} onChange={(blockQuic) => patchLive({ blockQuic })} />
         </FormRow>
@@ -247,7 +289,11 @@ export const CustomConfigEditor: React.FC<CustomConfigEditorProps> = ({ config, 
         <FormRow
           title="国内直连"
           subtitle="国内网站与微信等 App 不绕路"
-          icon={<IconTile tone="bg-sky-500"><Globe2 className="h-[15px] w-[15px]" /></IconTile>}
+          icon={
+            <IconTile tone="bg-sky-500">
+              <Globe2 className="h-[15px] w-[15px]" />
+            </IconTile>
+          }
         >
           <Switch label="国内直连" checked={config.cnDirect} onChange={(cnDirect) => patchLive({ cnDirect })} />
         </FormRow>
@@ -264,7 +310,11 @@ export const CustomConfigEditor: React.FC<CustomConfigEditorProps> = ({ config, 
               `手机 Wi-Fi 代理填本机 IP 与端口 ${config.mixedPort}`
             )
           }
-          icon={<IconTile tone="bg-indigo-500"><Wifi className="h-[15px] w-[15px]" /></IconTile>}
+          icon={
+            <IconTile tone="bg-indigo-500">
+              <Wifi className="h-[15px] w-[15px]" />
+            </IconTile>
+          }
         >
           {config.allowLan && lanEndpoint && (
             <button
@@ -284,7 +334,9 @@ export const CustomConfigEditor: React.FC<CustomConfigEditorProps> = ({ config, 
           onClick={() => setExpertOpen(true)}
           className="ui-row ui-row-iconed flex min-h-[52px] w-full items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-hover"
         >
-          <IconTile tone="bg-zinc-500"><SlidersHorizontal className="h-[14px] w-[14px]" /></IconTile>
+          <IconTile tone="bg-zinc-500">
+            <SlidersHorizontal className="h-[14px] w-[14px]" />
+          </IconTile>
           <span className="min-w-0 flex-1">
             <span className="block text-[13px] text-zinc-100">高级设置</span>
             <span className="mt-0.5 block truncate font-mono-num text-[12px] text-zinc-500">{summarizeExpertOverrides(config)}</span>

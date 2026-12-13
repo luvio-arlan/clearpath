@@ -1,11 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Droplet, Sparkles, Square } from "lucide-react";
-import {
-  MAX_GLASS_TRANSPARENCY,
-  applyGlassTransparency,
-  describeGlassTier,
-  normalizeGlassTransparency,
-} from "../lib/theme";
+import { MAX_GLASS_TRANSPARENCY, applyGlassTransparency, describeGlassTier, normalizeGlassTransparency } from "../lib/theme";
 import { IconTile, SegmentedControl } from "./ui/Controls";
 
 interface GlassTransparencyControlProps {
@@ -19,10 +14,7 @@ const PRESETS = [
   { id: "78", label: "通透", title: "更多壁纸色彩透出，背景始终保持模糊" },
 ] as const;
 
-export const GlassTransparencyControl: React.FC<GlassTransparencyControlProps> = ({
-  value,
-  onCommit,
-}) => {
+export const GlassTransparencyControl: React.FC<GlassTransparencyControlProps> = ({ value, onCommit }) => {
   const persisted = normalizeGlassTransparency(value);
   const [draft, setDraft] = useState(persisted);
 
@@ -60,13 +52,7 @@ export const GlassTransparencyControl: React.FC<GlassTransparencyControlProps> =
             </div>
           </div>
         </div>
-        <SegmentedControl
-          label="玻璃预设"
-          size="sm"
-          value={activePreset}
-          options={PRESETS}
-          onChange={(id) => commit(Number(id))}
-        />
+        <SegmentedControl label="玻璃预设" size="sm" value={activePreset} options={PRESETS} onChange={(id) => commit(Number(id))} />
       </div>
 
       <div className="mt-3 flex items-center gap-3 pl-[38px]">

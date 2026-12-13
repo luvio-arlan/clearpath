@@ -33,19 +33,9 @@ describe("subscription helpers", () => {
   });
 
   it("appends ,no-resolve only to GEOIP rules missing it", () => {
-    const res = fixGeoipNoResolve([
-      "GEOIP,CN,DIRECT",
-      "GEOIP,PRIVATE,DIRECT,no-resolve",
-      "DOMAIN-SUFFIX,github.com,PROXY",
-      "# GEOIP,US,DIRECT",
-    ]);
+    const res = fixGeoipNoResolve(["GEOIP,CN,DIRECT", "GEOIP,PRIVATE,DIRECT,no-resolve", "DOMAIN-SUFFIX,github.com,PROXY", "# GEOIP,US,DIRECT"]);
     assert.equal(res.fixedCount, 1);
-    assert.deepEqual(res.rules, [
-      "GEOIP,CN,DIRECT,no-resolve",
-      "GEOIP,PRIVATE,DIRECT,no-resolve",
-      "DOMAIN-SUFFIX,github.com,PROXY",
-      "# GEOIP,US,DIRECT",
-    ]);
+    assert.deepEqual(res.rules, ["GEOIP,CN,DIRECT,no-resolve", "GEOIP,PRIVATE,DIRECT,no-resolve", "DOMAIN-SUFFIX,github.com,PROXY", "# GEOIP,US,DIRECT"]);
   });
 
   it("summarizes Subscription-Userinfo traffic and expiry", () => {
@@ -57,7 +47,7 @@ describe("subscription helpers", () => {
         total: 1000,
         expire: Math.floor((now + 10 * 86_400_000) / 1000),
       },
-      now
+      now,
     );
     assert.ok(summary);
     assert.equal(summary.usedBytes, 500);
@@ -106,14 +96,18 @@ describe("subscription helpers", () => {
     assert.equal(ov.calibratedRawBaseline, 4 * QUOTA_GIB);
 
     // Updating only expiry preserves original baseline when recalibrate is false
-    const ov2 = resolveQuotaOverride(ov, { ...raw, download: 5 * QUOTA_GIB }, {
-      profileId: "p1",
-      multiplier: 2,
-      totalBytes: null,
-      expire: expire + 86_400,
-      calibratedUsedBytes: null,
-      recalibrate: false,
-    });
+    const ov2 = resolveQuotaOverride(
+      ov,
+      { ...raw, download: 5 * QUOTA_GIB },
+      {
+        profileId: "p1",
+        multiplier: 2,
+        totalBytes: null,
+        expire: expire + 86_400,
+        calibratedUsedBytes: null,
+        recalibrate: false,
+      },
+    );
     assert.equal(ov2?.calibratedRawBaseline, 4 * QUOTA_GIB);
 
     // +2 GiB raw growth => +4 GiB effective under 2x
@@ -134,7 +128,7 @@ describe("subscription helpers", () => {
         calibratedUsedBytes: null,
         recalibrate: true,
       }),
-      null
+      null,
     );
   });
 });

@@ -27,14 +27,8 @@ export const DEFAULT_CUSTOM_CONFIG: CustomConfig = {
   dnsEnhancedMode: "fake-ip",
   blockQuic: true,
   cnDirect: true,
-  directDns: [
-    "https://223.5.5.5/dns-query",
-    "https://1.12.12.12/dns-query",
-  ],
-  proxyDns: [
-    "https://cloudflare-dns.com/dns-query",
-    "https://dns.google/dns-query",
-  ],
+  directDns: ["https://223.5.5.5/dns-query", "https://1.12.12.12/dns-query"],
+  proxyDns: ["https://cloudflare-dns.com/dns-query", "https://dns.google/dns-query"],
   fakeIpFilter: [],
   customRules: [],
   extraYaml: "",
@@ -70,7 +64,7 @@ export function formatAutoRefresh(profile: Pick<SubscriptionProfile, "hasUrl" | 
 
 export function summarizeUserInfo(
   info?: SubscriptionUserInfo | null,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
 ): { usedBytes: number; totalBytes: number; pct: number; expireLabel: string | null } | null {
   if (!info) return null;
   const usedBytes = Math.max(0, info.upload) + Math.max(0, info.download);
@@ -143,17 +137,12 @@ export function expireTsToDateInput(ts: number | null | undefined): string {
 
 export function isQuotaOverrideEmpty(ov: SubscriptionQuotaOverride | null | undefined): boolean {
   if (!ov) return true;
-  return (
-    (ov.multiplier ?? 1) <= 1 &&
-    ov.totalBytes == null &&
-    ov.expire == null &&
-    ov.calibratedUsedBytes == null
-  );
+  return (ov.multiplier ?? 1) <= 1 && ov.totalBytes == null && ov.expire == null && ov.calibratedUsedBytes == null;
 }
 
 export function applyQuotaOverridePreview(
   raw: SubscriptionUserInfo | null | undefined,
-  ov: SubscriptionQuotaOverride | null | undefined
+  ov: SubscriptionQuotaOverride | null | undefined,
 ): SubscriptionUserInfo | null {
   if (!ov || isQuotaOverrideEmpty(ov)) return raw ?? null;
   const mult = ov.multiplier >= 2 ? 2 : 1;
@@ -169,8 +158,8 @@ export function applyQuotaOverridePreview(
       download = ov.calibratedUsedBytes + Math.max(0, rawUsed - baseline) * mult;
     }
   }
-  const total = ov.totalBytes && ov.totalBytes > 0 ? ov.totalBytes : raw?.total ?? 0;
-  const expire = ov.expire && ov.expire > 0 ? ov.expire : raw?.expire ?? null;
+  const total = ov.totalBytes && ov.totalBytes > 0 ? ov.totalBytes : (raw?.total ?? 0);
+  const expire = ov.expire && ov.expire > 0 ? ov.expire : (raw?.expire ?? null);
   if (!raw && total === 0 && !expire && ov.calibratedUsedBytes == null) return null;
   return { upload, download, total, expire };
 }
@@ -178,15 +167,11 @@ export function applyQuotaOverridePreview(
 export function resolveQuotaOverride(
   prev: SubscriptionQuotaOverride | null | undefined,
   raw: SubscriptionUserInfo | null | undefined,
-  req: UpdateSubscriptionQuotaRequest
+  req: UpdateSubscriptionQuotaRequest,
 ): SubscriptionQuotaOverride | null {
   const rawUsed = Math.max(0, raw?.upload ?? 0) + Math.max(0, raw?.download ?? 0);
-  const calibratedUsedBytes = req.recalibrate
-    ? req.calibratedUsedBytes
-    : prev?.calibratedUsedBytes ?? null;
-  const calibratedRawBaseline = req.recalibrate
-    ? req.calibratedUsedBytes != null ? rawUsed : null
-    : prev?.calibratedRawBaseline ?? null;
+  const calibratedUsedBytes = req.recalibrate ? req.calibratedUsedBytes : (prev?.calibratedUsedBytes ?? null);
+  const calibratedRawBaseline = req.recalibrate ? (req.calibratedUsedBytes != null ? rawUsed : null) : (prev?.calibratedRawBaseline ?? null);
   const next: SubscriptionQuotaOverride = {
     multiplier: req.multiplier >= 2 ? 2 : 1,
     totalBytes: req.totalBytes && req.totalBytes > 0 ? req.totalBytes : null,
@@ -212,11 +197,7 @@ export function fixGeoipNoResolve(rules: string[]): { rules: string[]; fixedCoun
   return { rules: next, fixedCount };
 }
 
-export function filterProxyNodes(
-  nodes: ParsedProxyPreview[],
-  query: string,
-  protocolFilter: string
-): ParsedProxyPreview[] {
+export function filterProxyNodes(nodes: ParsedProxyPreview[], query: string, protocolFilter: string): ParsedProxyPreview[] {
   const q = query.trim().toLowerCase();
   const proto = protocolFilter.trim().toLowerCase();
   return nodes.filter((node) => {
@@ -307,10 +288,7 @@ export function buildPreviewSubscriptions(): SubscriptionProfile[] {
   ];
 }
 
-export function buildPreviewComposedConfig(
-  cfg: CustomConfig,
-  profile: SubscriptionProfile | null
-): ComposedConfigResult {
+export function buildPreviewComposedConfig(cfg: CustomConfig, profile: SubscriptionProfile | null): ComposedConfigResult {
   const issues: ConfigValidationIssue[] = [];
   if (cfg.dnsEnable && cfg.dnsEnhancedMode === "fake-ip") {
     cfg.customRules.forEach((rule, idx) => {
@@ -336,13 +314,14 @@ export function buildPreviewComposedConfig(
     `tun: { enable: ${cfg.tunEnable}, stack: ${cfg.tunStack} }`,
     `dns: { enable: ${cfg.dnsEnable}, enhanced-mode: ${cfg.dnsEnhancedMode}, fake-ip-filter: ${cfg.fakeIpFilter.length} }`,
     `# proxies: ${nodes.length} nodes`,
-    ...nodes.map(
-      (n) =>
-        `  - { name: ${JSON.stringify(n.name)}, type: ${n.protocol}, server: ${n.server}, port: ${n.port} }`
-    ),
+    ...nodes.map((n) => `  - { name: ${JSON.stringify(n.name)}, type: ${n.protocol}, server: ${n.server}, port: ${n.port} }`),
     "rules:",
     ...(cfg.cnDirect ? ['  - "PROCESS-PATH-REGEX,(?i)/(WeChat|QQ|企业微信|DingTalk|Feishu)\\\\.app/,DIRECT"'] : []),
-    ...(cfg.blockQuic ? [`  - "${cfg.cnDirect ? "AND,((NETWORK,UDP),(DST-PORT,443),(NOT,((OR,((GEOSITE,CN),(GEOIP,CN,no-resolve)))))),REJECT" : "AND,((NETWORK,UDP),(DST-PORT,443)),REJECT"}"`] : []),
+    ...(cfg.blockQuic
+      ? [
+          `  - "${cfg.cnDirect ? "AND,((NETWORK,UDP),(DST-PORT,443),(NOT,((OR,((GEOSITE,CN),(GEOIP,CN,no-resolve)))))),REJECT" : "AND,((NETWORK,UDP),(DST-PORT,443)),REJECT"}"`,
+        ]
+      : []),
     ...cfg.customRules.map((r) => `  - ${JSON.stringify(r)}`),
     '  - "DOMAIN-SUFFIX,openai.com,🤖 AI 专线"',
     '  - "DOMAIN-SUFFIX,chatgpt.com,🤖 AI 专线"',

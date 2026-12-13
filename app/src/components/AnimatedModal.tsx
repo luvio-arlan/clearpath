@@ -4,7 +4,10 @@ import { AlertTriangle, X } from "lucide-react";
 
 type PresencePhase = "closed" | "entering" | "entered" | "exiting";
 
-export function useAnimatedPresence(open: boolean, exitDurationMs = 190): {
+export function useAnimatedPresence(
+  open: boolean,
+  exitDurationMs = 190,
+): {
   mounted: boolean;
   phase: PresencePhase;
 } {
@@ -12,7 +15,7 @@ export function useAnimatedPresence(open: boolean, exitDurationMs = 190): {
 
   useLayoutEffect(() => {
     if (!open) {
-      setPhase((prev) => prev === "closed" ? prev : "exiting");
+      setPhase((prev) => (prev === "closed" ? prev : "exiting"));
       const timeout = window.setTimeout(() => setPhase("closed"), exitDurationMs);
       return () => window.clearTimeout(timeout);
     }
@@ -54,15 +57,18 @@ export const AnimatedModal: React.FC<AnimatedModalProps> = ({
   const { mounted, phase } = useAnimatedPresence(open, 190);
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
-  useLayoutEffect(() => { closeRef.current = onClose; }, [onClose]);
+  useLayoutEffect(() => {
+    closeRef.current = onClose;
+  }, [onClose]);
 
   useLayoutEffect(() => {
     const panel = panelRef.current;
     if (!open || !panel) return;
     const previous = document.activeElement;
-    const focusable = () => Array.from(panel.querySelectorAll<HTMLElement>(
-      'button, a[href], input, select, textarea, [tabindex]',
-    )).filter((el) => !el.matches(":disabled") && el.tabIndex >= 0 && el.getClientRects().length > 0);
+    const focusable = () =>
+      Array.from(panel.querySelectorAll<HTMLElement>("button, a[href], input, select, textarea, [tabindex]")).filter(
+        (el) => !el.matches(":disabled") && el.tabIndex >= 0 && el.getClientRects().length > 0,
+      );
     (focusable()[0] ?? panel).focus();
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -153,22 +159,13 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
           {danger && <AlertTriangle className="h-4 w-4 text-rose-400" />}
           {cached.title}
         </div>
-        <button
-          type="button"
-          aria-label="关闭"
-          onClick={onClose}
-          className="rounded-lg p-1 text-zinc-400 transition hover:bg-hover hover:text-zinc-100"
-        >
+        <button type="button" aria-label="关闭" onClick={onClose} className="rounded-lg p-1 text-zinc-400 transition hover:bg-hover hover:text-zinc-100">
           <X className="h-4 w-4" />
         </button>
       </div>
       <p className="text-[12.5px] leading-relaxed text-zinc-300">{cached.message}</p>
       <div className="mt-5 flex justify-end gap-2">
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded-lg border border-hairline px-3.5 py-1.5 text-[12px] text-zinc-300 transition hover:bg-hover"
-        >
+        <button type="button" onClick={onClose} className="rounded-lg border border-hairline px-3.5 py-1.5 text-[12px] text-zinc-300 transition hover:bg-hover">
           {cancelLabel}
         </button>
         <button

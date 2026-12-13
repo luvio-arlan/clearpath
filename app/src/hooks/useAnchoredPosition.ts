@@ -5,7 +5,7 @@ import { placeFloating, type FloatingPlacement } from "../lib/floating";
 export function useAnchoredPosition(
   anchor: HTMLElement | null,
   open: boolean,
-  opts: { minWidth?: number; maxHeight?: number; contentHeight?: number } = {}
+  opts: { minWidth?: number; maxHeight?: number; contentHeight?: number } = {},
 ): FloatingPlacement | null {
   const [place, setPlace] = useState<FloatingPlacement | null>(null);
   const { minWidth = 0, maxHeight = 320, contentHeight = maxHeight } = opts;
@@ -19,12 +19,12 @@ export function useAnchoredPosition(
       const next = placeFloating(
         { top: r.top, left: r.left, width: r.width, height: r.height },
         { width: window.innerWidth, height: window.innerHeight },
-        { minWidth, maxHeight, contentHeight }
+        { minWidth, maxHeight, contentHeight },
       );
       setPlace((prev) =>
         prev && prev.top === next.top && prev.left === next.left && prev.width === next.width && prev.maxHeight === next.maxHeight && prev.side === next.side
           ? prev
-          : next
+          : next,
       );
     };
     const schedule = () => {

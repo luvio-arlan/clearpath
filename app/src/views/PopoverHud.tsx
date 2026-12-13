@@ -10,9 +10,7 @@ import { reportError } from "../lib/report";
 
 const loadHudPanel = () => import("./HudPanel");
 const HudPanel = lazy(() => loadHudPanel().then((m) => ({ default: m.HudPanel })));
-const LiquidTooltipLayer = lazy(() =>
-  import("../components/LiquidTooltipLayer").then((m) => ({ default: m.LiquidTooltipLayer }))
-);
+const LiquidTooltipLayer = lazy(() => import("../components/LiquidTooltipLayer").then((m) => ({ default: m.LiquidTooltipLayer })));
 const TrayContextMenu = lazy(() => import("./TrayContextMenu").then((m) => ({ default: m.TrayContextMenu })));
 
 function useUpdateTag() {
@@ -38,9 +36,7 @@ function useUpdateTag() {
 
 export const PopoverHud: React.FC = () => {
   const t = useTelemetry({ lightweight: true });
-  const { mode, placement, phase, transformOrigin } = usePopoverMotion(
-    isWindowsPlatform(t.platformInfo) ? "bottom" : "top"
-  );
+  const { mode, placement, phase, transformOrigin } = usePopoverMotion(isWindowsPlatform(t.platformInfo) ? "bottom" : "top");
   const updateTag = useUpdateTag();
   const hover = mode === "hover";
   useEffect(() => {
@@ -53,9 +49,7 @@ export const PopoverHud: React.FC = () => {
         data-state={phase}
         data-placement={placement}
         style={{ transformOrigin }}
-        className={`tray-shell popover-motion h-full w-full overflow-hidden rounded-[20px] text-zinc-100 ${
-          hover ? "hover-lens-shell" : "popover-shell"
-        }`}
+        className={`tray-shell popover-motion h-full w-full overflow-hidden rounded-[20px] text-zinc-100 ${hover ? "hover-lens-shell" : "popover-shell"}`}
       >
         {phase === "idle" ? null : hover ? (
           <TrayHoverCard snapshot={t.snapshot} />

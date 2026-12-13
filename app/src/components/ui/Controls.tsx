@@ -37,14 +37,7 @@ interface SegmentedControlProps<T extends string> {
   disabled?: boolean;
 }
 
-export function SegmentedControl<T extends string>({
-  value,
-  options,
-  onChange,
-  label,
-  size = "md",
-  disabled,
-}: SegmentedControlProps<T>) {
+export function SegmentedControl<T extends string>({ value, options, onChange, label, size = "md", disabled }: SegmentedControlProps<T>) {
   const index = options.findIndex((opt) => opt.id === value);
   const pad = size === "sm" ? "px-2.5 py-[3px] text-[11.5px]" : "px-3.5 py-[5px] text-[12px]";
   return (
@@ -123,8 +116,14 @@ export const FormRow: React.FC<FormRowProps> = ({ title, subtitle, icon, childre
     <div className="flex min-w-0 items-center gap-3">
       {icon}
       <div className="flex min-w-0 flex-col gap-[4px]">
-        <div className="truncate text-[13px] font-medium text-zinc-100" data-tip-overflow="">{title}</div>
-        {subtitle && <div className="truncate text-[12px] text-zinc-500" data-tip-overflow="">{subtitle}</div>}
+        <div className="truncate text-[13px] font-medium text-zinc-100" data-tip-overflow="">
+          {title}
+        </div>
+        {subtitle && (
+          <div className="truncate text-[12px] text-zinc-500" data-tip-overflow="">
+            {subtitle}
+          </div>
+        )}
       </div>
     </div>
     {children && <div className="flex shrink-0 items-center gap-2">{children}</div>}
@@ -132,7 +131,5 @@ export const FormRow: React.FC<FormRowProps> = ({ title, subtitle, icon, childre
 );
 
 export const IconTile: React.FC<{ tone: string; children: React.ReactNode }> = ({ tone, children }) => (
-  <span className={`flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[7px] text-white shadow-sm ${tone}`}>
-    {children}
-  </span>
+  <span className={`flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[7px] text-white shadow-sm ${tone}`}>{children}</span>
 );

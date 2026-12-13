@@ -23,7 +23,13 @@ const USAGE = `Usage: node scripts/release.mjs <X.Y.Z | patch | minor | major> [
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { trailer: { type: "string", multiple: true }, full: { type: "boolean" }, "dry-run": { type: "boolean" }, "no-publish": { type: "boolean" }, help: { type: "boolean" } },
+  options: {
+    trailer: { type: "string", multiple: true },
+    full: { type: "boolean" },
+    "dry-run": { type: "boolean" },
+    "no-publish": { type: "boolean" },
+    help: { type: "boolean" },
+  },
 });
 if (values.help || positionals.length !== 1) {
   console.log(USAGE);
@@ -70,12 +76,13 @@ if (version !== current) {
   }
   write(FILES.cargo, read(FILES.cargo).replace(/^version\s*=\s*"[^"]+"/m, `version = "${version}"`));
   const members = new Set(
-    [FILES.cargo, "app/helper/Cargo.toml"].filter((rel) => fs.existsSync(path.join(ROOT, rel)))
-      .map((rel) => read(rel).match(/^\[package\][\s\S]*?^name\s*=\s*"([^"]+)"/m)?.[1]).filter(Boolean),
+    [FILES.cargo, "app/helper/Cargo.toml"]
+      .filter((rel) => fs.existsSync(path.join(ROOT, rel)))
+      .map((rel) => read(rel).match(/^\[package\][\s\S]*?^name\s*=\s*"([^"]+)"/m)?.[1])
+      .filter(Boolean),
   );
-  const lock = read(FILES.lock).replace(
-    /(\[\[package\]\]\nname = "([^"]+)"\nversion = )"[^"]+"/g,
-    (m, head, name) => (members.has(name) ? `${head}"${version}"` : m),
+  const lock = read(FILES.lock).replace(/(\[\[package\]\]\nname = "([^"]+)"\nversion = )"[^"]+"/g, (m, head, name) =>
+    members.has(name) ? `${head}"${version}"` : m,
   );
   write(FILES.lock, lock);
   console.log(`版本 ${current} → ${version}（${[...members].join(", ")}）`);
@@ -86,7 +93,8 @@ const changelog = read(FILES.changelog);
 if (!changelog.includes(`## ${tag}`)) {
   const last = git("describe", "--tags", "--abbrev=0");
   const subjects = git("log", `${last}..HEAD`, "--no-merges", "--format=%s")
-    .split("\n").filter((s) => s && !s.startsWith("chore(release)"));
+    .split("\n")
+    .filter((s) => s && !s.startsWith("chore(release)"));
   const date = new Date().toISOString().slice(0, 10);
   const body = subjects.length ? subjects.map((s) => `- ${s.replace(/^\w+(\([^)]*\))?!?:\s*/, "")}`).join("\n") : "- 维护更新。";
   const marker = changelog.search(/^## v/m);

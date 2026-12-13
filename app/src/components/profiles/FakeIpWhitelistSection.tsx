@@ -44,9 +44,7 @@ export const FakeIpWhitelistSection: React.FC<FakeIpWhitelistSectionProps> = ({ 
     <FormSection
       title="Fake-IP 白名单"
       accessory={
-        <span className="text-[12px] text-zinc-500">
-          {config.fakeIpFilter.length > 0 ? `${config.fakeIpFilter.length} 条域名规则` : "命中后返回真实 IP"}
-        </span>
+        <span className="text-[12px] text-zinc-500">{config.fakeIpFilter.length > 0 ? `${config.fakeIpFilter.length} 条域名规则` : "命中后返回真实 IP"}</span>
       }
       footer="命中域名不分配 198.18.x.x 假地址、直接解析真实 IP（保留原有代理分流）；粘贴公司 IP 或网段会自动加入下方 TUN 绕过白名单。"
     >
@@ -86,24 +84,16 @@ export const FakeIpWhitelistSection: React.FC<FakeIpWhitelistSectionProps> = ({ 
               <span
                 key={`${r.raw}-${i}`}
                 className={`inline-flex max-w-full shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11.5px] ${
-                  r.filter
-                    ? "bg-emerald-500/12 text-emerald-300"
-                    : r.cidrBypass
-                      ? "bg-sky-500/12 text-sky-300"
-                      : "bg-rose-500/12 text-rose-300"
+                  r.filter ? "bg-emerald-500/12 text-emerald-300" : r.cidrBypass ? "bg-sky-500/12 text-sky-300" : "bg-rose-500/12 text-rose-300"
                 }`}
               >
                 <span className="truncate font-mono-num">{r.filter ?? r.cidrBypass?.value ?? r.raw}</span>
-                <span className="text-zinc-400">
-                  {r.filter ? "跳过 Fake-IP" : r.cidrBypass ? "IP 段 → 自动加入 TUN 绕过" : r.error}
-                </span>
+                <span className="text-zinc-400">{r.filter ? "跳过 Fake-IP" : r.cidrBypass ? "IP 段 → 自动加入 TUN 绕过" : r.error}</span>
               </span>
             ))}
           </div>
         )}
-        {errors.length > 0 && validTotal > 0 && (
-          <div className="text-[11.5px] text-zinc-500">已忽略 {errors.length} 条格式不完整的输入</div>
-        )}
+        {errors.length > 0 && validTotal > 0 && <div className="text-[11.5px] text-zinc-500">已忽略 {errors.length} 条格式不完整的输入</div>}
       </div>
 
       {config.fakeIpFilter.length > 0 && (

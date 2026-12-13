@@ -8,13 +8,7 @@ interface GaugeRingProps {
   invertColor?: boolean;
 }
 
-export const GaugeRing: React.FC<GaugeRingProps> = ({
-  value,
-  label,
-  sublabel,
-  size = 86,
-  invertColor = false,
-}) => {
+export const GaugeRing: React.FC<GaugeRingProps> = ({ value, label, sublabel, size = 86, invertColor = false }) => {
   const clamped = Math.max(0, Math.min(100, value !== null && Number.isFinite(value) ? value : 0));
   const stroke = size <= 74 ? 5.5 : 6.5;
   const radius = (size - stroke) / 2;
@@ -37,14 +31,7 @@ export const GaugeRing: React.FC<GaugeRingProps> = ({
     <div className="flex flex-col items-center gap-1.5">
       <div className="relative flex items-center justify-center" style={{ width: size, height: size }}>
         <svg width={size} height={size} className="-rotate-90">
-          <circle
-            cx={size / 2}
-            cy={size / 2}
-            r={radius}
-            fill="none"
-            stroke="var(--gauge-track)"
-            strokeWidth={stroke}
-          />
+          <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="var(--gauge-track)" strokeWidth={stroke} />
           <circle
             cx={size / 2}
             cy={size / 2}
@@ -62,11 +49,7 @@ export const GaugeRing: React.FC<GaugeRingProps> = ({
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span
-            className={`font-mono-num font-semibold tracking-tight text-zinc-100 ${
-              size <= 74 ? "text-[15px]" : "text-[17px]"
-            }`}
-          >
+          <span className={`font-mono-num font-semibold tracking-tight text-zinc-100 ${size <= 74 ? "text-[15px]" : "text-[17px]"}`}>
             {value === null ? "—" : Math.round(clamped)}
             <span className="text-[10px] font-normal text-zinc-400">{invertColor || value === null ? "" : "%"}</span>
           </span>

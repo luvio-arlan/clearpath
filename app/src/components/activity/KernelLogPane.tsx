@@ -29,7 +29,9 @@ const LogRow = React.memo(function LogRow({ entry: e }: { entry: KernelLogEntry 
   return (
     <div className="log-row flex h-[34px] items-center gap-3.5 px-4">
       <span className="w-[58px] shrink-0 font-mono-num text-[11.5px] text-zinc-500">{formatClock(e.ts)}</span>
-      <span className={`inline-flex h-5 w-[38px] shrink-0 items-center justify-center whitespace-nowrap rounded-md text-[11px] font-medium ${LEVEL_STYLE[e.level]}`}>
+      <span
+        className={`inline-flex h-5 w-[38px] shrink-0 items-center justify-center whitespace-nowrap rounded-md text-[11px] font-medium ${LEVEL_STYLE[e.level]}`}
+      >
         {LEVEL_NAME[e.level]}
       </span>
       <span className="min-w-0 flex-1 truncate font-mono-num text-[12px] text-zinc-300" title={text}>
@@ -49,7 +51,11 @@ export const KernelLogPane: React.FC<{ pane: ActivityPane; onPane: (p: ActivityP
     <>
       <PaneHeader pane={pane} onPane={onPane} query={query} onQuery={setQuery} placeholder="搜索日志内容">
         <SegmentedControl label="日志级别" size="sm" value={level} options={LEVELS} onChange={setLevel} />
-        <IconButton label={paused ? "继续滚动" : "暂停滚动"} onClick={togglePause} icon={paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />} />
+        <IconButton
+          label={paused ? "继续滚动" : "暂停滚动"}
+          onClick={togglePause}
+          icon={paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+        />
         <IconButton label="清空日志" onClick={clear} disabled={entries.length === 0} icon={<Eraser className="h-3.5 w-3.5" />} />
       </PaneHeader>
 

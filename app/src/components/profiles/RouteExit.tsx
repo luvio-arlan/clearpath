@@ -37,9 +37,7 @@ export const ExitInline: React.FC<{ exit: RouteExit; compact?: boolean }> = ({ e
       <RegionMark cc={d.countryCode} flag={d.flag} />
       <span className="truncate font-mono-num text-[13px] font-semibold text-zinc-50">{d.ip}</span>
       {!compact && <Pill badge={describeIpKind(d)} />}
-      <span className={`w-7 shrink-0 text-right font-mono-num text-[13.5px] font-semibold ${TONE_TEXT[purity.tone]}`}>
-        {d.purityScore ?? "--"}
-      </span>
+      <span className={`w-7 shrink-0 text-right font-mono-num text-[13.5px] font-semibold ${TONE_TEXT[purity.tone]}`}>{d.purityScore ?? "--"}</span>
     </span>
   );
 };

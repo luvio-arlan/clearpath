@@ -38,7 +38,13 @@ test("speeds come from per-id byte deltas and new connections start at zero", ()
   const first = withSpeeds([], [conn({ download: 1000, upload: 100 })], 0);
   assert.deepEqual([first[0].downBps, first[0].upBps], [0, 0]);
   const next = withSpeeds(first, [conn({ download: 3000, upload: 50 }), conn({ id: "b", download: 900 })], 500);
-  assert.deepEqual(next.map((r) => [r.id, r.downBps, r.upBps]), [["a", 4000, 0], ["b", 0, 0]]);
+  assert.deepEqual(
+    next.map((r) => [r.id, r.downBps, r.upBps]),
+    [
+      ["a", 4000, 0],
+      ["b", 0, 0],
+    ],
+  );
 });
 
 test("tone, route path and rule text read like the rest of the proxy page", () => {
@@ -59,13 +65,34 @@ test("filter matches host, process, rule and chain; tone narrows; sorts are stab
     { ...conn({ id: "2", host: "qq.com", chains: ["DIRECT"], process: "WeChat", startMs: 3 }), downBps: 50, upBps: 0 },
     { ...conn({ id: "3", host: "b.com", rulePayload: "openai", startMs: 2, download: 99 }), downBps: 0, upBps: 0 },
   ];
-  assert.deepEqual(filterConnections(rows, "OPENAI", null).map((r) => r.id), ["1", "3"]);
-  assert.deepEqual(filterConnections(rows, "wechat", null).map((r) => r.id), ["2"]);
-  assert.deepEqual(filterConnections(rows, "香港", "proxy").map((r) => r.id), ["1", "3"]);
-  assert.deepEqual(filterConnections(rows, "", "direct").map((r) => r.id), ["2"]);
-  assert.deepEqual(sortConnections(rows, "recent").map((r) => r.id), ["2", "3", "1"]);
-  assert.deepEqual(sortConnections(rows, "speed").map((r) => r.id), ["2", "1", "3"]);
-  assert.deepEqual(sortConnections(rows, "traffic").map((r) => r.id), ["3", "1", "2"]);
+  assert.deepEqual(
+    filterConnections(rows, "OPENAI", null).map((r) => r.id),
+    ["1", "3"],
+  );
+  assert.deepEqual(
+    filterConnections(rows, "wechat", null).map((r) => r.id),
+    ["2"],
+  );
+  assert.deepEqual(
+    filterConnections(rows, "香港", "proxy").map((r) => r.id),
+    ["1", "3"],
+  );
+  assert.deepEqual(
+    filterConnections(rows, "", "direct").map((r) => r.id),
+    ["2"],
+  );
+  assert.deepEqual(
+    sortConnections(rows, "recent").map((r) => r.id),
+    ["2", "3", "1"],
+  );
+  assert.deepEqual(
+    sortConnections(rows, "speed").map((r) => r.id),
+    ["2", "1", "3"],
+  );
+  assert.deepEqual(
+    sortConnections(rows, "traffic").map((r) => r.id),
+    ["3", "1", "2"],
+  );
   assert.deepEqual(summarizeConnections(rows), { total: 3, proxy: 2, direct: 1, reject: 0, downBps: 55, upBps: 0 });
 });
 
@@ -82,22 +109,38 @@ test("logs merge by sequence, stay bounded and filter by minimum level", () => {
   const same = mergeLogs(buf, [log(2, "debug")]);
   assert.equal(same, buf);
   const capped = mergeLogs(buf, [log(3, "error"), log(4, "warning")], 3);
-  assert.deepEqual(capped.map((e) => e.seq), [2, 3, 4]);
-  assert.deepEqual(filterLogs(capped, "", "warning").map((e) => e.seq), [3, 4]);
-  assert.deepEqual(filterLogs(capped, "M3", "debug").map((e) => e.seq), [3]);
+  assert.deepEqual(
+    capped.map((e) => e.seq),
+    [2, 3, 4],
+  );
+  assert.deepEqual(
+    filterLogs(capped, "", "warning").map((e) => e.seq),
+    [3, 4],
+  );
+  assert.deepEqual(
+    filterLogs(capped, "M3", "debug").map((e) => e.seq),
+    [3],
+  );
 });
 
 test("process summary groups exact names, retains unknowns, and aggregates only the visible connections", () => {
-  const rows = withSpeeds([], [
-    conn({ process: "Web", download: 100, startMs: 1 }),
-    conn({ process: "Web", upload: 90, startMs: 5, chains: ["DIRECT"] }),
-    conn({ process: "WebHelper", upload: 120 }),
-    conn({ process: "", upload: 1, chains: ["REJECT"] }),
-  ], 0);
+  const rows = withSpeeds(
+    [],
+    [
+      conn({ process: "Web", download: 100, startMs: 1 }),
+      conn({ process: "Web", upload: 90, startMs: 5, chains: ["DIRECT"] }),
+      conn({ process: "WebHelper", upload: 120 }),
+      conn({ process: "", upload: 1, chains: ["REJECT"] }),
+    ],
+    0,
+  );
   rows[0].downBps = 400;
   rows[1].upBps = 60;
   const result = sortConnections(groupByProcess(rows), "traffic");
-  assert.deepEqual(result.map((g) => g.id), ["Web", "WebHelper", ""]);
+  assert.deepEqual(
+    result.map((g) => g.id),
+    ["Web", "WebHelper", ""],
+  );
   assert.deepEqual(result[0], { id: "Web", count: 2, proxy: 1, direct: 1, downBps: 400, upBps: 60, download: 100, upload: 90, startMs: 5 });
   assert.equal(groupByProcess(filterConnections(rows, "web", "direct"))[0].count, 1);
 });

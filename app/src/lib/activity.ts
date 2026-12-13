@@ -35,7 +35,10 @@ export function routePath(chains: readonly string[]): string {
   const tone = connTone(chains);
   if (tone === "direct" && chains.length <= 1) return "直连";
   if (tone === "reject" && chains.length <= 1) return "拦截";
-  return [...chains].reverse().map((c) => (c.toUpperCase() === "DIRECT" ? "直连" : c.toUpperCase().startsWith("REJECT") ? "拦截" : cleanLabel(c))).join(" → ");
+  return [...chains]
+    .reverse()
+    .map((c) => (c.toUpperCase() === "DIRECT" ? "直连" : c.toUpperCase().startsWith("REJECT") ? "拦截" : cleanLabel(c)))
+    .join(" → ");
 }
 
 export function ruleText(c: Pick<LiveConnection, "rule" | "rulePayload">): string {

@@ -90,7 +90,12 @@ test("destinations rank measured proxies first, then by rule count", () => {
   const exits = resolveRouteExits(["Media", "DIRECT", "AI", "Proxy"], groups, profile({}), "AI");
   assert.deepEqual(
     summarizeDestinations(list, exits).map((d) => [d.exit.target, d.count]),
-    [["AI", 1], ["Proxy", 1], ["Media", 2], ["DIRECT", 1]]
+    [
+      ["AI", 1],
+      ["Proxy", 1],
+      ["Media", 2],
+      ["DIRECT", 1],
+    ],
   );
 });
 

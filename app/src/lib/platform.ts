@@ -1,9 +1,6 @@
 import type { PlatformInfo } from "../types/telemetry";
 
-export function detectBrowserPlatform(
-  search?: string,
-  userAgent?: string
-): PlatformInfo {
+export function detectBrowserPlatform(search?: string, userAgent?: string): PlatformInfo {
   const qs = search ?? (typeof window !== "undefined" ? window.location.search : "");
   const param = new URLSearchParams(qs).get("platform")?.toLowerCase();
   if (param === "windows" || param === "win") {

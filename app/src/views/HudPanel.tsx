@@ -20,7 +20,10 @@ import { TrayDelay, TrayIdentity, TrayMetric, TraySpeed } from "./TrayHoverCard"
 import { reportError } from "../lib/report";
 
 const LinePicker = lazy(() => import("../components/engine/LinePicker").then((m) => ({ default: m.LinePicker })));
-const CHANNEL_OPTIONS = [{ id: "local", label: "本机" }, { id: "vps", label: "VPS" }] as const;
+const CHANNEL_OPTIONS = [
+  { id: "local", label: "本机" },
+  { id: "vps", label: "VPS" },
+] as const;
 
 interface HudPanelProps {
   activeNode: NodeConfig;
@@ -40,17 +43,14 @@ const Quota: React.FC<{ snapshot: TelemetrySnapshot | null; node: NodeConfig | n
   const total = node ? host?.totalBytes : local?.total;
   const used = node ? (known ? host?.usedBytes : null) : local?.used;
   const label = node ? (host?.source === "nic" ? "网卡累计" : "本月流量") : local ? "订阅流量" : "本次流量";
-  const percent = total && used != null ? Math.min(100, 100 * used / total) : null;
+  const percent = total && used != null ? Math.min(100, (100 * used) / total) : null;
   return (
     <section className="flex h-[44px] shrink-0 flex-col justify-center gap-[7px] px-1 text-[12px]">
       <div className="flex items-baseline gap-2">
         <span className="shrink-0 font-medium">{label}</span>
-        <span className="min-w-0 flex-1 truncate text-[11.5px] text-zinc-400">
-          {!node && local?.expireDays != null && expireLabel(local.expireDays)}
-        </span>
+        <span className="min-w-0 flex-1 truncate text-[11.5px] text-zinc-400">{!node && local?.expireDays != null && expireLabel(local.expireDays)}</span>
         <span className="shrink-0 font-mono-num text-zinc-300">
-          {used != null ? formatBytes(used) : !node && shield?.mihomoConnected
-            ? formatBytes(shield.localDownTotal + shield.localUpTotal) : "—"}
+          {used != null ? formatBytes(used) : !node && shield?.mihomoConnected ? formatBytes(shield.localDownTotal + shield.localUpTotal) : "—"}
           {total ? ` / ${formatBytes(total)}` : ""}
         </span>
       </div>
@@ -95,8 +95,8 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
   const throughput = useThroughput(vps ? snapshot?.history : undefined, !vps && local.online);
   const lastVpsSample = throughput.data[throughput.data.length - 1] ?? null;
   const showTraffic = vps ? Boolean(vpsInfo.connected || throughput.data.length > 0) : local.online;
-  const down = vps ? (vpsInfo.connected ? xui?.netDownBps : lastVpsSample?.down ?? null) : throughput.tip?.down ?? local.down;
-  const up = vps ? (vpsInfo.connected ? xui?.netUpBps : lastVpsSample?.up ?? null) : throughput.tip?.up ?? local.up;
+  const down = vps ? (vpsInfo.connected ? xui?.netDownBps : (lastVpsSample?.down ?? null)) : (throughput.tip?.down ?? local.down);
+  const up = vps ? (vpsInfo.connected ? xui?.netUpBps : (lastVpsSample?.up ?? null)) : (throughput.tip?.up ?? local.up);
   const url = vps ? snapshot?.clients[0]?.subUrl || activeNode.subUrl : null;
   const copy = async () => {
     if (url && (await copyText(url))) flashCopied();
@@ -106,12 +106,16 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
     <div data-picker={picker === "open"} className="hud-stack relative flex h-full flex-col gap-[12px]">
       <div inert={!!picker} className="flex h-full flex-col gap-[12px]">
         <header className="flex h-[44px] shrink-0 items-center gap-2 px-1">
-          {vps
-            ? <TrayIdentity title={cleanLabel(activeNode.city || activeNode.name)} subtitle={failed ? "操作未完成，请重试" : notice || cleanLabel(activeNode.ispTag) || "VPS"} flag={activeNode.flag} />
-            : <TrayIdentity title={local.title} cc={local.cc} subtitle={failed ? "操作未完成，请重试" : notice || local.subtitle} />}
-          {!isDemo && (
-            <SegmentedControl label="面板数据来源" size="sm" value={channel} options={CHANNEL_OPTIONS} onChange={setChannel} />
+          {vps ? (
+            <TrayIdentity
+              title={cleanLabel(activeNode.city || activeNode.name)}
+              subtitle={failed ? "操作未完成，请重试" : notice || cleanLabel(activeNode.ispTag) || "VPS"}
+              flag={activeNode.flag}
+            />
+          ) : (
+            <TrayIdentity title={local.title} cc={local.cc} subtitle={failed ? "操作未完成，请重试" : notice || local.subtitle} />
           )}
+          {!isDemo && <SegmentedControl label="面板数据来源" size="sm" value={channel} options={CHANNEL_OPTIONS} onChange={setChannel} />}
         </header>
 
         {vps ? (
@@ -145,16 +149,18 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
         </section>
 
         <div className="grid h-[48px] shrink-0 grid-cols-3 items-center gap-2 px-1">
-          <TrayDelay vps={vps} delay={vps ? snapshot?.rttMs ?? null : local.delay} />
+          <TrayDelay vps={vps} delay={vps ? (snapshot?.rttMs ?? null) : local.delay} />
           {vps ? (
             <>
               <TrayMetric label="处理器">{xui?.connected ? `${Math.round(xui.cpuPercent)}%` : "—"}</TrayMetric>
-              <TrayMetric label="内存">{xui?.connected && xui.memTotal > 0 ? `${Math.round(xui.memUsed / xui.memTotal * 100)}%` : "—"}</TrayMetric>
+              <TrayMetric label="内存">{xui?.connected && xui.memTotal > 0 ? `${Math.round((xui.memUsed / xui.memTotal) * 100)}%` : "—"}</TrayMetric>
             </>
           ) : (
             <>
               <TrayMetric label="活动连接">{local.connections ?? "—"}</TrayMetric>
-              <TrayMetric label="IPv6 泄露" color={local.ipv6 === "有泄露" ? "text-rose-400" : undefined}>{local.ipv6}</TrayMetric>
+              <TrayMetric label="IPv6 泄露" color={local.ipv6 === "有泄露" ? "text-rose-400" : undefined}>
+                {local.ipv6}
+              </TrayMetric>
             </>
           )}
         </div>
@@ -162,19 +168,28 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
 
         <footer className="tray-actions grid h-[40px] shrink-0 grid-cols-3 gap-2">
           <button type="button" className="lg-glass-pill" onClick={onProbe} disabled={isProbing} aria-label="检测网络">
-            {isProbing ? <Activity className="h-4 w-4" /> : <Zap className="h-4 w-4" />}{isProbing ? "检测中" : "检测网络"}
+            {isProbing ? <Activity className="h-4 w-4" /> : <Zap className="h-4 w-4" />}
+            {isProbing ? "检测中" : "检测网络"}
           </button>
           {!vps && local.online ? (
-            <button type="button" className="lg-glass-pill" onClick={() => setPicker("open")}><Route className="h-4 w-4" />切换线路</button>
+            <button type="button" className="lg-glass-pill" onClick={() => setPicker("open")}>
+              <Route className="h-4 w-4" />
+              切换线路
+            </button>
           ) : url ? (
             <button type="button" className="lg-glass-pill" onClick={copy}>
-              {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}{copied ? "已复制" : "复制订阅"}
+              {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+              {copied ? "已复制" : "复制订阅"}
             </button>
           ) : (
-            <button type="button" className="lg-glass-pill" onClick={() => void api.openMainTab("profiles").catch(flashFailure)}><ListPlus className="h-4 w-4" />我的订阅</button>
+            <button type="button" className="lg-glass-pill" onClick={() => void api.openMainTab("profiles").catch(flashFailure)}>
+              <ListPlus className="h-4 w-4" />
+              我的订阅
+            </button>
           )}
           <button type="button" className="lg-cta" onClick={() => void api.openMainTab(vps ? "overview" : "proxy").catch(flashFailure)}>
-            打开概览<ArrowUpRight className="h-4 w-4" />
+            打开概览
+            <ArrowUpRight className="h-4 w-4" />
           </button>
         </footer>
       </div>

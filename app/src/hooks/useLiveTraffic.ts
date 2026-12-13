@@ -152,7 +152,7 @@ export function useLiveTraffic(enabled = true): TrafficPoint[] {
 /** 吞吐曲线数据源：本机走 1Hz 实时流（60s 滚动窗）；VPS 走节点轮询历史（窗口覆盖全部样本）。 */
 export function useThroughput(
   history: TelemetryPoint[] | undefined,
-  local: boolean
+  local: boolean,
 ): { data: TrafficPoint[]; spanMs: number; grow: boolean; tip: TrafficPoint | null } {
   const live = useLiveTraffic(local);
   return useMemo(() => {

@@ -1,13 +1,4 @@
-export type EnginePhase =
-  | "unsupported"
-  | "notInstalled"
-  | "needsUpdate"
-  | "installing"
-  | "stopped"
-  | "starting"
-  | "running"
-  | "recovering"
-  | "failed";
+export type EnginePhase = "unsupported" | "notInstalled" | "needsUpdate" | "installing" | "stopped" | "starting" | "running" | "recovering" | "failed";
 
 export type EngineMode = "rule" | "global" | "direct";
 

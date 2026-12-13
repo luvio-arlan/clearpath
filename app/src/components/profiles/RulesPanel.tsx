@@ -46,13 +46,24 @@ const SH = "[@media(max-height:700px)]";
 
 const SectionHead: React.FC<{ title: string; hint?: string; children?: React.ReactNode }> = ({ title, hint, children }) => (
   <div className="flex h-[32px] shrink-0 items-center justify-between gap-3 px-1">
-    <h2 title={hint} className="truncate text-[13.5px] font-semibold text-zinc-100">{title}</h2>
+    <h2 title={hint} className="truncate text-[13.5px] font-semibold text-zinc-100">
+      {title}
+    </h2>
     {children && <span className="flex shrink-0 items-center gap-2">{children}</span>}
   </div>
 );
 
-const RuleRow: React.FC<{ rule: ParsedRule; index?: number; exit?: RouteExit; onRemove?: () => void; highlight?: boolean }> = ({ rule, index, exit, onRemove, highlight }) => (
-  <div data-hit={highlight || undefined} className={`ui-row flex h-11 shrink-0 items-center gap-2.5 px-3.5 ${highlight ? "bg-sky-500/10 shadow-[inset_3px_0_0_var(--color-sky-400)]" : ""}`}>
+const RuleRow: React.FC<{ rule: ParsedRule; index?: number; exit?: RouteExit; onRemove?: () => void; highlight?: boolean }> = ({
+  rule,
+  index,
+  exit,
+  onRemove,
+  highlight,
+}) => (
+  <div
+    data-hit={highlight || undefined}
+    className={`ui-row flex h-11 shrink-0 items-center gap-2.5 px-3.5 ${highlight ? "bg-sky-500/10 shadow-[inset_3px_0_0_var(--color-sky-400)]" : ""}`}
+  >
     {index != null && <span className="w-7 shrink-0 text-right font-mono-num text-[11.5px] text-zinc-500">{index + 1}</span>}
     <span className="w-[64px] shrink-0 truncate text-[12px] text-zinc-400">{ruleTypeLabel(rule.type)}</span>
     <span className="min-w-0 flex-1 truncate font-mono-num text-[13px] text-zinc-100" title={rule.raw}>
@@ -61,7 +72,12 @@ const RuleRow: React.FC<{ rule: ParsedRule; index?: number; exit?: RouteExit; on
     <Target target={rule.target} />
     {exit !== undefined && <ExitMark exit={exit} />}
     {onRemove && (
-      <button type="button" aria-label="删除规则" onClick={onRemove} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-zinc-500 transition hover:bg-hover hover:text-zinc-200">
+      <button
+        type="button"
+        aria-label="删除规则"
+        onClick={onRemove}
+        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-zinc-500 transition hover:bg-hover hover:text-zinc-200"
+      >
         <X className="h-3.5 w-3.5" />
       </button>
     )}
@@ -129,7 +145,7 @@ export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string
   }, [groups, composed, effective]);
   const exits = useMemo(
     () => resolveRouteExits([...targetOptions, ...effective.map((r) => r.target)], groups, exitState.profile, detectAiTarget(effective)),
-    [targetOptions, effective, groups, exitState.profile]
+    [targetOptions, effective, groups, exitState.profile],
   );
   const destinations = useMemo(() => summarizeDestinations(effective, exits), [effective, exits]);
   const proxyTarget = targetOptions.find((t) => targetTone(t) === "proxy") ?? "DIRECT";
@@ -142,7 +158,7 @@ export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string
   const traced = routeTrace.trace && routeTrace.host === verdict?.host ? routeTrace.trace : null;
   const tracedIndex = useMemo(
     () => (traced ? locateTracedRule(effective, traced.rule, traced.rulePayload, traced.chains[traced.chains.length - 1]) : -1),
-    [effective, traced]
+    [effective, traced],
   );
   const hitRule = tracedIndex >= 0 ? effective[tracedIndex] : traced ? undefined : verdict?.hit?.rule;
   const visible = useMemo(() => {
@@ -171,7 +187,13 @@ export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string
     setPayload("");
   };
 
-  const emptyText = loadingLive ? "正在读取规则…" : query || focus ? "没有符合条件的规则" : profiles.length === 0 ? "导入订阅后，这里会列出全部规则" : "暂无规则";
+  const emptyText = loadingLive
+    ? "正在读取规则…"
+    : query || focus
+      ? "没有符合条件的规则"
+      : profiles.length === 0
+        ? "导入订阅后，这里会列出全部规则"
+        : "暂无规则";
 
   return (
     <div className="grid min-h-0 flex-1 grid-cols-[minmax(300px,0.82fr)_minmax(0,1.18fr)] gap-5 pb-1">
@@ -180,7 +202,13 @@ export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string
           <SectionHead title="添加规则" hint="自定义规则排在订阅规则之前，优先命中" />
           <div className="ui-group flex flex-col gap-3 p-4">
             <div className="grid grid-cols-[112px_minmax(0,1fr)] gap-2">
-              <Select aria-label="规则类型" value={type} onChange={setType} options={RULE_TYPES.map((t) => ({ value: t.id, label: t.label }))} menuMinWidth={150} />
+              <Select
+                aria-label="规则类型"
+                value={type}
+                onChange={setType}
+                options={RULE_TYPES.map((t) => ({ value: t.id, label: t.label }))}
+                menuMinWidth={150}
+              />
               <input
                 value={payload}
                 onChange={(e) => setPayload(e.target.value)}
@@ -229,7 +257,10 @@ export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string
                   <IconTile tone={QUICK_ICON[q.id]?.tone ?? "bg-zinc-500"}>{QUICK_ICON[q.id]?.icon}</IconTile>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[13px] font-medium text-zinc-100">{q.label}</span>
-                    <span className={`block truncate text-[12px] ${on ? "text-emerald-400" : "text-zinc-500"}`}>{on ? "已开启 · " : ""}{TONE_NAME[tone]}</span>
+                    <span className={`block truncate text-[12px] ${on ? "text-emerald-400" : "text-zinc-500"}`}>
+                      {on ? "已开启 · " : ""}
+                      {TONE_NAME[tone]}
+                    </span>
                   </span>
                   {on && <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" strokeWidth={2.6} />}
                 </button>
@@ -245,7 +276,11 @@ export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string
           {geoipFix.fixedCount > 0 && (
             <div className="flex h-10 items-center justify-between gap-3 rounded-xl bg-amber-500/10 px-3.5 text-[12.5px] text-amber-300">
               <span className="truncate">{geoipFix.fixedCount} 条 IP 规则可能泄露 DNS</span>
-              <button type="button" onClick={() => save(geoipFix.rules, "已补全 no-resolve")} className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-amber-500/15 px-2.5 font-medium">
+              <button
+                type="button"
+                onClick={() => save(geoipFix.rules, "已补全 no-resolve")}
+                className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-amber-500/15 px-2.5 font-medium"
+              >
                 <Wrench className="h-3 w-3" />
                 一键修复
               </button>
@@ -254,7 +289,17 @@ export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string
           {mine.length > 0 ? (
             <div className="ui-group">
               {mine.map((r) => (
-                <RuleRow key={r.raw} rule={r} exit={exits.get(r.target)} onRemove={() => save(config.customRules.filter((x) => x.trim() !== r.raw), "规则已删除")} />
+                <RuleRow
+                  key={r.raw}
+                  rule={r}
+                  exit={exits.get(r.target)}
+                  onRemove={() =>
+                    save(
+                      config.customRules.filter((x) => x.trim() !== r.raw),
+                      "规则已删除",
+                    )
+                  }
+                />
               ))}
             </div>
           ) : (
@@ -267,9 +312,19 @@ export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string
       </div>
 
       <section className={`flex min-h-0 flex-col gap-3 ${SH}:gap-2`}>
-        <SectionHead title={running ? "规则走向" : "规则走向 · 开启代理后生效"} hint="从上往下逐条匹配，命中即停：白名单 → 国内 App → 我的规则 → 订阅规则 → 国内直连 → 兜底">
+        <SectionHead
+          title={running ? "规则走向" : "规则走向 · 开启代理后生效"}
+          hint="从上往下逐条匹配，命中即停：白名单 → 国内 App → 我的规则 → 订阅规则 → 国内直连 → 兜底"
+        >
           <span className="font-mono-num text-[12px] text-zinc-500">{effective.length} 条</span>
-          <IconButton label="刷新规则与出口" onClick={() => { void load(); void exitState.refresh(); }} icon={<RefreshCw className={`h-3.5 w-3.5 ${loadingLive || exitState.loading ? "animate-spin" : ""}`} />} />
+          <IconButton
+            label="刷新规则与出口"
+            onClick={() => {
+              void load();
+              void exitState.refresh();
+            }}
+            icon={<RefreshCw className={`h-3.5 w-3.5 ${loadingLive || exitState.loading ? "animate-spin" : ""}`} />}
+          />
         </SectionHead>
 
         <div className="ui-group shrink-0 p-4">
@@ -284,13 +339,20 @@ export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string
               style={{ paddingLeft: 36 }}
             />
           </label>
-          {verdict && <RouteVerdict verdict={verdict} live={routeTrace} tracedIndex={tracedIndex} staticExit={hitExit} direct={exitState.profile?.direct ?? null} />}
+          {verdict && (
+            <RouteVerdict verdict={verdict} live={routeTrace} tracedIndex={tracedIndex} staticExit={hitExit} direct={exitState.profile?.direct ?? null} />
+          )}
         </div>
 
         {destinations.length > 0 && !verdict && (
           <div className={`ui-group flex max-h-[212px] shrink-0 flex-col overflow-y-auto ${SH}:max-h-[160px]`}>
             {destinations.map((d) => (
-              <DestinationRow key={d.exit.target} dest={d} active={focus === d.exit.target} onClick={() => setFocus((f) => (f === d.exit.target ? null : d.exit.target))} />
+              <DestinationRow
+                key={d.exit.target}
+                dest={d}
+                active={focus === d.exit.target}
+                onClick={() => setFocus((f) => (f === d.exit.target ? null : d.exit.target))}
+              />
             ))}
           </div>
         )}
@@ -301,7 +363,11 @@ export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string
               <span className="truncate text-[12.5px] text-zinc-400">
                 只看走 <span className="font-medium text-zinc-100">{routeName(focus)}</span> 的规则 · {visible.length} 条
               </span>
-              <button type="button" onClick={() => setFocus(null)} className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-[12px] text-zinc-400 transition hover:bg-hover hover:text-zinc-100">
+              <button
+                type="button"
+                onClick={() => setFocus(null)}
+                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-[12px] text-zinc-400 transition hover:bg-hover hover:text-zinc-100"
+              >
                 <X className="h-3.5 w-3.5" />
                 清除
               </button>
@@ -325,4 +391,3 @@ export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string
     </div>
   );
 };
-

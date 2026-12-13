@@ -61,8 +61,7 @@ export function applyConfigPreset(current: CustomConfig, preset: ConfigPresetId)
 }
 
 export function detectConfigPreset(cfg: CustomConfig): ConfigPresetId | "custom" {
-  const baselineGuard =
-    !cfg.ipv6 && cfg.dnsEnable && cfg.dnsEnhancedMode === "fake-ip" && cfg.tcpConcurrent && cfg.snifferEnable;
+  const baselineGuard = !cfg.ipv6 && cfg.dnsEnable && cfg.dnsEnhancedMode === "fake-ip" && cfg.tcpConcurrent && cfg.snifferEnable;
   if (!baselineGuard) return "custom";
   return cfg.blockQuic ? "clean" : "compat";
 }

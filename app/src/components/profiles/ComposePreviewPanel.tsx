@@ -1,13 +1,5 @@
 import React from "react";
-import {
-  AlertTriangle,
-  Check,
-  CheckCircle2,
-  Copy,
-  Download,
-  RefreshCw,
-  Send,
-} from "lucide-react";
+import { AlertTriangle, Check, CheckCircle2, Copy, Download, RefreshCw, Send } from "lucide-react";
 import type { ComposedConfigResult, SubscriptionProfile } from "../../types/subscription";
 import { Select } from "../ui/Select";
 
@@ -76,11 +68,7 @@ export const ComposePreviewPanel: React.FC<ComposePreviewPanelProps> = ({
             disabled={!composed}
             className="lg-glass-pill inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[12px] font-medium text-zinc-100 disabled:opacity-40"
           >
-            {copiedYaml ? (
-              <Check className="h-3.5 w-3.5 text-emerald-400" />
-            ) : (
-              <Copy className="h-3.5 w-3.5" />
-            )}
+            {copiedYaml ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
             {copiedYaml ? "已复制" : "复制 YAML"}
           </button>
           <button
@@ -96,11 +84,7 @@ export const ComposePreviewPanel: React.FC<ComposePreviewPanelProps> = ({
             type="button"
             onClick={() => onExport(true)}
             disabled={!composed || exporting || errorCount > 0}
-            title={
-              mihomoConnected
-                ? "保存配置并通过本地控制接口热加载到正在运行的 Mihomo"
-                : "将尝试连接本机 Clash Verge / Mihomo 控制器并热加载配置"
-            }
+            title={mihomoConnected ? "保存配置并通过本地控制接口热加载到正在运行的 Mihomo" : "将尝试连接本机 Clash Verge / Mihomo 控制器并热加载配置"}
             className="lg-cta inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[12px] font-medium disabled:opacity-40"
           >
             <Send className="h-3.5 w-3.5" />
@@ -129,10 +113,7 @@ export const ComposePreviewPanel: React.FC<ComposePreviewPanelProps> = ({
               </span>
             </div>
             {lastSavedPath && (
-              <span
-                className="max-w-[360px] select-text truncate font-mono-num text-[11px] text-zinc-400"
-                title={lastSavedPath}
-              >
+              <span className="max-w-[360px] select-text truncate font-mono-num text-[11px] text-zinc-400" title={lastSavedPath}>
                 已保存：{lastSavedPath}
               </span>
             )}
@@ -144,9 +125,7 @@ export const ComposePreviewPanel: React.FC<ComposePreviewPanelProps> = ({
                 <div
                   key={`${issue.code}-${idx}`}
                   className={`flex items-center gap-2 rounded-xl border px-3.5 py-2 text-[12px] ${
-                    issue.severity === "error"
-                      ? "border-rose-500/25 bg-rose-500/10 text-rose-300"
-                      : "border-amber-500/25 bg-amber-500/10 text-amber-300"
+                    issue.severity === "error" ? "border-rose-500/25 bg-rose-500/10 text-rose-300" : "border-amber-500/25 bg-amber-500/10 text-amber-300"
                   }`}
                 >
                   <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
@@ -157,9 +136,7 @@ export const ComposePreviewPanel: React.FC<ComposePreviewPanelProps> = ({
           )}
 
           <div className="glass-card overflow-hidden rounded-2xl">
-            <pre className="max-h-[440px] select-text overflow-auto bg-well p-4 font-mono-num text-[11.5px] leading-relaxed text-zinc-200">
-              {composed.yaml}
-            </pre>
+            <pre className="max-h-[440px] select-text overflow-auto bg-well p-4 font-mono-num text-[11.5px] leading-relaxed text-zinc-200">{composed.yaml}</pre>
           </div>
         </>
       )}

@@ -50,13 +50,19 @@ describe("bypass input parser", () => {
 
   it("splits multi-line and comma separated pastes, skipping comments", () => {
     const res = parseBypassInput("# 公司\noa.corp.com，10.0.0.0/8\n\n*.lan");
-    assert.deepEqual(res.map((r) => r.entry?.value), ["oa.corp.com", "10.0.0.0/8", "lan"]);
+    assert.deepEqual(
+      res.map((r) => r.entry?.value),
+      ["oa.corp.com", "10.0.0.0/8", "lan"],
+    );
   });
 
   it("merges without duplicates", () => {
     const a = parseBypassInput("corp.com\n10.0.0.0/8").map((r) => r.entry!);
     const b = parseBypassInput("10.0.0.0/8\nx.com\nx.com").map((r) => r.entry!);
-    assert.deepEqual(mergeBypass(a, b).map((e) => e.value), ["corp.com", "10.0.0.0/8", "x.com"]);
+    assert.deepEqual(
+      mergeBypass(a, b).map((e) => e.value),
+      ["corp.com", "10.0.0.0/8", "x.com"],
+    );
   });
 
   it("classifies Fake-IP whitelist domains/wildcards and routes company IP/CIDRs to TUN bypass", () => {
@@ -69,21 +75,14 @@ describe("bypass input parser", () => {
       parsed.flatMap((r) => (r.cidrBypass ? [r.cidrBypass.value] : [])),
       ["10.20.0.0/16", "172.16.8.9/32"],
     );
-    assert.deepEqual(
-      mergeFakeIpFilter(["*.corp.com"], ["*.CORP.com", "+.internal.net"]),
-      ["*.corp.com", "+.internal.net"],
-    );
+    assert.deepEqual(mergeFakeIpFilter(["*.corp.com"], ["*.CORP.com", "+.internal.net"]), ["*.corp.com", "+.internal.net"]);
   });
 });
 
 describe("relay → landing chain suggestion", () => {
   it("pairs a two-node relay/landing subscription even when only one is labelled", () => {
-    assert.deepEqual(suggestChains([{ name: "HK 中转" }, { name: "US-LA 01" }]), [
-      { relay: "HK 中转", landing: "US-LA 01", enabled: true },
-    ]);
-    assert.deepEqual(suggestChains([{ name: "SJC" }, { name: "美西落地" }]), [
-      { relay: "SJC", landing: "美西落地", enabled: true },
-    ]);
+    assert.deepEqual(suggestChains([{ name: "HK 中转" }, { name: "US-LA 01" }]), [{ relay: "HK 中转", landing: "US-LA 01", enabled: true }]);
+    assert.deepEqual(suggestChains([{ name: "SJC" }, { name: "美西落地" }]), [{ relay: "SJC", landing: "美西落地", enabled: true }]);
   });
 
   it("fans out one relay to all landings and stays silent when ambiguous", () => {
@@ -102,7 +101,13 @@ describe("relay → landing chain suggestion", () => {
     assert.equal(sharedEntryHost("A→B 落地", "A 直出", nodes), "a.example.com");
     assert.equal(sharedEntryHost("A 直出", "B 落地", nodes), null);
     assert.equal(sharedEntryHost("A 直出", "gone", nodes), null);
-    assert.deepEqual(suggestChains([{ name: "A 中转", server: "1.1.1.1" }, { name: "B 落地", server: "1.1.1.1" }]), []);
+    assert.deepEqual(
+      suggestChains([
+        { name: "A 中转", server: "1.1.1.1" },
+        { name: "B 落地", server: "1.1.1.1" },
+      ]),
+      [],
+    );
   });
 });
 

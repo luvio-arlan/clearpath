@@ -58,7 +58,10 @@ test("T2 negative-control: Rust safety gate rejects crate-wide allow(dead_code),
 
   const good = checkRustSafetyAndHygiene([
     { rel: "app/helper/src/protocol.rs", text: "#[allow(dead_code)]\npub const X: u8 = 1;" },
-    { rel: "app/src-tauri/src/subscription/headers.rs", text: "fn f(s: &str) -> &str {\n  if s.is_char_boundary(s.len() - 4) { return &s[s.len() - 4..]; }\n  s\n}\n#[cfg(test)]\nmod tests { fn t(s: &str) { let _ = &s[s.len() - 1..]; } }" },
+    {
+      rel: "app/src-tauri/src/subscription/headers.rs",
+      text: "fn f(s: &str) -> &str {\n  if s.is_char_boundary(s.len() - 4) { return &s[s.len() - 4..]; }\n  s\n}\n#[cfg(test)]\nmod tests { fn t(s: &str) { let _ = &s[s.len() - 1..]; } }",
+    },
     { rel: "app/src-tauri/src/mihomo/logs.rs", text: "pub fn poll() {\n  tauri::async_runtime::spawn(run());\n}" },
   ]);
   assert.deepEqual(good, []);
@@ -72,9 +75,7 @@ test("T2 negative-control: NAV_TABS parity and frontend async guards catch drift
   assert.ok(navBad.some((m) => m.includes("'rules'")));
   assert.ok(navBad.some((m) => m.includes("'shield'")));
 
-  const feBad = checkFrontendAsyncGuards([
-    { rel: "app/src/hooks/x.ts", text: "void unlisten.then((fn) => fn());\nvoid openUrl(url);" },
-  ]);
+  const feBad = checkFrontendAsyncGuards([{ rel: "app/src/hooks/x.ts", text: "void unlisten.then((fn) => fn());\nvoid openUrl(url);" }]);
   assert.ok(feBad.some((m) => m.includes("[NO_UNCAUGHT_UNLISTEN]")));
   assert.ok(feBad.some((m) => m.includes("[NO_UNCAUGHT_OPENURL]")));
 
@@ -93,15 +94,21 @@ test("T2 negative-control: swallowed promise rejections and empty catch blocks a
     { rel: "app/src/e.ts", text: "try {\n  save();\n} catch {\n  return;\n}\n" },
   ]);
   for (const rel of ["a", "b", "c", "d", "e"]) {
-    assert.ok(bad.some((m) => m.includes("[NO_SWALLOWED_ERROR]") && m.includes(`app/src/${rel}.ts`)), rel);
+    assert.ok(
+      bad.some((m) => m.includes("[NO_SWALLOWED_ERROR]") && m.includes(`app/src/${rel}.ts`)),
+      rel,
+    );
   }
   const good = checkFrontendAsyncGuards([
     { rel: "app/src/a.ts", text: 'void api.ping().catch(reportError("ping"));' },
     { rel: "app/src/b.ts", text: 'const r = await api.ping().catch(recover("ping", null));' },
-    { rel: "app/src/c.ts", text: 'try {\n  run();\n} catch {\n  setFailed(true);\n}\n' },
-    { rel: "app/src/d.ts", text: 'try {\n  return JSON.parse(s);\n} catch {\n  return fallback;\n}\n' },
+    { rel: "app/src/c.ts", text: "try {\n  run();\n} catch {\n  setFailed(true);\n}\n" },
+    { rel: "app/src/d.ts", text: "try {\n  return JSON.parse(s);\n} catch {\n  return fallback;\n}\n" },
   ]);
-  assert.deepEqual(good.filter((m) => m.includes("[NO_SWALLOWED_ERROR]")), []);
+  assert.deepEqual(
+    good.filter((m) => m.includes("[NO_SWALLOWED_ERROR]")),
+    [],
+  );
 });
 
 test("T2 negative-control: frontend layer direction and import cycles are rejected", () => {
@@ -114,7 +121,10 @@ test("T2 negative-control: frontend layer direction and import cycles are reject
     { rel: "app/src/types/b.ts", text: 'import type { A } from "./a";\nexport type B = A;' },
   ]);
   for (const edge of ["lib/a.ts -> hooks", "hooks/useX.ts -> components", "components/Card.tsx -> views"]) {
-    assert.ok(bad.some((m) => m.includes("[LAYER_DIRECTION]") && m.includes(edge)), edge);
+    assert.ok(
+      bad.some((m) => m.includes("[LAYER_DIRECTION]") && m.includes(edge)),
+      edge,
+    );
   }
   assert.ok(bad.some((m) => m.includes("[NO_IMPORT_CYCLE]") && m.includes("types/a.ts") && m.includes("types/b.ts")));
 
@@ -156,7 +166,10 @@ test("T2 negative-control: CI may not carry its own toolchain versions", () => {
     },
   ]);
   for (const what of ["floating action", "hard-coded Node", "hard-coded pnpm"]) {
-    assert.ok(bad.some((m) => m.includes("[TOOLCHAIN_PINNED]") && m.includes(what)), what);
+    assert.ok(
+      bad.some((m) => m.includes("[TOOLCHAIN_PINNED]") && m.includes(what)),
+      what,
+    );
   }
   const good = checkToolchainPinned([
     {

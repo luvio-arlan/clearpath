@@ -39,7 +39,12 @@ const Stat: React.FC<{ label: string; value: React.ReactNode; active?: boolean; 
   );
   const cls = "glass-card flex h-[72px] min-w-0 flex-col justify-center gap-[5px] rounded-2xl px-4 text-left";
   return onClick ? (
-    <button type="button" aria-pressed={active} onClick={onClick} className={`${cls} glass-card-hover transition ${active ? "outline outline-[1.5px] -outline-offset-[1.5px] outline-sky-500/60" : ""}`}>
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={`${cls} glass-card-hover transition ${active ? "outline outline-[1.5px] -outline-offset-[1.5px] outline-sky-500/60" : ""}`}
+    >
       {body}
     </button>
   ) : (
@@ -74,7 +79,9 @@ const ConnectionRow: React.FC<{ row: ConnRow; now: number; onClose: () => void }
         <span className="whitespace-nowrap">{formatBytes(row.download)}</span>
         <span className="whitespace-nowrap text-zinc-500">{formatBytes(row.upload)}</span>
       </div>
-      <span className="w-[48px] shrink-0 whitespace-nowrap text-right font-mono-num text-[12px] text-zinc-400">{row.startMs > 0 ? formatDuration(now - row.startMs) : "--"}</span>
+      <span className="w-[48px] shrink-0 whitespace-nowrap text-right font-mono-num text-[12px] text-zinc-400">
+        {row.startMs > 0 ? formatDuration(now - row.startMs) : "--"}
+      </span>
       <button
         type="button"
         aria-label={`断开 ${row.host}`}
@@ -111,7 +118,7 @@ const ConnectionsPane: React.FC<{ pane: ActivityPane; onPane: (p: ActivityPane) 
     if (grouped) return [];
     return sortConnections(process === null ? matches : matches.filter((row) => row.process.trim() === process), sort);
   }, [matches, process, sort, grouped]);
-  const apps = useMemo(() => grouped ? sortConnections(groupByProcess(matches), sort) : [], [matches, grouped, sort]);
+  const apps = useMemo(() => (grouped ? sortConnections(groupByProcess(matches), sort) : []), [matches, grouped, sort]);
   const count = grouped ? apps.length : visible.length;
   const now = Date.now();
   const pick = (next: ConnTone | null) => setTone((t) => (t === next ? null : next));
@@ -119,7 +126,16 @@ const ConnectionsPane: React.FC<{ pane: ActivityPane; onPane: (p: ActivityPane) 
 
   return (
     <>
-      <PaneHeader pane={pane} onPane={(next) => { setProcess(null); onPane(next); }} query={query} onQuery={setQuery} placeholder="搜索域名、规则、节点或进程">
+      <PaneHeader
+        pane={pane}
+        onPane={(next) => {
+          setProcess(null);
+          onPane(next);
+        }}
+        query={query}
+        onQuery={setQuery}
+        placeholder="搜索域名、规则、节点或进程"
+      >
         <SegmentedControl label="连接排序" size="sm" value={sort} options={SORTS} onChange={setSort} />
         <PillButton
           icon={<Unplug className="h-3.5 w-3.5 text-rose-300" />}
@@ -142,20 +158,29 @@ const ConnectionsPane: React.FC<{ pane: ActivityPane; onPane: (p: ActivityPane) 
         <span>{grouped ? `${count} 个应用 · ${matches.length} 条连接` : `${count} 条连接`}</span>
         {process !== null && (
           <button type="button" className="lg-glass-pill flex min-w-0 items-center gap-1 px-2 py-1" onClick={() => setProcess(null)}>
-            <span className="truncate">{process || "未知应用"}</span><X size={13} />
+            <span className="truncate">{process || "未知应用"}</span>
+            <X size={13} />
           </button>
         )}
         <span className="ml-auto shrink-0 font-mono-num">上传 {formatSpeedInline(stats.upBps)}</span>
       </div>
 
-      <ConfirmModal open={confirm} title="断开全部连接？" danger confirmLabel="全部断开" onClose={() => setConfirm(false)}
+      <ConfirmModal
+        open={confirm}
+        title="断开全部连接？"
+        danger
+        confirmLabel="全部断开"
+        onClose={() => setConfirm(false)}
         message="这会断开内核的所有连接，包括筛选结果之外的连接。下载、通话和远程会话可能中断。"
         onConfirm={() => {
           if (closing) return;
           setConfirm(false);
           setClosing(true);
-          void closeAll().then(() => onToast("已断开全部连接"), fail).finally(() => setClosing(false));
-        }} />
+          void closeAll()
+            .then(() => onToast("已断开全部连接"), fail)
+            .finally(() => setClosing(false));
+        }}
+      />
 
       <div className="ui-group flex min-h-[140px] flex-1 flex-col">
         {error ? (
@@ -167,8 +192,15 @@ const ConnectionsPane: React.FC<{ pane: ActivityPane; onPane: (p: ActivityPane) 
         ) : (
           <div className="min-h-0 flex-1 divide-y divide-hairline overflow-y-auto">
             {apps.slice(0, ROW_LIMIT).map((group) => (
-              <button key={group.id} type="button" className="flex h-[58px] w-full items-center gap-4 px-4 text-left hover:bg-hover"
-                onClick={() => { setProcess(group.id); onPane("conns"); }}>
+              <button
+                key={group.id}
+                type="button"
+                className="flex h-[58px] w-full items-center gap-4 px-4 text-left hover:bg-hover"
+                onClick={() => {
+                  setProcess(group.id);
+                  onPane("conns");
+                }}
+              >
                 <span className="flex min-w-0 flex-1 flex-col gap-[4px]">
                   <span className="truncate text-[13px] font-semibold">{group.id || "未知应用"}</span>
                   <span className="truncate text-[11.5px] text-zinc-400">

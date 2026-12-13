@@ -13,8 +13,7 @@ interface PlayCueOptions {
 }
 
 const STORAGE_KEY = "clearpath.ui-sounds";
-const CLICKABLE =
-  "button,[role=switch],[role=checkbox],[role=tab],[role=radio],[role=menuitem],[role=option],a[href],summary,[data-sound-cue]";
+const CLICKABLE = "button,[role=switch],[role=checkbox],[role=tab],[role=radio],[role=menuitem],[role=option],a[href],summary,[data-sound-cue]";
 
 // 玻璃/瓷片的非谐泛音比（自由梁振动模态），比纯正弦更「脆」。
 const PARTIALS: ReadonlyArray<readonly [ratio: number, gain: number, decay: number]> = [
@@ -67,19 +66,8 @@ export function needsAudioResume(state: string): boolean {
   return state !== "running" && state !== "closed";
 }
 
-export function isAudioClockStalled(
-  state: string,
-  nowMs: number,
-  lastPlayWallMs: number,
-  currentTime: number,
-  lastPlayAudioTime: number,
-): boolean {
-  return (
-    state === "running" &&
-    lastPlayWallMs > 0 &&
-    nowMs - lastPlayWallMs > 700 &&
-    currentTime <= lastPlayAudioTime
-  );
+export function isAudioClockStalled(state: string, nowMs: number, lastPlayWallMs: number, currentTime: number, lastPlayAudioTime: number): boolean {
+  return state === "running" && lastPlayWallMs > 0 && nowMs - lastPlayWallMs > 700 && currentTime <= lastPlayAudioTime;
 }
 
 function resolveTargetElement(target: EventTarget | null): Element | null {
@@ -113,11 +101,7 @@ type AudioCtor = typeof AudioContext;
 function audioCtor(): AudioCtor | null {
   if (typeof window === "undefined") return null;
   const w = window as Window & { AudioContext?: AudioCtor; webkitAudioContext?: AudioCtor };
-  return typeof w.AudioContext === "function"
-    ? w.AudioContext
-    : typeof w.webkitAudioContext === "function"
-      ? w.webkitAudioContext
-      : null;
+  return typeof w.AudioContext === "function" ? w.AudioContext : typeof w.webkitAudioContext === "function" ? w.webkitAudioContext : null;
 }
 
 type NativeSoundPlayer = (cue: SoundCue) => Promise<boolean>;
@@ -170,12 +154,7 @@ function createAudio(): { ctx: AudioContext; out: GainNode } | null {
 
 function ensureAudio(): { ctx: AudioContext; out: GainNode } | null {
   const now = performance.now();
-  if (
-    ctx &&
-    (audioNeedsReset ||
-      ctx.state === "closed" ||
-      isAudioClockStalled(ctx.state, now, lastPlayWallMs, ctx.currentTime, lastPlayAudioTime))
-  ) {
+  if (ctx && (audioNeedsReset || ctx.state === "closed" || isAudioClockStalled(ctx.state, now, lastPlayWallMs, ctx.currentTime, lastPlayAudioTime))) {
     resetAudio();
   }
   if (!ctx || !master) return createAudio();
@@ -207,10 +186,7 @@ function emitCue(a: { ctx: AudioContext; out: GainNode }, cue: SoundCue, headroo
   lastPlayAudioTime = a.ctx.currentTime;
 }
 
-function resumeWithFallback(
-  a: { ctx: AudioContext; out: GainNode },
-  onReady: (ready: { ctx: AudioContext; out: GainNode }) => void,
-) {
+function resumeWithFallback(a: { ctx: AudioContext; out: GainNode }, onReady: (ready: { ctx: AudioContext; out: GainNode }) => void) {
   let settled = false;
   const finish = (target: { ctx: AudioContext; out: GainNode }) => {
     if (settled || target.ctx.state === "closed") return;
@@ -300,10 +276,14 @@ export function installUiSounds(nativePlay?: NativeSoundPlayer) {
   };
   document.addEventListener("pointerdown", (e) => e.button === 0 && fire(e.target), { capture: true, passive: true });
   document.addEventListener("mouseup", (e) => e.button === 0 && unlockAudio(), { capture: true, passive: true });
-  document.addEventListener("click", (e) => {
-    if (e.detail === 0) fire(e.target);
-    else unlockAudio();
-  }, { capture: true, passive: true });
+  document.addEventListener(
+    "click",
+    (e) => {
+      if (e.detail === 0) fire(e.target);
+      else unlockAudio();
+    },
+    { capture: true, passive: true },
+  );
   document.addEventListener("keydown", () => unlockAudio(), { capture: true, passive: true });
   navigator.mediaDevices?.addEventListener?.("devicechange", () => {
     audioNeedsReset = true;

@@ -73,7 +73,7 @@ export function useTelemetry(options?: UseTelemetryOptions) {
   const [activeNodeId, setActiveNodeId] = useState<string | null>(null);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const isDemo = Boolean(settings?.demoMode || nodes.length === 0);
-  const activeNode = isDemo ? DEMO_FALLBACK_NODE : nodes.find((n) => n.id === activeNodeId) ?? nodes[0];
+  const activeNode = isDemo ? DEMO_FALLBACK_NODE : (nodes.find((n) => n.id === activeNodeId) ?? nodes[0]);
   const [snapshot, storeSnapshot, clearSnapshot] = useNodeResults(activeNode.id, deleted, snapshotTime);
   const [platformInfo, setPlatformInfo] = useState<PlatformInfo>(() => detectBrowserPlatform());
   const [aiProbes, setAiProbes] = useState<AiProbeResult[]>([]);
@@ -110,78 +110,93 @@ export function useTelemetry(options?: UseTelemetryOptions) {
   const wifi = useWifiDiagnostics(jobs, showToast);
   const { beginHydrate: beginWifiHydrate, setReport: setWifiReport, receive: receiveWifi, setProgress: setWifiProgress } = wifi;
 
-  const hydrate = useCallback(async (signal: AbortSignal, received: Set<string>) => {
-    if (!isTauriRuntime()) {
-      const { DEMO_NODE, buildBrowserPreviewData } = await import("../lib/preview");
-      if (signal.aborted) return;
-      const preview = buildBrowserPreviewData();
-      setNodes([DEMO_NODE]);
-      setActiveNodeId(DEMO_NODE.id);
-      storeSnapshot(DEMO_NODE.id, preview.snapshot);
-      if (!lightweight) {
-        setAiProbes(preview.probes);
-        storeAudit(DEMO_NODE.id, preview.audit);
-        storeCarrier(DEMO_NODE.id, preview.carrierQuality);
-        setWifiReport(preview.wifiReport);
-        storeIpCare(DEMO_NODE.id, preview.ipCareState);
-        storeHistory(DEMO_NODE.id, preview.history24h);
-        setLeakResult(preview.leakResult);
+  const hydrate = useCallback(
+    async (signal: AbortSignal, received: Set<string>) => {
+      if (!isTauriRuntime()) {
+        const { DEMO_NODE, buildBrowserPreviewData } = await import("../lib/preview");
+        if (signal.aborted) return;
+        const preview = buildBrowserPreviewData();
+        setNodes([DEMO_NODE]);
+        setActiveNodeId(DEMO_NODE.id);
+        storeSnapshot(DEMO_NODE.id, preview.snapshot);
+        if (!lightweight) {
+          setAiProbes(preview.probes);
+          storeAudit(DEMO_NODE.id, preview.audit);
+          storeCarrier(DEMO_NODE.id, preview.carrierQuality);
+          setWifiReport(preview.wifiReport);
+          storeIpCare(DEMO_NODE.id, preview.ipCareState);
+          storeHistory(DEMO_NODE.id, preview.history24h);
+          setLeakResult(preview.leakResult);
+        }
+        setPlatformInfo(detectBrowserPlatform());
+        setSettings({
+          trayDisplay: "speed-rtt",
+          pollActiveSecs: 2,
+          pollIdleSecs: 15,
+          demoMode: false,
+          autoCheckUpdates: true,
+          ipCareDailyCheck: true,
+          launchAtLogin: false,
+          inboxDir: "~/.local/share/clearpath/inbox",
+          theme: readCachedTheme(),
+          glassTransparency: readCachedGlassTransparency(),
+        });
+        return;
       }
-      setPlatformInfo(detectBrowserPlatform());
-      setSettings({
-        trayDisplay: "speed-rtt",
-        pollActiveSecs: 2,
-        pollIdleSecs: 15,
-        demoMode: false,
-        autoCheckUpdates: true,
-        ipCareDailyCheck: true,
-        launchAtLogin: false,
-        inboxDir: "~/.local/share/clearpath/inbox",
-        theme: readCachedTheme(),
-        glassTransparency: readCachedGlassTransparency(),
-      });
-      return;
-    }
-    if (!lightweight) {
-      const ai = aiRevision.current;
-      const leak = leakRevision.current;
-      const hydrateWifi = beginWifiHydrate();
-      void api.getCachedDiagnostics().then((diag) => {
-        if (signal.aborted || !diag) return;
-        if (!received.has("aiProbes") && aiRevision.current === ai) setAiProbes(diag.aiProbes);
-        if (!received.has("leak") && leakRevision.current === leak) setLeakResult(diag.leakResult ?? null);
-        if (!received.has("wifiReport")) hydrateWifi(diag.wifiReport ?? null);
-        if (diag.auditReport) storeAudit(diag.auditReport.nodeId, diag.auditReport, true);
-        if (diag.carrierQuality) storeCarrier(diag.carrierQuality.nodeId, diag.carrierQuality, true);
-        if (diag.ipCareState?.latest) storeIpCare(diag.ipCareState.latest.nodeId, diag.ipCareState, true);
-      }).catch(reportError("telemetry.hydrate"));
-      void api.getIntelKeysStatus().then((status) => {
-        if (!signal.aborted) setIntelKeysStatus(status);
-      }).catch(reportError("telemetry.subscribe"));
-    }
-    void api.getSettings().then((cfg) => {
-      if (signal.aborted || received.has("settings")) return;
-      settingsDemoRef.current = cfg.demoMode;
-      setSettings(cfg);
-    }).catch(() => {
-      if (!signal.aborted && !received.has("settings")) showToast("载入偏好失败，已暂停自动检查更新");
-    });
-    try {
-      const [n, active, snap, pInfo] = await Promise.all([
-        api.listNodes(),
-        api.getActiveNodeId(),
-        api.getLatestTelemetry(),
-        api.getPlatformInfo().catch(() => detectBrowserPlatform()),
-      ]);
-      if (signal.aborted) return;
-      if (!received.has("nodes")) setNodes(n);
-      if (!received.has("active")) { selectedId.current = active; setActiveNodeId(active); }
-      setPlatformInfo(pInfo);
-      if (snap) storeSnapshot(snap.nodeId, snap, true);
-    } catch {
-      if (!signal.aborted) showToast("初始化遥测状态失败，请稍后重试");
-    }
-  }, [beginWifiHydrate, lightweight, setWifiReport, showToast, storeAudit, storeCarrier, storeHistory, storeIpCare, storeSnapshot]);
+      if (!lightweight) {
+        const ai = aiRevision.current;
+        const leak = leakRevision.current;
+        const hydrateWifi = beginWifiHydrate();
+        void api
+          .getCachedDiagnostics()
+          .then((diag) => {
+            if (signal.aborted || !diag) return;
+            if (!received.has("aiProbes") && aiRevision.current === ai) setAiProbes(diag.aiProbes);
+            if (!received.has("leak") && leakRevision.current === leak) setLeakResult(diag.leakResult ?? null);
+            if (!received.has("wifiReport")) hydrateWifi(diag.wifiReport ?? null);
+            if (diag.auditReport) storeAudit(diag.auditReport.nodeId, diag.auditReport, true);
+            if (diag.carrierQuality) storeCarrier(diag.carrierQuality.nodeId, diag.carrierQuality, true);
+            if (diag.ipCareState?.latest) storeIpCare(diag.ipCareState.latest.nodeId, diag.ipCareState, true);
+          })
+          .catch(reportError("telemetry.hydrate"));
+        void api
+          .getIntelKeysStatus()
+          .then((status) => {
+            if (!signal.aborted) setIntelKeysStatus(status);
+          })
+          .catch(reportError("telemetry.subscribe"));
+      }
+      void api
+        .getSettings()
+        .then((cfg) => {
+          if (signal.aborted || received.has("settings")) return;
+          settingsDemoRef.current = cfg.demoMode;
+          setSettings(cfg);
+        })
+        .catch(() => {
+          if (!signal.aborted && !received.has("settings")) showToast("载入偏好失败，已暂停自动检查更新");
+        });
+      try {
+        const [n, active, snap, pInfo] = await Promise.all([
+          api.listNodes(),
+          api.getActiveNodeId(),
+          api.getLatestTelemetry(),
+          api.getPlatformInfo().catch(() => detectBrowserPlatform()),
+        ]);
+        if (signal.aborted) return;
+        if (!received.has("nodes")) setNodes(n);
+        if (!received.has("active")) {
+          selectedId.current = active;
+          setActiveNodeId(active);
+        }
+        setPlatformInfo(pInfo);
+        if (snap) storeSnapshot(snap.nodeId, snap, true);
+      } catch {
+        if (!signal.aborted) showToast("初始化遥测状态失败，请稍后重试");
+      }
+    },
+    [beginWifiHydrate, lightweight, setWifiReport, showToast, storeAudit, storeCarrier, storeHistory, storeIpCare, storeSnapshot],
+  );
 
   useEffect(() => {
     const lifecycle = new AbortController();
@@ -189,25 +204,29 @@ export function useTelemetry(options?: UseTelemetryOptions) {
     const registrations: Promise<void>[] = [];
     const unlisteners: Array<() => void> = [];
     const register = (p: Promise<() => void>) => {
-      registrations.push(p.then((unlisten) => {
-        if (lifecycle.signal.aborted) {
-          unlisten();
-        } else {
-          unlisteners.push(unlisten);
-        }
-      }).catch(reportError("telemetry.subscribe")));
+      registrations.push(
+        p
+          .then((unlisten) => {
+            if (lifecycle.signal.aborted) {
+              unlisten();
+            } else {
+              unlisteners.push(unlisten);
+            }
+          })
+          .catch(reportError("telemetry.subscribe")),
+      );
     };
 
     register(
       subscribeEvent<TelemetrySnapshot>("cockpit://telemetry", (snap) => {
         storeSnapshot(snap.nodeId, snap);
-      })
+      }),
     );
     register(
       subscribeEvent<NodeConfig[]>("cockpit://nodes-updated", (updated) => {
         received.add("nodes");
         setNodes(updated);
-      })
+      }),
     );
     register(
       subscribeEvent<string | null>("cockpit://active-node-updated", (nextId) => {
@@ -216,10 +235,10 @@ export function useTelemetry(options?: UseTelemetryOptions) {
           selectedId.current = nextId;
           activeGeneration.current++;
           received.add("leak");
-          setLeakResult((previous) => previous?.nodeId === nextId ? previous : null);
+          setLeakResult((previous) => (previous?.nodeId === nextId ? previous : null));
         }
         setActiveNodeId(nextId);
-      })
+      }),
     );
     register(
       subscribeEvent<AppSettings>("cockpit://settings-updated", (cfg) => {
@@ -231,64 +250,64 @@ export function useTelemetry(options?: UseTelemetryOptions) {
           setLeakResult(null);
         }
         setSettings(cfg);
-      })
+      }),
     );
 
     if (!lightweight) {
       register(
         subscribeEvent<NodeConfig>("cockpit://node-imported", (node) => {
           showToast(`已自动纳管新节点：${node.name}`);
-        })
+        }),
       );
       register(
         subscribeEvent<AiProbeResult[]>("cockpit://ai-probes-updated", (probes) => {
           received.add("aiProbes");
           aiRevision.current++;
           setAiProbes(probes);
-        })
+        }),
       );
       register(
         subscribeEvent<LeakCheckResult | null>("cockpit://leak-updated", (leak) => {
           received.add("leak");
           leakRevision.current++;
           if (!leak?.nodeId || !deleted.has(leak.nodeId)) setLeakResult(leak);
-        })
+        }),
       );
       register(
         subscribeEvent<AuditReport | null>("cockpit://audit-updated", (report) => {
           if (report) storeAudit(report.nodeId, report);
-        })
+        }),
       );
       register(
         subscribeEvent<AuditStatusEvent>("cockpit://audit-status", (status) => {
           if (status.nodeId) setAuditRunning(status.nodeId, status.running);
-        })
+        }),
       );
       register(
         subscribeEvent<CarrierQualitySnapshot | null>("cockpit://carrier-quality-updated", (quality) => {
           if (quality) storeCarrier(quality.nodeId, quality);
-        })
+        }),
       );
       register(
         subscribeEvent<LocalWifiReport>("cockpit://wifi-diag-updated", (report) => {
           received.add("wifiReport");
           receiveWifi(report);
-        })
+        }),
       );
       register(
         subscribeEvent<WifiDiagProgress>("cockpit://wifi-diag-progress", (progress) => {
           setWifiProgress(progress);
-        })
+        }),
       );
       register(
         subscribeEvent<IpCareNodeState | null>("cockpit://ip-care-updated", (next) => {
           if (next?.latest) storeIpCare(next.latest.nodeId, next);
-        })
+        }),
       );
       register(
         subscribeEvent<IpCareStatusEvent>("cockpit://ip-care-status", (status) => {
           if (status.nodeId) setIpCareRunning(status.nodeId, status.running);
-        })
+        }),
       );
     }
 
@@ -305,19 +324,45 @@ export function useTelemetry(options?: UseTelemetryOptions) {
         toastTimerRef.current = null;
       }
     };
-  }, [deleted, hydrate, lightweight, receiveWifi, setAuditRunning, setIpCareRunning, setWifiProgress, showToast, storeAudit, storeCarrier, storeIpCare, storeSnapshot]);
+  }, [
+    deleted,
+    hydrate,
+    lightweight,
+    receiveWifi,
+    setAuditRunning,
+    setIpCareRunning,
+    setWifiProgress,
+    showToast,
+    storeAudit,
+    storeCarrier,
+    storeIpCare,
+    storeSnapshot,
+  ]);
 
-  const selectNode = useCallback(async (id: string) => {
-    if (!isTauriRuntime()) { setActiveNodeId(id); return; }
-    try { await api.setActiveNode(id); } catch { showToast("切换节点失败"); }
-  }, [showToast]);
+  const selectNode = useCallback(
+    async (id: string) => {
+      if (!isTauriRuntime()) {
+        setActiveNodeId(id);
+        return;
+      }
+      try {
+        await api.setActiveNode(id);
+      } catch {
+        showToast("切换节点失败");
+      }
+    },
+    [showToast],
+  );
 
-  const addNode = useCallback(async (payload: HandoffPayload) => {
-    const created = await api.upsertNode(payload);
-    deleted.delete(created.id);
-    showToast(`已添加节点「${created.name}」`);
-    return created;
-  }, [deleted, showToast]);
+  const addNode = useCallback(
+    async (payload: HandoffPayload) => {
+      const created = await api.upsertNode(payload);
+      deleted.delete(created.id);
+      showToast(`已添加节点「${created.name}」`);
+      return created;
+    },
+    [deleted, showToast],
+  );
 
   const removeNode = useCallback(
     async (id: string) => {
@@ -336,7 +381,7 @@ export function useTelemetry(options?: UseTelemetryOptions) {
         clearIpCareRunning(id);
         clearAuditing(id);
         clearRunningIpCare(id);
-        setLeakResult((previous) => previous?.nodeId === id ? null : previous);
+        setLeakResult((previous) => (previous?.nodeId === id ? null : previous));
         if (seq === reorderSeqRef.current) setNodes(updated.filter((node) => !deleted.has(node.id)));
         else setNodes((current) => current.filter((node) => node.id !== id));
         showToast("已移除节点并清理本地凭据");
@@ -344,38 +389,64 @@ export function useTelemetry(options?: UseTelemetryOptions) {
         showToast("移除节点失败");
       }
     },
-    [clearAudit, clearAuditRunning, clearAuditing, clearCarrier, clearHistory, clearIpCare, clearIpCareRunning, clearRunningIpCare, clearSnapshot, deleted, showToast]
+    [
+      clearAudit,
+      clearAuditRunning,
+      clearAuditing,
+      clearCarrier,
+      clearHistory,
+      clearIpCare,
+      clearIpCareRunning,
+      clearRunningIpCare,
+      clearSnapshot,
+      deleted,
+      showToast,
+    ],
   );
 
-  const mutateNodes = useCallback(async (
-    optimistic: (prev: NodeConfig[]) => NodeConfig[],
-    persist: () => Promise<NodeConfig[]>,
-    errMsg: string,
-    okMsg?: string
-  ) => {
-    const seq = ++reorderSeqRef.current;
-    setNodes(optimistic);
-    if (!isTauriRuntime()) { if (okMsg) showToast(okMsg); return; }
-    try {
-      const saved = await persist();
-      if (seq === reorderSeqRef.current) setNodes(saved.filter((node) => !deleted.has(node.id)));
-      if (okMsg) showToast(okMsg);
-    } catch {
-      if (seq === reorderSeqRef.current) {
-        const restored = await api.listNodes().catch(recover("nodes.restore-order", null));
-        if (restored && seq === reorderSeqRef.current) setNodes(restored.filter((node) => !deleted.has(node.id)));
-        showToast(errMsg);
+  const mutateNodes = useCallback(
+    async (optimistic: (prev: NodeConfig[]) => NodeConfig[], persist: () => Promise<NodeConfig[]>, errMsg: string, okMsg?: string) => {
+      const seq = ++reorderSeqRef.current;
+      setNodes(optimistic);
+      if (!isTauriRuntime()) {
+        if (okMsg) showToast(okMsg);
+        return;
       }
-    }
-  }, [deleted, showToast]);
+      try {
+        const saved = await persist();
+        if (seq === reorderSeqRef.current) setNodes(saved.filter((node) => !deleted.has(node.id)));
+        if (okMsg) showToast(okMsg);
+      } catch {
+        if (seq === reorderSeqRef.current) {
+          const restored = await api.listNodes().catch(recover("nodes.restore-order", null));
+          if (restored && seq === reorderSeqRef.current) setNodes(restored.filter((node) => !deleted.has(node.id)));
+          showToast(errMsg);
+        }
+      }
+    },
+    [deleted, showToast],
+  );
 
-  const reorderNodes = useCallback((orderedIds: string[]) =>
-    mutateNodes((prev) => reorderNodesByIds(prev, orderedIds), () => api.reorderNodes(orderedIds), "调整节点顺序失败"),
-  [mutateNodes]);
+  const reorderNodes = useCallback(
+    (orderedIds: string[]) =>
+      mutateNodes(
+        (prev) => reorderNodesByIds(prev, orderedIds),
+        () => api.reorderNodes(orderedIds),
+        "调整节点顺序失败",
+      ),
+    [mutateNodes],
+  );
 
-  const renameNode = useCallback((id: string, name: string) =>
-    mutateNodes((prev) => renameNodeInList(prev, id, name), () => api.renameNode(id, name), "重命名节点失败", "节点名称已更新"),
-  [mutateNodes]);
+  const renameNode = useCallback(
+    (id: string, name: string) =>
+      mutateNodes(
+        (prev) => renameNodeInList(prev, id, name),
+        () => api.renameNode(id, name),
+        "重命名节点失败",
+        "节点名称已更新",
+      ),
+    [mutateNodes],
+  );
 
   const loadHistory24h = useCallback(async () => {
     if (!isTauriRuntime()) return;
@@ -401,10 +472,12 @@ export function useTelemetry(options?: UseTelemetryOptions) {
     try {
       const [probes, leak] = await Promise.allSettled([api.probeAiEndpoints(), api.runLeakCheck()]);
       if (!job.current()) return;
-      if (probes.status === "fulfilled" && ai === aiRevision.current) { aiRevision.current++; setAiProbes(probes.value); }
+      if (probes.status === "fulfilled" && ai === aiRevision.current) {
+        aiRevision.current++;
+        setAiProbes(probes.value);
+      }
       if (generation !== activeGeneration.current) return;
-      if (leak.status === "fulfilled" && leakVersion === leakRevision.current &&
-          (!leak.value.nodeId || leak.value.nodeId === activeNodeIdRef.current)) {
+      if (leak.status === "fulfilled" && leakVersion === leakRevision.current && (!leak.value.nodeId || leak.value.nodeId === activeNodeIdRef.current)) {
         leakRevision.current++;
         setLeakResult(leak.value);
       }
@@ -493,13 +566,8 @@ export function useTelemetry(options?: UseTelemetryOptions) {
       if (!isTauriRuntime()) {
         setIntelKeysStatus((prev) => ({
           abuseipdbConfigured:
-            patch.abuseipdbKey !== undefined
-              ? Boolean(patch.abuseipdbKey && patch.abuseipdbKey.trim().length > 0)
-              : prev.abuseipdbConfigured,
-          ipqsConfigured:
-            patch.ipqsKey !== undefined
-              ? Boolean(patch.ipqsKey && patch.ipqsKey.trim().length > 0)
-              : prev.ipqsConfigured,
+            patch.abuseipdbKey !== undefined ? Boolean(patch.abuseipdbKey && patch.abuseipdbKey.trim().length > 0) : prev.abuseipdbConfigured,
+          ipqsConfigured: patch.ipqsKey !== undefined ? Boolean(patch.ipqsKey && patch.ipqsKey.trim().length > 0) : prev.ipqsConfigured,
         }));
         showToast("预览模式：已更新 Key 配置状态，未写入文件");
         return true;
@@ -507,10 +575,7 @@ export function useTelemetry(options?: UseTelemetryOptions) {
       try {
         const updated = await api.saveIntelKeys(patch);
         setIntelKeysStatus(updated);
-        const hasSet = Boolean(
-          (patch.abuseipdbKey && patch.abuseipdbKey.trim()) ||
-            (patch.ipqsKey && patch.ipqsKey.trim())
-        );
+        const hasSet = Boolean((patch.abuseipdbKey && patch.abuseipdbKey.trim()) || (patch.ipqsKey && patch.ipqsKey.trim()));
         showToast(hasSet ? "API Key 已保存至本地，文件仅当前用户可访问" : "已清除 API Key");
         return true;
       } catch (err) {
@@ -518,23 +583,26 @@ export function useTelemetry(options?: UseTelemetryOptions) {
         return false;
       }
     },
-    [showToast]
+    [showToast],
   );
 
-  const saveSettings = useCallback(async (patch: AppSettingsPatch) => {
-    const quiet = Object.keys(patch).length === 1 && patch.glassTransparency !== undefined;
-    if (!isTauriRuntime()) {
-      setSettings((prev) => (prev ? { ...prev, ...patch } : prev));
-      if (!quiet) showToast("偏好设置已更新");
-      return;
-    }
-    try {
-      await api.updateSettings(patch);
-      if (!quiet) showToast("偏好设置已更新");
-    } catch {
-      showToast("保存偏好设置失败");
-    }
-  }, [showToast]);
+  const saveSettings = useCallback(
+    async (patch: AppSettingsPatch) => {
+      const quiet = Object.keys(patch).length === 1 && patch.glassTransparency !== undefined;
+      if (!isTauriRuntime()) {
+        setSettings((prev) => (prev ? { ...prev, ...patch } : prev));
+        if (!quiet) showToast("偏好设置已更新");
+        return;
+      }
+      try {
+        await api.updateSettings(patch);
+        if (!quiet) showToast("偏好设置已更新");
+      } catch {
+        showToast("保存偏好设置失败");
+      }
+    },
+    [showToast],
+  );
 
   const refreshNow = useCallback(async () => {
     if (!isTauriRuntime()) return;
@@ -544,7 +612,9 @@ export function useTelemetry(options?: UseTelemetryOptions) {
 
   const theme: ThemeId = settings ? normalizeTheme(settings.theme) : readCachedTheme();
   const glassTransparency = settings ? normalizeGlassTransparency(settings.glassTransparency) : readCachedGlassTransparency();
-  useEffect(() => { applyAppearance(theme, glassTransparency); }, [theme, glassTransparency]);
+  useEffect(() => {
+    applyAppearance(theme, glassTransparency);
+  }, [theme, glassTransparency]);
 
   return {
     nodes,

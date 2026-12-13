@@ -87,21 +87,28 @@ export const ChainSection: React.FC<ChainSectionProps> = ({ chains, nodes, sugge
   const status = loopHost
     ? { tone: "text-amber-300", icon: <AlertTriangle className="h-4 w-4 shrink-0" />, text: `两条线路都从 ${loopHost} 进入，串联只会绕回原机` }
     : canAdd
-      ? { tone: "text-emerald-300", icon: <ShieldCheck className="h-4 w-4 shrink-0" />, text: `网站与 AI 将看到「${cleanLabel(landing)}」的 IP${relay === RELAY_POOL ? "，中转断线自动切换" : ""}` }
+      ? {
+          tone: "text-emerald-300",
+          icon: <ShieldCheck className="h-4 w-4 shrink-0" />,
+          text: `网站与 AI 将看到「${cleanLabel(landing)}」的 IP${relay === RELAY_POOL ? "，中转断线自动切换" : ""}`,
+        }
       : { tone: "text-zinc-400", icon: <ShieldCheck className="h-4 w-4 shrink-0 text-zinc-500" />, text: "网站与 AI 只看到落地线路的 IP" };
 
   return (
-    <FormSection
-      title="链式落地"
-      accessory={enabledCount > 0 ? <span className="text-[12px] text-zinc-500">{enabledCount} 条已启用</span> : undefined}
-    >
+    <FormSection title="链式落地" accessory={enabledCount > 0 ? <span className="text-[12px] text-zinc-500">{enabledCount} 条已启用</span> : undefined}>
       <div className="ui-row flex items-end gap-3 px-4 pb-4 pt-3.5">
         <Endpoint icon={<Laptop className="h-[18px] w-[18px]" />} label="本机" />
-        <span className="flex h-10 items-center"><Arrow /></span>
+        <span className="flex h-10 items-center">
+          <Arrow />
+        </span>
         <Hop title="中转" role="负责提速" value={relay} other={landing} nodes={nodes} pool onChange={setRelay} />
-        <span className="flex h-10 items-center"><Arrow /></span>
+        <span className="flex h-10 items-center">
+          <Arrow />
+        </span>
         <Hop title="落地" role="决定出口 IP" value={landing} other={relay} nodes={nodes} onChange={setLanding} />
-        <span className="flex h-10 items-center"><Arrow /></span>
+        <span className="flex h-10 items-center">
+          <Arrow />
+        </span>
         <Endpoint icon={<Globe2 className="h-[18px] w-[18px]" />} label="网站" active={canAdd} />
       </div>
       <div className="ui-row flex h-14 items-center gap-3 px-4">
@@ -126,12 +133,18 @@ export const ChainSection: React.FC<ChainSectionProps> = ({ chains, nodes, sugge
 
       {pending.length > 0 && (
         <div className="ui-row ui-row-iconed flex h-14 items-center gap-3 px-3.5">
-          <IconTile tone="bg-emerald-500"><Sparkles className="h-[15px] w-[15px]" /></IconTile>
+          <IconTile tone="bg-emerald-500">
+            <Sparkles className="h-[15px] w-[15px]" />
+          </IconTile>
           <span className="min-w-0 flex-1 truncate text-[13px] text-zinc-100">
             发现 {pending.length} 组可串联：
             <span className="text-zinc-400">{pending.map((s) => `${hopLabel(s.relay)} → ${cleanLabel(s.landing)}`).join("、")}</span>
           </span>
-          <button type="button" onClick={() => add(pending)} className="lg-glass-pill inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-xl px-4 text-[13px] font-medium text-zinc-100">
+          <button
+            type="button"
+            onClick={() => add(pending)}
+            className="lg-glass-pill inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-xl px-4 text-[13px] font-medium text-zinc-100"
+          >
             一键串联
           </button>
         </div>
@@ -154,7 +167,11 @@ export const ChainSection: React.FC<ChainSectionProps> = ({ chains, nodes, sugge
               </div>
               <div className={`mt-0.5 truncate text-[12px] ${missing || looped ? "text-amber-300" : "text-zinc-500"}`}>{note}</div>
             </div>
-            <Switch label={`启用 ${c.relay} → ${c.landing}`} checked={c.enabled} onChange={(enabled) => onChange(chains.map((x) => (sameLanding(x, c) ? { ...x, enabled } : x)))} />
+            <Switch
+              label={`启用 ${c.relay} → ${c.landing}`}
+              checked={c.enabled}
+              onChange={(enabled) => onChange(chains.map((x) => (sameLanding(x, c) ? { ...x, enabled } : x)))}
+            />
             <button
               type="button"
               aria-label="删除链路"

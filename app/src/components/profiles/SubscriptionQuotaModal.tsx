@@ -154,12 +154,13 @@ export const SubscriptionQuotaModal: React.FC<SubscriptionQuotaModalProps> = ({ 
               label="计费方式"
               value={mode}
               options={BILLING_MODES}
-              onChange={(next) => { setMode(next); setError(null); }}
+              onChange={(next) => {
+                setMode(next);
+                setError(null);
+              }}
             />
             <span className="text-[11.5px] text-zinc-500">
-              {mode === "2"
-                ? "后续新增流量按 2 倍叠加（匹配 VPS 入站 + 出站双向计费）"
-                : "按订阅响应头原始增量 1 倍统计"}
+              {mode === "2" ? "后续新增流量按 2 倍叠加（匹配 VPS 入站 + 出站双向计费）" : "按订阅响应头原始增量 1 倍统计"}
             </span>
           </div>
 
@@ -174,7 +175,11 @@ export const SubscriptionQuotaModal: React.FC<SubscriptionQuotaModalProps> = ({ 
                 className="ui-field h-10 w-full font-mono-num"
                 placeholder="留空自动算"
                 value={usedGb}
-                onChange={(e) => { setUsedGb(e.target.value); setUsedTouched(true); setError(null); }}
+                onChange={(e) => {
+                  setUsedGb(e.target.value);
+                  setUsedTouched(true);
+                  setError(null);
+                }}
               />
             </label>
             <label className="flex flex-col gap-1.5">
@@ -187,7 +192,10 @@ export const SubscriptionQuotaModal: React.FC<SubscriptionQuotaModalProps> = ({ 
                 className="ui-field h-10 w-full font-mono-num"
                 placeholder={rawInfo && rawInfo.total > 0 ? `订阅 ${formatGbInput(rawInfo.total)}` : "留空沿用订阅"}
                 value={totalGb}
-                onChange={(e) => { setTotalGb(e.target.value); setError(null); }}
+                onChange={(e) => {
+                  setTotalGb(e.target.value);
+                  setError(null);
+                }}
               />
             </label>
           </div>
@@ -196,11 +204,7 @@ export const SubscriptionQuotaModal: React.FC<SubscriptionQuotaModalProps> = ({ 
             <span className="flex items-center justify-between">
               <span>到期日（仅本地提醒，不会断网）</span>
               {expireDate && (
-                <button
-                  type="button"
-                  onClick={() => setExpireDate("")}
-                  className="text-[11.5px] text-zinc-400 hover:text-zinc-200"
-                >
+                <button type="button" onClick={() => setExpireDate("")} className="text-[11.5px] text-zinc-400 hover:text-zinc-200">
                   清空
                 </button>
               )}
@@ -209,20 +213,19 @@ export const SubscriptionQuotaModal: React.FC<SubscriptionQuotaModalProps> = ({ 
               type="date"
               className="ui-field h-10 w-full font-mono-num"
               value={expireDate}
-              onChange={(e) => { setExpireDate(e.target.value); setError(null); }}
+              onChange={(e) => {
+                setExpireDate(e.target.value);
+                setError(null);
+              }}
             />
-            {rawExpireDate && !expireDate && (
-              <span className="text-[11.5px] text-zinc-500">留空将沿用订阅上报到期日：{rawExpireDate}</span>
-            )}
+            {rawExpireDate && !expireDate && <span className="text-[11.5px] text-zinc-500">留空将沿用订阅上报到期日：{rawExpireDate}</span>}
           </label>
 
           <div className="flex flex-col gap-1 rounded-xl bg-well px-3.5 py-2.5 text-[12px]">
             <div className="flex items-center justify-between gap-2 text-zinc-500">
               <span>订阅原始上报</span>
               <span className="font-mono-num">
-                {rawInfo && rawUsedBytes != null
-                  ? `${formatBytes(rawUsedBytes)}${rawInfo.total > 0 ? ` / ${formatBytes(rawInfo.total)}` : ""}`
-                  : "未提供"}
+                {rawInfo && rawUsedBytes != null ? `${formatBytes(rawUsedBytes)}${rawInfo.total > 0 ? ` / ${formatBytes(rawInfo.total)}` : ""}` : "未提供"}
               </span>
             </div>
             {preview && (
@@ -234,7 +237,11 @@ export const SubscriptionQuotaModal: React.FC<SubscriptionQuotaModalProps> = ({ 
           </div>
         </fieldset>
 
-        {error && <div role="alert" className="text-[12px] text-rose-300">{error}</div>}
+        {error && (
+          <div role="alert" className="text-[12px] text-rose-300">
+            {error}
+          </div>
+        )}
 
         <footer className="flex items-center justify-between gap-2 pt-1">
           {hasOverride ? (

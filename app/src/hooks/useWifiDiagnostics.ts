@@ -61,7 +61,7 @@ export function useWifiDiagnostics(jobs: MutableRefObject<Map<string, symbol>>, 
         }
       }
     },
-    [jobs, receive, showToast]
+    [jobs, receive, showToast],
   );
 
   const runSafeFix = useCallback(
@@ -100,7 +100,7 @@ export function useWifiDiagnostics(jobs: MutableRefObject<Map<string, symbol>>, 
         }
       }
     },
-    [jobs, receive, report, showToast]
+    [jobs, receive, report, showToast],
   );
 
   return { report, prevReport, progress, lastFix, isRunningDiag, isRunningFix, setReport, setProgress, receive, beginHydrate, runDiag, runSafeFix };

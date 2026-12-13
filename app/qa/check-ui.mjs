@@ -6,7 +6,10 @@ import path from "node:path";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const outDir = path.join(root, "node_modules/.vite/clearpath-qa");
 await build({
-  root, configFile: false, publicDir: false, logLevel: "error",
+  root,
+  configFile: false,
+  publicDir: false,
+  logLevel: "error",
   esbuild: { jsx: "automatic" },
   build: { target: "node22", ssr: path.join(root, "qa/render.jsx"), outDir, emptyOutDir: true },
 });

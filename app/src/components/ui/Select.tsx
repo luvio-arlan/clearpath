@@ -214,7 +214,7 @@ export function Select<T extends string>({
               );
             })}
           </div>,
-          document.body
+          document.body,
         )}
     </>
   );

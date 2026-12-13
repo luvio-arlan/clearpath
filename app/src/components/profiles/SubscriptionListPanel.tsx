@@ -81,15 +81,9 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
           <Layers className="h-5 w-5" />
         </span>
         <h3 className="mt-3.5 text-[15px] font-semibold text-zinc-100">导入你的第一个订阅</h3>
-        <p className="mt-1 max-w-sm text-[12px] leading-relaxed text-zinc-400">
-          支持 Clash、Sing-box、Surge 与 V2Ray 链接或本地文件，全部仅存于本机。
-        </p>
+        <p className="mt-1 max-w-sm text-[12px] leading-relaxed text-zinc-400">支持 Clash、Sing-box、Surge 与 V2Ray 链接或本地文件，全部仅存于本机。</p>
         <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
-          <button
-            type="button"
-            onClick={onOpenImport}
-            className="lg-cta inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[12.5px] font-medium"
-          >
+          <button type="button" onClick={onOpenImport} className="lg-cta inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[12.5px] font-medium">
             <Plus className="h-4 w-4" />
             导入订阅
           </button>
@@ -99,8 +93,7 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
   }
 
   const unimportedNodes = filteredNodes.filter((n) => !n.alreadyInFleet);
-  const allUnimportedSelected =
-    unimportedNodes.length > 0 && unimportedNodes.every((n) => selectedIndices.has(n.index));
+  const allUnimportedSelected = unimportedNodes.length > 0 && unimportedNodes.every((n) => selectedIndices.has(n.index));
   const showSearch = (activeProfile?.nodes.length ?? 0) > 6 || Boolean(nodeQuery.trim());
   const showProtoFilter = pro && availableProtos.length > 1;
   const gridCols = profiles.length === 1 ? "grid-cols-1" : "grid-cols-1 min-[1060px]:grid-cols-2";
@@ -139,8 +132,13 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
               }`}
             >
               {profiles.length > 1 && (
-                <button type="button" aria-label={`查看 ${cleanLabel(profile.name)} 的线路`} aria-pressed={selected}
-                  onClick={() => onSelectProfile(profile.id)} className="absolute inset-0 rounded-2xl" />
+                <button
+                  type="button"
+                  aria-label={`查看 ${cleanLabel(profile.name)} 的线路`}
+                  aria-pressed={selected}
+                  onClick={() => onSelectProfile(profile.id)}
+                  className="absolute inset-0 rounded-2xl"
+                />
               )}
               <div className="flex items-center gap-3.5">
                 <span
@@ -170,7 +168,10 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
                   {!isActiveInEngine && (
                     <button
                       type="button"
-                      onClick={() => { onSelectProfile(profile.id); onActivateProfile(profile); }}
+                      onClick={() => {
+                        onSelectProfile(profile.id);
+                        onActivateProfile(profile);
+                      }}
                       disabled={activatingId !== null}
                       title="启用这份订阅并连接"
                       className="lg-cta inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full pl-2.5 pr-3 text-[12px] font-medium disabled:opacity-50"
@@ -195,12 +196,14 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
                       icon={<RefreshCw className={`h-3.5 w-3.5 ${refreshingId === profile.id ? "animate-spin" : ""}`} />}
                     />
                   )}
-                  {pro && <IconButton
-                    label={`导出 ${profile.name}`}
-                    title="查看或导出合并后的 Clash YAML"
-                    onClick={() => onComposeProfile(profile.id)}
-                    icon={<FileCode2 className="h-3.5 w-3.5" />}
-                  />}
+                  {pro && (
+                    <IconButton
+                      label={`导出 ${profile.name}`}
+                      title="查看或导出合并后的 Clash YAML"
+                      onClick={() => onComposeProfile(profile.id)}
+                      icon={<FileCode2 className="h-3.5 w-3.5" />}
+                    />
+                  )}
                   <IconButton
                     disabled={refreshingId === profile.id || activatingId === profile.id}
                     label={`删除 ${profile.name}`}
@@ -233,7 +236,11 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
                 )}
               </div>
 
-              {profile.lastError && <div role="status" title={profile.lastError} className="relative z-10 truncate rounded-xl bg-amber-500/10 px-3 py-2 text-[12px] text-amber-300">{profile.lastError}</div>}
+              {profile.lastError && (
+                <div role="status" title={profile.lastError} className="relative z-10 truncate rounded-xl bg-amber-500/10 px-3 py-2 text-[12px] text-amber-300">
+                  {profile.lastError}
+                </div>
+              )}
             </div>
           );
         })}
@@ -256,9 +263,7 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
                 </span>
               ) : (
                 <>
-                  <PillButton onClick={onToggleSelectAll}>
-                    {allUnimportedSelected ? "取消全选" : `全选未监控 · ${unimportedNodes.length}`}
-                  </PillButton>
+                  <PillButton onClick={onToggleSelectAll}>{allUnimportedSelected ? "取消全选" : `全选未监控 · ${unimportedNodes.length}`}</PillButton>
                   <button
                     type="button"
                     onClick={onBatchImportNodes}
@@ -307,14 +312,14 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
             ) : (
               filteredNodes.map((node, idx) => {
                 const checked = selectedIndices.has(node.index);
-                return (
-                  !pro ? (
-                    <div key={node.index} className="flex h-[44px] min-w-0 items-center gap-3 border-b border-hairline px-4 last:border-none">
-                      <RegionMark flag={node.flag} cc={flagToCc(node.name)} />
-                      <span className="min-w-0 flex-1 truncate text-[13px] text-zinc-100">{stripFlag(node.name)}</span>
-                      <span className="max-w-[35%] truncate text-[12px] text-zinc-400">{cleanLabel(node.city)}</span>
-                    </div>
-                  ) : <label
+                return !pro ? (
+                  <div key={node.index} className="flex h-[44px] min-w-0 items-center gap-3 border-b border-hairline px-4 last:border-none">
+                    <RegionMark flag={node.flag} cc={flagToCc(node.name)} />
+                    <span className="min-w-0 flex-1 truncate text-[13px] text-zinc-100">{stripFlag(node.name)}</span>
+                    <span className="max-w-[35%] truncate text-[12px] text-zinc-400">{cleanLabel(node.city)}</span>
+                  </div>
+                ) : (
+                  <label
                     key={`${node.index}-${node.server}:${node.port}`}
                     title={`${node.server}:${node.port}`}
                     className={`relative grid h-[44px] grid-cols-[18px_26px_minmax(0,1fr)_auto_72px] items-center gap-3 px-3.5 transition-colors ${

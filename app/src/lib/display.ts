@@ -26,13 +26,21 @@ export function ccToFlag(input: string): string {
 
 export function cleanLabel(name: string | null | undefined): string {
   if (!name) return "";
-  const out = name.replace(PICTO, " ").replace(/\s{2,}/g, " ").replace(EDGE, "").trim();
+  const out = name
+    .replace(PICTO, " ")
+    .replace(/\s{2,}/g, " ")
+    .replace(EDGE, "")
+    .trim();
   return out || name.trim();
 }
 
 /** 自由文本（如内核日志）里夹带的节点名：去掉表情与国旗，不折叠分隔符。 */
 export function stripPictos(text: string): string {
-  return text.replace(PICTO, "").replace(/([[(（])\s+/g, "$1").replace(/ {2,}/g, " ").trim();
+  return text
+    .replace(PICTO, "")
+    .replace(/([[(（])\s+/g, "$1")
+    .replace(/ {2,}/g, " ")
+    .trim();
 }
 
 export type GroupIntent = "select" | "auto" | "fallback" | "balance" | "ai" | "media" | "direct" | "reject" | "other";

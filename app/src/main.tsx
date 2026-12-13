@@ -26,5 +26,5 @@ ReactDOM.createRoot(root).render(
     <Suspense fallback={null}>
       <Root />
     </Suspense>
-  </React.StrictMode>
+  </React.StrictMode>,
 );

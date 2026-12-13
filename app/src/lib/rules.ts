@@ -34,7 +34,14 @@ export const QUICK_RULES: ReadonlyArray<QuickRule> = [
   { id: "ads", label: "广告", match: "GEOSITE,category-ads-all", target: "REJECT" },
 ];
 
-const ruleHead = (line: string) => line.trim().split(",").slice(0, 2).map((p) => p.trim()).join(",").toUpperCase();
+const ruleHead = (line: string) =>
+  line
+    .trim()
+    .split(",")
+    .slice(0, 2)
+    .map((p) => p.trim())
+    .join(",")
+    .toUpperCase();
 
 function quickRuleLine(q: QuickRule, proxy: string): string {
   return `${q.match},${q.target === "proxy" ? proxy : q.target}`;
@@ -77,7 +84,11 @@ export function parseRuleLine(raw: string): ParsedRule | null {
   if (type === "MATCH" || type === "FINAL") return { type: "MATCH", payload: "", target: parts[1] ?? "", raw: line };
   if (type === "AND" || type === "OR" || type === "NOT") {
     const close = line.lastIndexOf(")");
-    const tail = line.slice(close + 1).split(",").map((p) => p.trim()).filter(Boolean);
+    const tail = line
+      .slice(close + 1)
+      .split(",")
+      .map((p) => p.trim())
+      .filter(Boolean);
     return { type, payload: line.slice(type.length + 1, close + 1), target: tail[0] ?? "", raw: line };
   }
   return { type, payload: parts[1] ?? "", target: parts[2] ?? "", raw: line };
@@ -85,7 +96,15 @@ export function parseRuleLine(raw: string): ParsedRule | null {
 
 /** Mihomo API 的驼峰规则类型（DomainSuffix / RuleSet / IPCIDR）归一成配置写法。 */
 export function normalizeRuleType(raw: string): string {
-  return raw.toUpperCase().replace(/^IPCIDR$/, "IP-CIDR").replace(/^IPCIDR6$/, "IP-CIDR6").replace(/^DOMAINSUFFIX$/, "DOMAIN-SUFFIX").replace(/^DOMAINKEYWORD$/, "DOMAIN-KEYWORD").replace(/^RULESET$/, "RULE-SET").replace(/^PROCESSNAME$/, "PROCESS-NAME").replace(/^DSTPORT$/, "DST-PORT");
+  return raw
+    .toUpperCase()
+    .replace(/^IPCIDR$/, "IP-CIDR")
+    .replace(/^IPCIDR6$/, "IP-CIDR6")
+    .replace(/^DOMAINSUFFIX$/, "DOMAIN-SUFFIX")
+    .replace(/^DOMAINKEYWORD$/, "DOMAIN-KEYWORD")
+    .replace(/^RULESET$/, "RULE-SET")
+    .replace(/^PROCESSNAME$/, "PROCESS-NAME")
+    .replace(/^DSTPORT$/, "DST-PORT");
 }
 
 export function fromLive(rule: LiveRule): ParsedRule {
@@ -105,7 +124,10 @@ export function locateTracedRule(rules: ParsedRule[], rule: string, payload: str
 
 export function buildRule(type: string, payload: string, target: string): string | null {
   const meta = RULE_TYPES.find((t) => t.id === type);
-  const value = payload.trim().replace(/^https?:\/\//i, "").replace(/\/.*$/, (m) => (type === "IP-CIDR" ? m : ""));
+  const value = payload
+    .trim()
+    .replace(/^https?:\/\//i, "")
+    .replace(/\/.*$/, (m) => (type === "IP-CIDR" ? m : ""));
   if (!meta || !value || !target || value.includes(",")) return null;
   if (type === "DST-PORT" && !/^\d{1,5}(-\d{1,5})?$/.test(value)) return null;
   if (type === "IP-CIDR" && !/^[0-9a-f:.]+\/\d{1,3}$/i.test(value)) return null;
@@ -173,7 +195,7 @@ export function parseYamlGroupNames(yaml: string): string[] {
       continue;
     }
     if (inGroups && /^[^\s-]/.test(line)) break;
-    const m = inGroups ? line.match(/^\s*-\s+name:\s*(.+)$/) ?? line.match(/^\s*-\s+\{\s*name:\s*([^,}]+)/) : null;
+    const m = inGroups ? (line.match(/^\s*-\s+name:\s*(.+)$/) ?? line.match(/^\s*-\s+\{\s*name:\s*([^,}]+)/)) : null;
     if (m) names.push(yamlScalar(m[1]));
   }
   return names.filter((n) => !HIDDEN_GROUPS.has(n));
@@ -191,7 +213,12 @@ export interface HostVerdict {
 const UNKNOWABLE = new Set(["GEOSITE", "RULE-SET", "RULESET"]);
 
 export function normalizeHost(query: string): string | null {
-  const host = query.trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/[/:?#].*$/, "").replace(/\.$/, "");
+  const host = query
+    .trim()
+    .toLowerCase()
+    .replace(/^[a-z]+:\/\//, "")
+    .replace(/[/:?#].*$/, "")
+    .replace(/\.$/, "");
   return /^(?=.{3,253}$)([a-z0-9-]+\.)+[a-z]{2,}$/.test(host) ? host : null;
 }
 

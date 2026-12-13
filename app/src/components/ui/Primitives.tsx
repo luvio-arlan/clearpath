@@ -1,15 +1,5 @@
 import React from "react";
-import {
-  ArrowRightLeft,
-  Ban,
-  Bot,
-  Clapperboard,
-  Layers,
-  LifeBuoy,
-  Route,
-  Scale,
-  Zap,
-} from "lucide-react";
+import { ArrowRightLeft, Ban, Bot, Clapperboard, Layers, LifeBuoy, Route, Scale, Zap } from "lucide-react";
 import type { GroupIntent } from "../../lib/display";
 import { formatDelay } from "../../lib/lines";
 import { LATENCY_DOT, LATENCY_LABEL, latencyGrade } from "../../lib/latency";
@@ -38,11 +28,7 @@ export const StatusDot: React.FC<{ tone: Tone; pulse?: boolean }> = ({ tone, pul
   <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${TONE_DOT[tone]} ${pulse ? "line-pill-pending" : ""}`} />
 );
 
-export const CardHeader: React.FC<{ title: React.ReactNode; subtitle?: React.ReactNode; accessory?: React.ReactNode }> = ({
-  title,
-  subtitle,
-  accessory,
-}) => (
+export const CardHeader: React.FC<{ title: React.ReactNode; subtitle?: React.ReactNode; accessory?: React.ReactNode }> = ({ title, subtitle, accessory }) => (
   <header className="flex h-9 shrink-0 items-center gap-3">
     <div className="min-w-0 flex-1">
       <div className="card-title truncate text-[13px] font-semibold leading-[18px] tracking-[-0.01em] text-zinc-100">{title}</div>

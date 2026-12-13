@@ -16,7 +16,9 @@ export const QrModal: React.FC<QrModalProps> = ({ title, url, onClose }) => {
   const session = useRef(0);
   useLayoutEffect(() => {
     session.current++;
-    return () => { session.current++; };
+    return () => {
+      session.current++;
+    };
   }, [url]);
 
   useEffect(() => {
@@ -24,9 +26,7 @@ export const QrModal: React.FC<QrModalProps> = ({ title, url, onClose }) => {
     if (!url) return;
     let active = true;
     import("qrcode")
-      .then(({ default: QRCode }) =>
-        QRCode.toDataURL(url, { width: 220, margin: 2, color: { dark: "#0b0d14", light: "#ffffff" } })
-      )
+      .then(({ default: QRCode }) => QRCode.toDataURL(url, { width: 220, margin: 2, color: { dark: "#0b0d14", light: "#ffffff" } }))
       .then((out) => {
         if (active) setGenerated({ url, dataUrl: out });
       })
@@ -48,29 +48,27 @@ export const QrModal: React.FC<QrModalProps> = ({ title, url, onClose }) => {
           <Smartphone className="h-4 w-4 text-emerald-400" />
           {title}
         </div>
-        <button
-          onClick={onClose}
-          aria-label="关闭"
-          className="rounded-lg p-1 text-zinc-400 transition hover:bg-hover hover:text-zinc-100"
-        >
+        <button onClick={onClose} aria-label="关闭" className="rounded-lg p-1 text-zinc-400 transition hover:bg-hover hover:text-zinc-100">
           <X className="h-4 w-4" />
         </button>
       </div>
 
       <div className="mx-auto flex h-[228px] w-[228px] items-center justify-center rounded-xl bg-white p-2 shadow-inner">
         {current?.dataUrl ? (
-          <img
-            src={current.dataUrl}
-            alt="Subscription QR"
-            className="h-full w-full rounded-lg transition-opacity duration-200"
-          />
-        ) : url && <span role="status" className="text-sm text-zinc-800">{current ? "二维码生成失败" : "正在生成二维码…"}</span>}
+          <img src={current.dataUrl} alt="Subscription QR" className="h-full w-full rounded-lg transition-opacity duration-200" />
+        ) : (
+          url && (
+            <span role="status" className="text-sm text-zinc-800">
+              {current ? "二维码生成失败" : "正在生成二维码…"}
+            </span>
+          )
+        )}
       </div>
 
       <button
         onClick={async () => {
           const requestSession = session.current;
-          if (url && await copyText(url) && requestSession === session.current) flashCopied();
+          if (url && (await copyText(url)) && requestSession === session.current) flashCopied();
         }}
         disabled={!url}
         className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-hairline bg-fill py-2 text-[12px] font-medium text-zinc-100 transition hover:bg-hover"

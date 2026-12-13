@@ -30,7 +30,12 @@ test("series geometry follows the time axis and closes areas to the baseline", (
   const samples = Array.from({ length: 12 }, (_, i) => pt(1000 + i * 1000, i * 200_000, i * 9_000));
   const runs = buildRuns(samples, (p) => p.down, 3500);
   const max = nextScale(2_200_000, null, MIN_SCALE_BPS);
-  const g = buildSeriesGeometry(runs, (ts) => (ts - 1000) / 100, (v) => 60 - scaleRatio(v, max) * 56, 60);
+  const g = buildSeriesGeometry(
+    runs,
+    (ts) => (ts - 1000) / 100,
+    (v) => 60 - scaleRatio(v, max) * 56,
+    60,
+  );
   assert.equal(g.runs.length, 1);
   assert.ok(g.runs[0].every((p) => p.y <= 60 && p.y >= 0));
   assert.ok(g.area.endsWith("Z"));
@@ -50,9 +55,20 @@ test("runs break on null and long gaps, and bridge only across unobserved sample
     { ts: 99, v: 5 },
   ];
   const runs = buildRuns(rows, (r) => r.v, 10);
-  assert.deepEqual(runs.map((r) => r.pts.map((p) => p.ts)), [[0, 1], [3], [5], [99]]);
-  assert.deepEqual(runs.map((r) => r.bridged), [false, true, false, false]);
-  const g = buildSeriesGeometry(runs, (ts) => ts, (v) => v, 0);
+  assert.deepEqual(
+    runs.map((r) => r.pts.map((p) => p.ts)),
+    [[0, 1], [3], [5], [99]],
+  );
+  assert.deepEqual(
+    runs.map((r) => r.bridged),
+    [false, true, false, false],
+  );
+  const g = buildSeriesGeometry(
+    runs,
+    (ts) => ts,
+    (v) => v,
+    0,
+  );
   assert.match(g.bridges, /^M 1\.0 2\.0 L 3\.0 3\.0$/);
   assert.ok(g.line.includes("h 0.01"), "single-sample runs stay visible as a dot");
   assert.equal(g.line.split("M").length - 1, 4);
@@ -86,15 +102,24 @@ test("append drops out-of-order samples, trims the window and recovers from cloc
   const same = appendSample(s, pt(1500), 3000);
   assert.equal(same, s);
   s = appendSample(s, pt(5000), 3000);
-  assert.deepEqual(s.map((p) => p.ts), [2000, 5000]);
-  assert.deepEqual(appendSample(s, pt(-60_000), 3000).map((p) => p.ts), [-60_000]);
+  assert.deepEqual(
+    s.map((p) => p.ts),
+    [2000, 5000],
+  );
+  assert.deepEqual(
+    appendSample(s, pt(-60_000), 3000).map((p) => p.ts),
+    [-60_000],
+  );
 });
 
 test("merge keeps the live stream and fills only uncovered gaps from poll history", () => {
   const live = [pt(10_000), pt(11_000), pt(12_000), pt(30_000), pt(31_000)];
   const history = [pt(2_000, 1), pt(11_500, 2), pt(20_000, 3), pt(29_000, 4), pt(40_000, 5)];
   const merged = mergeTrafficSeries(history, live);
-  assert.deepEqual(merged.map((p) => p.ts), [2_000, 10_000, 11_000, 12_000, 20_000, 30_000, 31_000, 40_000]);
+  assert.deepEqual(
+    merged.map((p) => p.ts),
+    [2_000, 10_000, 11_000, 12_000, 20_000, 30_000, 31_000, 40_000],
+  );
   assert.equal(mergeTrafficSeries(history, []), history);
   assert.equal(mergeTrafficSeries([], live), live);
 });
@@ -113,7 +138,10 @@ test("scale rounds to 1/2/5 steps and only shrinks after the peak falls well bel
 
 test("window peak and nearest sample look only at the requested range", () => {
   const s = [pt(0, 900), pt(1000, 50), pt(2000, 70), pt(3000, 20)];
-  assert.equal(windowPeak(s, 1000, (p) => p.down), 70);
+  assert.equal(
+    windowPeak(s, 1000, (p) => p.down),
+    70,
+  );
   assert.equal(nearestByTs(s, 1400), 1);
   assert.equal(nearestByTs(s, 1600), 2);
   assert.equal(nearestByTs(s, 99_999), 3);

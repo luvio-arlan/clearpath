@@ -71,12 +71,7 @@ test("summarizeQuota falls back to NIC traffic on Route B landing nodes when 3x-
   const idleClient = makeClient({ email: "Shared", upBytes: 0, downBytes: 0, totalBytes: 200 * GIB, resetDay: 12 });
   const now = new Date(2026, 11, 4, 12, 0, 0);
   const node = { ...BASE_NODE, monthlyTotalGb: 600, resetDay: 4 };
-  const summary = summarizeQuota(
-    node,
-    [idleClient],
-    { netSentTotal: 1.7 * GIB, netRecvTotal: 2.5 * GIB, hostMonthlyBytes: null, uptimeSecs: 36000 },
-    now
-  );
+  const summary = summarizeQuota(node, [idleClient], { netSentTotal: 1.7 * GIB, netRecvTotal: 2.5 * GIB, hostMonthlyBytes: null, uptimeSecs: 36000 }, now);
   assert.equal(summary.source, "nic");
   assert.equal(summary.resetDay, 4);
   assert.equal(summary.canForecast, false);
@@ -97,7 +92,7 @@ test("summarizeQuota prefers vnstat monthly total and prevents cross-cycle NIC o
       hostMonthlyBytes: 8 * GIB,
       uptimeSecs: 45 * 86400,
     },
-    new Date(2026, 11, 6, 12, 0, 0)
+    new Date(2026, 11, 6, 12, 0, 0),
   );
   assert.equal(crossCycle.source, "vnstat");
   assert.equal(crossCycle.usedBytes, 8 * GIB);
@@ -114,7 +109,7 @@ test("summarizeQuota prefers vnstat monthly total and prevents cross-cycle NIC o
       hostMonthlyBytes: 0.1 * GIB,
       uptimeSecs: 10 * 3600,
     },
-    new Date(2026, 11, 4, 12, 0, 0)
+    new Date(2026, 11, 4, 12, 0, 0),
   );
   assert.equal(freshInstall.source, "vnstat");
   assert.equal(freshInstall.usedBytes, 4.2 * GIB);

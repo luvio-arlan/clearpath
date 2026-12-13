@@ -16,9 +16,7 @@ const Row: React.FC<{ icon: React.ReactNode; title: string; children: React.Reac
   <div className="flex h-12 min-w-0 items-center gap-2.5 text-[13px] text-zinc-400">
     {icon}
     <span className="shrink-0">{title}</span>
-    <span className={`ml-auto flex min-w-0 items-center gap-2 font-medium ${tone ? TONE_TEXT[tone] : "text-zinc-100"}`}>
-      {children}
-    </span>
+    <span className={`ml-auto flex min-w-0 items-center gap-2 font-medium ${tone ? TONE_TEXT[tone] : "text-zinc-100"}`}>{children}</span>
   </div>
 );
 
@@ -29,12 +27,19 @@ export const NetworkSummary: React.FC<Props> = ({ profile, loading, error, onRef
   const waiting = loading && !profile ? "检测中" : "未检测";
   return (
     <section aria-label="网络检测" className="glass-card network-summary flex shrink-0 flex-col gap-2 rounded-2xl px-5 py-4">
-      <CardHeader title="网络检测" accessory={
-        <PillButton busy={loading} disabled={loading} onClick={onRefresh} icon={<RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />}>
-          {loading ? "检测中" : profile ? "重新检测" : "检测"}
-        </PillButton>
-      } />
-      {error && <div role="status" title={error} className="truncate text-[12px] text-amber-300">{error}</div>}
+      <CardHeader
+        title="网络检测"
+        accessory={
+          <PillButton busy={loading} disabled={loading} onClick={onRefresh} icon={<RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />}>
+            {loading ? "检测中" : profile ? "重新检测" : "检测"}
+          </PillButton>
+        }
+      />
+      {error && (
+        <div role="status" title={error} className="truncate text-[12px] text-amber-300">
+          {error}
+        </div>
+      )}
       <div className="divide-y divide-hairline">
         <Row icon={<Globe2 size={16} />} title="出口地区">
           {exit && <RegionMark cc={exit.countryCode} flag={exit.flag} />}

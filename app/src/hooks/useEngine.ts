@@ -22,7 +22,8 @@ const INITIAL: EngineStatus = {
 };
 
 const PREVIEW_INITIAL: EngineStatus = { ...INITIAL, phase: "notInstalled", profileName: "示例 Clash 订阅" };
-const demoRunning = !isTauriRuntime() && typeof window !== "undefined" && !["off", "empty"].includes(new URLSearchParams(window.location.search).get("sub") ?? "");
+const demoRunning =
+  !isTauriRuntime() && typeof window !== "undefined" && !["off", "empty"].includes(new URLSearchParams(window.location.search).get("sub") ?? "");
 const PREVIEW_STEP_MS: Record<EngineStep, number> = { install: 1400, start: 1100, stop: 600 };
 
 function previewStep(step: EngineStep, prev: EngineStatus, profileId?: string | null): Promise<EngineStatus> {
@@ -38,7 +39,7 @@ function previewStep(step: EngineStep, prev: EngineStatus, profileId?: string | 
           profileId: profileId ?? prev.profileId,
         });
       else resolve({ ...prev, phase: "stopped", startedAtMs: null });
-    }, PREVIEW_STEP_MS[step])
+    }, PREVIEW_STEP_MS[step]),
   );
 }
 
@@ -53,9 +54,11 @@ const message = (e: unknown): string => (typeof e === "string" ? e : e instanceo
 
 // 模块级共享：所有视图读同一份引擎状态，切页即时出数；未拿到首个真实状态前 known=false，
 // 视图不要据此显示「代理未开启」或触发出口重测。
-let shared: EngineStatus = isTauriRuntime() ? INITIAL : demoRunning
-  ? { ...PREVIEW_INITIAL, phase: "running", profileId: "preview-clash-1", helperVersion: "preview", startedAtMs: Date.now() }
-  : PREVIEW_INITIAL;
+let shared: EngineStatus = isTauriRuntime()
+  ? INITIAL
+  : demoRunning
+    ? { ...PREVIEW_INITIAL, phase: "running", profileId: "preview-clash-1", helperVersion: "preview", startedAtMs: Date.now() }
+    : PREVIEW_INITIAL;
 let known = !isTauriRuntime();
 let readFailed = false;
 let operation: EngineStep | null = null;
@@ -92,14 +95,18 @@ function fetchStatus(force = false) {
     readFailed = false;
     notify();
   }
-  api.engineStatus().then((next) => {
-    if (read.current()) publish(next);
-  }).catch(() => {
-    if (!read.current()) return;
-    lastFetch = 0;
-    readFailed = !known;
-    notify();
-  }).finally(read.finish);
+  api
+    .engineStatus()
+    .then((next) => {
+      if (read.current()) publish(next);
+    })
+    .catch(() => {
+      if (!read.current()) return;
+      lastFetch = 0;
+      readFailed = !known;
+      notify();
+    })
+    .finally(read.finish);
 }
 
 function subscribeEngine(fn: () => void) {
@@ -190,74 +197,73 @@ export function useEngine(onEngaged?: () => void) {
       }
       return true;
     },
-    [refresh]
+    [refresh],
   );
 
-  const toggle = useCallback(
-    (on: boolean) =>
-      runSteps(
-        engineToggleSteps(statusRef.current.phase, on, statusRef.current.updateAvailable),
-        on
-      ),
-    [runSteps]
-  );
+  const toggle = useCallback((on: boolean) => runSteps(engineToggleSteps(statusRef.current.phase, on, statusRef.current.updateAvailable), on), [runSteps]);
 
   const startProfile = useCallback(
     (profileId: string) => {
       const { phase, updateAvailable } = statusRef.current;
-      const steps: EngineStep[] =
-        phase === "notInstalled" || phase === "needsUpdate" || updateAvailable
-          ? ["install", "start"]
-          : ["start"];
+      const steps: EngineStep[] = phase === "notInstalled" || phase === "needsUpdate" || updateAvailable ? ["install", "start"] : ["start"];
       return runSteps(steps, true, profileId);
     },
-    [runSteps]
+    [runSteps],
   );
 
-  const reinstall = useCallback(
-    () => runSteps(isEngineOn(statusRef.current.phase) ? ["install", "start"] : ["install"], false),
-    [runSteps]
-  );
+  const reinstall = useCallback(() => runSteps(isEngineOn(statusRef.current.phase) ? ["install", "start"] : ["install"], false), [runSteps]);
 
-  const update = useCallback(async (patch: Partial<EngineStatus>, apply: () => Promise<EngineStatus>) => {
-    if (!known || changing || operation) return;
-    const prev = shared;
-    const optimistic = { ...prev, ...patch };
-    changing = true;
-    setError(null);
-    publish(optimistic);
-    try {
-      if (isTauriRuntime()) {
-        const next = await apply();
-        publish(next);
+  const update = useCallback(
+    async (patch: Partial<EngineStatus>, apply: () => Promise<EngineStatus>) => {
+      if (!known || changing || operation) return;
+      const prev = shared;
+      const optimistic = { ...prev, ...patch };
+      changing = true;
+      setError(null);
+      publish(optimistic);
+      try {
+        if (isTauriRuntime()) {
+          const next = await apply();
+          publish(next);
+        }
+      } catch (e) {
+        if (shared === optimistic) publish(prev);
+        setError(message(e));
+        refresh();
+      } finally {
+        changing = false;
+        notify();
       }
-    } catch (e) {
-      if (shared === optimistic) publish(prev);
-      setError(message(e));
-      refresh();
-    } finally {
-      changing = false;
-      notify();
-    }
-  }, [refresh]);
+    },
+    [refresh],
+  );
 
-  const setMode = useCallback((mode: EngineMode) => {
-    if (normalizeMode(shared.mode) !== mode) void update({ mode }, () => api.engineSetMode(mode));
-  }, [update]);
+  const setMode = useCallback(
+    (mode: EngineMode) => {
+      if (normalizeMode(shared.mode) !== mode) void update({ mode }, () => api.engineSetMode(mode));
+    },
+    [update],
+  );
 
-  const setTun = useCallback((enabled: boolean) => {
-    const current = shared.tunRequested ?? shared.tunEnabled;
-    if (current !== enabled || shared.tunEnabled !== enabled) {
-      void update({ tunEnabled: enabled, tunRequested: enabled }, () => api.engineSetTun(enabled));
-    }
-  }, [update]);
+  const setTun = useCallback(
+    (enabled: boolean) => {
+      const current = shared.tunRequested ?? shared.tunEnabled;
+      if (current !== enabled || shared.tunEnabled !== enabled) {
+        void update({ tunEnabled: enabled, tunRequested: enabled }, () => api.engineSetTun(enabled));
+      }
+    },
+    [update],
+  );
 
-  const setSystemProxy = useCallback((enabled: boolean) => {
-    const current = shared.systemProxyRequested ?? shared.systemProxy;
-    if (current !== enabled || shared.systemProxy !== enabled) {
-      void update({ systemProxy: enabled, systemProxyRequested: enabled }, () => api.engineSetSystemProxy(enabled));
-    }
-  }, [update]);
+  const setSystemProxy = useCallback(
+    (enabled: boolean) => {
+      const current = shared.systemProxyRequested ?? shared.systemProxy;
+      if (current !== enabled || shared.systemProxy !== enabled) {
+        void update({ systemProxy: enabled, systemProxyRequested: enabled }, () => api.engineSetSystemProxy(enabled));
+      }
+    },
+    [update],
+  );
 
   const uninstall = useCallback(async () => {
     if (!known || operation || changing) return;

@@ -10,8 +10,8 @@ const live = (p: StabilityCurvePoint) => p.observed && p.state !== "offline";
 
 /** 未观测（休眠）返回 undefined → 虚线桥接；断线返回 null → 断开，不跨断线连线。 */
 const SERIES: ChartSeries<StabilityCurvePoint>[] = [
-  { id: "avg", label: "均值", color: AVG, value: (p) => (!p.observed ? undefined : live(p) ? p.avgRttMs ?? null : null), area: true, width: 2, bridge: true },
-  { id: "p95", label: "P95", color: P95, value: (p) => (live(p) ? p.p95RttMs ?? null : null), width: 1.4, opacity: 0.78 },
+  { id: "avg", label: "均值", color: AVG, value: (p) => (!p.observed ? undefined : live(p) ? (p.avgRttMs ?? null) : null), area: true, width: 2, bridge: true },
+  { id: "p95", label: "P95", color: P95, value: (p) => (live(p) ? (p.p95RttMs ?? null) : null), width: 1.4, opacity: 0.78 },
 ];
 
 const formatMs = (v: number) => `${Math.round(v)} ms`;
@@ -38,7 +38,12 @@ export const StabilityChart: React.FC<{ data: StabilityCurvePoint[]; range: Stab
     const segs = buildCurveSegments(data);
     return [
       ...segs.degradedIndices.map((i) => ({ from: data[i].ts - half, to: data[i].ts + half, fill: "var(--stability-degraded-band)" })),
-      ...segs.outageRanges.map(([a, b]) => ({ from: data[a].ts - half, to: data[b].ts + half, fill: "var(--stability-outage-band)", edge: "var(--stability-outage-stroke)" })),
+      ...segs.outageRanges.map(([a, b]) => ({
+        from: data[a].ts - half,
+        to: data[b].ts + half,
+        fill: "var(--stability-outage-band)",
+        edge: "var(--stability-outage-stroke)",
+      })),
     ];
   }, [data]);
 

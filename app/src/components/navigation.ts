@@ -1,4 +1,19 @@
-import { Activity, Cable, Gauge, LayoutDashboard, ListFilter, Radar, Rss, Settings, ShieldCheck, SlidersHorizontal, Terminal, Users, Wifi, type LucideIcon } from "lucide-react";
+import {
+  Activity,
+  Cable,
+  Gauge,
+  LayoutDashboard,
+  ListFilter,
+  Radar,
+  Rss,
+  Settings,
+  ShieldCheck,
+  SlidersHorizontal,
+  Terminal,
+  Users,
+  Wifi,
+  type LucideIcon,
+} from "lucide-react";
 import type { NavKey } from "../lib/workspace";
 
 export interface NavItem {

@@ -5,9 +5,13 @@ import { readCachedTheme } from "./theme.ts";
 
 test("preview uses the persisted theme unless the URL explicitly selects a skin", () => {
   const original = Object.getOwnPropertyDescriptor(globalThis, "window");
-  Object.defineProperty(globalThis, "window", { configurable: true, value: {
-    location: { search: "" }, localStorage: { getItem: () => "obsidian" },
-  } });
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: {
+      location: { search: "" },
+      localStorage: { getItem: () => "obsidian" },
+    },
+  });
   try {
     assert.equal(readCachedTheme(), "obsidian");
     assert.equal(readCachedTheme("?theme=titanium"), "titanium");

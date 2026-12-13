@@ -43,12 +43,7 @@ const NodeRow = React.memo(({ node, current, inUse, switching, testing, onPick }
   </button>
 ));
 
-const StrategyRow: React.FC<{ node: ProxyNode; on: boolean; busy: boolean; onPick: () => void }> = ({
-  node,
-  on,
-  busy,
-  onPick,
-}) => {
+const StrategyRow: React.FC<{ node: ProxyNode; on: boolean; busy: boolean; onPick: () => void }> = ({ node, on, busy, onPick }) => {
   const copy = groupCopy(node.name);
   return (
     <button
@@ -68,10 +63,10 @@ const StrategyRow: React.FC<{ node: ProxyNode; on: boolean; busy: boolean; onPic
         <GroupGlyph intent={copy.intent} active={on} />
       )}
       <span className="line-description flex min-w-0 flex-1 flex-col">
-        <span data-tip-overflow="" className="block truncate text-[12.5px] font-semibold leading-[18px] text-zinc-100">{copy.title}</span>
-        <span className="block truncate text-[11.5px] leading-4 text-zinc-500">
-          {copy.hint}
+        <span data-tip-overflow="" className="block truncate text-[12.5px] font-semibold leading-[18px] text-zinc-100">
+          {copy.title}
         </span>
+        <span className="block truncate text-[11.5px] leading-4 text-zinc-500">{copy.hint}</span>
       </span>
       {on && <Check className="h-3.5 w-3.5 shrink-0 text-[var(--sys-accent)]" strokeWidth={2.8} />}
     </button>
@@ -120,7 +115,11 @@ export const LinePicker: React.FC<LinePickerProps> = (props) => {
 };
 
 const LinePickerContent: React.FC<LinePickerProps & { lines: ReturnType<typeof useLines> }> = ({
-  closing = false, onRequestClose: close, footer, primaryOnly = false, lines,
+  closing = false,
+  onRequestClose: close,
+  footer,
+  primaryOnly = false,
+  lines,
 }) => {
   const { catalog, groups, activeGroup, selectGroup, testing, switching, error, refresh, test, select } = lines;
   const [query, setQuery] = useState("");
@@ -138,9 +137,12 @@ const LinePickerContent: React.FC<LinePickerProps & { lines: ReturnType<typeof u
   }, [close]);
 
   const view = useMemo(() => buildSections(activeGroup?.nodes ?? [], query, sort), [activeGroup?.nodes, query, sort]);
-  const pick = useCallback(async (name: string) => {
-    if ((await select(name)) && close && groups.length <= 1) close();
-  }, [select, close, groups.length]);
+  const pick = useCallback(
+    async (name: string) => {
+      if ((await select(name)) && close && groups.length <= 1) close();
+    },
+    [select, close, groups.length],
+  );
   const current = activeGroup?.now ?? null;
   const leaf = activeGroup?.leaf ? stripFlag(activeGroup.leaf) : null;
   const ready = Boolean(catalog?.connected && activeGroup);
@@ -166,19 +168,9 @@ const LinePickerContent: React.FC<LinePickerProps & { lines: ReturnType<typeof u
     body = (
       <div role="listbox" aria-label="线路" className="line-list flex shrink-0 flex-col gap-1.5 pb-1">
         {view.groups.length > 0 && (
-          <div
-            role="group"
-            aria-label="线路策略"
-            className={`line-strategies grid grid-cols-1 gap-1 ${view.groups.length === 2 ? "line-pair" : ""}`}
-          >
+          <div role="group" aria-label="线路策略" className={`line-strategies grid grid-cols-1 gap-1 ${view.groups.length === 2 ? "line-pair" : ""}`}>
             {view.groups.map((g) => (
-              <StrategyRow
-                key={g.name}
-                node={g}
-                on={current === g.name}
-                busy={switching === g.name}
-                onPick={() => void pick(g.name)}
-              />
+              <StrategyRow key={g.name} node={g} on={current === g.name} busy={switching === g.name} onPick={() => void pick(g.name)} />
             ))}
           </div>
         )}
@@ -217,16 +209,32 @@ const LinePickerContent: React.FC<LinePickerProps & { lines: ReturnType<typeof u
         {close && <IconButton label="返回" onClick={close} icon={<ChevronLeft className="h-4 w-4" />} />}
         <div className="min-w-0 flex-1">
           <CardHeader
-            title={ready ? (
-              <span className="flex items-baseline gap-2.5">
-                选择线路
-                <span className="font-mono-num text-[12px] font-normal text-zinc-500">{lineCount} 条</span>
-              </span>
-            ) : "选择线路"}
-            subtitle={ready && <span className="block truncate" data-tip-overflow="">当前 {destination}</span>}
+            title={
+              ready ? (
+                <span className="flex items-baseline gap-2.5">
+                  选择线路
+                  <span className="font-mono-num text-[12px] font-normal text-zinc-500">{lineCount} 条</span>
+                </span>
+              ) : (
+                "选择线路"
+              )
+            }
+            subtitle={
+              ready && (
+                <span className="block truncate" data-tip-overflow="">
+                  当前 {destination}
+                </span>
+              )
+            }
             accessory={
               <>
-                <IconButton label="刷新线路" disabled={!!switching} title="刷新策略组与节点状态" onClick={() => void refresh()} icon={<RefreshCw className="h-3.5 w-3.5" />} />
+                <IconButton
+                  label="刷新线路"
+                  disabled={!!switching}
+                  title="刷新策略组与节点状态"
+                  onClick={() => void refresh()}
+                  icon={<RefreshCw className="h-3.5 w-3.5" />}
+                />
                 <PillButton
                   disabled={!ready || testing || !!switching}
                   busy={testing}
@@ -252,7 +260,8 @@ const LinePickerContent: React.FC<LinePickerProps & { lines: ReturnType<typeof u
               onChange={(e) => setQuery(e.target.value)}
               placeholder="搜索地区或线路"
               aria-label="搜索线路"
-              className="ui-field h-8 w-full text-[12px]" type="search"
+              className="ui-field h-8 w-full text-[12px]"
+              type="search"
               style={{ paddingLeft: 30 }}
             />
           </label>

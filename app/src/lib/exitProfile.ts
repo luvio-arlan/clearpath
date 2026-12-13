@@ -34,7 +34,7 @@ export function buildRiskBadges(detail: ExitIpDetail, ipv6Leak: boolean | null):
     badges.push(
       detail.dnsblListed === 0
         ? { label: `DNSBL 0/${detail.dnsblChecked}`, tone: "emerald" }
-        : { label: `黑名单 ${detail.dnsblListed}/${detail.dnsblChecked}`, tone: "rose" }
+        : { label: `黑名单 ${detail.dnsblListed}/${detail.dnsblChecked}`, tone: "rose" },
     );
   }
   const flags: string[] = [];
@@ -47,12 +47,7 @@ export function buildRiskBadges(detail: ExitIpDetail, ipv6Leak: boolean | null):
       label: flags.join(" · "),
       tone: detail.isTor || detail.isAbuser ? "rose" : "amber",
     });
-  } else if (
-    detail.isProxy === false &&
-    detail.isVpn === false &&
-    detail.isTor === false &&
-    detail.isAbuser === false
-  ) {
+  } else if (detail.isProxy === false && detail.isVpn === false && detail.isTor === false && detail.isAbuser === false) {
     badges.push({ label: "未发现风险标记", tone: "emerald" });
   }
   if (ipv6Leak === false) {

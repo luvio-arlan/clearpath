@@ -20,7 +20,7 @@ const MARGIN = 8;
 export function placeFloating(
   anchor: Rect,
   viewport: { width: number; height: number },
-  opts: { minWidth?: number; maxHeight?: number; contentHeight?: number } = {}
+  opts: { minWidth?: number; maxHeight?: number; contentHeight?: number } = {},
 ): FloatingPlacement {
   const maxHeight = opts.maxHeight ?? 320;
   const want = Math.min(opts.contentHeight ?? maxHeight, maxHeight);

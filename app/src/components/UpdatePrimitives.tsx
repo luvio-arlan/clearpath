@@ -11,11 +11,7 @@ export const UpdateOrbitalSpinner: React.FC<{
   const isSpinning = status === "running" || status === "verifying";
 
   const headColor =
-    status === "complete" || status === "verifying"
-      ? "var(--update-ring-verify)"
-      : status === "failed"
-        ? "var(--update-ring-fail)"
-        : "var(--update-ring-head)";
+    status === "complete" || status === "verifying" ? "var(--update-ring-verify)" : status === "failed" ? "var(--update-ring-fail)" : "var(--update-ring-head)";
 
   const auraBg =
     status === "complete" || status === "verifying"
@@ -27,11 +23,7 @@ export const UpdateOrbitalSpinner: React.FC<{
   const auraSize = Math.round(size * 1.9);
 
   return (
-    <div
-      className="relative inline-flex shrink-0 items-center justify-center"
-      style={{ width: size, height: size }}
-      data-orbital-status={status}
-    >
+    <div className="relative inline-flex shrink-0 items-center justify-center" style={{ width: size, height: size }} data-orbital-status={status}>
       <span
         aria-hidden="true"
         className={`pointer-events-none absolute rounded-full ${isSpinning ? "update-orbital-aura" : ""}`}
@@ -43,14 +35,7 @@ export const UpdateOrbitalSpinner: React.FC<{
         }}
       />
 
-      <svg
-        width={size}
-        height={size}
-        viewBox="0 0 56 56"
-        fill="none"
-        aria-hidden="true"
-        className="relative overflow-visible"
-      >
+      <svg width={size} height={size} viewBox="0 0 56 56" fill="none" aria-hidden="true" className="relative overflow-visible">
         <defs>
           <linearGradient id={`${uid}-arc`} x1="28" y1="4" x2="28" y2="52" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stopColor={headColor} stopOpacity="1" />
@@ -59,61 +44,24 @@ export const UpdateOrbitalSpinner: React.FC<{
           </linearGradient>
         </defs>
 
-        <circle
-          cx="28"
-          cy="28"
-          r="23"
-          stroke="var(--update-ring-track)"
-          strokeWidth="2.1"
-        />
+        <circle cx="28" cy="28" r="23" stroke="var(--update-ring-track)" strokeWidth="2.1" />
 
         {isSpinning ? (
           <g className="update-orbital-arc">
-            <circle
-              cx="28"
-              cy="28"
-              r="23"
-              stroke={`url(#${uid}-arc)`}
-              strokeWidth="2.4"
-              strokeLinecap="round"
-              strokeDasharray="66 80"
-              strokeDashoffset="14"
-            />
+            <circle cx="28" cy="28" r="23" stroke={`url(#${uid}-arc)`} strokeWidth="2.4" strokeLinecap="round" strokeDasharray="66 80" strokeDashoffset="14" />
           </g>
         ) : (
-          <circle
-            cx="28"
-            cy="28"
-            r="23"
-            stroke={headColor}
-            strokeWidth="2.2"
-          />
+          <circle cx="28" cy="28" r="23" stroke={headColor} strokeWidth="2.2" />
         )}
 
-        {isSpinning && (
-          <circle
-            cx="28"
-            cy="28"
-            r={status === "verifying" ? 7.2 : 6.6}
-            fill={headColor}
-            className="update-orbital-core"
-          />
-        )}
+        {isSpinning && <circle cx="28" cy="28" r={status === "verifying" ? 7.2 : 6.6} fill={headColor} className="update-orbital-core" />}
       </svg>
 
       {status === "complete" && (
-        <Check
-          className="absolute"
-          style={{ width: size * 0.38, height: size * 0.38, color: "var(--update-ring-verify)" }}
-          strokeWidth={2.5}
-        />
+        <Check className="absolute" style={{ width: size * 0.38, height: size * 0.38, color: "var(--update-ring-verify)" }} strokeWidth={2.5} />
       )}
       {status === "failed" && (
-        <AlertTriangle
-          className="absolute"
-          style={{ width: size * 0.36, height: size * 0.36, color: "var(--update-ring-fail)" }}
-          strokeWidth={2.2}
-        />
+        <AlertTriangle className="absolute" style={{ width: size * 0.36, height: size * 0.36, color: "var(--update-ring-fail)" }} strokeWidth={2.2} />
       )}
     </div>
   );
@@ -124,10 +72,7 @@ export const UpdateShimmerText: React.FC<{
   active?: boolean;
   className?: string;
 }> = ({ children, active = true, className = "" }) => (
-  <span
-    className={`${active ? "update-shimmer-text" : ""} ${className}`.trim()}
-    style={active ? undefined : { color: "var(--update-ink)" }}
-  >
+  <span className={`${active ? "update-shimmer-text" : ""} ${className}`.trim()} style={active ? undefined : { color: "var(--update-ink)" }}>
     {children}
   </span>
 );
@@ -147,10 +92,7 @@ export const UpdateMeterBar: React.FC<{
   const fillBg = `linear-gradient(90deg, ${start}, ${end})`;
 
   return (
-    <div
-      className="relative w-full overflow-hidden rounded-full"
-      style={{ height, background: "var(--update-track)" }}
-    >
+    <div className="relative w-full overflow-hidden rounded-full" style={{ height, background: "var(--update-track)" }}>
       {indeterminate ? (
         <div
           className={`update-meter-indeterminate h-full rounded-full ${shimmer ? "update-meter-shimmer" : ""}`}

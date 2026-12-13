@@ -9,14 +9,23 @@ import { LOCK } from "./prepare-engine.mjs";
 
 const version = "1.2.3";
 const repo = "example/clearpath";
-const binaries = ["Clearpath_1.2.3_aarch64.dmg", "Clearpath_1.2.3_x64.dmg", "Clearpath_1.2.3_x64-setup.exe", "Clearpath_aarch64.app.tar.gz", "Clearpath_x64.app.tar.gz"];
+const binaries = [
+  "Clearpath_1.2.3_aarch64.dmg",
+  "Clearpath_1.2.3_x64.dmg",
+  "Clearpath_1.2.3_x64-setup.exe",
+  "Clearpath_aarch64.app.tar.gz",
+  "Clearpath_x64.app.tar.gz",
+];
 const exe = binaries[2];
 const platforms = {
-  "windows-x86_64": exe, "windows-x86_64-nsis": exe,
-  "darwin-aarch64": binaries[3], "darwin-aarch64-app": binaries[3],
-  "darwin-x86_64": binaries[4], "darwin-x86_64-app": binaries[4],
+  "windows-x86_64": exe,
+  "windows-x86_64-nsis": exe,
+  "darwin-aarch64": binaries[3],
+  "darwin-aarch64-app": binaries[3],
+  "darwin-x86_64": binaries[4],
+  "darwin-x86_64-app": binaries[4],
 };
-const b64 = value => Buffer.from(value).toString("base64");
+const b64 = (value) => Buffer.from(value).toString("base64");
 
 async function fixture(t, commentVersion = version, algorithm = "ED") {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "clearpath-release-"));
@@ -47,10 +56,10 @@ async function fixture(t, commentVersion = version, algorithm = "ED") {
   return { options, platformDir, signatures };
 }
 
-test("T1: verified release has exact assets, six updater aliases, checksums and release notes", async t => {
+test("T1: verified release has exact assets, six updater aliases, checksums and release notes", async (t) => {
   const { options, signatures } = await fixture(t);
   await assembleRelease(options);
-  const read = name => fs.readFile(path.join(options.outDir, name), "utf8");
+  const read = (name) => fs.readFile(path.join(options.outDir, name), "utf8");
   const manifest = JSON.parse(await read("latest.json"));
   assert.equal(manifest.version, version);
   assert.equal(manifest.pub_date, options.pubDate);
@@ -63,33 +72,39 @@ test("T1: verified release has exact assets, six updater aliases, checksums and 
   assert.match(manifest.notes, /^Notes\n\n> .*SHA256SUMS\.txt 见下方 Assets。$/);
   const page = await read("release-notes.md");
   assert.ok(page.startsWith("Notes\n\n---\n\n### 下载\n") && !page.includes("见下方 Assets"));
-  for (const name of [...binaries].filter(n => /\.(dmg|exe)$/.test(n))) {
+  for (const name of [...binaries].filter((n) => /\.(dmg|exe)$/.test(n))) {
     assert.ok(page.includes(`[${name}](https://github.com/${repo}/releases/download/v${version}/${name})`), name);
   }
   assert.ok(page.includes(`(https://github.com/${repo}/releases/download/v${version}/SHA256SUMS.txt)`));
-  assert.equal(await read("SHA256SUMS.txt"), [...binaries].sort().map(name => `${createHash("sha256").update(name).digest("hex")}  ${name}\n`).join(""));
+  assert.equal(
+    await read("SHA256SUMS.txt"),
+    [...binaries]
+      .sort()
+      .map((name) => `${createHash("sha256").update(name).digest("hex")}  ${name}\n`)
+      .join(""),
+  );
   for (const name of binaries) assert.equal(await read(name), name);
 });
 
-test("T2: one changed Windows executable byte fails file verification", async t => {
+test("T2: one changed Windows executable byte fails file verification", async (t) => {
   const { options, platformDir } = await fixture(t);
   await fs.writeFile(path.join(platformDir, exe), "X" + exe.slice(1));
   await assert.rejects(assembleRelease(options), /file signature verification failed/i);
   await assert.rejects(fs.stat(options.outDir), { code: "ENOENT" });
 });
 
-test("T2: authenticated but incorrect version is rejected", async t => {
+test("T2: authenticated but incorrect version is rejected", async (t) => {
   const { options } = await fixture(t, "1.2.2");
   await assert.rejects(assembleRelease(options), /trusted comment version mismatch/i);
 });
 
-test("T2: missing Windows installer blocks assembly", async t => {
+test("T2: missing Windows installer blocks assembly", async (t) => {
   const { options, platformDir } = await fixture(t);
   await fs.unlink(path.join(platformDir, exe));
   await assert.rejects(assembleRelease(options), /Missing release artifact: Clearpath_1\.2\.3_x64-setup\.exe/);
 });
 
-test("T2: legacy Ed signatures verify but an edited trusted comment or missing version fails", async t => {
+test("T2: legacy Ed signatures verify but an edited trusted comment or missing version fails", async (t) => {
   const { options, platformDir, signatures } = await fixture(t, version, "Ed");
   const input = { filePath: path.join(platformDir, exe), pubkeyBase64: options.pubkeyBase64, sigBase64: signatures[exe] };
   await verifyMinisignSignature(input);
@@ -101,12 +116,15 @@ test("T2: legacy Ed signatures verify but an edited trusted comment or missing v
   const sig = sign(null, file, privateKey);
   const global = sign(null, Buffer.concat([sig, Buffer.from("timestamp:1")]), privateKey);
   const noVerSig = b64(`untrusted comment: test\n${b64(Buffer.concat([Buffer.from("Ed"), keyId, sig]))}\ntrusted comment: timestamp:1\n${b64(global)}\n`);
-  await assert.rejects(verifyMinisignSignature({ filePath: input.filePath, pubkeyBase64: pub, sigBase64: noVerSig, expectedVersion: version }), /version mismatch/i);
+  await assert.rejects(
+    verifyMinisignSignature({ filePath: input.filePath, pubkeyBase64: pub, sigBase64: noVerSig, expectedVersion: version }),
+    /version mismatch/i,
+  );
   input.sigBase64 = b64(Buffer.from(input.sigBase64, "base64").toString().replace("timestamp:1", "timestamp:2"));
   await assert.rejects(verifyMinisignSignature(input), /global signature verification failed/i);
 });
 
-test("T1: live check retries stale metadata and checks each distinct asset", async t => {
+test("T1: live check retries stale metadata and checks each distinct asset", async (t) => {
   const entries = Object.fromEntries(Object.entries(platforms).map(([key, name]) => [key, { signature: "sig", url: `https://example.org/${name}` }]));
   let gets = 0;
   const heads = [];
@@ -118,7 +136,7 @@ test("T1: live check retries stale metadata and checks each distinct asset", asy
   });
   const options = { expectedVersion: version, expectedSha256Url: "https://example.org/SHA256SUMS.txt", delayMs: 0, retries: 1 };
   await verifyLiveRelease(options);
-  assert.deepEqual(heads.sort(), [...binaries.slice(2).map(name => `https://example.org/${name}`), options.expectedSha256Url].sort());
+  assert.deepEqual(heads.sort(), [...binaries.slice(2).map((name) => `https://example.org/${name}`), options.expectedSha256Url].sort());
   length = "0";
   await assert.rejects(verifyLiveRelease({ ...options, retries: 0 }), /missing or empty/);
 });

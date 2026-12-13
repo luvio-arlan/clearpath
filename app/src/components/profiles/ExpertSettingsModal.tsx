@@ -16,7 +16,7 @@ const SECTIONS: ReadonlyArray<{ id: Section; label: string; icon: React.ReactNod
 ];
 
 const FINGERPRINTS = ["chrome", "safari", "firefox", "random"] as const;
-const pickFp = (v: string) => (FINGERPRINTS as readonly string[]).includes(v) ? (v as (typeof FINGERPRINTS)[number]) : "chrome";
+const pickFp = (v: string) => ((FINGERPRINTS as readonly string[]).includes(v) ? (v as (typeof FINGERPRINTS)[number]) : "chrome");
 const pickStack = (v: string) => (v === "system" || v === "gvisor" ? v : "mixed");
 const TEXTAREA = "w-full rounded-xl border border-hairline bg-well p-2.5 font-mono-num text-[11.5px] text-zinc-200 outline-none focus:border-emerald-500/50";
 
@@ -33,7 +33,18 @@ interface ExpertSettingsModalProps {
   onResetDraft: () => void;
 }
 
-export const ExpertSettingsModal: React.FC<ExpertSettingsModalProps> = ({ open, config, savedConfig, saving, dirty, onClose, onChange, onCommit, onSave, onResetDraft }) => {
+export const ExpertSettingsModal: React.FC<ExpertSettingsModalProps> = ({
+  open,
+  config,
+  savedConfig,
+  saving,
+  dirty,
+  onClose,
+  onChange,
+  onCommit,
+  onSave,
+  onResetDraft,
+}) => {
   const [section, setSection] = useState<Section>("entry");
   const [portText, setPortText] = useState(() => String(config.mixedPort));
   const [dnsText, setDnsText] = useState<{ directDns: string; proxyDns: string }>(() => ({
@@ -173,10 +184,12 @@ export const ExpertSettingsModal: React.FC<ExpertSettingsModalProps> = ({ open, 
                 </FormSection>
                 {config.dnsEnable && (
                   <div className="grid grid-cols-2 gap-3">
-                    {([
-                      ["国内直连 DNS", "directDns"],
-                      ["海外代理 DNS", "proxyDns"],
-                    ] as const).map(([label, key]) => (
+                    {(
+                      [
+                        ["国内直连 DNS", "directDns"],
+                        ["海外代理 DNS", "proxyDns"],
+                      ] as const
+                    ).map(([label, key]) => (
                       <label key={key} className="block">
                         <span className="mb-1 block px-1 text-[11.5px] font-medium text-zinc-400">{label}（每行一个）</span>
                         <textarea
@@ -217,14 +230,25 @@ export const ExpertSettingsModal: React.FC<ExpertSettingsModalProps> = ({ open, 
             {section === "yaml" && (
               <label className="block">
                 <span className="mb-1.5 block px-1 text-[11.5px] text-zinc-400">按 Mihomo 语法追加或覆盖顶层字段，例如 hosts、rule-providers。</span>
-                <textarea rows={12} value={config.extraYaml} onChange={(e) => draft({ extraYaml: e.target.value })} placeholder={"hosts:\n  my.local: 192.168.1.10"} className={TEXTAREA} />
+                <textarea
+                  rows={12}
+                  value={config.extraYaml}
+                  onChange={(e) => draft({ extraYaml: e.target.value })}
+                  placeholder={"hosts:\n  my.local: 192.168.1.10"}
+                  className={TEXTAREA}
+                />
               </label>
             )}
           </div>
 
           {dirty && (
             <div className="flex h-14 shrink-0 items-center justify-end gap-2 border-t border-hairline px-4">
-              <button type="button" onClick={onResetDraft} disabled={saving} className="lg-glass-pill h-8 rounded-full px-3 text-[12px] font-medium text-zinc-300 disabled:opacity-40">
+              <button
+                type="button"
+                onClick={onResetDraft}
+                disabled={saving}
+                className="lg-glass-pill h-8 rounded-full px-3 text-[12px] font-medium text-zinc-300 disabled:opacity-40"
+              >
                 撤销
               </button>
               <button

@@ -21,16 +21,20 @@ interface ShieldTabProps {
   onOpenConfig?: () => void;
 }
 
-const Reading: React.FC<{ label: string; icon: React.ReactNode; text: string; detail: string; tone: Tone }> =
-  ({ label, icon, text, detail, tone }) => (
-    <section className="glass-card flex min-w-0 flex-col gap-2 rounded-2xl p-5">
-      <h2 className="flex items-center gap-2 text-[13px] font-medium text-zinc-300">{icon}{label}</h2>
-      <div className={`truncate font-mono-num text-[20px] font-semibold ${TONE_TEXT[tone]}`}>{text}</div>
-      <div className="truncate text-[12px] text-zinc-400" title={detail}>{detail}</div>
-    </section>
-  );
+const Reading: React.FC<{ label: string; icon: React.ReactNode; text: string; detail: string; tone: Tone }> = ({ label, icon, text, detail, tone }) => (
+  <section className="glass-card flex min-w-0 flex-col gap-2 rounded-2xl p-5">
+    <h2 className="flex items-center gap-2 text-[13px] font-medium text-zinc-300">
+      {icon}
+      {label}
+    </h2>
+    <div className={`truncate font-mono-num text-[20px] font-semibold ${TONE_TEXT[tone]}`}>{text}</div>
+    <div className="truncate text-[12px] text-zinc-400" title={detail}>
+      {detail}
+    </div>
+  </section>
+);
 
-const enabled = (flag: boolean | null | undefined) => flag == null ? "未读取" : flag ? "已开启" : "已关闭";
+const enabled = (flag: boolean | null | undefined) => (flag == null ? "未读取" : flag ? "已开启" : "已关闭");
 
 export const ShieldTab: React.FC<ShieldTabProps> = ({ shield, leakResult, nodeHost, onOpenConfig }) => {
   const [checking, setChecking] = useState(() => leakInFlight);
@@ -43,18 +47,21 @@ export const ShieldTab: React.FC<ShieldTabProps> = ({ shield, leakResult, nodeHo
       leakListeners.delete(sync);
     };
   }, []);
-  const check = useCallback(async (force = false) => {
-    if (!isTauriRuntime() || leakInFlight || (!force && !leakNeedsCheck(leakResult, Date.now()))) return;
-    setLeakInFlight(true);
-    setFailed(false);
-    try {
-      await api.runLeakCheck();
-    } catch {
-      setFailed(true);
-    } finally {
-      setLeakInFlight(false);
-    }
-  }, [leakResult]);
+  const check = useCallback(
+    async (force = false) => {
+      if (!isTauriRuntime() || leakInFlight || (!force && !leakNeedsCheck(leakResult, Date.now()))) return;
+      setLeakInFlight(true);
+      setFailed(false);
+      try {
+        await api.runLeakCheck();
+      } catch {
+        setFailed(true);
+      } finally {
+        setLeakInFlight(false);
+      }
+    },
+    [leakResult],
+  );
   useEffect(() => void check(), [check]);
   useVisibleInterval(() => void check(), 60_000);
 
@@ -77,19 +84,31 @@ export const ShieldTab: React.FC<ShieldTabProps> = ({ shield, leakResult, nodeHo
   const dnsLeak = result.dnsLeak;
   return (
     <div className="flex flex-col gap-4">
-      <CardHeader title={direct ? "直连模式" : connected ? "本机代理运行中" : "本机代理未开启"}
+      <CardHeader
+        title={direct ? "直连模式" : connected ? "本机代理运行中" : "本机代理未开启"}
         subtitle={failed ? "检测失败，请稍后重试" : checked ? `上次检测 · ${checked.label}` : undefined}
-        accessory={isTauriRuntime() && (
-          <PillButton disabled={checking} busy={checking} onClick={() => void check(true)}
-            icon={<RefreshCw size={14} className={checking ? "animate-spin" : ""} />}>
-            {checking ? "检测中" : "重新检测"}
-          </PillButton>
-        )} />
+        accessory={
+          isTauriRuntime() && (
+            <PillButton
+              disabled={checking}
+              busy={checking}
+              onClick={() => void check(true)}
+              icon={<RefreshCw size={14} className={checking ? "animate-spin" : ""} />}
+            >
+              {checking ? "检测中" : "重新检测"}
+            </PillButton>
+          )
+        }
+      />
 
       <div className="grid grid-cols-3 gap-4">
-        <Reading label="出口 IPv4" icon={<Globe2 size={16} />} tone="zinc"
+        <Reading
+          label="出口 IPv4"
+          icon={<Globe2 size={16} />}
+          tone="zinc"
           text={result.exitIpv4 || (checking ? "检测中…" : "未检测")}
-          detail={result.matchesVps == null ? "目标网站看到的本机出口" : result.matchesVps ? "与所选 VPS 地址一致" : "与所选 VPS 地址不同"} />
+          detail={result.matchesVps == null ? "目标网站看到的本机出口" : result.matchesVps ? "与所选 VPS 地址一致" : "与所选 VPS 地址不同"}
+        />
         <Reading
           label="DNS 防泄露"
           icon={dnsLeak == null ? <Network size={16} /> : dnsLeak ? <ShieldAlert size={16} /> : <ShieldCheck size={16} />}
@@ -107,16 +126,28 @@ export const ShieldTab: React.FC<ShieldTabProps> = ({ shield, leakResult, nodeHo
                     : "海外域名由 Fake-IP 或加密海外 DNS 解析"
           }
         />
-        <Reading label="IPv6 防泄露" icon={leak == null ? <ShieldQuestion size={16} /> : leak ? <ShieldAlert size={16} /> : <ShieldCheck size={16} />}
+        <Reading
+          label="IPv6 防泄露"
+          icon={leak == null ? <ShieldQuestion size={16} /> : leak ? <ShieldAlert size={16} /> : <ShieldCheck size={16} />}
           tone={direct || !connected || leak == null ? "zinc" : leak ? "rose" : "emerald"}
-          text={direct || !connected ? "不适用" : leak == null ? checking ? "检测中…" : "暂无法判断" : leak ? "检测到泄露" : "未发现泄露"}
-          detail={direct || !connected ? "当前未通过代理线路" : leak == null ? "尚未获得有效的 IPv6 结果" : leak ? "检测到绕过代理的 IPv6 出口" : "本次检测未发现绕行的 IPv6 出口"} />
+          text={direct || !connected ? "不适用" : leak == null ? (checking ? "检测中…" : "暂无法判断") : leak ? "检测到泄露" : "未发现泄露"}
+          detail={
+            direct || !connected
+              ? "当前未通过代理线路"
+              : leak == null
+                ? "尚未获得有效的 IPv6 结果"
+                : leak
+                  ? "检测到绕过代理的 IPv6 出口"
+                  : "本次检测未发现绕行的 IPv6 出口"
+          }
+        />
       </div>
 
       {device && (
         <section className="glass-card flex flex-col gap-3 rounded-2xl px-5 py-4">
           <header className="flex items-center gap-2 text-[13px] font-medium">
-            <Layers size={16} />活动连接 · {device.activeConnections}
+            <Layers size={16} />
+            活动连接 · {device.activeConnections}
             <span className="ml-auto font-mono-num text-[12px] text-zinc-400">
               ↓ {formatSpeedInline(device.localDownBps)} · ↑ {formatSpeedInline(device.localUpBps)}
             </span>
@@ -149,7 +180,8 @@ export const ShieldTab: React.FC<ShieldTabProps> = ({ shield, leakResult, nodeHo
         <dl className="grid grid-cols-2 gap-x-6">
           {checks.map(([key, text]) => (
             <div key={key} className="flex h-11 min-w-0 items-center gap-2 border-t border-hairline text-[13px]">
-              <dt className="shrink-0 text-zinc-400">{key}</dt><dd className="ml-auto truncate font-medium">{text}</dd>
+              <dt className="shrink-0 text-zinc-400">{key}</dt>
+              <dd className="ml-auto truncate font-medium">{text}</dd>
             </div>
           ))}
         </dl>

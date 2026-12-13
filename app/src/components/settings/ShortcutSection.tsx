@@ -21,7 +21,11 @@ export const ShortcutSection: React.FC<{ enabled: boolean; mac: boolean; onChang
       <FormRow
         title="启用全局快捷键"
         subtitle="应用在后台时也能一键操作"
-        icon={<IconTile tone="bg-violet-500"><Keyboard className="h-[15px] w-[15px]" /></IconTile>}
+        icon={
+          <IconTile tone="bg-violet-500">
+            <Keyboard className="h-[15px] w-[15px]" />
+          </IconTile>
+        }
       >
         <Switch label="启用全局快捷键" checked={enabled} onChange={onChange} />
       </FormRow>

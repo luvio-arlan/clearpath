@@ -1,23 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
-import {
-  AlertTriangle,
-  Check,
-  CheckCircle2,
-  Clock,
-  Loader2,
-  CircleMinus,
-  RefreshCw,
-  Shield,
-  Terminal,
-  XCircle,
-} from "lucide-react";
-import type {
-  AuditReport,
-  IpCareReport,
-  LocalWifiReport,
-  NodeConfig,
-  TelemetrySnapshot,
-} from "../types/telemetry";
+import { AlertTriangle, Check, CheckCircle2, Clock, Loader2, CircleMinus, RefreshCw, Shield, Terminal, XCircle } from "lucide-react";
+import type { AuditReport, IpCareReport, LocalWifiReport, NodeConfig, TelemetrySnapshot } from "../types/telemetry";
 import { GaugeRing } from "../components/GaugeRing";
 import { AiMark } from "../components/AiBrandIcon";
 import { auditOutcome, buildAiRepairPrompt, partitionAudit, summarizeAudit } from "../lib/diagnostic";
@@ -39,21 +22,17 @@ interface AuditTabProps {
   onToast: (msg: string) => void;
 }
 
-export const AuditTab: React.FC<AuditTabProps> = ({
-  node,
-  snapshot,
-  report,
-  wifiReport,
-  ipCareReport,
-  isAuditing,
-  onRunAudit,
-  onToast,
-}) => {
+export const AuditTab: React.FC<AuditTabProps> = ({ node, snapshot, report, wifiReport, ipCareReport, isAuditing, onRunAudit, onToast }) => {
   const [copiedPrompt, flashCopiedPrompt] = useTransientFlag(2000, node.id);
   const copyRequest = useRef(0);
   const [nowTick, setNowTick] = useState(() => Date.now());
 
-  useLayoutEffect(() => () => { copyRequest.current++; }, [node.id]);
+  useLayoutEffect(
+    () => () => {
+      copyRequest.current++;
+    },
+    [node.id],
+  );
 
   useVisibleInterval(() => setNowTick(Date.now()), report?.checkedAt ? 60_000 : null);
 
@@ -64,10 +43,7 @@ export const AuditTab: React.FC<AuditTabProps> = ({
   const handleCopyRepair = async () => {
     const request = ++copyRequest.current;
     const [logs, stability] = isTauriRuntime()
-      ? await Promise.all([
-          api.getRecentLogs(60).catch(() => []),
-          api.getStabilityReport(node.id, "7d").catch(recover("audit.stability-report", null)),
-        ])
+      ? await Promise.all([api.getRecentLogs(60).catch(() => []), api.getStabilityReport(node.id, "7d").catch(recover("audit.stability-report", null))])
       : [[], null];
     if (request !== copyRequest.current) return;
     const prompt = buildAiRepairPrompt(node, snapshot, report, wifiReport, ipCareReport, logs, stability);
@@ -85,23 +61,14 @@ export const AuditTab: React.FC<AuditTabProps> = ({
     <div className="space-y-4">
       <div className="glass-card flex flex-wrap items-center justify-between gap-4 rounded-2xl p-5">
         <div className="flex items-center gap-4">
-          <GaugeRing
-            value={score}
-            label="内核合规分"
-            size={84}
-            invertColor
-          />
+          <GaugeRing value={score} label="内核合规分" size={84} invertColor />
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-[15px] font-semibold text-zinc-100">
-                内核合规体检
-              </h3>
+              <h3 className="text-[15px] font-semibold text-zinc-100">内核合规体检</h3>
               {checked > 0 && (
                 <span
                   className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full border px-2 py-0.5 font-mono-num text-[11px] font-medium ${
-                    passed === checked
-                      ? "border-emerald-500/30 bg-emerald-500/12 text-emerald-300"
-                      : "border-amber-500/30 bg-amber-500/12 text-amber-300"
+                    passed === checked ? "border-emerald-500/30 bg-emerald-500/12 text-emerald-300" : "border-amber-500/30 bg-amber-500/12 text-amber-300"
                   }`}
                 >
                   {passed}/{checked} 通过
@@ -128,8 +95,7 @@ export const AuditTab: React.FC<AuditTabProps> = ({
               {report?.fail2banBannedTotal != null && (
                 <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 font-mono-num text-[11px] text-emerald-300">
                   <Shield className="h-3 w-3" />
-                  Fail2ban 拦截 {report.fail2banBannedTotal} 次 · 封禁{" "}
-                  {report.fail2banBannedCurrent ?? 0} IP
+                  Fail2ban 拦截 {report.fail2banBannedTotal} 次 · 封禁 {report.fail2banBannedCurrent ?? 0} IP
                 </span>
               )}
             </div>
@@ -141,11 +107,7 @@ export const AuditTab: React.FC<AuditTabProps> = ({
             onClick={handleCopyRepair}
             className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-hairline bg-fill px-3.5 py-2 text-[12px] font-medium text-zinc-200 transition hover:bg-hover"
           >
-            {copiedPrompt ? (
-              <Check className="h-3.5 w-3.5 text-emerald-400" />
-            ) : (
-              <AiMark className="text-sky-400" />
-            )}
+            {copiedPrompt ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <AiMark className="text-sky-400" />}
             {copiedPrompt ? "已复制" : "复制诊断包"}
           </button>
 
@@ -191,12 +153,7 @@ export const AuditTab: React.FC<AuditTabProps> = ({
               {auditGroups.attention.map((item) => {
                 const failed = auditOutcome(item) === false;
                 return (
-                  <div
-                    key={item.key}
-                    className={`glass-card rounded-xl p-4 ${
-                      failed ? "border-rose-500/35 bg-rose-500/[0.06]" : "border-hairline"
-                    }`}
-                  >
+                  <div key={item.key} className={`glass-card rounded-xl p-4 ${failed ? "border-rose-500/35 bg-rose-500/[0.06]" : "border-hairline"}`}>
                     <div className="flex items-start justify-between gap-2">
                       <span className="text-[12.5px] font-medium text-zinc-100">{item.label}</span>
                       {failed ? (
@@ -205,12 +162,8 @@ export const AuditTab: React.FC<AuditTabProps> = ({
                         <CircleMinus aria-label="未核验" className="h-4 w-4 shrink-0 text-zinc-400" />
                       )}
                     </div>
-                    <div className="mt-2.5 font-mono-num text-[12px] text-zinc-200">
-                      当前：{item.actual || "--"}
-                    </div>
-                    <div className="mt-0.5 font-mono-num text-[12px] text-zinc-500">
-                      基线：{item.expected}
-                    </div>
+                    <div className="mt-2.5 font-mono-num text-[12px] text-zinc-200">当前：{item.actual || "--"}</div>
+                    <div className="mt-0.5 font-mono-num text-[12px] text-zinc-500">基线：{item.expected}</div>
                   </div>
                 );
               })}

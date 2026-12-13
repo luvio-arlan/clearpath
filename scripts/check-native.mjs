@@ -19,12 +19,9 @@ const skipXwin = FAST || args.has("--no-xwin") || process.env.CLEARPATH_XWIN ===
 
 function buildEnv() {
   if (process.platform !== "darwin") return process.env;
-  const extraPaths = [
-    "/opt/homebrew/opt/llvm/bin",
-    "/opt/homebrew/opt/lld/bin",
-    "/usr/local/opt/llvm/bin",
-    "/usr/local/opt/lld/bin",
-  ].filter((p) => fs.existsSync(p));
+  const extraPaths = ["/opt/homebrew/opt/llvm/bin", "/opt/homebrew/opt/lld/bin", "/usr/local/opt/llvm/bin", "/usr/local/opt/lld/bin"].filter((p) =>
+    fs.existsSync(p),
+  );
   if (extraPaths.length === 0) return process.env;
   return { ...process.env, PATH: `${extraPaths.join(":")}:${process.env.PATH ?? ""}` };
 }
@@ -40,11 +37,22 @@ function run(cmd, args) {
 if (!FAST) {
   run("pnpm", ["--dir", "app", "run", "check:build"]);
   run("pnpm", ["--dir", "app", "run", "check:rust"]);
-  const auto = process.platform === "darwin" && !process.env.CI &&
-    spawnSync("cargo", ["xwin", "--version"], { stdio: "ignore" }).status === 0;
+  const auto = process.platform === "darwin" && !process.env.CI && spawnSync("cargo", ["xwin", "--version"], { stdio: "ignore" }).status === 0;
   if (!skipXwin && (explicitXwin || auto)) {
-    run("cargo", ["xwin", "clippy", "--locked", "--manifest-path", "app/src-tauri/Cargo.toml",
-      "--workspace", "--target", "x86_64-pc-windows-msvc", "--all-targets", "--", "-D", "warnings"]);
+    run("cargo", [
+      "xwin",
+      "clippy",
+      "--locked",
+      "--manifest-path",
+      "app/src-tauri/Cargo.toml",
+      "--workspace",
+      "--target",
+      "x86_64-pc-windows-msvc",
+      "--all-targets",
+      "--",
+      "-D",
+      "warnings",
+    ]);
   }
 }
 console.log(FAST ? "FAST CHECKS PASSED (run without --fast before committing)" : "ALL CHECKS PASSED");

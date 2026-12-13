@@ -50,8 +50,7 @@ export const BypassSection: React.FC<BypassSectionProps> = ({ config, onChange }
   const errors = parsed.filter((r) => r.error);
 
   const setEntries = (bypass: BypassEntry[]) => onChange({ bypass });
-  const patchEntry = (key: string, partial: Partial<BypassEntry>) =>
-    setEntries(config.bypass.map((e) => (bypassKey(e) === key ? { ...e, ...partial } : e)));
+  const patchEntry = (key: string, partial: Partial<BypassEntry>) => setEntries(config.bypass.map((e) => (bypassKey(e) === key ? { ...e, ...partial } : e)));
   const commitDns = (key: string, raw: string) => {
     const next = raw.split(/[,，\s]+/).filter(Boolean);
     setDnsDrafts((prev) => {
@@ -80,14 +79,22 @@ export const BypassSection: React.FC<BypassSectionProps> = ({ config, onChange }
         <BuiltinToggle
           title="局域网设备"
           subtitle="路由器、NAS、打印机"
-          icon={<IconTile tone="bg-sky-500"><Router className="h-[15px] w-[15px]" /></IconTile>}
+          icon={
+            <IconTile tone="bg-sky-500">
+              <Router className="h-[15px] w-[15px]" />
+            </IconTile>
+          }
           checked={config.bypassLan}
           onChange={(bypassLan) => onChange({ bypassLan })}
         />
         <BuiltinToggle
           title="Wi-Fi 认证页"
           subtitle="酒店、机场登录页"
-          icon={<IconTile tone="bg-amber-500"><Wifi className="h-[15px] w-[15px]" /></IconTile>}
+          icon={
+            <IconTile tone="bg-amber-500">
+              <Wifi className="h-[15px] w-[15px]" />
+            </IconTile>
+          }
           checked={config.bypassCaptive}
           onChange={(bypassCaptive) => onChange({ bypassCaptive })}
           divided
@@ -144,9 +151,7 @@ export const BypassSection: React.FC<BypassSectionProps> = ({ config, onChange }
             ))}
           </div>
         )}
-        {errors.length > 0 && valid.length > 0 && (
-          <div className="text-[11px] text-zinc-500">已忽略 {errors.length} 条格式不完整的输入</div>
-        )}
+        {errors.length > 0 && valid.length > 0 && <div className="text-[11px] text-zinc-500">已忽略 {errors.length} 条格式不完整的输入</div>}
       </div>
 
       {config.bypass.map((e) => {
@@ -157,9 +162,7 @@ export const BypassSection: React.FC<BypassSectionProps> = ({ config, onChange }
           <div key={key} className="ui-row flex min-h-[44px] items-center gap-2.5 px-3.5 py-2">
             <Switch label={`启用 ${e.value}`} checked={e.enabled} onChange={(enabled) => patchEntry(key, { enabled })} />
             <div className="min-w-0 flex-1">
-              <div className="truncate font-mono-num text-[13px] text-zinc-100">
-                {e.kind === "suffix" ? `*.${e.value}` : e.value}
-              </div>
+              <div className="truncate font-mono-num text-[13px] text-zinc-100">{e.kind === "suffix" ? `*.${e.value}` : e.value}</div>
               <div className="truncate text-[12px] text-zinc-500">{describeBypass(e)}</div>
             </div>
             {isDomain && (

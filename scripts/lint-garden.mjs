@@ -14,7 +14,7 @@ export function checkPopoverHardening({ tauriConf, rsSources }) {
     failures.push(
       `[POPOVER_ACCEPT_FIRST_MOUSE] app/src-tauri/tauri.conf.json: 'popover' window must set "acceptFirstMouse": true.\n` +
         `  Why: macOS WryWebView inside a non-activating NSPanel swallows the first click unless acceptsFirstMouse returns YES.\n` +
-        `  Fix: Keep "acceptFirstMouse": true on the "popover" window entry.`
+        `  Fix: Keep "acceptFirstMouse": true on the "popover" window entry.`,
     );
   }
 
@@ -24,7 +24,7 @@ export function checkPopoverHardening({ tauriConf, rsSources }) {
       failures.push(
         `[MACOS_POPOVER_DISMISS_EXEMPT] ${rel}: addGlobalMonitorForEventsMatchingMask must gate dismiss via should_dismiss_for_mouse_down.\n` +
           `  Why: Unconditional global mouseDown dismiss eats tray popover button clicks whenever another app is active (v4.1.2-v4.2.1).\n` +
-          `  Fix: Filter click coordinates, hit window, and StatusBar window through should_dismiss_for_mouse_down before dismissing.`
+          `  Fix: Filter click coordinates, hit window, and StatusBar window through should_dismiss_for_mouse_down before dismissing.`,
       );
     }
     if (rel.startsWith("app/src-tauri/src/tray/")) {
@@ -37,7 +37,7 @@ export function checkPopoverHardening({ tauriConf, rsSources }) {
             failures.push(
               `[NO_TAO_SET_FOCUSABLE_ON_PANEL] ${rel}:${idx + 1}: set_focusable() called without #[cfg(not(target_os = "macos"))].\n` +
                 `  Why: On macOS the popover isa is swizzled to ClearpathPopoverPanel; TaoWindow::set_focusable writes mismatched ivars.\n` +
-                `  Fix: Gate interactive key-window focus via POPOVER_INTERACTIVE in platform/window.rs and guard set_focusable to non-macOS.`
+                `  Fix: Gate interactive key-window focus via POPOVER_INTERACTIVE in platform/window.rs and guard set_focusable to non-macOS.`,
             );
           }
         }
@@ -59,14 +59,14 @@ export function checkRustSafetyAndHygiene(rsSources) {
         failures.push(
           `[NO_CRATE_WIDE_ALLOW_DEAD_CODE] ${rel}:${idx + 1}: crate/module-wide #![allow(dead_code)] detected.\n` +
             `  Why: Module-wide dead_code suppression hides unused code and weakens clippy across the whole file.\n` +
-            `  Fix: Use targeted item-level #[allow(dead_code)] with a brief reason, or delete the unused code.`
+            `  Fix: Use targeted item-level #[allow(dead_code)] with a brief reason, or delete the unused code.`,
         );
       }
       if (/\.accept\(\)\.await\s+else\s*\{\s*continue\s*;?\s*\}/.test(trimmed)) {
         failures.push(
           `[NO_SILENT_ACCEPT_SPIN] ${rel}:${idx + 1}: accept().await error loop continues without backoff (${trimmed}).\n` +
             `  Why: Persistent EMFILE/EBADF accept errors spin a Tokio worker at 100% CPU.\n` +
-            `  Fix: Match Err(_) => { tokio::time::sleep(Duration::from_millis(50)).await; continue; }.`
+            `  Fix: Match Err(_) => { tokio::time::sleep(Duration::from_millis(50)).await; continue; }.`,
         );
       }
       if (/\[\s*[A-Za-z0-9_.]+\.len\(\)\s*-\s*[^\]]+\]/.test(trimmed) && !trimmed.includes("as_bytes")) {
@@ -75,7 +75,7 @@ export function checkRustSafetyAndHygiene(rsSources) {
           failures.push(
             `[NO_UNSAFE_UTF8_TAIL_SLICE] ${rel}:${idx + 1}: raw byte-offset string slice using '.len() -' (${trimmed}).\n` +
               `  Why: Slicing UTF-8 &str by byte offset panics on multi-byte characters (e.g. Chinese subscription filenames).\n` +
-              `  Fix: Guard with checked_sub + is_char_boundary(), or operate on .as_bytes() / .get().`
+              `  Fix: Guard with checked_sub + is_char_boundary(), or operate on .as_bytes() / .get().`,
           );
         }
       }
@@ -101,7 +101,7 @@ export function checkRustSafetyAndHygiene(rsSources) {
             failures.push(
               `[NO_SYNC_TOKIO_SPAWN] ${rel}:${idx + 1}: raw tokio::spawn() inside synchronous function.\n` +
                 `  Why: tokio::spawn panics if invoked outside a Tokio runtime thread.\n` +
-                `  Fix: Use tauri::async_runtime::spawn(...) instead.`
+                `  Fix: Use tauri::async_runtime::spawn(...) instead.`,
             );
           }
           if (braceDepth <= 0 && trimmed.includes("}")) inSyncPubFn = false;
@@ -129,7 +129,7 @@ export function checkNavTabsParity({ workspaceTs, windowCommandsRs }) {
       failures.push(
         `[NAV_TABS_PARITY] app/src-tauri/src/window_commands.rs: NAV_TABS is missing frontend tab '${tab}'.\n` +
           `  Why: Missing tabs silently fall back when opened from the tray or deep-link.\n` +
-          `  Fix: Add "${tab}" to NAV_TABS in app/src-tauri/src/window_commands.rs.`
+          `  Fix: Add "${tab}" to NAV_TABS in app/src-tauri/src/window_commands.rs.`,
       );
     }
   }
@@ -161,14 +161,14 @@ export function checkFrontendAsyncGuards(feSources) {
         failures.push(
           `[NO_UNCAUGHT_UNLISTEN] ${rel}:${idx + 1}: unlisten promise lacks .catch() (${trimmed}).\n` +
             `  Why: Rejecting event registration during unmount emits an unhandledRejection.\n` +
-            `  Fix: Append .catch(reportError("unlisten")) to unlisten.then((fn) => fn()).`
+            `  Fix: Append .catch(reportError("unlisten")) to unlisten.then((fn) => fn()).`,
         );
       }
       if (/\bvoid\s+openUrl\s*\([^)]*\)\s*;/.test(trimmed)) {
         failures.push(
           `[NO_UNCAUGHT_OPENURL] ${rel}:${idx + 1}: fire-and-forget openUrl() lacks .catch() (${trimmed}).\n` +
             `  Why: OS URL opener errors surface as unhandled promise rejections.\n` +
-            `  Fix: Validate https:// URL and append .catch(reportError("open-url")) (or await inside try/catch).`
+            `  Fix: Validate https:// URL and append .catch(reportError("open-url")) (or await inside try/catch).`,
         );
       }
     });
@@ -192,7 +192,7 @@ export function checkCleanWorkspace(rootDir) {
         failures.push(
           `[NO_SCATTERED_CLAUDE_SCRATCH] ${rel}: untracked agent scratch directory inside app/.\n` +
             `  Why: Scattered .claude/.cc-writes directories pollute the project tree.\n` +
-            `  Fix: Remove ${rel} (keep IDE config only at repository root .claude/ if needed).`
+            `  Fix: Remove ${rel} (keep IDE config only at repository root .claude/ if needed).`,
         );
       } else {
         stack.push(full);
@@ -222,7 +222,10 @@ export function checkFrontendGraph(feSources) {
   const graph = new Map();
   for (const { rel, text } of feSources) {
     const deps = [];
-    for (const [pattern, isStatic] of [[STATIC_IMPORT, true], [DYNAMIC_IMPORT, false]]) {
+    for (const [pattern, isStatic] of [
+      [STATIC_IMPORT, true],
+      [DYNAMIC_IMPORT, false],
+    ]) {
       for (const m of text.matchAll(pattern)) {
         const to = resolve(rel, m[1]);
         if (!to) continue;
@@ -233,7 +236,7 @@ export function checkFrontendGraph(feSources) {
           failures.push(
             `[LAYER_DIRECTION] ${rel}: ${rel.slice("app/src/".length)} -> ${target} (${m[1]}).\n` +
               `  Why: Lower layers must stay reusable and testable without UI; upward imports drag React views into pure logic.\n` +
-              `  Fix: Move the shared piece down (types/ or lib/), or pass it in as a parameter/callback. Order: views → components → hooks → lib → types.`
+              `  Fix: Move the shared piece down (types/ or lib/), or pass it in as a parameter/callback. Order: views → components → hooks → lib → types.`,
           );
         }
       }
@@ -251,7 +254,7 @@ export function checkFrontendGraph(feSources) {
         failures.push(
           `[NO_IMPORT_CYCLE] ${cycle.join(" -> ")}.\n` +
             `  Why: Import cycles make module init order fragile and stop modules from being understood or tested alone.\n` +
-            `  Fix: Move the shared declarations into the lower module (or types/) so the edge points one way.`
+            `  Fix: Move the shared declarations into the lower module (or types/) so the edge points one way.`,
         );
       } else if (!state.has(next)) {
         visit(next);
@@ -281,29 +284,30 @@ export function checkPlatformCfgRatchet(rsSources, ratchet) {
       failures.push(
         `[PLATFORM_CFG_RATCHET] ${rel}: ${count} platform #[cfg] attributes, frozen at ${allowed}.\n` +
           `  Why: OS branches scattered through domain code are how macOS/Windows drift apart unnoticed.\n` +
-          `  Fix: Put the OS-specific piece behind a function in ${PLATFORM_ADAPTER_DIR} and call it here.`
+          `  Fix: Put the OS-specific piece behind a function in ${PLATFORM_ADAPTER_DIR} and call it here.`,
       );
     } else if (count < allowed) {
       failures.push(
         `[PLATFORM_CFG_RATCHET] ${rel}: down to ${count} from ${allowed}.\n` +
           `  Why: The ratchet only tightens; a stale allowance lets new branches creep back in.\n` +
-          `  Fix: Set "${rel}": ${count} in scripts/platform-cfg-ratchet.json.`
+          `  Fix: Set "${rel}": ${count} in scripts/platform-cfg-ratchet.json.`,
       );
     }
   }
   for (const rel of Object.keys(ratchet)) {
     if (!seen.has(rel)) {
-      failures.push(
-        `[PLATFORM_CFG_RATCHET] ${rel}: listed in scripts/platform-cfg-ratchet.json but has no platform #[cfg].\n` +
-          `  Fix: Remove the entry.`
-      );
+      failures.push(`[PLATFORM_CFG_RATCHET] ${rel}: listed in scripts/platform-cfg-ratchet.json but has no platform #[cfg].\n` + `  Fix: Remove the entry.`);
     }
   }
   return failures;
 }
 
 const UNPINNED_TOOLCHAIN = [
-  [/dtolnay\/rust-toolchain|actions-rs\/toolchain/, "Rust from a floating action", "run: rustup toolchain install --no-self-update (reads rust-toolchain.toml)"],
+  [
+    /dtolnay\/rust-toolchain|actions-rs\/toolchain/,
+    "Rust from a floating action",
+    "run: rustup toolchain install --no-self-update (reads rust-toolchain.toml)",
+  ],
   [/node-version:\s*["']?\d/, "a hard-coded Node version", "node-version-file: .node-version"],
   [/pnpm\/action-setup@[^\n]*\n\s+with:\n\s+version:/, "a hard-coded pnpm version", "omit 'version' so the action reads packageManager from package.json"],
 ];
@@ -317,7 +321,7 @@ export function checkToolchainPinned(workflows) {
         failures.push(
           `[TOOLCHAIN_PINNED] ${rel}: installs ${what}.\n` +
             `  Why: A second version source drifts from the local one; a new upstream release then breaks CI or the release build on its own.\n` +
-            `  Fix: ${fix}.`
+            `  Fix: ${fix}.`,
         );
       }
     }

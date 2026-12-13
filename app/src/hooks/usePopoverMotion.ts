@@ -14,17 +14,13 @@ interface VisibilityPayload {
   placement?: string;
 }
 
-const asMode = (v: unknown): PopoverMode | undefined =>
-  v === "hud" || v === "menu" || v === "hover" ? v : undefined;
-const asPlacement = (v: unknown): PopoverPlacement | undefined =>
-  v === "top" || v === "bottom" ? v : undefined;
+const asMode = (v: unknown): PopoverMode | undefined => (v === "hud" || v === "menu" || v === "hover" ? v : undefined);
+const asPlacement = (v: unknown): PopoverPlacement | undefined => (v === "top" || v === "bottom" ? v : undefined);
 
 export function usePopoverMotion(defaultPlacement: PopoverPlacement) {
   const [phase, setPhase] = useState<PopoverPhase>("idle");
   const [anchorX, setAnchorX] = useState(50);
-  const [mode, setMode] = useState<PopoverMode>(
-    () => asMode(new URLSearchParams(window.location.search).get("mode")) ?? "hud"
-  );
+  const [mode, setMode] = useState<PopoverMode>(() => asMode(new URLSearchParams(window.location.search).get("mode")) ?? "hud");
   const [placement, setPlacement] = useState<PopoverPlacement>(defaultPlacement);
   const receivedPlacementRef = useRef(false);
 

@@ -15,10 +15,7 @@ test("every release target has a pinned, well-formed core build", () => {
 test("sidecar names follow the Tauri externalBin convention", () => {
   assert.equal(sidecarName("mihomo", "aarch64-apple-darwin"), "mihomo-aarch64-apple-darwin");
   assert.equal(sidecarName("clearpath-helper", "x86_64-pc-windows-msvc"), "clearpath-helper-x86_64-pc-windows-msvc.exe");
-  assert.equal(
-    assetUrl(LOCK.mihomo, "a.gz"),
-    `https://github.com/MetaCubeX/mihomo/releases/download/${LOCK.mihomo.version}/a.gz`
-  );
+  assert.equal(assetUrl(LOCK.mihomo, "a.gz"), `https://github.com/MetaCubeX/mihomo/releases/download/${LOCK.mihomo.version}/a.gz`);
   assert.equal(sha256(Buffer.from("")), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
 });
 

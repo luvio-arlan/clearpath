@@ -46,10 +46,7 @@ export function catalogGroups(catalog: ProxyCatalog | null): ProxyGroup[] {
   return [{ name: catalog.group, now: catalog.now, leaf: catalog.leaf, nodes: catalog.nodes }];
 }
 
-export function resolveActiveGroup(
-  catalog: ProxyCatalog | null,
-  selectedGroup: string | null
-): ProxyGroup | null {
+export function resolveActiveGroup(catalog: ProxyCatalog | null, selectedGroup: string | null): ProxyGroup | null {
   const groups = catalogGroups(catalog);
   if (groups.length === 0) return null;
   return groups.find((g) => g.name === selectedGroup) ?? groups[0];

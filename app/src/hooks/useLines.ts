@@ -1,13 +1,6 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
-import {
-  AUTO_PROBE_INTERVAL_MS,
-  RESUME_PROBE_STALE_MS,
-  catalogGroups,
-  leafDelay,
-  resolveActiveGroup,
-  shouldAutoProbe,
-} from "../lib/lines";
+import { AUTO_PROBE_INTERVAL_MS, RESUME_PROBE_STALE_MS, catalogGroups, leafDelay, resolveActiveGroup, shouldAutoProbe } from "../lib/lines";
 import { requestGate } from "../lib/requestGate";
 import type { EngineStatus, ProxyCatalog } from "../types/engine";
 
@@ -61,9 +54,7 @@ async function test(targetGroup?: string, silent = false) {
   probing = { group, version };
   if (!silent) set({ testing: true, error: null });
   try {
-    const next = isTauriRuntime()
-      ? await api.proxyTest(group)
-      : await wait(silent ? 200 : 1000).then(() => st.catalog ?? previewCatalog());
+    const next = isTauriRuntime() ? await api.proxyTest(group) : await wait(silent ? 200 : 1000).then(() => st.catalog ?? previewCatalog());
     if (version !== route) return;
     lastProbedAt = Date.now();
     set({ catalog: next });
@@ -101,7 +92,7 @@ async function load(probeMode: "if-stale" | "force") {
   if (!request) return;
   route++;
   try {
-    const c = isTauriRuntime() ? await api.proxyCatalog() : st.catalog ?? await previewCatalog();
+    const c = isTauriRuntime() ? await api.proxyCatalog() : (st.catalog ?? (await previewCatalog()));
     if (!request.current()) return;
     lastLoadedAt = Date.now();
     const first = resolveActiveGroup(c, st.selectedGroup);
@@ -213,7 +204,11 @@ export function useLines(primaryOnly = false) {
   const activeGroup = useMemo(() => resolveActiveGroup(s.catalog, primaryOnly ? null : s.selectedGroup), [s.catalog, s.selectedGroup, primaryOnly]);
   const pick = useCallback((name: string) => select(name, activeGroup?.name), [activeGroup?.name]);
   return {
-    ...s, groups, activeGroup, selectGroup, refresh,
+    ...s,
+    groups,
+    activeGroup,
+    selectGroup,
+    refresh,
     test: () => manualTest(activeGroup?.name),
     select: pick,
   };

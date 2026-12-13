@@ -62,9 +62,7 @@ const ANOMALY_IP_CARE: IpCareReport = {
   ],
   dnsblChecked: 5,
   dnsblListed: 1,
-  dnsblItems: [
-    { zone: "zen.spamhaus.org", label: "Spamhaus ZEN", listed: true, returnCode: "127.0.0.4", error: null },
-  ],
+  dnsblItems: [{ zone: "zen.spamhaus.org", label: "Spamhaus ZEN", listed: true, returnCode: "127.0.0.4", error: null }],
   googleRadar: {
     source: "ssh",
     googleJumpGl: "CN",
@@ -174,13 +172,24 @@ test("buildIpCareAppealSummary and buildIpCarePrompt format structured geolocati
 test("AI exports omit credentials in legacy errors, findings and raw SSH output", () => {
   const secret = `password=PRIVATE_P Bearer PRIVATE_B {"apiKey":"PRIVATE K"} api_token='PRIVATE T'`;
   const node = { ...SAMPLE_NODE, name: secret, host: "private.host.example" };
-  const report = { ...ANOMALY_IP_CARE, org: secret, error: `${node.host}: ${secret}`,
-    findings: [{ ...ANOMALY_IP_CARE.findings[0], evidence: secret, action: secret }] };
-  const audit = { nodeId: node.id, score: 0, checkedAt: "", error: secret, items: [
-    { key: "dns", label: "DNS", actual: secret, expected: secret, passed: false, severity: "critical" },
-  ] };
-  for (const prompt of [buildIpCarePrompt(node, report), buildAiRepairPrompt(node, null, audit, null, report),
-    buildAiRepairPrompt(node, null, { ...audit, items: [] })]) {
+  const report = {
+    ...ANOMALY_IP_CARE,
+    org: secret,
+    error: `${node.host}: ${secret}`,
+    findings: [{ ...ANOMALY_IP_CARE.findings[0], evidence: secret, action: secret }],
+  };
+  const audit = {
+    nodeId: node.id,
+    score: 0,
+    checkedAt: "",
+    error: secret,
+    items: [{ key: "dns", label: "DNS", actual: secret, expected: secret, passed: false, severity: "critical" }],
+  };
+  for (const prompt of [
+    buildIpCarePrompt(node, report),
+    buildAiRepairPrompt(node, null, audit, null, report),
+    buildAiRepairPrompt(node, null, { ...audit, items: [] }),
+  ]) {
     assert.doesNotMatch(prompt, /PRIVATE|private\.host|38\.55\.142\.88/);
   }
   for (const org of ['{"api_key": "PRIVATE KEY"}', "Authorization: Bearer PRIVATE", "Password=PRIVATE WORDS"]) {
@@ -203,14 +212,18 @@ test("unavailable and legacy failed IP reports do not render a zero risk score",
 
 test("unknown audit checks are neutral for current and cached reports", () => {
   const field = { key: "dns", label: "DNS", passed: true, severity: "critical", expected: "", actual: "未探测（VPS 缺少 python3 / dig）" };
-  const audit = { nodeId: SAMPLE_NODE.id, checkedAt: "", score: 25, items: [
-    field, { ...field, key: "bt_block", label: "BT", actual: "无法核验", passed: false },
-    { ...field, key: "other", passed: null },
-  ] };
+  const audit = {
+    nodeId: SAMPLE_NODE.id,
+    checkedAt: "",
+    score: 25,
+    items: [field, { ...field, key: "bt_block", label: "BT", actual: "无法核验", passed: false }, { ...field, key: "other", passed: null }],
+  };
   assert.deepEqual(summarizeAudit(audit), { checked: 0, passed: 0, unknown: 3, score: null });
   assert.doesNotMatch(buildAiRepairPrompt(SAMPLE_NODE, null, audit), /未通过/);
-  const mixed = { ...audit, items: [...audit.items, { ...field, actual: "可达" },
-    { ...field, key: "bt_block", label: "BT 阻断", actual: "未配置", passed: false }] };
+  const mixed = {
+    ...audit,
+    items: [...audit.items, { ...field, actual: "可达" }, { ...field, key: "bt_block", label: "BT 阻断", actual: "未配置", passed: false }],
+  };
   assert.deepEqual(summarizeAudit(mixed), { checked: 2, passed: 1, unknown: 3, score: 50 });
   assert.match(buildAiRepairPrompt(SAMPLE_NODE, null, mixed), /\[未通过\] BT 阻断/);
 });
@@ -229,14 +242,15 @@ test("node reports survive pre-activation delivery, late replies and slower star
 
 test("partitionAudit puts failures before unverifiable items and folds passes", () => {
   const item = (key: string, passed: boolean, actual = "x") => ({ key, label: key, passed, actual, expected: "y", severity: "warn" });
-  const { attention, passed } = partitionAudit([
-    item("a", true),
-    item("bt_block", true, "无法核验"),
-    item("c", false),
-    item("d", true),
-  ]);
-  assert.deepEqual(attention.map((i) => i.key), ["c", "bt_block"]);
-  assert.deepEqual(passed.map((i) => i.key), ["a", "d"]);
+  const { attention, passed } = partitionAudit([item("a", true), item("bt_block", true, "无法核验"), item("c", false), item("d", true)]);
+  assert.deepEqual(
+    attention.map((i) => i.key),
+    ["c", "bt_block"],
+  );
+  assert.deepEqual(
+    passed.map((i) => i.key),
+    ["a", "d"],
+  );
 });
 
 test("buildAiRepairPrompt appends only warn/panic log lines and still strips the node host", () => {
@@ -297,10 +311,7 @@ test("buildAiRepairPrompt includes sanitized stability outage summary and strips
         reasonCode: "tun_fake_syn_blocked",
         reasonSummary: "全端口探测超时（已拦截本地 TUN 伪造握手）",
         failedProbes: 18,
-        logSnippets: [
-          "[Offline] 203.0.113.88 timeout token=PRIVATE_TOK",
-          "[Offline] panel HEAD failed on 198.51.100.7",
-        ],
+        logSnippets: ["[Offline] 203.0.113.88 timeout token=PRIVATE_TOK", "[Offline] panel HEAD failed on 198.51.100.7"],
       },
     ],
   };

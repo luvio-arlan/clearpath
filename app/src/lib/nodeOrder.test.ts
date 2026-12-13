@@ -15,7 +15,7 @@ test("reorderNodesByIds deduplicates, ignores unknown ids, and preserves missing
   const out = reorderNodesByIds(items, ["c", "ghost", "c", "a"]);
   assert.deepEqual(
     out.map((item) => item.id),
-    ["c", "a", "b", "d"]
+    ["c", "a", "b", "d"],
   );
 });
 

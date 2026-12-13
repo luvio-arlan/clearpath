@@ -1,16 +1,5 @@
 import React, { useCallback, useLayoutEffect, useRef, useState } from "react";
-import {
-  ArrowRight,
-  Check,
-  Copy,
-  KeyRound,
-  Layers,
-  Radar,
-  RefreshCw,
-  Server,
-  Sparkles,
-  X,
-} from "lucide-react";
+import { ArrowRight, Check, Copy, KeyRound, Layers, Radar, RefreshCw, Server, Sparkles, X } from "lucide-react";
 import { RegionMark } from "./ui/RegionMark";
 import { ccToFlag } from "../lib/display";
 import type { DetectedExitNode, HandoffPayload } from "../types/telemetry";
@@ -46,14 +35,7 @@ const PREVIEW_DETECTED_NODE: DetectedExitNode = {
   alreadyExists: false,
 };
 
-export const AddNodeModal: React.FC<AddNodeModalProps> = ({
-  open,
-  inboxDir,
-  platform,
-  onClose,
-  onOpenProfiles,
-  onSubmit,
-}) => {
+export const AddNodeModal: React.FC<AddNodeModalProps> = ({ open, inboxDir, platform, onClose, onOpenProfiles, onSubmit }) => {
   const [tab, setTab] = useState<"auto" | "ai" | "manual">("auto");
   const [manualMode, setManualMode] = useState<"form" | "json">("form");
   const [copiedPrompt, flashCopiedPrompt] = useTransientFlag(2000, open);
@@ -112,9 +94,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
     setDetecting(true);
     setDetectError(null);
     try {
-      const result = isTauriRuntime()
-        ? await api.detectCurrentExitNode()
-        : PREVIEW_DETECTED_NODE;
+      const result = isTauriRuntime() ? await api.detectCurrentExitNode() : PREVIEW_DETECTED_NODE;
       if (session !== sessionRef.current) return;
       setDetected(result);
       setAutoCity(result.city);
@@ -150,7 +130,9 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
       setTab("auto");
       void runDetect();
     }
-    return () => { sessionRef.current++; };
+    return () => {
+      sessionRef.current++;
+    };
   }, [open, resetForm, runDetect]);
 
   const deployPrompt = buildAiDeployPrompt(platform);
@@ -235,11 +217,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
     <AnimatedModal open={open} onClose={handleClose} aria-label="接入观测节点" panelClassName="max-w-xl">
       <div className="mb-4 flex items-center justify-between">
         <h2 className="text-[16px] font-semibold text-zinc-100">接入观测节点</h2>
-        <button
-          onClick={handleClose}
-          aria-label="关闭"
-          className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-hover hover:text-zinc-100"
-        >
+        <button onClick={handleClose} aria-label="关闭" className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-hover hover:text-zinc-100">
           <X className="h-4 w-4" />
         </button>
       </div>
@@ -261,9 +239,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
                 setError(null);
               }}
               className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-[12px] font-medium transition ${
-                active
-                  ? "bg-thumb text-zinc-100"
-                  : "text-zinc-400 hover:text-zinc-200"
+                active ? "bg-thumb text-zinc-100" : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
               <Icon className="h-3.5 w-3.5" />
@@ -289,9 +265,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
 
       {tab === "auto" && (
         <div key="tab-auto" className="animate-modal-tab space-y-3.5">
-          <p className="text-[12px] text-zinc-400">
-            自动读取当前本机网络出口，无需面板或 SSH 即可开始延迟测速、防泄露与 IP 纯净度监测。
-          </p>
+          <p className="text-[12px] text-zinc-400">自动读取当前本机网络出口，无需面板或 SSH 即可开始延迟测速、防泄露与 IP 纯净度监测。</p>
 
           {detecting ? (
             <div className="flex items-center justify-center gap-2.5 rounded-xl border border-hairline bg-well px-4 py-8 text-[12px] text-zinc-300">
@@ -317,9 +291,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
                   <RegionMark flag={detected.flag} size="md" />
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="truncate text-[14px] font-semibold text-zinc-100">
-                        {detected.city}
-                      </span>
+                      <span className="truncate text-[14px] font-semibold text-zinc-100">{detected.city}</span>
                       {detected.mihomoConnected && detected.proxyName && (
                         <span className="shrink-0 whitespace-nowrap rounded-full border border-emerald-500/25 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
                           本机代理：{detected.proxyName}
@@ -367,18 +339,10 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
             </div>
           ) : null}
 
-          {error && (
-            <div className="rounded-lg border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-[12px] text-rose-300">
-              {error}
-            </div>
-          )}
+          {error && <div className="rounded-lg border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-[12px] text-rose-300">{error}</div>}
 
           <div className="flex justify-end gap-2 pt-1">
-            <button
-              type="button"
-              onClick={handleClose}
-              className="rounded-lg border border-hairline px-4 py-2 text-[12px] text-zinc-300 hover:bg-hover"
-            >
+            <button type="button" onClick={handleClose} className="rounded-lg border border-hairline px-4 py-2 text-[12px] text-zinc-300 hover:bg-hover">
               取消
             </button>
             <button
@@ -387,11 +351,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
               disabled={!detected || detecting || submitting}
               className="rounded-lg lg-cta px-4 py-2 text-[12px] font-medium transition disabled:opacity-50"
             >
-              {submitting
-                ? "接入中..."
-                : detected?.alreadyExists
-                  ? "更新已有节点"
-                  : "一键接入此节点"}
+              {submitting ? "接入中..." : detected?.alreadyExists ? "更新已有节点" : "一键接入此节点"}
             </button>
           </div>
         </div>
@@ -405,11 +365,10 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
               Zero-Touch 自动收件箱正在后台实时监听
             </div>
             <p className="mt-1.5 text-[12px] leading-relaxed text-zinc-300">
-              将下方指令发给装有 <code className="rounded bg-fill px-1 py-0.5 text-emerald-300">clearpath</code> Skill 的 AI Agent，部署后自动写入本地 <code className="font-mono-num text-zinc-300">0600</code> 凭据并接入看板。
+              将下方指令发给装有 <code className="rounded bg-fill px-1 py-0.5 text-emerald-300">clearpath</code> Skill 的 AI Agent，部署后自动写入本地{" "}
+              <code className="font-mono-num text-zinc-300">0600</code> 凭据并接入看板。
             </p>
-            <div className="mt-2.5 rounded-lg bg-well px-3 py-2 font-mono-num text-[11px] text-zinc-400">
-              监听路径：{inboxDir}
-            </div>
+            <div className="mt-2.5 rounded-lg bg-well px-3 py-2 font-mono-num text-[11px] text-zinc-400">监听路径：{inboxDir}</div>
           </div>
 
           <div className="rounded-xl border border-hairline bg-well p-3">
@@ -424,7 +383,11 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
               </button>
             </div>
             <p className="select-text text-[12px] leading-relaxed text-zinc-200">{deployPrompt}</p>
-            {error && <p role="status" className="mt-2 text-[12px] text-rose-300">{error}</p>}
+            {error && (
+              <p role="status" className="mt-2 text-[12px] text-rose-300">
+                {error}
+              </p>
+            )}
           </div>
         </div>
       )}
@@ -432,9 +395,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
       {tab === "manual" && (
         <div key="tab-manual" className="animate-modal-tab space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-[11.5px] text-zinc-400">
-              支持仅填公网 IP 进行轻量化观测，或补充面板与 SSH 配置
-            </span>
+            <span className="text-[11.5px] text-zinc-400">支持仅填公网 IP 进行轻量化观测，或补充面板与 SSH 配置</span>
             <div className="flex rounded-lg bg-well p-0.5 text-[11px]">
               <button
                 type="button"
@@ -443,9 +404,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
                   setError(null);
                 }}
                 className={`rounded-md px-2.5 py-1 font-medium transition ${
-                  manualMode === "form"
-                    ? "bg-thumb text-zinc-100"
-                    : "text-zinc-500 hover:text-zinc-300"
+                  manualMode === "form" ? "bg-thumb text-zinc-100" : "text-zinc-500 hover:text-zinc-300"
                 }`}
               >
                 表单录入
@@ -457,9 +416,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
                   setError(null);
                 }}
                 className={`rounded-md px-2.5 py-1 font-medium transition ${
-                  manualMode === "json"
-                    ? "bg-thumb text-zinc-100"
-                    : "text-zinc-500 hover:text-zinc-300"
+                  manualMode === "json" ? "bg-thumb text-zinc-100" : "text-zinc-500 hover:text-zinc-300"
                 }`}
               >
                 粘贴 JSON
@@ -596,25 +553,13 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
                 </label>
               </div>
 
-              {error && (
-                <div className="rounded-lg border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-[12px] text-rose-300">
-                  {error}
-                </div>
-              )}
+              {error && <div className="rounded-lg border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-[12px] text-rose-300">{error}</div>}
 
               <div className="flex justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={handleClose}
-                  className="rounded-lg border border-hairline px-4 py-2 text-[12px] text-zinc-300 hover:bg-hover"
-                >
+                <button type="button" onClick={handleClose} className="rounded-lg border border-hairline px-4 py-2 text-[12px] text-zinc-300 hover:bg-hover">
                   取消
                 </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="rounded-lg lg-cta px-4 py-2 text-[12px] font-medium transition disabled:opacity-50"
-                >
+                <button type="submit" disabled={submitting} className="rounded-lg lg-cta px-4 py-2 text-[12px] font-medium transition disabled:opacity-50">
                   {submitting ? "保存接入中..." : "保存并接入"}
                 </button>
               </div>
@@ -628,17 +573,9 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({
                 placeholder={`{\n  "host": "203.0.113.88",\n  "flag": "🇺🇸",\n  "city": "Los Angeles",\n  "ispTag": "Dual ISP",\n  "panelUrl": "",\n  "monthlyTotalGb": 2000,\n  "resetDay": 25\n}`}
                 className="w-full rounded-xl border border-hairline bg-well p-3 font-mono-num text-[11.5px] text-zinc-200 outline-none focus:border-emerald-500/50"
               />
-              {error && (
-                <div className="rounded-lg border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-[12px] text-rose-300">
-                  {error}
-                </div>
-              )}
+              {error && <div className="rounded-lg border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-[12px] text-rose-300">{error}</div>}
               <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={handleClose}
-                  className="rounded-lg border border-hairline px-4 py-2 text-[12px] text-zinc-300 hover:bg-hover"
-                >
+                <button type="button" onClick={handleClose} className="rounded-lg border border-hairline px-4 py-2 text-[12px] text-zinc-300 hover:bg-hover">
                   取消
                 </button>
                 <button

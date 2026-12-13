@@ -30,8 +30,8 @@ export const ImportSubscriptionModal: React.FC<ImportSubscriptionModalProps> = (
   useLayoutEffect(() => {
     const gate = reader.current;
     setTab("url");
-    setUrl(open ? prefill?.url ?? "" : "");
-    setName(open ? prefill?.name ?? "" : "");
+    setUrl(open ? (prefill?.url ?? "") : "");
+    setName(open ? (prefill?.name ?? "") : "");
     setPaste("");
     setFile(null);
     setReading(false);
@@ -103,22 +103,37 @@ export const ImportSubscriptionModal: React.FC<ImportSubscriptionModalProps> = (
           {tab === "url" && (
             <label className="flex flex-col gap-2">
               订阅链接
-              <input className="ui-field h-10 w-full" autoComplete="off" spellCheck={false} placeholder="https://"
-                value={url} onChange={(e) => setUrl(e.target.value)} />
+              <input
+                className="ui-field h-10 w-full"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="https://"
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+              />
             </label>
           )}
           {tab === "paste" && (
             <label className="flex flex-col gap-2">
               配置内容或节点分享链接
-              <textarea rows={6} className="ui-field w-full resize-none font-mono-num" spellCheck={false}
-                placeholder="Clash / Mihomo、Sing-box、V2Ray、Surge" value={paste} onChange={(e) => setPaste(e.target.value)} />
+              <textarea
+                rows={6}
+                className="ui-field w-full resize-none font-mono-num"
+                spellCheck={false}
+                placeholder="Clash / Mihomo、Sing-box、V2Ray、Surge"
+                value={paste}
+                onChange={(e) => setPaste(e.target.value)}
+              />
             </label>
           )}
           {tab === "file" && (
             <>
               <input ref={fileInput} type="file" accept=".yaml,.yml,.json,.txt,.conf" onChange={readFile} className="hidden" />
-              <button type="button" onClick={() => fileInput.current?.click()}
-                className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-hairline bg-well p-5 hover:bg-hover">
+              <button
+                type="button"
+                onClick={() => fileInput.current?.click()}
+                className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-hairline bg-well p-5 hover:bg-hover"
+              >
                 <Upload className="h-5 w-5 text-emerald-400" />
                 <span className="max-w-full truncate font-medium">{reading ? "正在读取…" : file?.name || "选择配置文件"}</span>
                 <span className="text-[12px] text-zinc-500">YAML、JSON、CONF 或 TXT，最大 4 MiB</span>
@@ -127,13 +142,23 @@ export const ImportSubscriptionModal: React.FC<ImportSubscriptionModalProps> = (
           )}
           <label className="flex flex-col gap-2">
             名称（可选）
-            <input className="ui-field h-10 w-full" value={name} onChange={(e) => setName(e.target.value)}
-              placeholder={tab === "file" ? "默认使用文件名" : "留空自动识别"} />
+            <input
+              className="ui-field h-10 w-full"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder={tab === "file" ? "默认使用文件名" : "留空自动识别"}
+            />
           </label>
         </fieldset>
-        {error && <div role="alert" className="max-h-[80px] overflow-y-auto break-all text-[12px] text-rose-300">{error}</div>}
+        {error && (
+          <div role="alert" className="max-h-[80px] overflow-y-auto break-all text-[12px] text-rose-300">
+            {error}
+          </div>
+        )}
         <footer className="flex justify-end gap-2">
-          <button type="button" onClick={close} disabled={submitting} className="lg-glass-pill h-10 rounded-xl px-5 text-[13px]">取消</button>
+          <button type="button" onClick={close} disabled={submitting} className="lg-glass-pill h-10 rounded-xl px-5 text-[13px]">
+            取消
+          </button>
           <button type="submit" disabled={submitting || reading} className="lg-cta h-10 rounded-xl px-5 text-[13px] font-medium disabled:opacity-50">
             {submitting ? "正在导入…" : "导入"}
           </button>

@@ -3,7 +3,18 @@ import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Minimize2 } from "lucide-react";
 import { ALL_ITEMS, BASE_NAV, DIAGNOSTICS, PRO_NAV, SETTINGS, VPS_NAV, type NavItem } from "../components/navigation";
-import { HOST_ONLY, MODES, MODE_KEY, discardsProxyDraft, isPage, proxyPage, switchWorkspace, workspaceFor, type NavKey, type WorkspaceMode } from "../lib/workspace";
+import {
+  HOST_ONLY,
+  MODES,
+  MODE_KEY,
+  discardsProxyDraft,
+  isPage,
+  proxyPage,
+  switchWorkspace,
+  workspaceFor,
+  type NavKey,
+  type WorkspaceMode,
+} from "../lib/workspace";
 import { SegmentedControl } from "../components/ui/Controls";
 import { SubscriptionFooter } from "../components/engine/SubscriptionQuota";
 import { useTelemetry } from "../hooks/useTelemetry";
@@ -68,7 +79,9 @@ export const CockpitApp: React.FC = () => {
   const proxyView = proxyPage(nav);
   const dirtyDraft = useRef(false);
   const [leaveFor, setLeaveFor] = useState<{ page: NavKey; mode?: WorkspaceMode } | null>(null);
-  const recordDraft = useCallback((dirty: boolean) => { dirtyDraft.current = dirty; }, []);
+  const recordDraft = useCallback((dirty: boolean) => {
+    dirtyDraft.current = dirty;
+  }, []);
   const setNav = useCallback((key: NavKey) => {
     if (discardsProxyDraft(dirtyDraft.current, key)) {
       setLeaveFor({ page: key });
@@ -99,9 +112,7 @@ export const CockpitApp: React.FC = () => {
   }, []);
   const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null);
   const [qrState, setQrState] = useState<{ title: string; url: string } | null>(null);
-  const [pendingDeleteNode, setPendingDeleteNode] = useState<{ id: string; name: string } | null>(
-    null
-  );
+  const [pendingDeleteNode, setPendingDeleteNode] = useState<{ id: string; name: string } | null>(null);
   const [cachedToast, setCachedToast] = useState<string>("");
 
   const handleDragMouseDown = useCallback((e: React.MouseEvent<HTMLElement>) => {
@@ -164,9 +175,7 @@ export const CockpitApp: React.FC = () => {
 
   const latestIpCare = ipCareState?.latest ?? null;
   const ipCareAlertLevel: "high" | "watch" | null = latestIpCare
-    ? latestIpCare.riskLevel === "high" ||
-      latestIpCare.googleRadar.status === "cn_locked" ||
-      latestIpCare.dnsblListed > 0
+    ? latestIpCare.riskLevel === "high" || latestIpCare.googleRadar.status === "cn_locked" || latestIpCare.dnsblListed > 0
       ? "high"
       : latestIpCare.riskLevel === "watch" || latestIpCare.googleRadar.status === "drifted"
         ? "watch"
@@ -226,10 +235,12 @@ export const CockpitApp: React.FC = () => {
     subscribeEvent<string>("cockpit://navigate-tab", (tab) => {
       if (!active) return;
       if (isPage(tab) && tab !== "compose") setNav(tab);
-    }).then((fn) => {
-      if (active) unlisten = fn;
-      else fn();
-    }).catch(reportError("nav.listen"));
+    })
+      .then((fn) => {
+        if (active) unlisten = fn;
+        else fn();
+      })
+      .catch(reportError("nav.listen"));
     return () => {
       active = false;
       unlisten?.();
@@ -239,15 +250,9 @@ export const CockpitApp: React.FC = () => {
   const renderNavItem = (item: NavItem) => {
     const Icon = item.icon;
     const active = nav === item.id;
-    const showAuditScore =
-      item.id === "audit" && auditSummary.score !== null;
-    const auditAllPass =
-      auditSummary.passed === auditSummary.checked;
-    const showUpdateDot =
-      item.id === "settings" &&
-      (updater.stage === "available" ||
-        updater.stage === "downloading" ||
-        updater.stage === "installing");
+    const showAuditScore = item.id === "audit" && auditSummary.score !== null;
+    const auditAllPass = auditSummary.passed === auditSummary.checked;
+    const showUpdateDot = item.id === "settings" && (updater.stage === "available" || updater.stage === "downloading" || updater.stage === "installing");
     const showIpCareAlertDot = item.id === "ipcare" && ipCareAlertLevel !== null;
     return (
       <button
@@ -255,23 +260,17 @@ export const CockpitApp: React.FC = () => {
         onClick={() => setNav(item.id)}
         aria-current={active ? "page" : undefined}
         className={`flex h-[var(--rail-row)] w-full items-center justify-between rounded-[10px] px-3 text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-sky-500/50 ${
-          active
-            ? "lg-nav-active font-medium text-zinc-100"
-            : "text-zinc-200 hover:bg-hover"
+          active ? "lg-nav-active font-medium text-zinc-100" : "text-zinc-200 hover:bg-hover"
         }`}
       >
         <span className="flex min-w-0 items-center gap-3">
-          <Icon
-            className={`h-[17px] w-[17px] shrink-0 ${active ? "text-zinc-100" : "text-zinc-400"}`}
-          />
+          <Icon className={`h-[17px] w-[17px] shrink-0 ${active ? "text-zinc-100" : "text-zinc-400"}`} />
           <span className="truncate">{item.label}</span>
         </span>
         {showAuditScore && (
           <span
             className={`shrink-0 whitespace-nowrap rounded-full px-1.5 font-mono-num text-[11px] font-semibold leading-[18px] ${
-              auditAllPass
-                ? "bg-emerald-500/15 text-emerald-300"
-                : "bg-amber-500/15 text-amber-300"
+              auditAllPass ? "bg-emerald-500/15 text-emerald-300" : "bg-amber-500/15 text-amber-300"
             }`}
           >
             {auditSummary.score}
@@ -279,14 +278,8 @@ export const CockpitApp: React.FC = () => {
         )}
         {showIpCareAlertDot && (
           <span
-            title={
-              ipCareAlertLevel === "high"
-                ? "检测到 IP 高危或地区异常"
-                : "检测到 IP 纯净度或区域波动"
-            }
-            className={`h-2 w-2 shrink-0 rounded-full ${
-              ipCareAlertLevel === "high" ? "bg-rose-400" : "bg-amber-400"
-            }`}
+            title={ipCareAlertLevel === "high" ? "检测到 IP 高危或地区异常" : "检测到 IP 纯净度或区域波动"}
+            className={`h-2 w-2 shrink-0 rounded-full ${ipCareAlertLevel === "high" ? "bg-rose-400" : "bg-amber-400"}`}
           />
         )}
         {item.id === "proxy" && engineOn && (
@@ -295,12 +288,7 @@ export const CockpitApp: React.FC = () => {
             className={`h-2 w-2 shrink-0 rounded-full ${isDirectMode ? "bg-amber-400" : "bg-emerald-400"}`}
           />
         )}
-        {showUpdateDot && (
-          <span
-            title={`发现新版本 v${updater.releaseInfo?.latestVersion ?? ""}`}
-            className="h-2 w-2 shrink-0 rounded-full bg-emerald-400"
-          />
-        )}
+        {showUpdateDot && <span title={`发现新版本 v${updater.releaseInfo?.latestVersion ?? ""}`} className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" />}
       </button>
     );
   };
@@ -373,7 +361,6 @@ export const CockpitApp: React.FC = () => {
             )}
           </div>
         </nav>
-
       </aside>
 
       <main className="relative flex min-w-0 flex-1 flex-col">
@@ -392,13 +379,7 @@ export const CockpitApp: React.FC = () => {
                 <StatusBadge
                   status={snapshot?.healthStatus ?? "demo"}
                   label={
-                    isDemo
-                      ? "演示数据"
-                      : snapshot?.healthStatus === "optimal"
-                        ? "链路极佳"
-                        : snapshot?.healthStatus === "degraded"
-                          ? "轻微波动"
-                          : "需要关注"
+                    isDemo ? "演示数据" : snapshot?.healthStatus === "optimal" ? "链路极佳" : snapshot?.healthStatus === "degraded" ? "轻微波动" : "需要关注"
                   }
                 />
               </>
@@ -425,7 +406,13 @@ export const CockpitApp: React.FC = () => {
         </header>
 
         <div ref={scrollRef} className="cockpit-scroll flex-1 overflow-y-auto px-6 pb-6 pt-2">
-          <Suspense fallback={<div role="status" className="page-loading">正在加载…</div>}>
+          <Suspense
+            fallback={
+              <div role="status" className="page-loading">
+                正在加载…
+              </div>
+            }
+          >
             {proxyView && (
               <ProxyTab
                 view={proxyView}
@@ -485,12 +472,7 @@ export const CockpitApp: React.FC = () => {
               />
             )}
             {nav === "users" && (
-              <UsersTab
-                node={activeNode}
-                clients={snapshot?.clients ?? []}
-                onShowQr={(title, url) => setQrState({ title, url })}
-                onToast={showToast}
-              />
+              <UsersTab node={activeNode} clients={snapshot?.clients ?? []} onShowQr={(title, url) => setQrState({ title, url })} onToast={showToast} />
             )}
             {nav === "audit" && (
               <AuditTab
@@ -593,20 +575,12 @@ export const CockpitApp: React.FC = () => {
         onClose={() => setLeaveFor(null)}
       />
 
-      <QrModal
-        title={qrState?.title ?? ""}
-        url={qrState?.url ?? null}
-        onClose={() => setQrState(null)}
-      />
+      <QrModal title={qrState?.title ?? ""} url={qrState?.url ?? null} onClose={() => setQrState(null)} />
 
       <ConfirmModal
         open={Boolean(pendingDeleteNode)}
         title="移除节点"
-        message={
-          pendingDeleteNode
-            ? `确定移除节点「${pendingDeleteNode.name}」并清理本地凭据？`
-            : ""
-        }
+        message={pendingDeleteNode ? `确定移除节点「${pendingDeleteNode.name}」并清理本地凭据？` : ""}
         confirmLabel="移除节点"
         danger
         onConfirm={() => {
