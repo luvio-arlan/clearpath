@@ -110,7 +110,7 @@ export function parseBypassLine(line: string): BypassParseResult | null {
   const host = hostOf(raw);
   const asIp = canonicalCidr(host);
   if (asIp) return { raw, entry: make("cidr", asIp) };
-  if (/[^\x00-\x7f]/.test(host)) return { raw, error: "请使用 Punycode（xn--）形式的域名" };
+  if (/[^\p{ASCII}]/u.test(host)) return { raw, error: "请使用 Punycode（xn--）形式的域名" };
   const domain = canonicalDomain(host);
   if (!domain) return { raw, error: "无法识别为网址、域名或 IP 段" };
   const labels = domain.split(".");
@@ -177,7 +177,7 @@ function parseFakeIpLine(line: string): FakeIpParseResult | null {
   const host = raw.includes("://") ? hostOf(raw) : lower;
   const asIp = canonicalCidr(host);
   if (asIp) return { raw, cidrBypass: make("cidr", asIp) };
-  if (/[^\x00-\x7f]/.test(host)) return { raw, error: "请使用 Punycode（xn--）域名" };
+  if (/[^\p{ASCII}]/u.test(host)) return { raw, error: "请使用 Punycode（xn--）域名" };
   const trimmed = host.replace(/\.$/, "");
   const prefix = trimmed.startsWith("+.") ? "+." : trimmed.startsWith("*.") ? "*." : trimmed.startsWith(".") ? "+." : "";
   const body = prefix ? trimmed.slice(trimmed.startsWith(".") ? 1 : 2) : trimmed;

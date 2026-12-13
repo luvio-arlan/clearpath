@@ -479,6 +479,7 @@ const releaseGateOk =
   ciWait.includes("if: needs.preflight.outputs.ci == 'pending'") &&
   ciWait.includes("--exit-status");
 const releaseBuildOk =
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: 这里匹配的是 GitHub Actions 表达式原文
   build.includes("runs-on: ${{ matrix.os }}") &&
   macArmRow.includes("os: macos-latest") &&
   macArmRow.includes('targets: "aarch64-apple-darwin"') &&

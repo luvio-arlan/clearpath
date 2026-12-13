@@ -2,6 +2,7 @@
 // 仅在展示层剥离并换成单色标记与线性图标。
 
 const REGIONAL = /[\u{1F1E6}-\u{1F1FF}]/gu;
+// biome-ignore lint/suspicious/noMisleadingCharacterClass: 有意逐个码点剥离 emoji 组件（VS16、ZWJ、肤色修饰），不需要整簇匹配
 const PICTO = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{FE0F}\u{FE0E}\u{200D}\u{20E3}\u{1F3FB}-\u{1F3FF}\u{E0020}-\u{E007F}]/gu;
 const EDGE = /^[\s|·•\-_:：/\\]+|[\s|·•\-_:：/\\]+$/g;
 
