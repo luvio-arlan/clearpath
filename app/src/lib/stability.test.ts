@@ -6,6 +6,7 @@ import {
   describeNodeState,
   formatDurationMs,
   formatUptimePct,
+  keepReportAfterFailure,
 } from "./stability.ts";
 import { buildPreviewStabilityReport } from "./preview.ts";
 import type { StabilityCurvePoint } from "../types/telemetry";
@@ -56,4 +57,12 @@ test("buildPreviewStabilityReport generates valid multi-range demo payloads", ()
     assert.ok(report.incidents.length >= 1);
     assert.ok((report.summary.uptimePct ?? 0) > 90);
   }
+});
+
+test("a failed reload only keeps the report that matches the requested node and range", () => {
+  const day = buildPreviewStabilityReport("n1", "24h");
+  assert.equal(keepReportAfterFailure(day, "n1", "24h"), day);
+  assert.equal(keepReportAfterFailure(day, "n1", "7d"), null);
+  assert.equal(keepReportAfterFailure(day, "n2", "24h"), null);
+  assert.equal(keepReportAfterFailure(null, "n1", "24h"), null);
 });

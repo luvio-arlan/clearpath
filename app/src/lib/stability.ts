@@ -4,6 +4,7 @@ import type {
   NodeState,
   StabilityCurvePoint,
   StabilityRange,
+  StabilityReport,
 } from "../types/telemetry";
 
 const pad2 = (n: number): string => String(n).padStart(2, "0");
@@ -154,4 +155,9 @@ export function buildCurveSegments(points: readonly StabilityCurvePoint[]): Curv
     outageRanges.push([outageStart, points.length - 1]);
   }
   return { primarySegments, secondarySegments, unobservedBridges, outageRanges, degradedIndices };
+}
+
+/** 重新加载失败时，只有仍属于所请求节点与时段的旧报告可以留着，否则会在新时段的坐标下画旧数据。 */
+export function keepReportAfterFailure(report: StabilityReport | null, nodeId: string, range: StabilityRange): StabilityReport | null {
+  return report?.nodeId === nodeId && report.range === range ? report : null;
 }

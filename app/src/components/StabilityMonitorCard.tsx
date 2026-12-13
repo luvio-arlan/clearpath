@@ -18,9 +18,11 @@ import {
   formatIncidentWindow,
   formatStabilityTime,
   formatUptimePct,
+  keepReportAfterFailure,
 } from "../lib/stability";
 import { StatusBadge } from "./StatusBadge";
 import { StabilityChart } from "./charts/StabilityChart";
+import { reportError } from "../lib/report";
 
 interface StabilityMonitorCardProps {
   node: NodeConfig;
@@ -75,7 +77,9 @@ export const StabilityMonitorCard: React.FC<StabilityMonitorCardProps> = React.m
     try {
       const next = await api.getStabilityReport(targetId, targetRange);
       if (seq === requestSeq.current) setReport(next);
-    } catch {
+    } catch (err) {
+      reportError("stability.load-report")(err);
+      if (seq === requestSeq.current) setReport((prev) => keepReportAfterFailure(prev, targetId, targetRange));
     }
   }, []);
 
@@ -95,7 +99,7 @@ export const StabilityMonitorCard: React.FC<StabilityMonitorCardProps> = React.m
         if (active) unlisten = fn;
         else fn();
       })
-      .catch(() => {});
+      .catch(reportError("stability.subscribe"));
     return () => {
       active = false;
       unlisten?.();
