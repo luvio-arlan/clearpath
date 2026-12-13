@@ -13,7 +13,7 @@
 | # | 级别 | 类别 | 位置 | 问题 | 复现 | 修复方案 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | A01 | P2 | 正确性 | 前端 40 处 `.catch(() => {})`，5 处空或只含注释的 `catch`（`StabilityMonitorCard.tsx:78`、`AppUpdateView.tsx:163`、`CockpitApp.tsx:89`、`sound.ts:105`、`theme.ts:56,69`） | 异常被吞，现场无任何记录；前端没有一行 `console.*`，后端日志收不到 UI 侧失败 | 断开内核后切换稳定性节点：界面无提示，`clearpath.log` 也无记录 | 新增 `record_ui_error` IPC 写入现有脱敏日志 `storage::log`，前端统一用 `reportError(scope)`；`lint-arch` 新增 `NO_SWALLOWED_ERROR` 规则并做负样本验证 | 已修 |
-| A02 | P2 | 正确性 | `StabilityMonitorCard.tsx:68-80` | 切换节点后，若新节点的稳定性报告加载失败，仍显示上一个节点的报告，标题却是新节点 | `getStabilityReport` 对新节点抛错 → 卡片仍画旧曲线 | 请求失败且节点已变化时清空报告；决策提取为纯函数并加测试 | 已修 |
+| A02 | P3 | 正确性 | `StabilityMonitorCard.tsx:68-80` | 同一节点切换时间范围（如 24 小时 → 7 天）时，若新范围的报告加载失败，卡片仍画旧范围的曲线，范围选择器却显示新范围。切换节点不受影响：渲染处已用 `report.nodeId === node.id` 过滤 | 选 7 天时让 `getStabilityReport` 抛错 → 仍显示 24 小时曲线 | 失败时只保留节点与范围都匹配的报告：决策提取为纯函数 `keepReportAfterFailure` 并加测试 | 已修 |
 | A03 | P2 | 构建 | `.github/workflows/*.yml`、本机 | 工具链未锁定：CI 用浮动 `stable` Rust、Node 22、pnpm 10，本机为 Rust 1.100.1、Node 24、pnpm 12.4.1 | Rust 发新版后，CI 的 clippy 可能突然出现新警告，阻断发布 | 新增 `rust-toolchain.toml`、`.node-version`、`packageManager`，CI 从文件读取 | 已修 |
 | A04 | P2 | 发布 | `release-app.yml` | 发布前不运行安装包，没有冒烟测试；冷启动没有打点 | 包能构建但启动即崩时仍会发布 | 新增 `--smoke` 启动模式：输出启动耗时与内存后退出；发布流水线在草稿转正前于三个平台运行并卡预算 | 已修 |
 | A05 | P2 | 安全 | `storage/secrets.rs` | `secrets.json`、`intel_keys.json` 为 0600 明文 JSON | 同用户的其他进程可读 | 未改：迁到系统钥匙串后，ad-hoc 签名的应用每次更新都会触发钥匙串授权弹窗（见 ADR-0004）；保留 0600 与 AI 只读白名单，签名证书到位后再迁移 | 不修，有理由 |
@@ -27,7 +27,7 @@
 | A13 | P3 | 工程 | 仓库 | 不校验提交信息，没有 pre-commit | — | `scripts/hooks/` + `core.hooksPath`；CI 校验提交范围 | 已修 |
 | A14 | P3 | 性能 | 前端首屏 | 侧栏 28 px 的标志引用了 256 px 的 `128x128@2x.png`，首屏多出 58 KB | `vite build` 产物 | 改为按需尺寸的小图标 | 已修 |
 | A15 | P3 | 类型 | `tsconfig.json` | 未开启 `noUncheckedIndexedAccess`，开启后有 234 处报错，集中在图表与解析（大多已有长度判断） | `tsc --noUncheckedIndexedAccess` | 未改：逐处加判断或断言会大量改动热路径代码，且 `TS_ESCAPE_HATCH` 禁止用 `!` 绕过；已开启零报错的 `noImplicitOverride` 与 `noPropertyAccessFromIndexSignature`（后者修 8 处） | 部分修，有理由 |
-| A16 | P3 | 架构 | `useTelemetry.ts` 678 行、`mihomo/ipc.rs` 679 行、`commands.rs` 673 行 | 已贴近 680 行上限，属于上帝文件 | `FILE_SIZE` 规则 | 拆分 `useTelemetry`：节点增删排序与体检作业各自成 hook；Rust 侧见 ARCHITECTURE.md 迁移步骤 | 部分修 |
+| A16 | P3 | 架构 | `useTelemetry.ts` 682 行、`mihomo/ipc.rs` 679 行、`commands.rs` 673 行 | 已贴近 680 行上限，属于上帝文件 | `FILE_SIZE` 规则 | Wi-Fi 诊断拆为 `hooks/useWifiDiagnostics.ts`（useTelemetry 682 → 591 行）；`mihomo/ipc.rs` 平台传输下沉到 `platform/local_ipc.rs`（679 → 574 行）；`commands.rs` 留到后续版本 | 部分修 |
 | A17 | P3 | 发布 | 三处版本号 + 锁文件 | 版本号多处手改 | — | `app/package.json` 为唯一来源，`scripts/release.mjs` 同步其余位置，`VERSION_PARITY` 校验 | 已修 |
 
 ## 已检查且没有问题

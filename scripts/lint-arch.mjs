@@ -8,6 +8,7 @@ import {
   checkFrontendAsyncGuards,
   checkFrontendGraph,
   checkNavTabsParity,
+  checkPlatformCfgRatchet,
   checkPopoverHardening,
   checkRustSafetyAndHygiene,
 } from "./lint-garden.mjs";
@@ -318,6 +319,7 @@ failures.push(
   ...checkRustSafetyAndHygiene(engineRsSources),
   ...checkFrontendAsyncGuards(feSources),
   ...checkFrontendGraph(feSources),
+  ...checkPlatformCfgRatchet(engineRsSources, JSON.parse(fs.readFileSync(path.join(ROOT, "scripts/platform-cfg-ratchet.json"), "utf8"))),
   ...checkCleanWorkspace(ROOT),
 );
 

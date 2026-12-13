@@ -30,7 +30,7 @@ Clearpath 是 Tauri v2 桌面应用：React 前端运行在系统 WebView 里，
 | `LAYER_DIRECTION` | 前端只能向下依赖：`views → components → hooks → lib`，`types` 全层可用；`lib` 不得引用 `hooks` / `components` / `views`，`hooks` 不得引用 `components` / `views`，`components` 不得引用 `views` |
 | `NO_IMPORT_CYCLE` | 前端模块之间不得出现循环 import（含纯类型 import） |
 | `IPC_BOUNDARY` | 只有 `lib/tauri.ts` 可以调用 `invoke`；命令两端由 `IPC_CONTRACT_PARITY` 对齐 |
-| `PLATFORM_CFG_RATCHET` | `#[cfg(target_os/windows/unix)]` 只允许出现在 `platform/`、`tray/`、`wifi/` 的平台子模块和 helper 的 `service/` 里；其他文件按 `scripts/platform-cfg-ratchet.json` 冻结现有数量，只降不升 |
+| `PLATFORM_CFG_RATCHET` | 平台分支 `#[cfg(target_os/windows/unix)]`（不含测试段）只在 `app/src-tauri/src/platform/` 里不受限；其他文件（含 `tray/`、`wifi/`、helper）按 `scripts/platform-cfg-ratchet.json` 冻结现有数量，只降不升，降了也要同步改小 |
 | `FILE_SIZE` | 单文件上限 680 行 |
 | Biome | 前端 lint + 格式化零警告；认知复杂度上限按现状冻结 |
 | knip | 未用文件、导出、依赖为零 |
@@ -48,7 +48,7 @@ Clearpath 是 Tauri v2 桌面应用：React 前端运行在系统 WebView 里，
 | --- | --- | --- |
 | 1 | 规则在零违规状态下接入：分层方向、循环依赖、平台 cfg 棘轮、Biome、knip | 完成 |
 | 2 | 打破 `types/telemetry ↔ types/subscription` 循环 | 完成 |
-| 3 | 拆分 `hooks/useTelemetry.ts`（节点增删排序、体检作业各自成 hook） | 完成 |
+| 3 | 拆分 `hooks/useTelemetry.ts`：Wi-Fi 诊断成为独立的 `useWifiDiagnostics` | 完成 |
 | 4 | `mihomo/ipc.rs` 的 Unix socket / 命名管道传输下沉到 `platform/local_ipc.rs` | 完成 |
 | 5 | `engine/install.rs` 的平台分支下沉到 `platform/` | 后续版本，棘轮已冻结 |
 | 6 | `tray/mod.rs` 的平台分支迁到 `platform/tray_*.rs`。macOS 非激活 NSPanel 行为易碎，单独一个版本做并真机回归 | 后续版本，棘轮已冻结 |

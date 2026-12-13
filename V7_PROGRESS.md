@@ -6,16 +6,16 @@
 - [x] 通读结构、依赖、构建、CI、文档与 AGENTS.md
 - [x] 阅读 AI 花园技能（ai-native-garden + garden-audit/review/transform）
 - [x] 写入花园棘轮基线 `.garden-baseline.json`
-- [ ] 基线数据写入 `docs/baseline.md`
+- [x] 基线数据写入 `docs/baseline.md`
 
 ## 阶段 1 · 审计 `docs/AUDIT.md`
-- [ ] 正确性 / 安全 / 架构 / 性能四类逐项排查并分级
+- [x] 正确性 / 安全 / 架构 / 性能四类逐项排查并分级
 
 ## 阶段 2 · 目标架构 `docs/ARCHITECTURE.md`
-- [ ] 分层、依赖规则、模块图、迁移步骤
+- [x] 分层、依赖规则、模块图、迁移步骤
 
 ## 阶段 3 · 修复 bug（先写失败测试）
-- [ ] P0 / P1 全部修复
+- [x] P0 / P1 全部修复
 - [ ] P2 / P3 修复或在 AUDIT.md 说明不修理由
 
 ## 阶段 4 · 重构与删冗余
