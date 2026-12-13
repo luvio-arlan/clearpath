@@ -1,0 +1,6 @@
+# 本机与 CI 共用同一 Rust 版本；升级时只改这里，并跑一遍完整门禁。
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]
+targets = ["aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-pc-windows-msvc"]

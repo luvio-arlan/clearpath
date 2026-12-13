@@ -301,3 +301,26 @@ export function checkPlatformCfgRatchet(rsSources, ratchet) {
   }
   return failures;
 }
+
+const UNPINNED_TOOLCHAIN = [
+  [/dtolnay\/rust-toolchain|actions-rs\/toolchain/, "Rust from a floating action", "run: rustup toolchain install --no-self-update (reads rust-toolchain.toml)"],
+  [/node-version:\s*["']?\d/, "a hard-coded Node version", "node-version-file: .node-version"],
+  [/pnpm\/action-setup@[^\n]*\n\s+with:\n\s+version:/, "a hard-coded pnpm version", "omit 'version' so the action reads packageManager from package.json"],
+];
+
+/** CI 与本机的 Rust / Node / pnpm 版本只来自 rust-toolchain.toml、.node-version、package.json#packageManager。 */
+export function checkToolchainPinned(workflows) {
+  const failures = [];
+  for (const { rel, text } of workflows) {
+    for (const [pattern, what, fix] of UNPINNED_TOOLCHAIN) {
+      if (pattern.test(text)) {
+        failures.push(
+          `[TOOLCHAIN_PINNED] ${rel}: installs ${what}.\n` +
+            `  Why: A second version source drifts from the local one; a new upstream release then breaks CI or the release build on its own.\n` +
+            `  Fix: ${fix}.`
+        );
+      }
+    }
+  }
+  return failures;
+}

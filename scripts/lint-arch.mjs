@@ -11,6 +11,7 @@ import {
   checkPlatformCfgRatchet,
   checkPopoverHardening,
   checkRustSafetyAndHygiene,
+  checkToolchainPinned,
 } from "./lint-garden.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -321,6 +322,7 @@ failures.push(
   ...checkFrontendGraph(feSources),
   ...checkPlatformCfgRatchet(engineRsSources, JSON.parse(fs.readFileSync(path.join(ROOT, "scripts/platform-cfg-ratchet.json"), "utf8"))),
   ...checkCleanWorkspace(ROOT),
+  ...checkToolchainPinned(walk(path.join(ROOT, ".github/workflows"), [".yml", ".yaml"]).map((f) => ({ rel: rel(f), text: fs.readFileSync(f, "utf8") }))),
 );
 
 const tauriTsPath = path.join(ROOT, "app/src/lib/tauri.ts");

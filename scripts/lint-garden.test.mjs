@@ -7,6 +7,7 @@ import {
   checkPlatformCfgRatchet,
   checkPopoverHardening,
   checkRustSafetyAndHygiene,
+  checkToolchainPinned,
 } from "./lint-garden.mjs";
 
 test("T2 negative-control: popover hardening rejects missing acceptFirstMouse, unconditional global dismiss, and macOS set_focusable", () => {
@@ -144,5 +145,24 @@ test("T2 negative-control: platform cfg outside platform/ is frozen by the ratch
   assert.ok(loosened.some((m) => m.includes("engine/a.rs: down to 2 from 3")));
 
   const good = checkPlatformCfgRatchet(sources, { "app/src-tauri/src/engine/a.rs": 2, "app/src-tauri/src/wifi/b.rs": 1 });
+  assert.deepEqual(good, []);
+});
+
+test("T2 negative-control: CI may not carry its own toolchain versions", () => {
+  const bad = checkToolchainPinned([
+    {
+      rel: ".github/workflows/x.yml",
+      text: "      - uses: pnpm/action-setup@abc # v4\n        with:\n          version: 10\n      - uses: actions/setup-node@abc\n        with:\n          node-version: 22\n      - uses: dtolnay/rust-toolchain@abc # stable\n",
+    },
+  ]);
+  for (const what of ["floating action", "hard-coded Node", "hard-coded pnpm"]) {
+    assert.ok(bad.some((m) => m.includes("[TOOLCHAIN_PINNED]") && m.includes(what)), what);
+  }
+  const good = checkToolchainPinned([
+    {
+      rel: ".github/workflows/x.yml",
+      text: "      - uses: pnpm/action-setup@abc # v4\n      - uses: actions/setup-node@abc\n        with:\n          node-version-file: .node-version\n      - run: rustup toolchain install --no-self-update\n",
+    },
+  ]);
   assert.deepEqual(good, []);
 });
