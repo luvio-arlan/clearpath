@@ -76,7 +76,27 @@ test("T2 negative-control: NAV_TABS parity and frontend async guards catch drift
   assert.ok(feBad.some((m) => m.includes("[NO_UNCAUGHT_OPENURL]")));
 
   const feGood = checkFrontendAsyncGuards([
-    { rel: "app/src/hooks/x.ts", text: "void unlisten.then((fn) => fn()).catch(() => {});\nvoid openUrl(url).catch(() => {});" },
+    { rel: "app/src/hooks/x.ts", text: 'void unlisten.then((fn) => fn()).catch(reportError("unlisten"));\nvoid openUrl(url).catch(reportError("open-url"));' },
   ]);
   assert.deepEqual(feGood, []);
+});
+
+test("T2 negative-control: swallowed promise rejections and empty catch blocks are rejected", () => {
+  const bad = checkFrontendAsyncGuards([
+    { rel: "app/src/a.ts", text: "void api.ping().catch(() => {});" },
+    { rel: "app/src/b.ts", text: "const r = await api.ping().catch(() => null);" },
+    { rel: "app/src/c.ts", text: "try {\n  run();\n} catch {\n}\n" },
+    { rel: "app/src/d.ts", text: "try {\n  run();\n} catch (e) {\n  /* 忽略 */\n}\n" },
+    { rel: "app/src/e.ts", text: "try {\n  save();\n} catch {\n  return;\n}\n" },
+  ]);
+  for (const rel of ["a", "b", "c", "d", "e"]) {
+    assert.ok(bad.some((m) => m.includes("[NO_SWALLOWED_ERROR]") && m.includes(`app/src/${rel}.ts`)), rel);
+  }
+  const good = checkFrontendAsyncGuards([
+    { rel: "app/src/a.ts", text: 'void api.ping().catch(reportError("ping"));' },
+    { rel: "app/src/b.ts", text: 'const r = await api.ping().catch(recover("ping", null));' },
+    { rel: "app/src/c.ts", text: 'try {\n  run();\n} catch {\n  setFailed(true);\n}\n' },
+    { rel: "app/src/d.ts", text: 'try {\n  return JSON.parse(s);\n} catch {\n  return fallback;\n}\n' },
+  ]);
+  assert.deepEqual(good.filter((m) => m.includes("[NO_SWALLOWED_ERROR]")), []);
 });

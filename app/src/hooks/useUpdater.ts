@@ -10,6 +10,7 @@ import {
 } from "../lib/updater";
 import type { GitHubReleaseInfo } from "../types/telemetry";
 import pkg from "../../package.json";
+import { reportError } from "../lib/report";
 
 const UPDATER_CHECK_TIMEOUT_MS = 20_000;
 const UPDATER_DOWNLOAD_TIMEOUT_MS = 180_000;
@@ -86,7 +87,7 @@ export function useUpdater(autoCheck: boolean) {
     tauriUpdateRef.current = next;
     setTauriUpdate(next);
     if (prev && prev !== next) {
-      void prev.close().catch(() => {});
+      void prev.close().catch(reportError("updater.close-handle"));
     }
   }, []);
 
@@ -99,7 +100,7 @@ export function useUpdater(autoCheck: boolean) {
       const handle = tauriUpdateRef.current;
       tauriUpdateRef.current = null;
       if (handle) {
-        void handle.close().catch(() => {});
+        void handle.close().catch(reportError("updater.close-handle"));
       }
     };
   }, []);
@@ -112,10 +113,10 @@ export function useUpdater(autoCheck: boolean) {
           if (seq === requestSeqRef.current && upd?.version === expectedVersion) {
             replaceTauriUpdate(upd);
           } else if (upd) {
-            void upd.close().catch(() => {});
+            void upd.close().catch(reportError("updater.close-handle"));
           }
         })
-        .catch(() => {});
+        .catch(reportError("updater.check"));
     },
     [replaceTauriUpdate],
   );
@@ -163,7 +164,7 @@ export function useUpdater(autoCheck: boolean) {
         try {
           const upd = await check({ timeout: UPDATER_CHECK_TIMEOUT_MS });
           if (seq !== requestSeqRef.current) {
-            if (upd) void upd.close().catch(() => {});
+            if (upd) void upd.close().catch(reportError("updater.close-handle"));
             return;
           }
           if (upd) {
@@ -263,7 +264,7 @@ export function useUpdater(autoCheck: boolean) {
     }).then((fn) => {
       if (active) unlisten = fn;
       else fn();
-    }).catch(() => {});
+    }).catch(reportError("updater.subscribe"));
     return () => {
       active = false;
       unlisten?.();
@@ -399,7 +400,7 @@ export function useUpdater(autoCheck: boolean) {
       setProgressPct(100);
       setStage("installing");
       setStageDetail("正在保存历史记录并安装更新…");
-      await api.prepareForUpdate().catch(() => {});
+      await api.prepareForUpdate().catch(reportError("updater.prepare"));
       await upd.install({ restartAfterInstall: true });
       setStageDetail("安装完成，正在自动重启 Clearpath…");
       await relaunch();
@@ -409,7 +410,7 @@ export function useUpdater(autoCheck: boolean) {
       setStageDetail(null);
       setErrorMsg(formatUpdateError(err));
     } finally {
-      if (upd) await upd.close().catch(() => {});
+      if (upd) await upd.close().catch(reportError("updater.close-handle"));
       installingRef.current = false;
     }
   }, [replaceTauriUpdate]);

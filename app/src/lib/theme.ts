@@ -1,3 +1,5 @@
+import { reportError } from "./report.ts";
+
 export type ThemeId = "titanium" | "obsidian";
 
 export const DEFAULT_GLASS_TRANSPARENCY = 52;
@@ -53,8 +55,8 @@ function applyTheme(theme: ThemeId): void {
   document.documentElement.setAttribute("data-theme", theme);
   try {
     window.localStorage.setItem(THEME_STORAGE_KEY, theme);
-  } catch {
-    return;
+  } catch (err) {
+    reportError("theme.persist")(err);
   }
 }
 
@@ -66,8 +68,8 @@ export function applyGlassTransparency(value: number, persist = true): void {
   if (!persist) return;
   try {
     window.localStorage.setItem(GLASS_STORAGE_KEY, String(clamped));
-  } catch {
-    return;
+  } catch (err) {
+    reportError("theme.persist")(err);
   }
 }
 

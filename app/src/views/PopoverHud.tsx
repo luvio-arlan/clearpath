@@ -6,6 +6,7 @@ import { subscribeEvent } from "../lib/tauri";
 import { formatTagVersion } from "../lib/updater";
 import type { GitHubReleaseInfo } from "../types/telemetry";
 import { TrayHoverCard } from "./TrayHoverCard";
+import { reportError } from "../lib/report";
 
 const loadHudPanel = () => import("./HudPanel");
 const HudPanel = lazy(() => loadHudPanel().then((m) => ({ default: m.HudPanel })));
@@ -26,7 +27,7 @@ function useUpdateTag() {
         if (active) unlisten = fn;
         else fn();
       })
-      .catch(() => {});
+      .catch(reportError("popover.load-panel"));
     return () => {
       active = false;
       unlisten?.();
@@ -43,7 +44,7 @@ export const PopoverHud: React.FC = () => {
   const updateTag = useUpdateTag();
   const hover = mode === "hover";
   useEffect(() => {
-    void loadHudPanel().catch(() => {});
+    void loadHudPanel().catch(reportError("popover.load-panel"));
   }, []);
 
   return (

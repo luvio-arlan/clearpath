@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Copy, Minus, Square, X } from "lucide-react";
 import { api, isTauriRuntime } from "../lib/tauri";
+import { reportError } from "../lib/report";
 
 export const WindowControls: React.FC = () => {
   const [maximized, setMaximized] = useState(false);
@@ -16,7 +17,7 @@ export const WindowControls: React.FC = () => {
         .then((val) => {
           if (active) setMaximized(val);
         })
-        .catch(() => {});
+        .catch(reportError("window.maximize-state"));
     };
 
     syncMaximized();
@@ -27,7 +28,7 @@ export const WindowControls: React.FC = () => {
         if (active) unlisten = fn;
         else fn();
       })
-      .catch(() => {});
+      .catch(reportError("window.maximize-state"));
 
     return () => {
       active = false;
@@ -37,7 +38,7 @@ export const WindowControls: React.FC = () => {
 
   const handleMinimize = () => {
     if (!isTauriRuntime()) return;
-    getCurrentWindow().minimize().catch(() => {});
+    getCurrentWindow().minimize().catch(reportError("window.minimize"));
   };
 
   const handleToggleMaximize = () => {
@@ -46,13 +47,13 @@ export const WindowControls: React.FC = () => {
       .toggleMaximize()
       .then(() => getCurrentWindow().isMaximized())
       .then((val) => setMaximized(val))
-      .catch(() => {});
+      .catch(reportError("window.toggle-maximize"));
   };
 
   const handleClose = () => {
     if (!isTauriRuntime()) return;
     api.collapseToTray().catch(() => {
-      getCurrentWindow().close().catch(() => {});
+      getCurrentWindow().close().catch(reportError("window.close"));
     });
   };
 

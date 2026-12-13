@@ -1,4 +1,5 @@
 export type SoundCue = "tap" | "on" | "off" | "success" | "error";
+import { reportError } from "./report.ts";
 
 export interface SoundTarget {
   role: string | null;
@@ -102,8 +103,8 @@ export function soundsEnabled(): boolean {
 export function setSoundsEnabled(on: boolean) {
   try {
     localStorage.setItem(STORAGE_KEY, on ? "on" : "off");
-  } catch {
-    /* 私有存储不可写时保持默认 */
+  } catch (err) {
+    reportError("sound.persist-pref")(err);
   }
 }
 
@@ -141,7 +142,7 @@ function resetAudio() {
   lastPlayAudioTime = -1;
   audioNeedsReset = false;
   if (prev && prev.state !== "closed") {
-    void prev.close().catch(() => {});
+    void prev.close().catch(reportError("sound.close-context"));
   }
 }
 
@@ -242,7 +243,7 @@ function unlockAudio() {
   if (!soundsEnabled() || nativePlayer) return;
   const a = ensureAudio();
   if (a && needsAudioResume(a.ctx.state)) {
-    void a.ctx.resume().catch(() => {});
+    void a.ctx.resume().catch(reportError("sound.resume-context"));
   }
 }
 

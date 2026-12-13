@@ -19,6 +19,7 @@ import { FormRow, FormSection, IconTile, SegmentedControl, Switch } from "../ui/
 import { ExpertSettingsModal } from "./ExpertSettingsModal";
 import { GeoDataRow } from "./GeoDataRow";
 import { ConfirmModal } from "../AnimatedModal";
+import { reportError } from "../../lib/report";
 
 const PRESET_VISUAL: Record<ConfigPresetId, { tone: string; icon: React.ReactNode }> = {
   clean: { tone: "bg-emerald-500", icon: <ShieldCheck className="h-[18px] w-[18px]" /> },
@@ -105,7 +106,7 @@ export const CustomConfigEditor: React.FC<CustomConfigEditorProps> = ({ config, 
       return;
     }
     let alive = true;
-    void api.lanAddress().then((ip) => alive && setLanIp(ip)).catch(() => {});
+    void api.lanAddress().then((ip) => alive && setLanIp(ip)).catch(reportError("config.lan-address"));
     return () => {
       alive = false;
     };

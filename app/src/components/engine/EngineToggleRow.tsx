@@ -4,6 +4,7 @@ import { SegmentedControl, Switch } from "../ui/Controls";
 import { canSwitchMode, describeEngine, ENGINE_MODE_OPTIONS, normalizeMode, type EngineTone } from "../../lib/engine";
 import { api } from "../../lib/tauri";
 import type { useEngine } from "../../hooks/useEngine";
+import { reportError } from "../../lib/report";
 
 const TONES: Record<EngineTone, { orb: string; text: string }> = {
   idle: { orb: "bg-zinc-500/15 text-zinc-400", text: "text-zinc-400" },
@@ -73,7 +74,7 @@ export const EngineToggleRow: React.FC<EngineToggleRowProps> = ({ engine, verify
           {view.action === "profiles" && (
             <button
               type="button"
-              onClick={onProfiles ?? (() => void api.openMainTab("profiles").catch(() => {}))}
+              onClick={onProfiles ?? (() => void api.openMainTab("profiles").catch(reportError("nav.open-profiles")))}
               className="shrink-0 whitespace-nowrap font-medium text-sky-300 underline-offset-2 hover:underline"
             >
               去导入

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
+import { reportError } from "../lib/report";
 
 export type PopoverMode = "hud" | "menu" | "hover";
 export type PopoverPlacement = "top" | "bottom";
@@ -93,18 +94,18 @@ export function usePopoverMotion(defaultPlacement: PopoverPlacement) {
         if (active) unlisten = fn;
         else fn();
       })
-      .catch(() => {})
+      .catch(reportError("popover.motion"))
       .then(() => (active && !received ? getCurrentWindow().isVisible() : false))
       .then((shown) => {
         if (active && !received && shown) enter();
       })
-      .catch(() => {});
+      .catch(reportError("popover.motion"));
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       received = true;
       exit();
-      api.hidePopover().catch(() => {});
+      api.hidePopover().catch(reportError("popover.hide"));
     };
     window.addEventListener("keydown", onKeyDown);
 

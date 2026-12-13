@@ -26,6 +26,7 @@ import { useVisibleInterval } from "../hooks/useVisibleInterval";
 import { copyText } from "../lib/clipboard";
 import { api, isTauriRuntime } from "../lib/tauri";
 import { formatCheckedAt } from "../lib/format";
+import { recover } from "../lib/report";
 
 interface AuditTabProps {
   node: NodeConfig;
@@ -65,7 +66,7 @@ export const AuditTab: React.FC<AuditTabProps> = ({
     const [logs, stability] = isTauriRuntime()
       ? await Promise.all([
           api.getRecentLogs(60).catch(() => []),
-          api.getStabilityReport(node.id, "7d").catch(() => null),
+          api.getStabilityReport(node.id, "7d").catch(recover("audit.stability-report", null)),
         ])
       : [[], null];
     if (request !== copyRequest.current) return;

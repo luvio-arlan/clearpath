@@ -17,6 +17,7 @@ import {
   type OrbitalSpinnerStatus,
 } from "./UpdatePrimitives";
 import pkg from "../../package.json";
+import { reportError } from "../lib/report";
 
 export interface AppUpdateViewProps {
   stage: UpdateStage;
@@ -156,12 +157,12 @@ export const AppUpdateView: React.FC<AppUpdateViewProps> = ({
       const url = new URL(releaseUrl);
       if (!releaseUrl.startsWith("https://") || url.username || url.password) return;
       if (isTauriRuntime()) {
-        void openUrl(url.href).catch(() => {});
+        void openUrl(url.href).catch(reportError("update.open-release"));
         return;
       }
       window.open(url.href, "_blank", "noopener,noreferrer");
-    } catch {
-      /* 忽略异常链接 */
+    } catch (err) {
+      reportError("update.open-release")(err);
     }
   };
 

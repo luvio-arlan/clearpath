@@ -22,6 +22,7 @@ import { cleanLabel } from "../lib/display";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import { useDeepLinkImport } from "../hooks/useDeepLinkImport";
 import { summarizeAudit } from "../lib/diagnostic";
+import { reportError } from "../lib/report";
 
 const NodeRailList = lazy(() => import("../components/NodeRailList").then((m) => ({ default: m.NodeRailList })));
 const AddNodeModal = lazy(() => import("../components/AddNodeModal").then((m) => ({ default: m.AddNodeModal })));
@@ -86,8 +87,8 @@ export const CockpitApp: React.FC = () => {
     setPage(nextPage);
     try {
       localStorage.setItem(MODE_KEY, mode);
-    } catch {
-      // 私密窗口只保留本次选择。
+    } catch (err) {
+      reportError("workspace.persist-mode")(err);
     }
   };
   const [addModalOpen, setAddModalOpenRaw] = useState(false);
@@ -108,14 +109,14 @@ export const CockpitApp: React.FC = () => {
     const target = e.target as HTMLElement | null;
     if (target?.closest("button, input, textarea, select, a, [data-no-drag]")) return;
     e.preventDefault();
-    getCurrentWindow().startDragging().catch(() => {});
+    getCurrentWindow().startDragging().catch(reportError("window.drag"));
   }, []);
 
   const handleTitlebarDoubleClick = useCallback((e: React.MouseEvent<HTMLElement>) => {
     if (!isTauriRuntime()) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest("button, input, textarea, select, a, [data-no-drag]")) return;
-    getCurrentWindow().toggleMaximize().catch(() => {});
+    getCurrentWindow().toggleMaximize().catch(reportError("window.toggle-maximize"));
   }, []);
 
   const {
@@ -228,7 +229,7 @@ export const CockpitApp: React.FC = () => {
     }).then((fn) => {
       if (active) unlisten = fn;
       else fn();
-    }).catch(() => {});
+    }).catch(reportError("nav.listen"));
     return () => {
       active = false;
       unlisten?.();

@@ -22,6 +22,7 @@ import {
 } from "../lib/subscription";
 import { useEngine } from "./useEngine";
 import { useTransientFlag } from "./useTransientFlag";
+import { reportError } from "../lib/report";
 
 const errText = (err: unknown, fallback: string) => (typeof err === "string" ? err : fallback);
 const cleanRules = (cfg: CustomConfig): CustomConfig => ({ ...cfg, customRules: parseMultilineText(cfg.customRules.join("\n")) });
@@ -139,10 +140,10 @@ export function useProfileStudio(onToast: (msg: string) => void, pro: boolean, v
     void reload(true);
     subscribeEvent<string>("cockpit://ai-bridge-changed", () => {
       if (active) void reload(true);
-    }).then(keep).catch(() => {});
+    }).then(keep).catch(reportError("profiles.load"));
     subscribeEvent<null>("cockpit://subscriptions-changed", () => {
       if (active) void reload(true);
-    }).then(keep).catch(() => {});
+    }).then(keep).catch(reportError("profiles.load"));
     return () => {
       active = false;
       gate.invalidate();

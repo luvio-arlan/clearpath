@@ -136,24 +136,39 @@ export function checkNavTabsParity({ workspaceTs, windowCommandsRs }) {
   return failures;
 }
 
+const SWALLOWED_PROMISE = /\.catch\(\s*\(\s*\w*\s*\)\s*=>\s*(?:\{\s*\}|undefined|null)\s*\)/;
+const SWALLOWED_BLOCK = /\bcatch\s*(?:\(\s*\w*\s*\))?\s*\{(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*)*(?:return;\s*)?\}/g;
+
+function swallowedError(rel, line, what) {
+  return (
+    `[NO_SWALLOWED_ERROR] ${rel}:${line}: ${what}.\n` +
+    `  Why: A swallowed failure leaves no trace in clearpath.log, so field bugs cannot be diagnosed.\n` +
+    `  Fix: Use .catch(reportError("scope")) / .catch(recover("scope", fallback)) from lib/report.ts, or handle the error visibly in the catch block.`
+  );
+}
+
 export function checkFrontendAsyncGuards(feSources) {
   const failures = [];
   for (const { rel, text } of feSources) {
+    for (const m of text.matchAll(SWALLOWED_BLOCK)) {
+      failures.push(swallowedError(rel, text.slice(0, m.index).split("\n").length, "empty catch block"));
+    }
     text.split("\n").forEach((line, idx) => {
       const trimmed = line.trim();
       if (trimmed.startsWith("//")) return;
+      if (SWALLOWED_PROMISE.test(trimmed)) failures.push(swallowedError(rel, idx + 1, `promise rejection discarded (${trimmed})`));
       if (/\bunlisten\.then\s*\(\s*\(?fn\)?\s*=>\s*fn\(\)\s*\)\s*;/.test(trimmed)) {
         failures.push(
           `[NO_UNCAUGHT_UNLISTEN] ${rel}:${idx + 1}: unlisten promise lacks .catch() (${trimmed}).\n` +
             `  Why: Rejecting event registration during unmount emits an unhandledRejection.\n` +
-            `  Fix: Append .catch(() => {}) to unlisten.then((fn) => fn()).`
+            `  Fix: Append .catch(reportError("unlisten")) to unlisten.then((fn) => fn()).`
         );
       }
       if (/\bvoid\s+openUrl\s*\([^)]*\)\s*;/.test(trimmed)) {
         failures.push(
           `[NO_UNCAUGHT_OPENURL] ${rel}:${idx + 1}: fire-and-forget openUrl() lacks .catch() (${trimmed}).\n` +
             `  Why: OS URL opener errors surface as unhandled promise rejections.\n` +
-            `  Fix: Validate https:// URL and append .catch(() => {}) (or await inside try/catch).`
+            `  Fix: Validate https:// URL and append .catch(reportError("open-url")) (or await inside try/catch).`
         );
       }
     });

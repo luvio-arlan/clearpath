@@ -17,6 +17,7 @@ import { api } from "../lib/tauri";
 import { localTray, vpsTray } from "../lib/tray";
 import type { NodeConfig, TelemetrySnapshot } from "../types/telemetry";
 import { TrayDelay, TrayIdentity, TrayMetric, TraySpeed } from "./TrayHoverCard";
+import { reportError } from "../lib/report";
 
 const LinePicker = lazy(() => import("../components/engine/LinePicker").then((m) => ({ default: m.LinePicker })));
 const CHANNEL_OPTIONS = [{ id: "local", label: "本机" }, { id: "vps", label: "VPS" }] as const;
@@ -89,7 +90,7 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
     if (!vpsInfo.configured || vpsInfo.connected || !onRefresh) return;
     if (vpsRefreshKey.current === activeNode.id) return;
     vpsRefreshKey.current = activeNode.id;
-    void onRefresh().catch(() => {});
+    void onRefresh().catch(reportError("hud.refresh"));
   }, [vps, vpsInfo.configured, vpsInfo.connected, activeNode.id, onRefresh]);
   const throughput = useThroughput(vps ? snapshot?.history : undefined, !vps && local.online);
   const lastVpsSample = throughput.data[throughput.data.length - 1] ?? null;

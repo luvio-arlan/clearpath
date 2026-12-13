@@ -2,6 +2,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import { appendSample, currentSession, isFreshSample, LIVE_GAP_MS, mergeTrafficSeries, type TrafficPoint } from "../lib/trafficChart";
 import type { LiveTrafficEvent, TelemetryPoint } from "../types/telemetry";
+import { reportError } from "../lib/report";
 
 const KEEP_MS = 10 * 60_000;
 const BACKFILL_COOLDOWN_MS = 500;
@@ -97,14 +98,14 @@ function start(): () => void {
     if (alive) ingest(toPoint(ev));
   })
     .then((fn) => (alive ? (unlistenTraffic = fn) : fn()))
-    .catch(() => {});
+    .catch(reportError("traffic.subscribe"));
   void subscribeEvent<{ open?: boolean } | boolean>("cockpit://popover-visibility", (payload) => {
     if (!alive) return;
     const open = typeof payload === "boolean" ? payload : Boolean(payload?.open);
     if (open) backfill(true);
   })
     .then((fn) => (alive ? (unlistenPopover = fn) : fn()))
-    .catch(() => {});
+    .catch(reportError("traffic.history"));
   const syncIfStale = () => {
     if (!alive || document.hidden) return;
     const last = series[series.length - 1];
