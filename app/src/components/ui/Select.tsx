@@ -4,7 +4,7 @@ import { Check, ChevronDown } from "lucide-react";
 import { useAnimatedPresence } from "../AnimatedModal";
 import { useAnchoredPosition } from "../../hooks/useAnchoredPosition";
 
-export interface SelectOption<T extends string = string> {
+interface SelectOption<T extends string = string> {
   value: T;
   label: React.ReactNode;
   /** 触发框里显示的纯文本；缺省用 label。 */

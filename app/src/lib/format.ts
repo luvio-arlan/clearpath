@@ -150,7 +150,7 @@ export function describeRttMethod(method?: RttMethod | null): { label: string; d
   return (method && RTT_METHOD_INFO[method]) || { label: "链路", detail: "等待首个延迟样本" };
 }
 
-export interface PanelTransportInfo {
+interface PanelTransportInfo {
   label: string;
   secure: boolean;
   hint: string;

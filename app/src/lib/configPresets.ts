@@ -3,7 +3,7 @@ import { DEFAULT_CUSTOM_CONFIG } from "./subscription.ts";
 
 export type ConfigPresetId = "clean" | "compat";
 
-export interface ConfigPresetMeta {
+interface ConfigPresetMeta {
   id: ConfigPresetId;
   title: string;
   fits: string;
@@ -15,7 +15,7 @@ export const CONFIG_PRESETS: ReadonlyArray<ConfigPresetMeta> = [
   { id: "compat", title: "流畅兼容", fits: "视频会议、游戏，放行 QUIC", badge: "低延迟" },
 ];
 
-export interface ComposeModeMeta {
+interface ComposeModeMeta {
   id: "merge" | "managed";
   title: string;
   summary: string;
@@ -26,12 +26,12 @@ export const COMPOSE_MODES: ReadonlyArray<ComposeModeMeta> = [
   { id: "managed", title: "澄径精简分组", summary: "只留节点选择、自动测速、故障转移" },
 ];
 
-export interface GuardItem {
+interface GuardItem {
   label: string;
   on: boolean;
 }
 
-export type GuardVerdict = "all" | "quic-open" | "exposed";
+type GuardVerdict = "all" | "quic-open" | "exposed";
 
 export function describeGuards(cfg: CustomConfig): { items: GuardItem[]; verdict: GuardVerdict } {
   const items: GuardItem[] = [

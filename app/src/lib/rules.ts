@@ -1,6 +1,6 @@
 import type { LiveRule } from "../types/engine.ts";
 
-export interface RuleTypeMeta {
+interface RuleTypeMeta {
   id: string;
   label: string;
   placeholder: string;
@@ -18,7 +18,7 @@ export const RULE_TYPES: ReadonlyArray<RuleTypeMeta> = [
   { id: "DST-PORT", label: "目标端口", placeholder: "22" },
 ];
 
-export interface QuickRule {
+interface QuickRule {
   id: string;
   label: string;
   match: string;

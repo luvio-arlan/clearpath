@@ -1,6 +1,6 @@
 import type { BypassEntry, BypassKind, ParsedProxyPreview, ProxyChain } from "../types/subscription.ts";
 
-export interface BypassParseResult {
+interface BypassParseResult {
   raw: string;
   entry?: BypassEntry;
   error?: string;
@@ -139,7 +139,7 @@ export function mergeBypass(existing: BypassEntry[], added: BypassEntry[]): Bypa
   return [...existing, ...added.filter((e) => !seen.has(bypassKey(e)) && seen.add(bypassKey(e)))];
 }
 
-export interface FakeIpParseResult {
+interface FakeIpParseResult {
   raw: string;
   filter?: string;
   cidrBypass?: BypassEntry;

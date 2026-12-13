@@ -25,7 +25,7 @@ export interface ShieldBadge extends ToneBadge {
 
 const formatClock = (ms: number) => new Date(ms).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
 
-export const PILL: Record<Tone, string> = {
+const PILL: Record<Tone, string> = {
   emerald: "bg-emerald-500/12 text-emerald-300",
   sky: "bg-sky-500/12 text-sky-300",
   amber: "bg-amber-500/12 text-amber-300",

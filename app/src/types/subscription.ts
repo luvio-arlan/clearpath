@@ -2,7 +2,7 @@ import type { NodeConfig, SubscriptionLive, SubscriptionUserInfo } from "./telem
 
 export type { SubscriptionLive, SubscriptionUserInfo };
 
-export type SubscriptionFormat = "clash" | "singbox" | "uri" | "surge" | string;
+type SubscriptionFormat = "clash" | "singbox" | "uri" | "surge" | string;
 
 export interface SubscriptionQuotaOverride {
   multiplier: 1 | 2;

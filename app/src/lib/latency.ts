@@ -1,4 +1,4 @@
-export type LatencyGrade = "good" | "fair" | "slow" | "bad" | "unknown";
+type LatencyGrade = "good" | "fair" | "slow" | "bad" | "unknown";
 
 /** 全应用唯一延迟分档（跨境线路体感）：≤250 流畅 · ≤400 良好 · ≤500 偏慢 · 其余或超时较差。 */
 export function latencyGrade(ms: number | null | undefined): LatencyGrade {

@@ -3,7 +3,7 @@ import type { EngineMode, EnginePhase, EngineStatus } from "../types/engine.ts";
 export type EngineTone = "idle" | "busy" | "ok" | "warn" | "error";
 export type EngineStep = "install" | "start" | "stop";
 
-export interface EngineView {
+interface EngineView {
   tone: EngineTone;
   headline: string;
   checked: boolean;

@@ -18,7 +18,7 @@ export { RegionMark } from "./RegionMark";
 
 export type Tone = "emerald" | "sky" | "amber" | "rose" | "zinc";
 
-export const TONE_DOT: Record<Tone, string> = {
+const TONE_DOT: Record<Tone, string> = {
   emerald: "bg-emerald-400",
   sky: "bg-sky-400",
   amber: "bg-amber-400",

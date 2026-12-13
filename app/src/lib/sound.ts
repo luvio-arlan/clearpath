@@ -1,14 +1,14 @@
-export type SoundCue = "tap" | "on" | "off" | "success" | "error";
+type SoundCue = "tap" | "on" | "off" | "success" | "error";
 import { reportError } from "./report.ts";
 
-export interface SoundTarget {
+interface SoundTarget {
   role: string | null;
   checked: string | null;
   disabled: boolean;
   optOut: boolean;
 }
 
-export interface PlayCueOptions {
+interface PlayCueOptions {
   fromGesture?: boolean;
 }
 
@@ -120,7 +120,7 @@ function audioCtor(): AudioCtor | null {
       : null;
 }
 
-export type NativeSoundPlayer = (cue: SoundCue) => Promise<boolean>;
+type NativeSoundPlayer = (cue: SoundCue) => Promise<boolean>;
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;

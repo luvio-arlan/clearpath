@@ -119,7 +119,7 @@ export const LinePicker: React.FC<LinePickerProps> = (props) => {
   return <LinePickerContent {...props} lines={lines} />;
 };
 
-export const LinePickerContent: React.FC<LinePickerProps & { lines: ReturnType<typeof useLines> }> = ({
+const LinePickerContent: React.FC<LinePickerProps & { lines: ReturnType<typeof useLines> }> = ({
   closing = false, onRequestClose: close, footer, primaryOnly = false, lines,
 }) => {
   const { catalog, groups, activeGroup, selectGroup, testing, switching, error, refresh, test, select } = lines;

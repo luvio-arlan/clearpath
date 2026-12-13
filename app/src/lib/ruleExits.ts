@@ -1,7 +1,7 @@
 import type { DirectExitInfo, ExitIpDetail, ExitProfileSnapshot } from "../types/engine.ts";
 import { normalizeHost, targetTone, type ParsedRule, type TargetTone } from "./rules.ts";
 
-export type RouteExitKind = "measured" | "direct" | "reject" | "unmeasured" | "unknown";
+type RouteExitKind = "measured" | "direct" | "reject" | "unmeasured" | "unknown";
 
 export interface RouteExit {
   target: string;

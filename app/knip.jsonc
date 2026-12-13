@@ -1,0 +1,8 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  // qa/ 下是手动运行与门禁调用的脚本（check-ui.mjs 渲染 render.jsx，bench.mjs 手动基准）。
+  "entry": ["qa/*.{mjs,jsx}"],
+  "project": ["src/**/*.{ts,tsx}", "qa/**/*.{mjs,jsx}"],
+  // tailwindcss 由 CSS 里的 @import "tailwindcss" 引入，knip 不解析 CSS。
+  "ignoreDependencies": ["tailwindcss"]
+}

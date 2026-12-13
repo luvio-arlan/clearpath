@@ -39,7 +39,7 @@ export interface ChartBand {
   edge?: string;
 }
 
-export interface TimeSeriesChartProps<T extends { ts: number }> {
+interface TimeSeriesChartProps<T extends { ts: number }> {
   data: T[];
   series: ChartSeries<T>[];
   height: number;

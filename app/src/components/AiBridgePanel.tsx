@@ -115,7 +115,7 @@ const AgentCard: React.FC<{ agent: AiAgentInfo; selected: boolean; disabled: boo
   </button>
 );
 
-export const AiBridgePanel: React.FC<{ onToast: (msg: string) => void; onDone: () => void }> = ({ onToast, onDone }) => {
+const AiBridgePanel: React.FC<{ onToast: (msg: string) => void; onDone: () => void }> = ({ onToast, onDone }) => {
   const [status, setStatus] = useState<AiBridgeStatus | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [tab, setTab] = useState<ModalTab>("agents");

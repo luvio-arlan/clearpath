@@ -255,7 +255,7 @@ export interface GitHubReleaseInfo {
   updaterReady: boolean;
 }
 
-export interface DnsResolverInfo {
+interface DnsResolverInfo {
   ip: string;
   geo: string;
   isMainland: boolean;
@@ -296,7 +296,7 @@ export interface CarrierQualitySnapshot {
   error?: string | null;
 }
 
-export interface WifiRadioInfo {
+interface WifiRadioInfo {
   interface: string;
   connected: boolean;
   phyMode?: string | null;
@@ -314,7 +314,7 @@ export interface WifiRadioInfo {
   security?: string | null;
 }
 
-export interface ChannelBandCongestion {
+interface ChannelBandCongestion {
   bandLabel: string;
   channels: string;
   neighborCount: number;
@@ -323,7 +323,7 @@ export interface ChannelBandCongestion {
   recommended: boolean;
 }
 
-export interface PingHopStats {
+interface PingHopStats {
   key: string;
   label: string;
   target: string;
@@ -336,7 +336,7 @@ export interface PingHopStats {
   jitterMs?: number | null;
 }
 
-export interface BufferbloatStats {
+interface BufferbloatStats {
   downlinkMbps?: number | null;
   uplinkMbps?: number | null;
   idleLatencyMs?: number | null;
@@ -347,7 +347,7 @@ export interface BufferbloatStats {
   testEndpoint?: string | null;
 }
 
-export interface WifiFinding {
+interface WifiFinding {
   severity: "P0" | "P1" | "P2" | "OK" | string;
   code: string;
   title: string;
@@ -387,7 +387,7 @@ export interface WifiDiagProgress {
   detail: string;
 }
 
-export interface WifiFixStep {
+interface WifiFixStep {
   title: string;
   status: "applied" | "skipped" | "failed" | string;
   detail: string;
@@ -419,7 +419,7 @@ export interface IpIntelKeysPatch {
   ipqsKey?: string | null;
 }
 
-export interface IpCareGeoCrossCheck {
+interface IpCareGeoCrossCheck {
   provider: string;
   countryCode?: string | null;
   city?: string | null;
@@ -428,7 +428,7 @@ export interface IpCareGeoCrossCheck {
   ok: boolean;
 }
 
-export interface IpCareDnsblItem {
+interface IpCareDnsblItem {
   zone: string;
   label: string;
   listed: boolean;
@@ -436,7 +436,7 @@ export interface IpCareDnsblItem {
   error?: string | null;
 }
 
-export interface IpCareGoogleRadar {
+interface IpCareGoogleRadar {
   source: "ssh" | "local-proxy" | "unavailable" | string;
   googleJumpGl?: string | null;
   youtubePremiumGl?: string | null;
@@ -445,7 +445,7 @@ export interface IpCareGoogleRadar {
   summary: string;
 }
 
-export interface IpCareAiRiskItem {
+interface IpCareAiRiskItem {
   key: string;
   name: string;
   status: "clean" | "challenge" | "blocked" | "unavailable" | string;
@@ -454,7 +454,7 @@ export interface IpCareAiRiskItem {
   detail: string;
 }
 
-export interface IpCareFinding {
+interface IpCareFinding {
   severity: "P0" | "P1" | "P2" | "OK" | string;
   code: string;
   title: string;
@@ -500,7 +500,7 @@ export interface IpCareReport {
   error?: string | null;
 }
 
-export interface IpCareHistoryPoint {
+interface IpCareHistoryPoint {
   checkedAtMs: number;
   checkedAt: string;
   score: number;
@@ -562,7 +562,7 @@ export interface StabilityIncident {
   logSnippets: string[];
 }
 
-export interface StabilitySummary {
+interface StabilitySummary {
   uptimePct?: number | null;
   outageCount: number;
   degradedCount: number;

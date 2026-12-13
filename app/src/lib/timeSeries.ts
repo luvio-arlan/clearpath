@@ -6,13 +6,13 @@ import { buildSmoothPath, type ChartPoint } from "./chartPath.ts";
 export type SeriesValue = number | null | undefined;
 export type ChartScale = "linear" | "sqrt";
 
-export interface Run {
+interface Run {
   pts: Array<{ ts: number; v: number }>;
   /** 与上一段之间只隔着未观测样本（可桥接）。 */
   bridged: boolean;
 }
 
-export interface SeriesGeometry {
+interface SeriesGeometry {
   runs: ChartPoint[][];
   line: string;
   area: string;

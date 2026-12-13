@@ -78,7 +78,7 @@ export function describeIncidentBadge(
     : { label: "降级已恢复", tone: "amber" };
 }
 
-export interface CurveSegments {
+interface CurveSegments {
   primarySegments: number[][];
   secondarySegments: number[][];
   unobservedBridges: Array<[number, number]>;

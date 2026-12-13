@@ -3,9 +3,9 @@ import { billingCycleElapsedMs } from "./format.ts";
 
 const GIB = 1024 ** 3;
 
-export type QuotaSource = "xui" | "vnstat" | "nic";
+type QuotaSource = "xui" | "vnstat" | "nic";
 
-export interface QuotaSummary {
+interface QuotaSummary {
   usedBytes: number;
   totalBytes: number;
   ownerLabel: string | null;

@@ -19,7 +19,7 @@ import {
 import pkg from "../../package.json";
 import { reportError } from "../lib/report";
 
-export interface AppUpdateViewProps {
+interface AppUpdateViewProps {
   stage: UpdateStage;
   releaseInfo: GitHubReleaseInfo | null;
   progressPct: number;

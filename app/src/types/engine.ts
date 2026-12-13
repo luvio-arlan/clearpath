@@ -87,7 +87,7 @@ export interface ExitAiService {
   detail: string;
 }
 
-export interface ExitWebCheck {
+interface ExitWebCheck {
   key: "google" | "github" | string;
   name: string;
   ok: boolean;

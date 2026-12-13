@@ -3,9 +3,9 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import { reportError } from "../lib/report";
 
-export type PopoverMode = "hud" | "menu" | "hover";
-export type PopoverPlacement = "top" | "bottom";
-export type PopoverPhase = "idle" | "open" | "closing";
+type PopoverMode = "hud" | "menu" | "hover";
+type PopoverPlacement = "top" | "bottom";
+type PopoverPhase = "idle" | "open" | "closing";
 
 interface VisibilityPayload {
   open: boolean;

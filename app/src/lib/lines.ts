@@ -30,7 +30,7 @@ export function groupCopy(name: string): { title: string; hint: string; intent: 
   return { title, hint: INTENT_HINT[intent] ?? "订阅自带的策略组", intent };
 }
 
-export interface LineSection {
+interface LineSection {
   key: string;
   cc: string | null;
   region: string;
@@ -85,7 +85,7 @@ export function buildSections(nodes: ProxyNode[], query: string, sort: LineSort)
   return { groups, sections: list, total: list.reduce((n, s) => n + s.nodes.length, 0) };
 }
 
-export interface QuotaView {
+interface QuotaView {
   used: number;
   total: number;
   remaining: number;
