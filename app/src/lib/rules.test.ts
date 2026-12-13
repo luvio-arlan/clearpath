@@ -1,4 +1,5 @@
 import test from "node:test";
+import { present } from "./testUtil.ts";
 import assert from "node:assert/strict";
 import {
   buildRule,
@@ -93,7 +94,7 @@ test("serde_yaml style unindented sequences are parsed", () => {
 });
 
 test("quick rules toggle by type and payload regardless of target", () => {
-  const netflix = QUICK_RULES.find((q) => q.id === "netflix")!;
+  const netflix = present(QUICK_RULES.find((q) => q.id === "netflix"));
   const added = toggleQuickRule(["DOMAIN,a.com,DIRECT"], netflix, "节点选择");
   assert.deepEqual(added, ["GEOSITE,netflix,节点选择", "DOMAIN,a.com,DIRECT"]);
   assert.ok(hasQuickRule(["geosite,Netflix,Other"], netflix));
@@ -102,16 +103,16 @@ test("quick rules toggle by type and payload regardless of target", () => {
 
 test("matchHost walks rules top-down and flags unknowable sets before the hit", () => {
   const rules = ["DOMAIN-KEYWORD,google,P", "AND,((NETWORK,UDP),(DST-PORT,443)),REJECT", "GEOSITE,cn,DIRECT", "DOMAIN-SUFFIX,openai.com,AI", "MATCH,Final"].map(
-    (l) => parseRuleLine(l)!,
+    (l) => present(parseRuleLine(l)),
   );
   assert.equal(normalizeHost("https://Chat.OpenAI.com/c/1"), "chat.openai.com");
   assert.equal(normalizeHost("openai"), null);
-  const v = matchHost(rules, "chat.openai.com")!;
+  const v = present(matchHost(rules, "chat.openai.com"));
   assert.equal(v.hit?.index, 3);
   assert.equal(v.maybe?.rule.type, "GEOSITE");
-  assert.equal(matchHost(rules, "www.google.com")!.hit?.index, 0);
-  assert.equal(matchHost(rules, "example.org")!.hit?.rule.type, "MATCH");
-  assert.equal(matchHost([], "example.org")!.hit, null);
+  assert.equal(present(matchHost(rules, "www.google.com")).hit?.index, 0);
+  assert.equal(present(matchHost(rules, "example.org")).hit?.rule.type, "MATCH");
+  assert.equal(present(matchHost([], "example.org")).hit, null);
 });
 
 test("locateTracedRule maps the kernel's matched rule back to its row", () => {

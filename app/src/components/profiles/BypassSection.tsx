@@ -142,7 +142,7 @@ export const BypassSection: React.FC<BypassSectionProps> = ({ config, onChange }
                 {r.suggestion && (
                   <button
                     type="button"
-                    onClick={() => commit([r.suggestion!])}
+                    onClick={() => r.suggestion && commit([r.suggestion])}
                     className="rounded-full bg-emerald-500/20 px-1.5 font-medium text-emerald-200 hover:bg-emerald-500/30"
                   >
                     改为 *.{r.suggestion.value}

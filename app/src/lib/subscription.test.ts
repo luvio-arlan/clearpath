@@ -1,4 +1,5 @@
 import { describe, it } from "node:test";
+import { present } from "./testUtil.ts";
 import assert from "node:assert/strict";
 import {
   applyQuotaOverridePreview,
@@ -83,7 +84,7 @@ describe("subscription helpers", () => {
 
   it("mirrors Rust anchor-delta calibration and cycle reset semantics", () => {
     const raw = { upload: QUOTA_GIB, download: 3 * QUOTA_GIB, total: 500 * QUOTA_GIB, expire: null };
-    const expire = dateInputToExpireTs("2027-01-12")!;
+    const expire = present(dateInputToExpireTs("2027-01-12"));
     const ov = resolveQuotaOverride(null, raw, {
       profileId: "p1",
       multiplier: 2,

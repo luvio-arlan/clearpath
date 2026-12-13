@@ -1,4 +1,5 @@
 import { describe, it } from "node:test";
+import { present } from "./testUtil.ts";
 import assert from "node:assert/strict";
 import {
   canonicalCidr,
@@ -57,8 +58,8 @@ describe("bypass input parser", () => {
   });
 
   it("merges without duplicates", () => {
-    const a = parseBypassInput("corp.com\n10.0.0.0/8").map((r) => r.entry!);
-    const b = parseBypassInput("10.0.0.0/8\nx.com\nx.com").map((r) => r.entry!);
+    const a = parseBypassInput("corp.com\n10.0.0.0/8").map((r) => present(r.entry));
+    const b = parseBypassInput("10.0.0.0/8\nx.com\nx.com").map((r) => present(r.entry));
     assert.deepEqual(
       mergeBypass(a, b).map((e) => e.value),
       ["corp.com", "10.0.0.0/8", "x.com"],
