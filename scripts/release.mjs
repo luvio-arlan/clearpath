@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// 一键发版：改三处版本号 + Cargo.lock → 补 CHANGELOG 骨架 → 门禁 → 提交推 main → 从 main 触发发布流水线。
+// 一键发版：工作区干净 → 改版本号（package.json 为唯一来源，同步 tauri.conf / Cargo）→ 按提交生成 CHANGELOG 段 → 完整门禁 → 提交推 main → 触发流水线。
+// 流水线：构建 → 草稿 Release → 三个安装包冒烟 → 转正（此时创建 tag，ADR-0002）。
 // 从 main 触发（而不是推 tag）才能让 Rust 编译缓存落在默认分支、被下次发版复用；tag 由流水线发布时创建。
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -15,8 +16,8 @@ const FILES = {
   lock: "app/src-tauri/Cargo.lock",
   changelog: "CHANGELOG.md",
 };
-const USAGE = `Usage: node scripts/release.mjs <X.Y.Z | patch | minor | major> [--full] [--dry-run] [--no-publish] [--trailer "K: V"]
-  --full        本地跑完整门禁（默认 --fast；完整门禁仍由 CI 在发布前强制执行）
+const USAGE = `Usage: node scripts/release.mjs <X.Y.Z | patch | minor | major> [--fast] [--dry-run] [--no-publish] [--trailer "K: V"]
+  --fast        本地只跑快速门禁（默认完整门禁；CI 在发布前仍会强制完整门禁）
   --dry-run     只改版本号与 CHANGELOG，不跑门禁、不提交
   --no-publish  提交并推送 main，但不触发发布流水线
   --trailer     追加到发版提交的 trailer（可重复）`;
@@ -25,7 +26,7 @@ const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     trailer: { type: "string", multiple: true },
-    full: { type: "boolean" },
+    fast: { type: "boolean" },
     "dry-run": { type: "boolean" },
     "no-publish": { type: "boolean" },
     help: { type: "boolean" },
@@ -66,8 +67,8 @@ const dryRun = values["dry-run"];
 const branch = git("rev-parse", "--abbrev-ref", "HEAD");
 if (branch !== "main") fail(`请在 main 上发版（当前 ${branch}）。`);
 if (git("tag", "--list", tag)) fail(`${tag} 已存在。`);
-const untracked = git("ls-files", "--others", "--exclude-standard");
-if (untracked && !dryRun) fail(`有未跟踪文件，先 git add 或删除：\n${untracked}`);
+const dirty = git("status", "--porcelain");
+if (dirty && !dryRun) fail(`工作区不干净，先提交或清理：\n${dirty}`);
 
 // 1. 版本号（package.json / tauri.conf.json / Cargo.toml 工作区 + Cargo.lock 中的工作区成员）
 if (version !== current) {
@@ -88,17 +89,29 @@ if (version !== current) {
   console.log(`版本 ${current} → ${version}（${[...members].join(", ")}）`);
 }
 
-// 2. CHANGELOG：已有 ## vX.Y.Z 段就沿用；没有则按上个 tag 以来的提交生成骨架，便于先发后润色
+// 2. CHANGELOG：已有 ## vX.Y.Z 段就沿用（手写的用户说明优先）；没有则按上个 tag 以来的提交按类型生成
+const SECTIONS = [
+  ["feat", "新增"],
+  ["fix", "修复"],
+  ["perf", "性能"],
+];
 const changelog = read(FILES.changelog);
 if (!changelog.includes(`## ${tag}`)) {
   const last = git("describe", "--tags", "--abbrev=0");
   const subjects = git("log", `${last}..HEAD`, "--no-merges", "--format=%s")
     .split("\n")
     .filter((s) => s && !s.startsWith("chore(release)"));
+  const typeOf = (s) => s.match(/^(\w+)/)?.[1] ?? "";
+  const strip = (s) => `- ${s.replace(/^\w+(\([^)]*\))?!?:\s*/, "")}`;
+  const blocks = SECTIONS.map(([type, title]) => [title, subjects.filter((s) => typeOf(s) === type)]);
+  blocks.push(["工程", subjects.filter((s) => !SECTIONS.some(([type]) => typeOf(s) === type))]);
+  const body = blocks
+    .filter(([, list]) => list.length)
+    .map(([title, list]) => `### ${title}\n${list.map(strip).join("\n")}`)
+    .join("\n\n");
   const date = new Date().toISOString().slice(0, 10);
-  const body = subjects.length ? subjects.map((s) => `- ${s.replace(/^\w+(\([^)]*\))?!?:\s*/, "")}`).join("\n") : "- 维护更新。";
   const marker = changelog.search(/^## v/m);
-  write(FILES.changelog, `${changelog.slice(0, marker)}## ${tag} — ${date}\n\n### 更新\n${body}\n\n${changelog.slice(marker)}`);
+  write(FILES.changelog, `${changelog.slice(0, marker)}## ${tag} — ${date}\n\n${body || "### 工程\n- 维护更新。"}\n\n${changelog.slice(marker)}`);
   console.log(`CHANGELOG 已按 ${subjects.length} 条提交生成 ${tag} 段，发版前可再润色。`);
 }
 if (dryRun) {
@@ -106,8 +119,8 @@ if (dryRun) {
   process.exit(0);
 }
 
-// 3. 门禁：默认 --fast（几十秒）；发布流水线会复用或等待 main 上的完整 CI，CI 不绿就不会发布
-run("node", ["scripts/check.mjs", ...(values.full ? [] : ["--fast"])]);
+// 3. 门禁：默认完整门禁；--fast 只跑快检（发布流水线仍会复用或等待 main 上的完整 CI，CI 不绿就不会发布）
+run("node", ["scripts/check.mjs", ...(values.fast ? ["--fast"] : [])]);
 
 // 4. 提交并推送 main
 run("git", ["add", "-u"]);
@@ -120,4 +133,6 @@ if (values["no-publish"]) {
   process.exit(0);
 }
 run("gh", ["workflow", "run", "release-app.yml", "--ref", "main"]);
-console.log(`\n✔ ${tag} 发布流水线已触发。查看进度：gh run watch $(gh run list --workflow release-app.yml --limit 1 --json databaseId --jq '.[0].databaseId')`);
+console.log(
+  `\n✔ ${tag} 发布流水线已触发：构建 → 草稿 → 三端冒烟 → 转正。查看进度：gh run watch $(gh run list --workflow release-app.yml --limit 1 --json databaseId --jq '.[0].databaseId')`,
+);
