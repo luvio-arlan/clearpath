@@ -104,15 +104,15 @@ test("formatSpeed promotes rounded 1024 values to the next unit", () => {
 });
 
 test("daysUntilReset counts calendar days across DST fall-back", () => {
-  const previous = process.env.TZ;
-  process.env.TZ = "America/New_York";
+  const previous = process.env["TZ"];
+  process.env["TZ"] = "America/New_York";
   try {
     const start = new Date(2026, 10, 1);
     const end = new Date(2026, 10, 2);
     assert.equal(end.getTime() - start.getTime(), 25 * 3600_000);
     assert.equal(daysUntilReset(2, start), 1);
   } finally {
-    if (previous === undefined) delete process.env.TZ;
-    else process.env.TZ = previous;
+    if (previous === undefined) delete process.env["TZ"];
+    else process.env["TZ"] = previous;
   }
 });

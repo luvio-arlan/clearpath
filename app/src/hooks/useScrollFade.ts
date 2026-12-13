@@ -12,9 +12,9 @@ export function useScrollFade<T extends HTMLElement>() {
       const top = el.scrollTop > 1;
       const bottom = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
       const next = top && bottom ? "both" : top ? "top" : bottom ? "bottom" : "";
-      if ((el.dataset.fade ?? "") !== next) {
-        if (next) el.dataset.fade = next;
-        else delete el.dataset.fade;
+      if ((el.dataset["fade"] ?? "") !== next) {
+        if (next) el.dataset["fade"] = next;
+        else delete el.dataset["fade"];
       }
     };
     const schedule = () => {

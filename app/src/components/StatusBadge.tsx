@@ -39,7 +39,7 @@ const CONFIG: Record<string, { dot: string; pill: string; text: string; defaultL
 };
 
 export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, label }) => {
-  const style = CONFIG[status] ?? CONFIG.degraded;
+  const style = CONFIG[status] ?? CONFIG["degraded"];
   return (
     <span
       className={`inline-flex h-[22px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[12px] font-medium ${style.pill} ${style.text}`}
