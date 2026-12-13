@@ -163,10 +163,25 @@ fn home_dir() -> PathBuf {
         return dir.clone();
     }
     #[cfg(test)]
-    if let Some(dir) = TEST_HOME.with(|home| home.borrow().clone()) {
-        return dir;
+    {
+        // Threads other than the test's own (the log writer, spawned workers) do not see TEST_HOME,
+        // so they get a shared scratch home instead of the developer's real data. It stays short on
+        // Unix because ssh's ControlPath socket under it must fit the 104-byte socket-path limit.
+        TEST_HOME
+            .with(|home| home.borrow().clone())
+            .unwrap_or_else(|| {
+                let base = if cfg!(windows) {
+                    std::env::temp_dir()
+                } else {
+                    PathBuf::from("/tmp")
+                };
+                base.join("clearpath-test-home")
+            })
     }
-    dirs::home_dir().unwrap_or_else(|| PathBuf::from("."))
+    #[cfg(not(test))]
+    {
+        dirs::home_dir().unwrap_or_else(|| PathBuf::from("."))
+    }
 }
 
 pub fn config_dir() -> PathBuf {
@@ -425,6 +440,14 @@ use secrets::{intel_keys_cache, secrets_cache, update_secrets};
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tests_never_resolve_the_real_home_even_off_the_test_thread() {
+        let real = dirs::home_dir().expect("home dir");
+        let from_other_thread = std::thread::spawn(config_dir).join().unwrap();
+        assert!(!from_other_thread.starts_with(&real), "{from_other_thread:?} is under the real home");
+        assert!(!config_dir().starts_with(&real));
+    }
 
     fn scratch_dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
