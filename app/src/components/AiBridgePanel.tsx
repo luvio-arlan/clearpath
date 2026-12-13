@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import type React from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Check, Copy, Loader2, RotateCw, Terminal, X } from "lucide-react";
 import { api, isTauriRuntime } from "../lib/tauri";
 import { copyText } from "../lib/clipboard";

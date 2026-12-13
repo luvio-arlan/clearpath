@@ -54,7 +54,7 @@ const allCss = cssFiles.map((f) => fs.readFileSync(f, "utf8")).join("\n");
 for (const file of cssFiles) {
   const count = fs.readFileSync(file, "utf8").split("\n").length;
   if (count > MAX_LINES) {
-    failures.push(`[FILE_SIZE] ${rel(file)}: ${count} lines exceeds max ${MAX_LINES}.\n` + `  Fix: Split cohesive stylesheets under app/src/styles/.`);
+    failures.push(`[FILE_SIZE] ${rel(file)}: ${count} lines exceeds max ${MAX_LINES}.\n  Fix: Split cohesive stylesheets under app/src/styles/.`);
   }
 }
 
@@ -99,7 +99,7 @@ for (const file of feFiles) {
 
   if (lines.length > MAX_LINES) {
     failures.push(
-      `[FILE_SIZE] ${r}: ${lines.length} lines exceeds max ${MAX_LINES}.\n` + `  Fix: Split cohesive responsibilities into focused modules under app/src/.`,
+      `[FILE_SIZE] ${r}: ${lines.length} lines exceeds max ${MAX_LINES}.\n  Fix: Split cohesive responsibilities into focused modules under app/src/.`,
     );
   }
 
@@ -461,7 +461,7 @@ const releaseText = fs.existsSync(releasePath)
       .replace(/\r\n/g, "\n")
       .replace(/^\s*#.*$/gm, "")
   : "";
-const releaseJobs = Object.fromEntries(Array.from(releaseText.matchAll(/^  ([\w-]+):\n((?: {4}[^\n]*\n|\n)*)/gm), (m) => [m[1], m[2]]));
+const releaseJobs = Object.fromEntries(Array.from(releaseText.matchAll(/^ {2}([\w-]+):\n((?: {4}[^\n]*\n|\n)*)/gm), (m) => [m[1], m[2]]));
 const quality = releaseJobs["quality-gate"] ?? "";
 const preflight = releaseJobs["preflight"] ?? "";
 const ciWait = releaseJobs["ci-wait"] ?? "";

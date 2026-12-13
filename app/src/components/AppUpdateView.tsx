@@ -1,4 +1,5 @@
-import React, { useEffect } from "react";
+import type React from "react";
+import { useEffect } from "react";
 import { ArrowDownToLine, ExternalLink, Minimize2, RotateCw, Sparkles, X } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { isTauriRuntime } from "../lib/tauri";

@@ -1,5 +1,5 @@
 import brandIcon from "../../src-tauri/icons/128x128.png";
-import React from "react";
+import type React from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { RegionMark } from "../components/ui/RegionMark";
 import { StatusBadge } from "../components/StatusBadge";

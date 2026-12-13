@@ -1,4 +1,5 @@
-import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
+import type React from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { RotateCcw, X } from "lucide-react";
 import type { SubscriptionProfile, UpdateSubscriptionQuotaRequest } from "../../types/subscription";
 import { cleanLabel } from "../../lib/display";

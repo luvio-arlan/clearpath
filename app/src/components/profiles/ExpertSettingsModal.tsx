@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import type React from "react";
+import { useEffect, useState } from "react";
 import { Cable, FileCode2, Network, Save, ShieldCheck, Waypoints, X } from "lucide-react";
 import type { CustomConfig } from "../../types/subscription";
 import { parseMultilineText } from "../../lib/subscription";

@@ -1,5 +1,5 @@
 import brandIcon from "../../src-tauri/icons/128x128.png";
-import React from "react";
+import type React from "react";
 import { Plus, Rss } from "lucide-react";
 import { NetworkSummary } from "../components/engine/NetworkSummary";
 import { CardHeader, RegionMark } from "../components/ui/Primitives";

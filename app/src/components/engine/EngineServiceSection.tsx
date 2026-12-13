@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import type React from "react";
+import { useState } from "react";
 import { Check, ChevronDown, Copy, Globe2, LogOut, ShieldCheck, SlidersHorizontal, Terminal, Waypoints } from "lucide-react";
 import { FormRow, FormSection, IconTile, Switch } from "../ui/Controls";
 import { useEngine } from "../../hooks/useEngine";

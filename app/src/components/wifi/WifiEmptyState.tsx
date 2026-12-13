@@ -1,4 +1,4 @@
-import React from "react";
+import type React from "react";
 import { RefreshCw, Wifi, Zap } from "lucide-react";
 
 interface WifiEmptyStateProps {

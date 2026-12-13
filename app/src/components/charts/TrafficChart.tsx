@@ -1,4 +1,4 @@
-import React from "react";
+import type React from "react";
 import { TimeSeriesChart, type ChartSeries } from "./TimeSeriesChart";
 import { formatSpeedInline } from "../../lib/format";
 import { MIN_SCALE_BPS, type TrafficPoint } from "../../lib/trafficChart";

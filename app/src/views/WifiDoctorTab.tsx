@@ -1,4 +1,4 @@
-import React from "react";
+import type React from "react";
 import { Activity, AlertTriangle, ArrowUpCircle, Check, Gauge, Radio, RefreshCw, Sparkles, Wand2, Wifi, Wrench, Zap } from "lucide-react";
 import type { LocalWifiReport, PlatformInfo, TelemetrySnapshot, WifiDiagProgress, WifiFixAction, WifiQuickFixResult } from "../types/telemetry";
 import { GaugeRing } from "../components/GaugeRing";

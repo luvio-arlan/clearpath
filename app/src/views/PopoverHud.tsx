@@ -1,4 +1,5 @@
-import React, { Suspense, lazy, useEffect, useState } from "react";
+import type React from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { useTelemetry } from "../hooks/useTelemetry";
 import { usePopoverMotion } from "../hooks/usePopoverMotion";
 import { isWindowsPlatform } from "../lib/platform";

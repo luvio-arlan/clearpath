@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import type React from "react";
+import { useEffect, useState } from "react";
 import { Droplet, Sparkles, Square } from "lucide-react";
 import { MAX_GLASS_TRANSPARENCY, applyGlassTransparency, describeGlassTier, normalizeGlassTransparency } from "../lib/theme";
 import { IconTile, SegmentedControl } from "./ui/Controls";

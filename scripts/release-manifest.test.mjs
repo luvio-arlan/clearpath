@@ -48,7 +48,7 @@ async function fixture(t, commentVersion = version, algorithm = "ED") {
     const sig = sign(null, payload, privateKey);
     const global = sign(null, Buffer.concat([sig, Buffer.from(comment)]), privateKey);
     signatures[name] = b64(`untrusted comment: test\n${packet(algorithm, sig)}\ntrusted comment: ${comment}\n${b64(global)}\n`);
-    await fs.writeFile(path.join(platformDir, `${name}.sig`), signatures[name] + "\n");
+    await fs.writeFile(path.join(platformDir, `${name}.sig`), `${signatures[name]}\n`);
   }
   const changelogPath = path.join(root, "CHANGELOG.md");
   await fs.writeFile(changelogPath, "## v1.2.30\nFuture\n## v1.2.3 — today\n\nNotes\n\n## v1.2.2\nPrevious\n");
@@ -67,7 +67,7 @@ test("T1: verified release has exact assets, six updater aliases, checksums and 
   assert.deepEqual(Object.keys(manifest.platforms).sort(), Object.keys(platforms).sort());
   for (const [key, name] of Object.entries(platforms)) {
     assert.deepEqual(manifest.platforms[key], { url: `https://github.com/${repo}/releases/download/v${version}/${name}`, signature: signatures[name] });
-    assert.equal(await read(`${name}.sig`), signatures[name] + "\n");
+    assert.equal(await read(`${name}.sig`), `${signatures[name]}\n`);
   }
   assert.match(manifest.notes, /^Notes\n\n> .*SHA256SUMS\.txt 见下方 Assets。$/);
   const page = await read("release-notes.md");
@@ -88,7 +88,7 @@ test("T1: verified release has exact assets, six updater aliases, checksums and 
 
 test("T2: one changed Windows executable byte fails file verification", async (t) => {
   const { options, platformDir } = await fixture(t);
-  await fs.writeFile(path.join(platformDir, exe), "X" + exe.slice(1));
+  await fs.writeFile(path.join(platformDir, exe), `X${exe.slice(1)}`);
   await assert.rejects(assembleRelease(options), /file signature verification failed/i);
   await assert.rejects(fs.stat(options.outDir), { code: "ENOENT" });
 });

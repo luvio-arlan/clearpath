@@ -10,7 +10,7 @@ export function prodRustBody(text) {
 export function checkPopoverHardening({ tauriConf, rsSources }) {
   const failures = [];
   const popoverWin = tauriConf?.app?.windows?.find((w) => w.label === "popover");
-  if (!popoverWin || popoverWin.acceptFirstMouse !== true) {
+  if (popoverWin?.acceptFirstMouse !== true) {
     failures.push(
       `[POPOVER_ACCEPT_FIRST_MOUSE] app/src-tauri/tauri.conf.json: 'popover' window must set "acceptFirstMouse": true.\n` +
         `  Why: macOS WryWebView inside a non-activating NSPanel swallows the first click unless acceptsFirstMouse returns YES.\n` +
@@ -296,7 +296,7 @@ export function checkPlatformCfgRatchet(rsSources, ratchet) {
   }
   for (const rel of Object.keys(ratchet)) {
     if (!seen.has(rel)) {
-      failures.push(`[PLATFORM_CFG_RATCHET] ${rel}: listed in scripts/platform-cfg-ratchet.json but has no platform #[cfg].\n` + `  Fix: Remove the entry.`);
+      failures.push(`[PLATFORM_CFG_RATCHET] ${rel}: listed in scripts/platform-cfg-ratchet.json but has no platform #[cfg].\n  Fix: Remove the entry.`);
     }
   }
   return failures;

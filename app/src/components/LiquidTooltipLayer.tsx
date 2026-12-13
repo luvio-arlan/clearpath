@@ -1,4 +1,5 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type React from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { computeTooltipLayout, overflowTip, tooltipAnchor, type TooltipLayout } from "../lib/tooltipPosition";
 
@@ -117,7 +118,7 @@ export const LiquidTooltipLayer: React.FC = () => {
     const onFocusIn = (e: FocusEvent) => {
       pointer = null;
       const target = findTipTarget(e.target);
-      if (target && target.matches(":focus-visible")) scheduleShow(target);
+      if (target?.matches(":focus-visible")) scheduleShow(target);
     };
 
     const onFocusOut = () => dismiss(false);
@@ -154,7 +155,7 @@ export const LiquidTooltipLayer: React.FC = () => {
   }, []);
 
   useLayoutEffect(() => {
-    if (!tip || !tip.el.isConnected || !tipRef.current) {
+    if (!tip?.el.isConnected || !tipRef.current) {
       setLayout(null);
       return;
     }

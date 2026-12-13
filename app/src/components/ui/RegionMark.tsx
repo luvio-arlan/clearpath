@@ -1,4 +1,4 @@
-import React from "react";
+import type React from "react";
 import { Globe2 } from "lucide-react";
 import { flagToCc, normalizeCc } from "../../lib/display";
 

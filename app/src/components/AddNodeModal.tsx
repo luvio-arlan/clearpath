@@ -1,4 +1,5 @@
-import React, { useCallback, useLayoutEffect, useRef, useState } from "react";
+import type React from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { ArrowRight, Check, Copy, KeyRound, Layers, Radar, RefreshCw, Server, Sparkles, X } from "lucide-react";
 import { RegionMark } from "./ui/RegionMark";
 import { ccToFlag } from "../lib/display";

@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from "react";
+import type React from "react";
+import { useMemo, useState } from "react";
 import { AlertTriangle, ArrowRight, Globe2, Laptop, Link2, Plus, ShieldCheck, Sparkles, X } from "lucide-react";
 import type { ProxyChain } from "../../types/subscription";
 import { cleanLabel } from "../../lib/display";

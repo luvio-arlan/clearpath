@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from "react";
+import type React from "react";
+import { useMemo, useState } from "react";
 import { Plus, Router, Wifi, X } from "lucide-react";
 import type { BypassEntry, CustomConfig } from "../../types/subscription";
 import { bypassKey, describeBypass, mergeBypass, parseBypassInput } from "../../lib/bypass";

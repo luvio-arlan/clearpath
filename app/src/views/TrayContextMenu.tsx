@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from "react";
+import type React from "react";
+import { useMemo, useState } from "react";
 import { Check, Copy, Gauge, ListFilter, Moon, Power, RefreshCw, Settings, ShieldCheck, Sun, Wifi } from "lucide-react";
 import { Select } from "../components/ui/Select";
 import { IconButton, RegionMark } from "../components/ui/Primitives";

@@ -1,4 +1,5 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type React from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, Copy, Smartphone, X } from "lucide-react";
 import { AnimatedModal } from "./AnimatedModal";
 import { copyText } from "../lib/clipboard";

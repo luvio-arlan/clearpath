@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from "react";
+import type React from "react";
+import { useMemo, useState } from "react";
 import { Cable, ChevronRight, Unplug, X } from "lucide-react";
 import { ConfirmModal } from "../AnimatedModal";
 import { SegmentedControl } from "../ui/Controls";

@@ -1,4 +1,4 @@
-import React from "react";
+import type React from "react";
 import { AlertTriangle, ArrowUpCircle, Loader2, Power, Route } from "lucide-react";
 import { SegmentedControl, Switch } from "../ui/Controls";
 import { canSwitchMode, describeEngine, ENGINE_MODE_OPTIONS, normalizeMode, type EngineTone } from "../../lib/engine";

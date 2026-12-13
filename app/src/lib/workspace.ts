@@ -21,11 +21,11 @@ const COMMON: readonly NavKey[] = ["proxy", "profiles", "settings"];
 export const HOST_ONLY = new Set<NavKey>(HOST_PAGES);
 
 export function isPage(key: string | null): key is NavKey {
-  return !!key && (Object.prototype.hasOwnProperty.call(PROXY_PAGES, key) || ["wifi", "shield", "settings", ...HOST_PAGES].includes(key));
+  return !!key && (Object.hasOwn(PROXY_PAGES, key) || ["wifi", "shield", "settings", ...HOST_PAGES].includes(key));
 }
 
 export function proxyPage(key: NavKey): ProxyView | null {
-  return Object.prototype.hasOwnProperty.call(PROXY_PAGES, key) ? PROXY_PAGES[key as keyof typeof PROXY_PAGES] : null;
+  return Object.hasOwn(PROXY_PAGES, key) ? PROXY_PAGES[key as keyof typeof PROXY_PAGES] : null;
 }
 
 export function switchWorkspace(mode: WorkspaceMode, page: NavKey): NavKey {

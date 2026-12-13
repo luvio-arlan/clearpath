@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import type React from "react";
+import { useState } from "react";
 import { AlertTriangle, ArrowDown, ArrowUp, Check, ChevronRight, Copy, QrCode } from "lucide-react";
 import type { IpCareReport, NodeConfig, TelemetrySnapshot } from "../types/telemetry";
 import { TrafficChart } from "../components/charts/TrafficChart";

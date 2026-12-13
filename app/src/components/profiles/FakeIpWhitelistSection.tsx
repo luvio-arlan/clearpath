@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from "react";
+import type React from "react";
+import { useMemo, useState } from "react";
 import { Plus, ShieldCheck, X } from "lucide-react";
 import type { CustomConfig } from "../../types/subscription";
 import { mergeBypass, mergeFakeIpFilter, parseFakeIpInput } from "../../lib/bypass";

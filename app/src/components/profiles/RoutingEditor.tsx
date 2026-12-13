@@ -1,4 +1,5 @@
-import React, { useMemo } from "react";
+import type React from "react";
+import { useMemo } from "react";
 import type { CustomConfig, SubscriptionProfile } from "../../types/subscription";
 import { suggestChains, suggestCrossChains } from "../../lib/bypass";
 import { ChainSection, type ChainNode } from "./ChainSection";

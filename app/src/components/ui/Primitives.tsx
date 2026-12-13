@@ -1,4 +1,4 @@
-import React from "react";
+import type React from "react";
 import { ArrowRightLeft, Ban, Bot, Clapperboard, Layers, LifeBuoy, Route, Scale, Zap } from "lucide-react";
 import type { GroupIntent } from "../../lib/display";
 import { formatDelay } from "../../lib/lines";

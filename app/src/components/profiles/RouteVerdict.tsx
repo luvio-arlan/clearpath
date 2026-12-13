@@ -1,4 +1,4 @@
-import React from "react";
+import type React from "react";
 import { ArrowRight, Loader2, RefreshCw } from "lucide-react";
 import { cleanLabel, flagToCc } from "../../lib/display";
 import { normalizeRuleType, ruleTypeLabel, targetTone, type HostVerdict, type TargetTone } from "../../lib/rules";

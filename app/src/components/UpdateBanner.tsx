@@ -1,4 +1,4 @@
-import React from "react";
+import type React from "react";
 import { ArrowDownCircle, Loader2 } from "lucide-react";
 import { formatTagVersion } from "../lib/updater";
 import type { GitHubReleaseInfo } from "../types/telemetry";

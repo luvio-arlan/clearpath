@@ -1,4 +1,4 @@
-import React from "react";
+import type React from "react";
 import { cleanLabel, flagToCc, groupIntent } from "../../lib/display";
 import { describeIpKind, describePurity } from "../../lib/exitProfile";
 import { targetLabel } from "../../lib/rules";

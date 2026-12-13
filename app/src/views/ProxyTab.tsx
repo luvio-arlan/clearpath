@@ -1,4 +1,5 @@
-import React, { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
+import type React from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronLeft, ChevronRight, FileCode2, Loader2, Plus } from "lucide-react";
 import type { SubscriptionLive, SubscriptionProfile } from "../types/subscription";

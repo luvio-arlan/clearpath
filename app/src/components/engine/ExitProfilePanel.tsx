@@ -1,4 +1,4 @@
-import React from "react";
+import type React from "react";
 import { Check, Copy, Globe2, RefreshCw } from "lucide-react";
 import { AiBrandIcon } from "../AiBrandIcon";
 import { CardHeader, PillButton, RegionMark, TONE_TEXT as TEXT } from "../ui/Primitives";

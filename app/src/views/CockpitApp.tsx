@@ -1,5 +1,6 @@
 import brandIcon from "../../src-tauri/icons/128x128.png";
-import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type React from "react";
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Minimize2 } from "lucide-react";
 import { ALL_ITEMS, BASE_NAV, DIAGNOSTICS, PRO_NAV, SETTINGS, VPS_NAV, type NavItem } from "../components/navigation";

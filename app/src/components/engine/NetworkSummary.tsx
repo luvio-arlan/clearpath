@@ -1,4 +1,4 @@
-import React from "react";
+import type React from "react";
 import { Globe2, Network, RefreshCw, ShieldCheck } from "lucide-react";
 import type { ExitProfileSnapshot } from "../../types/engine";
 import { CardHeader, PillButton, RegionMark, TONE_TEXT, type Tone } from "../ui/Primitives";

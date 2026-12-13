@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import type React from "react";
+import { useEffect, useState } from "react";
 import { CloudDownload, CloudUpload, Loader2 } from "lucide-react";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { api, isTauriRuntime } from "../../lib/tauri";

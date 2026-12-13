@@ -1,4 +1,5 @@
-import React, { useEffect, useId, useMemo, useRef, useState } from "react";
+import type React from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   AlertTriangle,
@@ -465,7 +466,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({ node, state, intelKeysStat
             <div
               className={`font-mono-num text-[21px] font-semibold tracking-tight ${!report?.dnsblChecked ? "text-zinc-400" : report.dnsblListed > 0 ? "text-rose-300" : "text-emerald-300"}`}
             >
-              {!report || !report.dnsblChecked ? "黑名单未核验" : report.dnsblListed > 0 ? `命中 ${report.dnsblListed} 项` : `黑名单 0/${report.dnsblChecked}`}
+              {!report?.dnsblChecked ? "黑名单未核验" : report.dnsblListed > 0 ? `命中 ${report.dnsblListed} 项` : `黑名单 0/${report.dnsblChecked}`}
             </div>
             <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono-num text-[11px] text-zinc-300">
               <span className="shrink-0 whitespace-nowrap">

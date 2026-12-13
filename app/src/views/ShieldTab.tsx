@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useState } from "react";
+import type React from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ChevronRight, Globe2, Layers, Network, RefreshCw, ShieldAlert, ShieldCheck, ShieldQuestion } from "lucide-react";
 import { CardHeader, PillButton, TONE_TEXT, type Tone } from "../components/ui/Primitives";
 import { useVisibleInterval } from "../hooks/useVisibleInterval";

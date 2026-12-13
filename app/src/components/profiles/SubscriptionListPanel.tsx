@@ -1,4 +1,4 @@
-import React from "react";
+import type React from "react";
 import { Check, FileCode2, FileText, Layers, Loader2, Play, Plus, RefreshCw, Rss, Search, SlidersHorizontal, Trash2 } from "lucide-react";
 import type { ParsedProxyPreview, SubscriptionProfile } from "../../types/subscription";
 import { formatBytes, formatCheckedAt } from "../../lib/format";

@@ -1,4 +1,4 @@
-import React from "react";
+import type React from "react";
 import { AlertTriangle, Check, CheckCircle2, Copy, Download, RefreshCw, Send } from "lucide-react";
 import type { ComposedConfigResult, SubscriptionProfile } from "../../types/subscription";
 import { Select } from "../ui/Select";

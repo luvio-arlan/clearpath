@@ -1,4 +1,4 @@
-import React from "react";
+import type React from "react";
 import { ArrowRight, Check, CheckCircle2, ShieldCheck, XCircle } from "lucide-react";
 import type { LocalWifiReport, WifiQuickFixResult } from "../../types/telemetry";
 

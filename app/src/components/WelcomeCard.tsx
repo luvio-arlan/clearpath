@@ -1,4 +1,4 @@
-import React from "react";
+import type React from "react";
 import { Server, Sparkles, Waypoints } from "lucide-react";
 
 interface WelcomeCardProps {

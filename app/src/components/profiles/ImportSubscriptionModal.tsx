@@ -1,4 +1,5 @@
-import React, { useLayoutEffect, useRef, useState } from "react";
+import type React from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Upload, X } from "lucide-react";
 import { MAX_FILE_BYTES, SOURCES, subscriptionRequest, type FileContent, type ImportSource } from "../../lib/importDraft";
 import { requestGate } from "../../lib/requestGate";

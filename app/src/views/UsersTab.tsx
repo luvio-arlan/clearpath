@@ -1,4 +1,4 @@
-import React from "react";
+import type React from "react";
 import { Copy, QrCode, Users } from "lucide-react";
 import type { ClientQuota, NodeConfig } from "../types/telemetry";
 import { daysUntilReset, forecastCycleUsage, formatBytes } from "../lib/format";

@@ -1,4 +1,4 @@
-import React from "react";
+import type React from "react";
 import { cleanLabel } from "../../lib/display";
 import { formatBytes } from "../../lib/format";
 import { describeQuota, expireLabel } from "../../lib/lines";

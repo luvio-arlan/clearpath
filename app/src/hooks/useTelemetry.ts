@@ -575,7 +575,7 @@ export function useTelemetry(options?: UseTelemetryOptions) {
       try {
         const updated = await api.saveIntelKeys(patch);
         setIntelKeysStatus(updated);
-        const hasSet = Boolean((patch.abuseipdbKey && patch.abuseipdbKey.trim()) || (patch.ipqsKey && patch.ipqsKey.trim()));
+        const hasSet = Boolean(patch.abuseipdbKey?.trim() || patch.ipqsKey?.trim());
         showToast(hasSet ? "API Key 已保存至本地，文件仅当前用户可访问" : "已清除 API Key");
         return true;
       } catch (err) {

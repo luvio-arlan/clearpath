@@ -1,4 +1,5 @@
-import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import type React from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { Activity, ArrowUpRight, Check, Copy, ListPlus, Route, Zap } from "lucide-react";
 import { EngineToggleRow } from "../components/engine/EngineToggleRow";
 import { TrafficChart } from "../components/charts/TrafficChart";

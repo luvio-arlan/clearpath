@@ -1,4 +1,5 @@
-import React, { useLayoutEffect, useRef, useState } from "react";
+import type React from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { AlertTriangle, Check, CheckCircle2, Clock, Loader2, CircleMinus, RefreshCw, Shield, Terminal, XCircle } from "lucide-react";
 import type { AuditReport, IpCareReport, LocalWifiReport, NodeConfig, TelemetrySnapshot } from "../types/telemetry";
 import { GaugeRing } from "../components/GaugeRing";

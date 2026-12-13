@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import type React from "react";
+import { useState } from "react";
 import { Database, Loader2 } from "lucide-react";
 import { api, isTauriRuntime } from "../../lib/tauri";
 import { useEngineStatus } from "../../hooks/useEngine";
