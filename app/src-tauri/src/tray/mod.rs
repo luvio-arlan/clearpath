@@ -531,9 +531,9 @@ pub fn setup_tray_and_windows(app: &App, state: Arc<CockpitState>) -> tauri::Res
         _ => " ↓0.0K ·  ··· ",
     };
 
-    let tray = TrayIconBuilder::with_id("main-tray")
-        .icon(tray_icon)
-        .icon_as_template(template)
+    let builder = TrayIconBuilder::with_id("main-tray");
+    let tray = if template { builder.icon_templated(tray_icon) } else { builder.icon(tray_icon) };
+    let tray = tray
         .title(initial_title)
         .on_tray_icon_event(move |tray, event| match event {
             TrayIconEvent::Enter { position, rect, .. } => {

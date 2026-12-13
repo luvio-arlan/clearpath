@@ -1,27 +1,19 @@
-# Clearpath 4.1 (澄径)
+# Clearpath 澄径
 
-> Open-source (MIT) Tauri v2 + Rust + React 19 desktop workbench for macOS & Windows: custom proxy client configuration & mainstream subscription management (Clash/Mihomo, Sing-box, V2Ray/Xray, Surge, static IP chains, auto-naming via Profile-Title/Content-Disposition, real-route exit trace, live connections & redacted kernel logs), DNS & IPv6 anti-leak protection with Fake-IP whitelist, universal AI Agent MCP bridge (30 network-expert tools over stdio), physical-NIC RTT & Wi-Fi/PMTU diagnostics, zero-agent Linux host telemetry & tuning over SSH, and read-only IP reputation checks. Local-only; zero telemetry, no hosted service, no bundled nodes.
+> MIT 桌面客户端，支持 macOS 与 Windows。React 视图通过 Tauri IPC 调用 Rust，特权操作交由独立 helper。只使用用户自有配置。不要读取或输出真实凭据。
 
-## Start here
-- [AGENTS.md](AGENTS.md): engineering boundaries, enforced invariants, common entry points, quality gate
-- [SKILL.md](SKILL.md): agent runbook (Stage 0–5) for host baseline, kernel tuning, hardening, custom config & mainstream subscription import, Wi-Fi tuning, IP reputation
-- [README.md](README.md): Clearpath 4.1 product overview, architecture, install, compliance statement
+## 开始工作
+- [AGENTS.md](AGENTS.md) 包含项目边界、人工判断、界面验证与发布约束。
+- [README.md](README.md) 说明安装、合规、功能和备份迁移。
+- [SKILL.md](SKILL.md) 用于用户明确请求的运维任务。开发和测试无需运行远端脚本。
+- [检查入口](app/package.json) 快检用 `bash scripts/check.sh --fast`，提交前用 `bash scripts/check.sh`。无 Bash 时用 `node scripts/check.mjs`，参数相同。
 
-## Quality gate
-- `bash scripts/check.sh --fast` (or `node scripts/check.mjs --fast`): lint-arch + tsc + frontend unit tests + 3 SSR demo renders
-- `bash scripts/check.sh` (or `node scripts/check.mjs`): full blocking gate (Vite build, `app/budget.json` bundle budget, `cargo clippy --workspace --all-targets -- -D warnings`, Rust unit + integration tests, optional `cargo-xwin` Windows cross-clippy)
-
-## Executable references
-- [scripts/vps-fq-persist.sh](scripts/vps-fq-persist.sh): pin `fq` qdisc on the default-route NIC across reboots
-- [scripts/vps-dns-harden.sh](scripts/vps-dns-harden.sh): keep only resolvers returning valid answers on 3/3 probes, never `rotate`
-- [scripts/vps-watchdog-harden.sh](scripts/vps-watchdog-harden.sh): hung-task panic (60s) + `kernel.panic=5` + 5-min zero-resident watchdog timer with 6h cooldown
-- [references/sysctl-bbr-tuning.conf](references/sysctl-bbr-tuning.conf): BBR + fq sysctl baseline for 1 GB hosts
-- [scripts/mac-wifi-diag.sh](scripts/mac-wifi-diag.sh): serial read-only macOS Wi-Fi diagnosis
-
-## Notes
-- [references/clash-verge-merge.yaml](references/clash-verge-merge.yaml): Mihomo v1.19+ merge template (concurrent TCP, keepalive, sniffer)
-- [references/clash-verge-dns.yaml](references/clash-verge-dns.yaml): Mihomo DNS override template
-- [references/mihomo-rules.yaml](references/mihomo-rules.yaml): Mihomo routing rules reference (`GEOIP` with `,no-resolve`)
-- [references/linux-host-guide.md](references/linux-host-guide.md): host baseline evaluation, 1C1G tuning and troubleshooting, subscription reverse-proxy, metadata checklist and client handshake checks
-- [references/wifi-router-guide.md](references/wifi-router-guide.md): cross-platform Wi-Fi diagnostic commands and 5 GHz channel / width / DFS decisions
-- [docs/release.md](docs/release.md): signing keys and tag-driven release
+## 按任务找代码
+- IPC 从 [前端调用](app/src/lib/tauri.ts) 查 [命令注册](app/src-tauri/src/lib.rs) 和 [实现](app/src-tauri/src/commands.rs)。新增命令需通过 [契约检查](scripts/lint-arch.mjs)。
+- 连接状态从 [共享缓存](app/src/hooks/useEngine.ts) 查 [状态合并](app/src-tauri/src/engine/models.rs)、[启停与切换](app/src-tauri/src/engine/commands.rs)、[系统代理](app/src-tauri/src/platform/sys_proxy.rs) 与 [特权服务](app/helper/src/main.rs)。
+- 订阅从 [编辑器](app/src/hooks/useProfileStudio.ts) 查 [并发保存](app/src-tauri/src/subscription/config_save.rs)、[配置合成](app/src-tauri/src/subscription/compose/mod.rs) 与 [默认值测试](app/src-tauri/tests/invariants.rs)。
+- 备份从 [加密与传输](app/src-tauri/src/webdav.rs) 查 [校验](app/src-tauri/src/storage/backup.rs)、[恢复事务](app/src-tauri/src/storage/restore.rs) 与 [隔离测试](app/src-tauri/src/storage/backup_tests.rs)。
+- 观测数据分开跟踪 [本机流量](app/src/hooks/useLiveTraffic.ts) 和 [主机轮询](app/src-tauri/src/poller.rs)。界面调试使用 [离线样本](app/src/lib/preview.ts) 和 [渲染测试](app/qa/render.jsx)。
+- MCP 从 [标准输入输出入口](app/src-tauri/src/ai_bridge/mcp.rs) 查 [工具分发](app/src-tauri/src/ai_bridge/tools.rs) 与 [网络工具](app/src-tauri/src/ai_bridge/expert_tools.rs)。
+- 界面先读 [设计规范](docs/design/workspace.md)，复用 [控件](app/src/components/ui/Controls.tsx) 和 [显示格式](app/src/lib/display.ts)。
+- 发版查 [流程](docs/release.md)、[依赖审计](scripts/check-advisories.sh)、[包内容校验](scripts/verify-bundle.mjs) 与 [更新签名](scripts/release-manifest.mjs)。版本以 [应用清单](app/package.json) 为准。

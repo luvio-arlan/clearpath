@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="./docs/images/app-icon.png" width="96" height="96" alt="澄径 Clearpath" />
+  <img src="./app/src-tauri/icons/128x128@2x.png" width="96" height="96" alt="澄径 Clearpath" />
   <h1>澄径 Clearpath 4.1</h1>
   <p><strong>把本机配置与订阅管理、全链路实时观测、Wi-Fi 射频诊断和 Linux 主机运维，装进一个轻如原生的桌面工具。</strong></p>
   <p>Tauri v2 + Rust 原生跨平台桌面端（macOS &amp; Windows）· 零 Agent · 零遥测 · 一眼看清流量走哪条路、卡在哪一段</p>
@@ -103,7 +103,7 @@ flowchart LR
 首次打开未配置主机时会自动展示演示快照，零门槛体验全部面板。
 
 ### 2. 源码构建
-前置环境：Node 22+、`pnpm`、Rust 1.90+ 及 [Tauri v2 系统依赖](https://v2.tauri.app/start/prerequisites/)。
+前置环境：Node 22+、`pnpm`、Rust 1.92+ 及 [Tauri v2 系统依赖](https://v2.tauri.app/start/prerequisites/)。
 
 ```bash
 git clone https://github.com/luvio-arlan/clearpath.git && cd clearpath
@@ -131,8 +131,9 @@ ssh <host> 'sudo sh -s' < scripts/vps-watchdog-harden.sh   # 假死自愈 + 6h �
 
 | 文档 | 内容 |
 | :--- | :--- |
-| [CHANGELOG.md](./CHANGELOG.md) | 完整版本演进记录（含 v4.1.0 更新详情） |
+| [CHANGELOG.md](./CHANGELOG.md) | 完整版本演进记录 |
 | [SKILL.md](./SKILL.md) | AI 运维实战手册（Stage 0–5：基线 → 内核调优 → 加固 → 订阅与看板接入 → Wi-Fi → IP 信誉） |
+| [llms.txt](./llms.txt) | 按任务定位源码、调用链和对应测试 |
 | [AGENTS.md](./AGENTS.md) | 工程架构地图、开发纪律与机械化质量门禁 |
 | [桌面端设计规范](./docs/design/workspace.md) | 双模式导航、排版与颜色、状态栏、交互和回归检查 |
 | [references/](./references/) | [Linux 主机基线与调优排障](./references/linux-host-guide.md)、[Wi-Fi 诊断与路由器调优](./references/wifi-router-guide.md)、Mihomo 覆写 / DNS / 规则参考模板 |

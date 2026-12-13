@@ -1,3 +1,4 @@
+import brandIcon from "../../src-tauri/icons/128x128@2x.png";
 import { TRAY_OPTIONS } from "../lib/tray";
 import React, { Suspense, lazy, useState } from "react";
 import {
@@ -265,7 +266,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
       <FormSection title="软件更新">
         <div className="ui-row px-3.5 py-3.5">
           <div className="flex items-center gap-3.5">
-            <img src="/brand-icon.png" alt="" className="h-11 w-11 shrink-0 rounded-[11px] shadow-sm" />
+            <img src={brandIcon} alt="" className="h-11 w-11 shrink-0 rounded-[11px] shadow-sm" />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[14px] font-semibold text-zinc-100">Clearpath</span>

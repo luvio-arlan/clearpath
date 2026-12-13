@@ -75,7 +75,7 @@ fn merge_handoff(payload: &HandoffPayload, existing: Option<&NodeConfig>) -> Res
             .or(existing.map(|n| n.reset_day))
             .unwrap_or(1)
             .clamp(1, 31),
-        created_at: existing.map_or_else(|| Utc::now().to_rfc3339(), |n| n.created_at.clone()),
+        created_at: existing.map_or_else(crate::clock::now_rfc3339, |n| n.created_at.clone()),
         source: present(payload.source.as_deref())
             .map(validate::label)
             .unwrap_or_else(|| "ai-handoff".to_string()),

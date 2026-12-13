@@ -10,7 +10,6 @@ use crate::models::{
 use crate::ssh_audit;
 use crate::state::{self, CockpitState};
 use crate::storage;
-use chrono::Utc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
@@ -51,7 +50,7 @@ pub async fn poll_carriers_once(
     } else {
         let node = active_node?;
         let probed = carrier_probe::probe_node_carriers(&node).await;
-        let now_ms = Utc::now().timestamp_millis();
+        let now_ms = crate::clock::now_ms();
         match probed {
             Ok(readings) => {
                 let (snap, persist_map) = {
@@ -281,7 +280,7 @@ pub async fn run_ip_care_once(
     let node = target.ok_or_else(|| "未找到目标节点".to_string())?;
     let existing = state.ip_care_store.read().await.get(&node.id).cloned();
 
-    if is_auto && !ip_care_due(existing.as_ref(), Utc::now().timestamp_millis()) {
+    if is_auto && !ip_care_due(existing.as_ref(), crate::clock::now_ms()) {
         return Ok(existing);
     }
 
@@ -397,9 +396,8 @@ pub(crate) fn leak_result_fresh(
     if r.node_id.as_deref() != expected_node || r.exit_ipv4.is_none() || r.ipv6_leak.is_none() {
         return false;
     }
-    chrono::DateTime::parse_from_rfc3339(&r.checked_at)
-        .ok()
-        .is_some_and(|dt| now_ms.saturating_sub(dt.timestamp_millis()) < LEAK_FRESH_MS)
+    crate::clock::parse(&r.checked_at)
+        .is_some_and(|dt| now_ms.saturating_sub(crate::clock::millis(dt)) < LEAK_FRESH_MS)
 }
 
 pub async fn apply_leak_result(
@@ -487,7 +485,7 @@ pub async fn run_leak_check_once(
         if started_demo && !state.nodes.read().await.is_empty() {
             return None;
         }
-        let now_ms = Utc::now().timestamp_millis();
+        let now_ms = crate::clock::now_ms();
         if leak_result_fresh(
             state.latest_leak.read().await.as_ref(),
             target_node_id.as_deref(),
@@ -562,13 +560,13 @@ mod tests {
 
     #[test]
     fn leak_freshness_requires_matching_node_valid_result_and_ttl() {
-        let now = Utc::now().timestamp_millis();
+        let now = crate::clock::now_ms();
         let fresh = LeakCheckResult::from_exit(
             Some("n1".into()),
             Some("203.0.113.10".into()),
             Some(false),
             Some(true),
-            Utc::now().to_rfc3339(),
+            crate::clock::now_rfc3339(),
         );
         assert!(leak_result_fresh(Some(&fresh), Some("n1"), now));
         assert!(!leak_result_fresh(Some(&fresh), Some("n2"), now));

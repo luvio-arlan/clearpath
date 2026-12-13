@@ -1,6 +1,5 @@
 use crate::models::GitHubReleaseInfo;
 use crate::state::{self, CockpitState};
-use chrono::Utc;
 use semver::Version;
 use serde_json::Value;
 use std::env::consts::{ARCH, OS};
@@ -160,7 +159,7 @@ pub async fn check_github_release() -> GitHubReleaseInfo {
                 parse_release_info_for(current, &parsed, OS, ARCH)
             };
             if info.latest_version.is_some() {
-                LAST_SUCCESS_SECS.store(Utc::now().timestamp(), Ordering::Relaxed);
+                LAST_SUCCESS_SECS.store(time::OffsetDateTime::now_utc().unix_timestamp(), Ordering::Relaxed);
                 return info;
             }
         }
@@ -178,7 +177,7 @@ pub fn spawn_periodic_check(app: AppHandle, state: Arc<CockpitState>) {
             tokio::time::sleep(Duration::from_secs(delay_secs)).await;
             delay_secs = PERIODIC_WAKE_TICK_SECS;
             let enabled = state.settings.read().await.auto_check_updates;
-            let now_secs = Utc::now().timestamp();
+            let now_secs = time::OffsetDateTime::now_utc().unix_timestamp();
             if !should_run_periodic_check(
                 enabled,
                 LAST_SUCCESS_SECS.load(Ordering::Relaxed),

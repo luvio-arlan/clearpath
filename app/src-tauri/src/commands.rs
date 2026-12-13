@@ -24,7 +24,6 @@ pub use crate::deep_link::commands::*;
 pub use crate::webdav::*;
 pub use crate::window_commands::*;
 use crate::xui;
-use chrono::Utc;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, EventTarget, State};
 
@@ -295,7 +294,7 @@ pub async fn get_history_24h(
     }
     let id = target_id.unwrap_or_default();
     let store = state.history.read().await;
-    Ok(store.get_24h_buckets(&id, Utc::now().timestamp_millis()))
+    Ok(store.get_24h_buckets(&id, crate::clock::now_ms()))
 }
 
 #[tauri::command]
@@ -314,7 +313,7 @@ pub async fn get_stability_report(
         return Ok(demo::build_demo_stability_report(range_str));
     }
     let id = target_id.unwrap_or_default();
-    let now_ms = Utc::now().timestamp_millis();
+    let now_ms = crate::clock::now_ms();
     let minute_buckets = if range_str == "24h" {
         state.history.read().await.get_24h_minute_buckets(&id, now_ms)
     } else {
@@ -403,7 +402,7 @@ pub async fn probe_exit_profile_cmd(
             let cache = state.latest_exit_profile.read().await;
             if let Some((saved_epoch, hit)) = cache.as_ref() {
                 if *saved_epoch == epoch && epoch == state.engine.net_epoch()
-                    && exit_profile::snapshot_reusable(hit, Utc::now().timestamp_millis(), leaf.as_deref())
+                    && exit_profile::snapshot_reusable(hit, crate::clock::now_ms(), leaf.as_deref())
                 {
                     return Ok(hit.clone());
                 }

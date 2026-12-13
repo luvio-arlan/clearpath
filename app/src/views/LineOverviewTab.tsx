@@ -1,3 +1,4 @@
+import brandIcon from "../../src-tauri/icons/128x128@2x.png";
 import React from "react";
 import { Plus, Rss } from "lucide-react";
 import { NetworkSummary } from "../components/engine/NetworkSummary";
@@ -155,7 +156,7 @@ export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({ pro, loading, 
   if (!profile && !live && !showLive && !engine.pending && !engine.status.profileId && !pro && engine.ready) {
     return (
       <section className="glass-card flex flex-1 flex-col items-center justify-center gap-5 rounded-2xl p-6 text-center">
-        <img src="/brand-icon.png" alt="" width={64} height={64} />
+        <img src={brandIcon} alt="" width={64} height={64} />
         <div className="flex flex-col gap-2">
           <h2 className="text-[24px] font-semibold tracking-tight">导入第一份订阅</h2>
           <p className="text-[13px] text-zinc-400">使用你的订阅链接、配置文本或本地文件。</p>

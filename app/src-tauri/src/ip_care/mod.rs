@@ -7,7 +7,6 @@ use crate::models::{
     IpCareDnsblItem, IpCareGeoCrossCheck, IpCareGoogleRadar, IpCareHistoryPoint,
     IpCareReport, IpIntelKeys, NodeConfig,
 };
-use chrono::Utc;
 use eval::{compute_geo_consistency, compute_score_and_findings, detect_drift, evaluate_google_radar};
 use intel::{
     classify_dnsbl_answer, flag_to_country_code, merge_bool_flag, normalize_cc,
@@ -107,9 +106,9 @@ pub async fn run_ip_care_check(
     keys: &IpIntelKeys,
     prev_point: Option<&IpCareHistoryPoint>,
 ) -> IpCareReport {
-    let now = Utc::now();
-    let checked_at = now.to_rfc3339();
-    let checked_at_ms = now.timestamp_millis();
+    let now = time::OffsetDateTime::now_utc();
+    let checked_at = crate::clock::rfc3339(now);
+    let checked_at_ms = crate::clock::millis(now);
 
     let Some(ip) = resolve_target_ipv4(&node.host).await else {
         return IpCareReport {

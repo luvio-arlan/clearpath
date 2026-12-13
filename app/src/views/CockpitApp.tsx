@@ -1,3 +1,4 @@
+import brandIcon from "../../src-tauri/icons/128x128@2x.png";
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Minimize2 } from "lucide-react";
@@ -310,7 +311,7 @@ export const CockpitApp: React.FC = () => {
           }`}
         >
           <div className="pointer-events-none flex min-w-0 items-center gap-2.5">
-            <img src="/brand-icon.png" alt="" className="h-8 w-8 shrink-0 rounded-[9px] shadow-sm" />
+            <img src={brandIcon} alt="" className="h-8 w-8 shrink-0 rounded-[9px] shadow-sm" />
             <div className="truncate text-[16px] font-semibold tracking-[-0.02em] text-zinc-100">Clearpath</div>
           </div>
         </div>

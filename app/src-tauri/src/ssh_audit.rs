@@ -1,6 +1,5 @@
 use crate::models::{AuditItem, AuditReport, NodeConfig};
 use crate::ssh::{self, SshMode};
-use chrono::Utc;
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -77,7 +76,7 @@ echo "BT_BLOCK=${BT_BLOCK:-unknown}"
 fn failed_report(node: &NodeConfig, error: String) -> AuditReport {
     AuditReport {
         node_id: node.id.clone(),
-        checked_at: Utc::now().to_rfc3339(),
+        checked_at: crate::clock::now_rfc3339(),
         score: 0,
         fail2ban_banned_total: None,
         fail2ban_banned_current: None,
@@ -385,7 +384,7 @@ pub async fn run_ssh_audit(node: &NodeConfig) -> AuditReport {
 
     AuditReport {
         node_id: node.id.clone(),
-        checked_at: Utc::now().to_rfc3339(),
+        checked_at: crate::clock::now_rfc3339(),
         score,
         fail2ban_banned_total: kv.get("F2B_TOT").and_then(|s| s.parse().ok()),
         fail2ban_banned_current: kv.get("F2B_CUR").and_then(|s| s.parse().ok()),

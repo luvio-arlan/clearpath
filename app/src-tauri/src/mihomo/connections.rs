@@ -87,7 +87,7 @@ fn to_live(c: RawConn) -> LiveConnection {
         network: meta_str(m, "network").to_ascii_lowercase(),
         inbound,
         process,
-        start_ms: chrono::DateTime::parse_from_rfc3339(&c.start).map_or(0, |t| t.timestamp_millis()),
+        start_ms: crate::clock::parse(&c.start).map_or(0, crate::clock::millis),
         id: c.id,
         rule: c.rule,
         rule_payload: c.rule_payload,

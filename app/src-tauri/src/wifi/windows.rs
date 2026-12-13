@@ -194,7 +194,7 @@ pub(super) async fn run_windows_diag<F: Fn(WifiDiagProgress)>(
         &format!("综合评分 {score}/100 · TUN 零改动"),
     );
     LocalWifiReport {
-        checked_at: Utc::now().to_rfc3339(),
+        checked_at: crate::clock::now_rfc3339(),
         platform: "windows".into(),
         gateway_ip,
         router_brand,

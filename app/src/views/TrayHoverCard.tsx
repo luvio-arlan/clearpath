@@ -1,3 +1,4 @@
+import brandIcon from "../../src-tauri/icons/128x128@2x.png";
 import React from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { RegionMark } from "../components/ui/RegionMark";
@@ -15,7 +16,7 @@ export const TrayIdentity: React.FC<{
   flag?: string | null;
 }> = ({ title, subtitle, cc, flag }) => (
   <div className="flex min-w-0 flex-1 items-center gap-[10px]">
-    {cc || flag ? <RegionMark cc={cc} flag={flag} size="md" /> : <img alt="" src="/brand-icon.png" width={30} height={30} />}
+    {cc || flag ? <RegionMark cc={cc} flag={flag} size="md" /> : <img alt="" src={brandIcon} width={30} height={30} />}
     <div className="flex min-w-0 flex-col gap-[3px]">
       <div className="truncate text-[14px] font-semibold leading-[20px]" data-tip-overflow="">{title}</div>
       {subtitle && <div className="truncate text-[11.5px] leading-[17px] text-zinc-500">{subtitle}</div>}

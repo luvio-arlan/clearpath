@@ -143,7 +143,7 @@ async fn pump(mut body: hyper::body::Incoming, generation: u64) {
                     return;
                 }
                 s.connected = true;
-                let ts = chrono::Utc::now().timestamp_millis();
+                let ts = crate::clock::now_ms();
                 for piece in bytes.split_inclusive(|b| *b == b'\n') {
                     if pending.len() + piece.len() > 256 * 1024 {
                         pending.clear();

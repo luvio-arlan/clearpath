@@ -76,6 +76,7 @@ fn invalid_bundle_never_overwrites_an_earlier_profile() {
             assert_eq!(load_profile_raw("one").unwrap(), RAW);
         };
         reject(bundle.clone(), |b| b.version += 1);
+        reject(bundle.clone(), |b| b.created_at = "2026-02-30T00:00:00Z".into());
         reject(bundle.clone(), |b| b.profiles.clear());
         reject(bundle.clone(), |b| b.subscriptions.push(sample("one")));
         reject(bundle.clone(), |b| {

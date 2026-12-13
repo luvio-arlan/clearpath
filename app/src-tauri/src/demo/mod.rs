@@ -8,7 +8,6 @@ use crate::models::{
 };
 use crate::stability::{report::build_report, HOUR_MS};
 use crate::state::CockpitState;
-use chrono::Utc;
 use std::collections::VecDeque;
 
 pub const DEMO_NODE_ID: &str = "demo-la";
@@ -42,7 +41,7 @@ pub async fn build_demo_snapshot(
         (vps_up as f64 * 0.86) as u64
     };
 
-    let now_ms = Utc::now().timestamp_millis();
+    let now_ms = crate::clock::now_ms();
     let seed = move || {
         let mut init = VecDeque::with_capacity(MAX_FINE_HISTORY);
         for i in (1..=36).rev() {
@@ -161,7 +160,7 @@ pub async fn build_demo_snapshot(
 }
 
 pub fn build_demo_history_24h() -> Vec<HistoryBucket> {
-    let now_min = (Utc::now().timestamp_millis() / 60_000) * 60_000;
+    let now_min = (crate::clock::now_ms() / 60_000) * 60_000;
     (0..96)
         .rev()
         .map(|i| {
@@ -190,7 +189,7 @@ pub fn build_demo_history_24h() -> Vec<HistoryBucket> {
 }
 
 pub fn build_demo_stability_report(range: &str) -> StabilityReport {
-    let now_ms = Utc::now().timestamp_millis();
+    let now_ms = crate::clock::now_ms();
     let now_hr = now_ms.div_euclid(HOUR_MS) * HOUR_MS;
     let total_hours = match range {
         "24h" => 24,
@@ -285,7 +284,7 @@ pub fn build_demo_stability_report(range: &str) -> StabilityReport {
 pub fn build_demo_audit_report() -> AuditReport {
     AuditReport {
         node_id: DEMO_NODE_ID.into(),
-        checked_at: Utc::now().to_rfc3339(),
+        checked_at: crate::clock::now_rfc3339(),
         score: 100,
         fail2ban_banned_total: Some(148),
         fail2ban_banned_current: Some(2),
@@ -416,12 +415,12 @@ pub fn build_demo_audit_report() -> AuditReport {
 }
 
 pub fn build_demo_ip_care_state() -> IpCareNodeState {
-    let now = Utc::now();
-    let now_ms = now.timestamp_millis();
+    let now = time::OffsetDateTime::now_utc();
+    let now_ms = crate::clock::millis(now);
     let report = IpCareReport {
         node_id: DEMO_NODE_ID.into(),
         ip: "203.0.113.88".into(),
-        checked_at: now.to_rfc3339(),
+        checked_at: crate::clock::rfc3339(now),
         checked_at_ms: now_ms,
         score: 96,
         risk_level: "clean".into(),
@@ -568,9 +567,7 @@ pub fn build_demo_ip_care_state() -> IpCareNodeState {
     .into_iter()
     .map(|(ts, score)| IpCareHistoryPoint {
         checked_at_ms: ts,
-        checked_at: chrono::DateTime::from_timestamp_millis(ts)
-            .unwrap_or(now)
-            .to_rfc3339(),
+        checked_at: crate::clock::rfc3339(crate::clock::from_ms(ts).unwrap_or(now)),
         score,
         risk_level: "clean".into(),
         google_status: "ok".into(),

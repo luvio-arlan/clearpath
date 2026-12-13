@@ -137,7 +137,7 @@ pub async fn build_snapshot(
         panel_transport: "none".into(),
         ..Default::default()
     };
-    let now_ms = chrono::Utc::now().timestamp_millis();
+    let now_ms = crate::clock::now_ms();
 
     let (history, display_rtt, jitter_ms, packet_loss_pct, health_score, health_status) = if catalog.connected {
         let mut store = state.history.write().await;

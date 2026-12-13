@@ -113,7 +113,7 @@ fn read_sample(line: &str) -> Option<LiveTrafficSample> {
     frame.up.or(frame.down)?;
     Some(LiveTrafficSample {
         updated_at: Instant::now(),
-        wall_ms: chrono::Utc::now().timestamp_millis(),
+        wall_ms: crate::clock::now_ms(),
         up_bps: frame.up.unwrap_or_default(),
         down_bps: frame.down.unwrap_or_default(),
         up_total: frame.up_total,

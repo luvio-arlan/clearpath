@@ -4,7 +4,6 @@ use crate::poller::{flush_telemetry_stores, resumed_from_sleep, RESUME_SETTLE};
 use crate::stability::{self, StabilitySample};
 use crate::state::CockpitState;
 use crate::storage;
-use chrono::Utc;
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::AppHandle;
@@ -23,9 +22,9 @@ pub(crate) fn select_standby_nodes(nodes: &[NodeConfig], active_id: Option<&str>
 pub(crate) fn spawn(app: AppHandle, state: Arc<CockpitState>) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(8)).await;
-        let mut last_wall = Utc::now().timestamp_millis();
+        let mut last_wall = crate::clock::now_ms();
         loop {
-            let now_wall = Utc::now().timestamp_millis();
+            let now_wall = crate::clock::now_ms();
             if crate::platform::power::is_system_asleep() {
                 last_wall = now_wall;
                 tokio::time::sleep(Duration::from_secs(STANDBY_POLL_SECS)).await;
@@ -39,7 +38,7 @@ pub(crate) fn spawn(app: AppHandle, state: Arc<CockpitState>) {
             if !crate::platform::power::is_system_asleep() {
                 poll_standby_nodes_once(&app, &state).await;
             }
-            last_wall = Utc::now().timestamp_millis();
+            last_wall = crate::clock::now_ms();
             tokio::time::sleep(Duration::from_secs(STANDBY_POLL_SECS)).await;
         }
     });
@@ -89,7 +88,7 @@ async fn poll_standby_nodes_once(app: &AppHandle, state: &CockpitState) {
             continue;
         }
 
-        let now_ms = Utc::now().timestamp_millis();
+        let now_ms = crate::clock::now_ms();
         let (raw_state, reason_code, reason_summary) = if local_offline {
             (NodeState::Offline, None, None)
         } else {

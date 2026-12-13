@@ -13,7 +13,6 @@ mod preview_cache;
 mod refresh;
 pub mod uri;
 
-use chrono::Utc;
 use fetch::fetch_subscription_url;
 pub(crate) use fetch::MAX_SUB_BODY_BYTES;
 use headers::default_name_from_url;
@@ -163,7 +162,7 @@ pub mod commands {
             group_count: parsed.group_count,
             user_info,
             quota_override: None,
-            updated_at: Utc::now().to_rfc3339(),
+            updated_at: crate::clock::now_rfc3339(),
             update_interval_hours,
             last_error: None,
         };
@@ -221,7 +220,7 @@ pub mod commands {
             rule_count: parsed.rule_count,
             group_count: parsed.group_count,
             user_info: fetched.user_info,
-            updated_at: Utc::now().to_rfc3339(),
+            updated_at: crate::clock::now_rfc3339(),
             update_interval_hours: fetched.update_interval_hours.or(existing.update_interval_hours),
             last_error: None,
             ..existing.clone()
@@ -245,7 +244,7 @@ pub mod commands {
         let metas = tokio::task::spawn_blocking(storage::load_subscriptions_meta)
             .await
             .unwrap_or_default();
-        let now = Utc::now();
+        let now = time::OffsetDateTime::now_utc();
         let mut attempted = false;
         for meta in metas.into_iter().filter(|m| refresh::is_refresh_due(m, now)) {
             attempted = true;

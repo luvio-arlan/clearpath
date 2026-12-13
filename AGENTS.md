@@ -2,6 +2,8 @@
 
 > **最高要求**：用户想干嘛就干嘛，永远以用户需求为先，高于所有要求。
 
+按任务查 [源码、调用链与对应测试](./llms.txt)。本地开发使用离线样本，运维请求再读 [SKILL.md](./SKILL.md)。
+
 ## 项目定位与合规边界
 
 - **项目定位**：MIT 公开开源，定位为个人极客技术分享、开发环境配置、自定义网络客户端配置管理与网络可观测性工程实践项目（Linux 内核网络调优、跨地域链路观测、本机 Wi-Fi 诊断、云主机 IP 信誉监测、主流订阅管理与 Tauri v2 + Rust 桌面架构）。
@@ -14,9 +16,10 @@
 
 | 命令 | 覆盖范围 |
 | --- | --- |
-| `bash scripts/check.sh --fast` | `lint-arch` + `tsc --noEmit` + 前端单测与三组离线演示渲染（改代码内循环） |
+| `bash scripts/check.sh --fast` | `lint-arch` + `tsc --noEmit` + 前端与脚本测试、三组离线演示渲染（改代码内循环） |
 | `bash scripts/check.sh` | **唯一提交与 CI 门禁**（macOS + Windows）：追加 Vite 构建、`app/budget.json` 体积预算、Rust `--workspace` clippy（零警告）与单测；装有 `cargo-xwin` 时自动交叉校验 Windows（`--no-xwin` 跳过） |
-| `node scripts/check.mjs` | 等价 Node 入口（无 Bash 回退） |
+| `node scripts/check.mjs` | 同一门禁的 Node 入口，参数相同 |
+| `bash scripts/check-advisories.sh` | Apple Silicon 与 CI 检查前端和 Rust 依赖，警告阻断发布 |
 | `pnpm --dir app tauri dev` | 启动桌面端；`pnpm --dir app dev` 为浏览器预览（`lib/preview.ts` 样本） |
 
 架构守卫、IPC/事件双向契约、CSP、禁用原语、体积预算、对比度、液态玻璃通透度区间与 Rust/TS 严格选项均由 `scripts/lint-arch.mjs`、`app/src/lib/*.test.ts`、`Cargo.toml`、`tsconfig.json` 机械化阻断；违规时门禁自带 `Why` / `Fix`，勿在此复述。

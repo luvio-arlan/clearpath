@@ -4,7 +4,6 @@ use crate::models::{
 };
 use crate::validate;
 use crate::validate::IntelProvider;
-use chrono::Utc;
 use serde::de::DeserializeOwned;
 use std::collections::{HashMap, VecDeque};
 use std::fs;
@@ -74,7 +73,9 @@ fn file_lock(path: &Path) -> Arc<Mutex<()>> {
 
 fn corrupt_backup_path(path: &Path) -> PathBuf {
     let stem = path.file_stem().map_or_else(|| "data".into(), |s| s.to_string_lossy().to_string());
-    let ts = Utc::now().format("%Y%m%dT%H%M%S%.3f");
+    let ts = time::OffsetDateTime::now_utc()
+        .format(time::macros::format_description!("[year][month][day]T[hour][minute][second].[subsecond digits:3]"))
+        .unwrap_or_else(|_| crate::clock::now_ms().to_string());
     path.with_file_name(format!("{stem}.corrupt-{ts}.json"))
 }
 

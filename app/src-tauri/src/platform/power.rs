@@ -147,12 +147,12 @@ objc2::define_class!(
     impl PowerObserver {
         #[unsafe(method(onWillSleep:))]
         fn on_will_sleep(&self, _note: &objc2_foundation::NSNotification) {
-            TRACKER.mark_sleep(chrono::Utc::now().timestamp_millis());
+            TRACKER.mark_sleep(crate::clock::now_ms());
         }
 
         #[unsafe(method(onDidWake:))]
         fn on_did_wake(&self, _note: &objc2_foundation::NSNotification) {
-            if TRACKER.mark_wake(chrono::Utc::now().timestamp_millis()) {
+            if TRACKER.mark_wake(crate::clock::now_ms()) {
                 notify_wake();
             }
         }
@@ -164,7 +164,7 @@ objc2::define_class!(
 
         #[unsafe(method(onScreensDidWake:))]
         fn on_screens_did_wake(&self, _note: &objc2_foundation::NSNotification) {
-            if TRACKER.mark_screen_wake(chrono::Utc::now().timestamp_millis()) {
+            if TRACKER.mark_screen_wake(crate::clock::now_ms()) {
                 notify_wake();
             }
         }
@@ -172,7 +172,7 @@ objc2::define_class!(
 );
 
 pub fn install(app: &AppHandle, wake_notify: Arc<Notify>) {
-    TRACKER.mark_started(chrono::Utc::now().timestamp_millis());
+    TRACKER.mark_started(crate::clock::now_ms());
     let _ = WAKE_NOTIFY.set(wake_notify);
     #[cfg(target_os = "macos")]
     {

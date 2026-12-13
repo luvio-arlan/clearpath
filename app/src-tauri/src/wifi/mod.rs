@@ -13,7 +13,6 @@ mod windows_parse;
 #[cfg(windows)]
 mod windows_wlan;
 use crate::models::{LocalWifiReport, PingHopStats, WifiDiagProgress};
-use chrono::Utc;
 use reqwest::Client;
 use std::net::IpAddr;
 use std::sync::OnceLock;
@@ -271,7 +270,7 @@ where
             "请参考文档手动排查",
         );
         LocalWifiReport {
-            checked_at: Utc::now().to_rfc3339(),
+            checked_at: crate::clock::now_rfc3339(),
             platform: "other".to_string(),
             gateway_ip: None,
             router_brand: None,

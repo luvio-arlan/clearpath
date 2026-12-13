@@ -228,7 +228,7 @@ where
     );
 
     LocalWifiReport {
-        checked_at: Utc::now().to_rfc3339(),
+        checked_at: crate::clock::now_rfc3339(),
         platform: "macos".to_string(),
         gateway_ip,
         router_brand,

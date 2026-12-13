@@ -1,5 +1,4 @@
 use crate::models::{AiProbeResult, LeakCheckResult, NodeConfig};
-use chrono::Utc;
 use reqwest::Client;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -489,7 +488,7 @@ pub async fn run_leak_check(node_id: Option<&str>, vps_host: Option<&str>) -> Le
         fake_ip_intercepted: dns.fake_ip_intercepted,
         dns_resolvers: if online { dns.resolvers } else { Vec::new() },
         dns_summary: if online { dns.summary } else { None },
-        checked_at: Utc::now().to_rfc3339(),
+        checked_at: crate::clock::now_rfc3339(),
     }
 }
 

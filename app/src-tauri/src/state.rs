@@ -93,7 +93,7 @@ impl CockpitState {
             active_node_id: RwLock::new(active),
             settings: RwLock::new(settings),
             history: RwLock::new(HistoryStore::load()),
-            stability: RwLock::new(StabilityStore::load(chrono::Utc::now().timestamp_millis())),
+            stability: RwLock::new(StabilityStore::load(crate::clock::now_ms())),
             carrier_history: RwLock::new(carrier_history),
             audit_reports: RwLock::new(audit_reports),
             ip_care_store: RwLock::new(ip_care_store),

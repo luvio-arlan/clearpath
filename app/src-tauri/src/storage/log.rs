@@ -1,4 +1,3 @@
-use chrono::Local;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddrV4};
@@ -32,7 +31,10 @@ fn append_now(line: &str) {
 
 fn format_line(level: &str, msg: &str) -> String {
     let msg: String = redact(msg).chars().take(MAX_LINE_CHARS).collect();
-    format!("{} [{level}] {}", Local::now().format("%Y-%m-%d %H:%M:%S"), msg.replace('\n', " ⏎ "))
+    let stamp = crate::clock::local(time::OffsetDateTime::now_utc())
+        .format(time::macros::format_description!("[year]-[month]-[day] [hour]:[minute]:[second]"))
+        .unwrap_or_else(|_| crate::clock::now_rfc3339());
+    format!("{stamp} [{level}] {}", msg.replace('\n', " ⏎ "))
 }
 
 pub fn record(level: &str, msg: &str) {

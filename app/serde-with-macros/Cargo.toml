@@ -1,0 +1,16 @@
+[package]
+name = "serde_with"
+version = "3.25.0"
+edition = "2021"
+publish = false
+license = "MIT"
+workspace = "../src-tauri"
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+serde_with_macros = "3.25"
+
+[lints]
+workspace = true

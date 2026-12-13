@@ -1,9 +1,9 @@
 [workspace]
-members = [".", "../helper"]
+members = [".", "../helper", "../serde-with-macros"]
 default-members = [".", "../helper"]
 
 [workspace.package]
-version = "4.2.0"
+version = "4.2.1"
 
 [package]
 name = "native-isp-cockpit"
@@ -13,7 +13,7 @@ description = "Clearpath — Open-source cross-platform network observability co
 authors = ["luvio-arlan"]
 license = "MIT"
 edition = "2021"
-rust-version = "1.90"
+rust-version = "1.92"
 
 [lib]
 name = "native_isp_cockpit_lib"
@@ -27,11 +27,14 @@ hex = "0.4"
 [dependencies]
 age = "0.13"
 sha2 = "0.10"
-tauri = { version = "2", features = ["tray-icon", "macos-private-api", "image-png"] }
+tauri = { version = "2.13", features = ["tray-icon", "macos-private-api", "image-png"] }
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
-tauri-plugin-notification = "2"
-tauri-plugin-opener = "2"
+# Keep the four related plugins on the same zbus 6 revision until crates.io catches up.
+tauri-plugin-notification = { git = "https://github.com/tauri-apps/plugins-workspace", rev = "307b83c0147bae367573c32554fb964c500e008d" }
+tauri-plugin-opener = { git = "https://github.com/tauri-apps/plugins-workspace", rev = "307b83c0147bae367573c32554fb964c500e008d" }
+tauri-plugin-single-instance = { git = "https://github.com/tauri-apps/plugins-workspace", rev = "307b83c0147bae367573c32554fb964c500e008d", features = ["deep-link"] }
+tauri-plugin-deep-link = { git = "https://github.com/tauri-apps/plugins-workspace", rev = "307b83c0147bae367573c32554fb964c500e008d" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 yaml_serde = "0.10.7"
@@ -41,14 +44,12 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "net", "io-util", "io-std", "sync", "process", "fs"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "cookies", "rustls-tls", "http2", "system-proxy"] }
-chrono = "0.4"
+time = { version = "0.3", features = ["formatting", "parsing", "local-offset", "macros"] }
 dirs = "6"
 uuid = { version = "1", features = ["v4"] }
 semver = "1"
 socket2 = { version = "0.6", features = ["all"] }
-tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 tauri-plugin-autostart = "2"
-tauri-plugin-deep-link = "2"
 tauri-plugin-global-shortcut = "2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -97,10 +98,13 @@ windows-sys = { version = "0.59", features = [
   "Win32_UI_WindowsAndMessaging",
 ] }
 
-[lints.rust]
+[lints]
+workspace = true
+
+[workspace.lints.rust]
 warnings = "deny"
 
-[lints.clippy]
+[workspace.lints.clippy]
 unwrap_used = "deny"
 expect_used = "deny"
 panic = "deny"
@@ -110,3 +114,9 @@ lto = "thin"
 codegen-units = 1
 strip = true
 opt-level = 3
+
+[patch.crates-io]
+# Upstream replaces the archived basic-toml parser with toml.
+i18n-config = { git = "https://github.com/kellpossible/cargo-i18n", rev = "2ce7b1dfe9a8cc224288bf50cbc2a67a6de863c4" }
+# Cargo #10801 resolves chrono through serde_with's unused weak feature.
+serde_with = { path = "../serde-with-macros" }

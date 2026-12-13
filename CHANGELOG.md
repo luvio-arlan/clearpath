@@ -3,6 +3,13 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v4.2.1 — 2026-12-13
+
+### 依赖与构建
+- 升级 Tauri 至 2.13，更新托盘图标接口，保留 macOS 模板图标和 Windows 彩色图标。
+- 统一使用 time 处理时间戳，兼容旧备份中的时区偏移、毫秒和小数秒。更新备份构建依赖与桌面插件，清除上一版的七条 RustSec 警告。
+- 开发和发布共用一套检查流程。Rust 依赖审计出现警告时会阻止发布。
+
 ## v4.2.0 — 2026-12-13
 
 ### 备份与恢复

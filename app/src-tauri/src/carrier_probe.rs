@@ -1,7 +1,6 @@
 use crate::models::{CarrierLineMetrics, CarrierQualitySnapshot, CarrierSample, NodeConfig};
 use crate::ssh::{self, SshMode};
 use crate::storage::{self, PersistedCarrierMap};
-use chrono::Utc;
 use std::collections::HashMap;
 
 pub const MAX_CARRIER_SAMPLES: usize = 24;
@@ -229,7 +228,7 @@ pub async fn probe_node_carriers(
 }
 
 pub fn build_demo_carrier_quality(tick: u64) -> CarrierQualitySnapshot {
-    let now_ms = Utc::now().timestamp_millis();
+    let now_ms = crate::clock::now_ms();
     let specs: [(CarrierTarget, f64, f64, Option<usize>); 3] = [
         (DEFAULT_CARRIERS[0], 128.0, 4.5, None),
         (DEFAULT_CARRIERS[1], 135.0, 3.8, None),

@@ -242,7 +242,7 @@ fn validate_bundle(bundle: &BackupBundle) -> Result<(), String> {
     if bundle.version != BUNDLE_VERSION {
         return Err(format!("备份格式版本 {} 不受支持", bundle.version));
     }
-    if chrono::DateTime::parse_from_rfc3339(&bundle.created_at).is_err()
+    if crate::clock::parse(&bundle.created_at).is_none()
         || bundle.app_version.is_empty()
     {
         return Err("备份时间或应用版本无效".into());
@@ -334,7 +334,7 @@ pub fn build_bundle() -> Result<BackupBundle, String> {
     let bundle = BackupBundle {
         version: BUNDLE_VERSION,
         app_version: env!("CARGO_PKG_VERSION").to_string(),
-        created_at: Utc::now().to_rfc3339(),
+        created_at: crate::clock::now_rfc3339(),
         custom_config: read_json(&custom_config_file())?,
         subscriptions,
         profiles,

@@ -5,6 +5,7 @@
 
 mod ai_bridge;
 mod carrier_probe;
+mod clock;
 mod commands;
 mod deep_link;
 mod demo;
@@ -75,7 +76,7 @@ pub(crate) fn persist_on_exit(state: &CockpitState) {
         }
     }
     if let Some(mut stab) = write_on_exit(&state.stability) {
-        stab.prepare_for_exit(chrono::Utc::now().timestamp_millis());
+        stab.prepare_for_exit(crate::clock::now_ms());
         if let Some(map) = stab.take_persist_snapshot(true) {
             let gen = storage::STABILITY_SAVE.bump();
             storage::log::warn_on_err(

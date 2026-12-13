@@ -14,7 +14,6 @@ use crate::state::{self, CockpitState};
 use crate::storage;
 use crate::tray;
 use crate::xui;
-use chrono::Utc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
@@ -116,7 +115,7 @@ pub async fn activate_node_state(app: &AppHandle, state: &Arc<CockpitState>, nod
     panel_tunnel::set_active(if demo { None } else { node_id.as_deref() }).await;
 
     let carrier_stale = cached_carrier.as_ref().is_none_or(|c| {
-        Utc::now().timestamp_millis() - c.updated_at > CARRIER_FRESH_MS
+        crate::clock::now_ms() - c.updated_at > CARRIER_FRESH_MS
     });
     if carrier_stale && (demo || active_meta) {
         let bg_app = app.clone();
@@ -150,7 +149,7 @@ pub async fn recent_snapshot(state: &CockpitState, max_age_ms: i64) -> Option<Te
         Some(id) if !demo => id,
         _ => demo::DEMO_NODE_ID.to_string(),
     };
-    let fresh = Utc::now().timestamp_millis() - snap.timestamp < max_age_ms;
+    let fresh = crate::clock::now_ms() - snap.timestamp < max_age_ms;
     (fresh && snap.node_id == expected).then_some(snap)
 }
 
@@ -257,7 +256,7 @@ pub async fn poll_once(
         let rtt_ms = rtt_sample.map(|s| s.ms);
         let rtt_method = rtt_sample.map(|s| s.method);
         let xui_monitored = xui::panel_is_monitored(&xui_status);
-        let now_ms = Utc::now().timestamp_millis();
+        let now_ms = crate::clock::now_ms();
 
         let local_offline = if rtt_ms.is_none() && !(xui_monitored && xui_status.connected) {
             crate::platform::uplink::local_uplink_reachable().await == Some(false)
@@ -436,7 +435,7 @@ async fn run_due_ip_care(app: &AppHandle, state: &CockpitState) {
             return;
         };
         let store = state.ip_care_store.read().await;
-        let now_ms = Utc::now().timestamp_millis();
+        let now_ms = crate::clock::now_ms();
         ip_care_due(store.get(id), now_ms).then(|| id.to_string())
     };
     if let Some(id) = target_id {
@@ -540,7 +539,7 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
 
     tauri::async_runtime::spawn(async move {
         poll_once(&app_handle, &state, false, true).await;
-        let mut last_tick_wall = Utc::now().timestamp_millis();
+        let mut last_tick_wall = crate::clock::now_ms();
         loop {
             let (active_secs, idle_secs) = {
                 let settings = state.settings.read().await;
@@ -555,7 +554,7 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
                 _ = tokio::time::sleep(Duration::from_secs(sleep_secs)) => {}
                 _ = state.poll_wake.notified() => {}
             }
-            let now_wall = Utc::now().timestamp_millis();
+            let now_wall = crate::clock::now_ms();
             if crate::platform::power::is_system_asleep() {
                 last_tick_wall = now_wall;
                 continue;
@@ -565,7 +564,7 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
             } else if resumed_from_sleep(last_tick_wall, now_wall, sleep_secs) {
                 on_system_resume(&app_handle, &state, last_tick_wall, now_wall).await;
             }
-            last_tick_wall = Utc::now().timestamp_millis();
+            last_tick_wall = crate::clock::now_ms();
             poll_once(&app_handle, &state, true, false).await;
         }
     });

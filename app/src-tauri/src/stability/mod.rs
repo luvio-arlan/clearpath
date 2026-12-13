@@ -128,8 +128,8 @@ pub fn build_log_snippet(
     if state == NodeState::Online {
         return None;
     }
-    let clock = chrono::DateTime::from_timestamp_millis(ts)
-        .map(|dt| dt.with_timezone(&chrono::Local).format("%m-%d %H:%M:%S").to_string())
+    let clock = crate::clock::from_ms(ts)
+        .and_then(|dt| crate::clock::local(dt).format(time::macros::format_description!("[month]-[day] [hour]:[minute]:[second]")).ok())
         .unwrap_or_else(|| ts.to_string());
     let detail = match (summary, xui_error.filter(|s| !s.trim().is_empty())) {
         (Some(s), Some(e)) => format!("{s} · {e}"),

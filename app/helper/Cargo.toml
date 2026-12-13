@@ -39,10 +39,5 @@ windows-sys = { version = "0.59", features = [
   "Win32_System_Threading",
 ] }
 
-[lints.rust]
-warnings = "deny"
-
-[lints.clippy]
-unwrap_used = "deny"
-expect_used = "deny"
-panic = "deny"
+[lints]
+workspace = true

@@ -10,7 +10,6 @@ use crate::ip_care::{
 };
 use crate::local_probe::{fetch_exit_ipv4, leak_v4_client, probe_ipv6_leak};
 use crate::subscription::parser::region_label;
-use chrono::Utc;
 use parse::{
     classify_ip_kind, compute_exit_purity, parse_direct_ipip, parse_direct_qq, parse_direct_speedtest,
     parse_google_client_subnet, resolve_google_exit, split_ipinfo_org,
@@ -512,9 +511,9 @@ pub async fn probe_exit_profile(
     leaf: Option<String>,
     on_partial: impl FnOnce(&ExitProfileSnapshot),
 ) -> ExitProfileSnapshot {
-    let now = Utc::now();
+    let now = time::OffsetDateTime::now_utc();
     let Some(nr) = no_redirect_client() else {
-        return unavailable_snapshot(now.to_rfc3339(), now.timestamp_millis());
+        return unavailable_snapshot(crate::clock::rfc3339(now), crate::clock::millis(now));
     };
 
     let (proxy_info, seed, gpt, gpt_hdr, claude, claude_api, gemini_hdr, google_jump, google_204, github_zen, google_subnet, direct_raw, ipv6_leak_raw) = tokio::join!(
@@ -542,8 +541,8 @@ pub async fn probe_exit_profile(
         _ => None,
     };
     let probe = Probe {
-        checked_at: now.to_rfc3339(),
-        checked_at_ms: now.timestamp_millis(),
+        checked_at: crate::clock::rfc3339(now),
+        checked_at_ms: crate::clock::millis(now),
         mode: proxy_info.mode.as_deref().map(str::to_ascii_lowercase).unwrap_or_else(|| "unknown".into()),
         active_proxy: leaf.or(proxy_info.proxy_name),
         seed,

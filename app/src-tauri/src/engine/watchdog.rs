@@ -94,12 +94,12 @@ async fn probe_leaf() -> Option<(String, bool)> {
 pub fn spawn(state: Arc<CockpitState>) {
     tauri::async_runtime::spawn(async move {
         let mut watch = Watch::default();
-        let mut last_wall = chrono::Utc::now().timestamp_millis();
+        let mut last_wall = crate::clock::now_ms();
         let mut seen_epoch = crate::platform::power::wake_epoch();
         loop {
             let delay = watch.next_delay();
             tokio::time::sleep(delay).await;
-            let now_wall = chrono::Utc::now().timestamp_millis();
+            let now_wall = crate::clock::now_ms();
             let slept = crate::poller::resumed_from_sleep(last_wall, now_wall, delay.as_secs());
             last_wall = now_wall;
             if crate::platform::power::is_system_asleep() {
