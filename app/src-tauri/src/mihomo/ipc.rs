@@ -1,4 +1,4 @@
-use crate::platform::clash_verge_config_dir;
+use crate::platform::{clash_verge_config_dir, local_ipc};
 use http_body_util::BodyExt;
 use serde::de::DeserializeOwned;
 use std::sync::Mutex;
@@ -37,10 +37,7 @@ fn return_pooled(ep: Endpoint, sender: PooledSender) {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Endpoint {
     Managed(String),
-    #[cfg(unix)]
-    Unix(std::path::PathBuf),
-    #[cfg(windows)]
-    Pipe(String),
+    Local(local_ipc::LocalEndpoint),
     Tcp(String),
 }
 
@@ -51,20 +48,14 @@ impl Endpoint {
     fn source(&self) -> &'static str {
         match self {
             Self::Managed(_) => "managed-core",
-            #[cfg(unix)]
-            Self::Unix(_) => "unix-socket",
-            #[cfg(windows)]
-            Self::Pipe(_) => "named-pipe",
+            Self::Local(_) => local_ipc::SOURCE,
             Self::Tcp(_) => "http-api",
         }
     }
     fn host_header(&self) -> &str {
         match self {
             Self::Managed(h) | Self::Tcp(h) => h.as_str(),
-            #[cfg(unix)]
-            Self::Unix(_) => "localhost",
-            #[cfg(windows)]
-            Self::Pipe(_) => "localhost",
+            Self::Local(_) => "localhost",
         }
     }
 }
@@ -288,97 +279,9 @@ async fn controller() -> (Option<String>, Option<String>) {
     *cache = Some((Instant::now(), (address.clone(), secret.clone())));
     (address, secret)
 }
-#[cfg(target_os = "macos")]
-async fn current_uid() -> Option<u32> {
-    Some(unsafe { libc::getuid() })
-}
-
-#[cfg(all(unix, not(target_os = "macos")))]
-async fn current_uid() -> Option<u32> {
-    use std::os::unix::fs::MetadataExt;
-    let home = dirs::home_dir()?;
-    tokio::fs::metadata(home).await.ok().map(|m| m.uid())
-}
-
-#[cfg(unix)]
-async fn unix_socket_candidates() -> Vec<std::path::PathBuf> {
-    use std::path::PathBuf;
-    let mut paths = Vec::new();
-    if let Some(uid) = current_uid().await {
-        paths.push(PathBuf::from(format!(
-            "/var/run/clash-verge-service/users/{uid}/verge-mihomo.sock"
-        )));
-    }
-    paths.push(PathBuf::from("/tmp/verge/verge-mihomo.sock"));
-    for dir in [PathBuf::from("/tmp"), std::env::temp_dir()] {
-        let Ok(mut rd) = tokio::fs::read_dir(&dir).await else {
-            continue;
-        };
-        while let Ok(Some(entry)) = rd.next_entry().await {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let path = entry.path();
-            if name.ends_with(".sock") && is_mihomo_ipc_name(&name) && !paths.contains(&path) {
-                paths.push(path);
-            }
-        }
-    }
-    let mut existing = Vec::with_capacity(paths.len());
-    for p in paths {
-        if tokio::fs::try_exists(&p).await.unwrap_or(false) {
-            existing.push(p);
-        }
-    }
-    existing
-}
-
-#[cfg(windows)]
-async fn pipe_candidates() -> Vec<String> {
-    let mut pipes: Vec<String> = [r"\\.\pipe\verge-mihomo", r"\\.\pipe\Sparkle\mihomo"]
-        .map(String::from)
-        .to_vec();
-    if let Ok(mut rd) = tokio::fs::read_dir(r"\\.\pipe\").await {
-        while let Ok(Some(entry)) = rd.next_entry().await {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let leaf = name.rsplit('\\').next().unwrap_or(&name);
-            if is_mihomo_ipc_name(leaf) || name.to_ascii_lowercase().starts_with("mihomoparty") {
-                let full = format!(r"\\.\pipe\{name}");
-                if !pipes.contains(&full) {
-                    pipes.push(full);
-                }
-            }
-        }
-    }
-    pipes
-}
-
-#[cfg(windows)]
-async fn open_pipe(name: &str) -> Result<tokio::net::windows::named_pipe::NamedPipeClient, String> {
-    const ERROR_PIPE_BUSY: i32 = 231;
-    for attempt in 0..6u32 {
-        match tokio::net::windows::named_pipe::ClientOptions::new().open(name) {
-            Ok(client) => return Ok(client),
-            Err(err) if err.raw_os_error() == Some(ERROR_PIPE_BUSY) => {
-                tokio::time::sleep(Duration::from_millis(25 * u64::from(attempt + 1))).await;
-            }
-            Err(err) => return Err(err.to_string()),
-        }
-    }
-    Err("代理内核通信管道繁忙，请稍后重试".into())
-}
-
 async fn open_sender(ep: &Endpoint) -> Result<PooledSender, String> {
     match ep {
-        #[cfg(unix)]
-        Endpoint::Unix(path) => {
-            let stream =
-                tokio::time::timeout(CONNECT_TIMEOUT, tokio::net::UnixStream::connect(path))
-                    .await
-                    .map_err(|_| "连接本地代理内核超时".to_string())?
-                    .map_err(|_| "无法连接本地代理内核".to_string())?;
-            handshake_stream(stream).await
-        }
-        #[cfg(windows)]
-        Endpoint::Pipe(name) => handshake_stream(open_pipe(name).await?).await,
+        Endpoint::Local(local) => handshake_stream(local_ipc::connect(local, CONNECT_TIMEOUT).await?).await,
         Endpoint::Managed(host) | Endpoint::Tcp(host) => {
             let stream = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(host.as_str()))
                 .await
@@ -428,15 +331,7 @@ async fn connect(
 
 async fn candidates(configured: Option<String>) -> Vec<Endpoint> {
     let mut out = Vec::new();
-    #[cfg(unix)]
-    out.extend(
-        unix_socket_candidates()
-            .await
-            .into_iter()
-            .map(Endpoint::Unix),
-    );
-    #[cfg(windows)]
-    out.extend(pipe_candidates().await.into_iter().map(Endpoint::Pipe));
+    out.extend(local_ipc::candidates(is_mihomo_ipc_name).await.into_iter().map(Endpoint::Local));
     out.extend(
         configured
             .into_iter()

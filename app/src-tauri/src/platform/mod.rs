@@ -1,5 +1,6 @@
 pub mod fs_sec;
 pub mod http;
+pub mod local_ipc;
 #[cfg(any(target_os = "macos", test))]
 mod popover_dismiss;
 pub mod power;
