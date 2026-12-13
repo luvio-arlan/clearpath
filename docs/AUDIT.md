@@ -30,6 +30,7 @@
 | A16 | P3 | 架构 | `useTelemetry.ts` 682 行、`mihomo/ipc.rs` 679 行、`commands.rs` 673 行 | 已贴近 680 行上限，属于上帝文件 | `FILE_SIZE` 规则 | Wi-Fi 诊断拆为 `hooks/useWifiDiagnostics.ts`（useTelemetry 682 → 591 行）；`mihomo/ipc.rs` 平台传输下沉到 `platform/local_ipc.rs`（679 → 574 行）；`commands.rs` 未拆：它只是 IPC 命令的薄转发层，仍在上限内，拆开只是搬家，不降低耦合 | 部分修，有理由 |
 | A17 | P3 | 发布 | 三处版本号 + 锁文件 | 版本号多处手改 | — | `app/package.json` 为唯一来源，`scripts/release.mjs` 同步其余位置，`VERSION_PARITY` 校验 | 已修 |
 | A18 | P3 | 双平台 | `platform/power.rs` | Windows 未接入系统睡眠 / 唤醒通知，macOS 已接入 | 合盖睡眠后唤醒，首轮探测可能记一次超时 | 未改：接入 `RegisterSuspendResumeNotification` 需要 Windows 真机回归，本次无 Windows 真机；已写入 `docs/PARITY.md` 已知差距 | 不修，有理由 |
+| A19 | P2 | 测试隔离 | `storage/mod.rs` `home_dir`、`storage/log.rs` 写日志线程 | 测试的临时 home 只对测试线程生效；日志由独立线程写入，测试中的日志行落进开发者真实的 `~/.config/clearpath/logs/clearpath.log`。`ssh` 的一个测试也因此依赖真实 home 路径够短 | v7.0.0 发版前跑门禁后，真实日志出现 `ui/stability.load-report_2: msg` | 测试构建下 `home_dir` 永不返回真实 home：未进入 `isolated_storage` 的线程使用短路径临时 home；先加跨线程断言的失败测试再修；门禁前后真实日志行数不变（实测） | 已修（v7.0.0 发布后发现，只影响开发者跑测试，不影响安装包；未发补丁版） |
 
 ## 已检查且没有问题
 
