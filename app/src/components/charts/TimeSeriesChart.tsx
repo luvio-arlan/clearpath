@@ -393,7 +393,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
   return (
     <div className="w-full select-none">
       <div ref={wrapRef} className="relative w-full" style={{ height: h }} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
-        <svg width={width} height={h} className="pointer-events-none absolute inset-0">
+        <svg aria-hidden="true" width={width} height={h} className="pointer-events-none absolute inset-0">
           {gridYs.map((y) => (
             <line key={y} x1={PAD_X} x2={plotRight} y1={y} y2={y} stroke="var(--chart-grid)" strokeDasharray={mirror ? undefined : "3 4"} />
           ))}
@@ -402,6 +402,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
 
         <div ref={clipRef} className="pointer-events-none absolute inset-y-0 overflow-hidden" style={{ left: PAD_X, width: plotW }}>
           <svg
+            aria-hidden="true"
             ref={layerRef}
             width={canvasW}
             height={h}
@@ -429,6 +430,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
               })}
             </defs>
             {(bands ?? []).map((b, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: 按位置渲染（时间槽、日志行、可重复的输入），位置就是身份
               <g key={i}>
                 <path ref={pathRef(`band:${i}`)} fill={b.fill} />
                 {b.edge && <path ref={pathRef(`edge:${i}`)} fill="none" stroke={b.edge} strokeWidth="2.5" />}
@@ -464,7 +466,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
           </svg>
         </div>
 
-        <svg width={width} height={h} className="pointer-events-none absolute inset-0 overflow-visible">
+        <svg aria-hidden="true" width={width} height={h} className="pointer-events-none absolute inset-0 overflow-visible">
           {spanMs &&
             series.map((ser, i) => (
               <g key={ser.id} ref={pathRef(`${ser.id}:dot`)} style={{ opacity: 0 }}>

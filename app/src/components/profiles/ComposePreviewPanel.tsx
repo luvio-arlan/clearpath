@@ -123,6 +123,7 @@ export const ComposePreviewPanel: React.FC<ComposePreviewPanelProps> = ({
             <div className="space-y-1.5">
               {composed.issues.map((issue, idx) => (
                 <div
+                  // biome-ignore lint/suspicious/noArrayIndexKey: 按位置渲染（时间槽、日志行、可重复的输入），位置就是身份
                   key={`${issue.code}-${idx}`}
                   className={`flex items-center gap-2 rounded-xl border px-3.5 py-2 text-[12px] ${
                     issue.severity === "error" ? "border-rose-500/25 bg-rose-500/10 text-rose-300" : "border-amber-500/25 bg-amber-500/10 text-amber-300"

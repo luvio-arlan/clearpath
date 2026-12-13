@@ -223,6 +223,7 @@ export const StabilityMonitorCard: React.FC<StabilityMonitorCardProps> = React.m
                   : `正常 · 延迟 ${slot.avgRttMs != null ? `${Math.round(slot.avgRttMs)}ms` : "--"}`;
             return (
               <div
+                // biome-ignore lint/suspicious/noArrayIndexKey: 按位置渲染（时间槽、日志行、可重复的输入），位置就是身份
                 key={`${slot.startTs}-${idx}`}
                 title={`${formatStabilityTime(slot.startTs, range)} ~ ${formatStabilityTime(slot.endTs, range)}\n${label}`}
                 className={`h-5 flex-1 rounded-[3px] transition-transform duration-150 hover:scale-y-110 ${slotBarColor(slot)}`}
@@ -305,6 +306,7 @@ export const StabilityMonitorCard: React.FC<StabilityMonitorCardProps> = React.m
                     {snippetOpen && inc.logSnippets.length > 0 && (
                       <div className="mt-2 space-y-1 rounded-lg border border-hairline bg-well px-2.5 py-2 font-mono-num text-[11px] text-zinc-300">
                         {inc.logSnippets.map((line, i) => (
+                          // biome-ignore lint/suspicious/noArrayIndexKey: 按位置渲染（时间槽、日志行、可重复的输入），位置就是身份
                           <div key={i} className="break-all leading-relaxed">
                             {line}
                           </div>

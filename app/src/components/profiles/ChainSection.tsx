@@ -26,6 +26,7 @@ const sameLanding = (a: ProxyChain, b: ProxyChain) => a.landing === b.landing;
 
 const Endpoint: React.FC<{ icon: React.ReactNode; label: string; active?: boolean }> = ({ icon, label, active }) => (
   <span
+    role="img"
     title={label}
     aria-label={label}
     className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors ${
@@ -40,7 +41,7 @@ const Arrow: React.FC = () => <ArrowRight className="h-4 w-4 shrink-0 text-zinc-
 
 interface HopProps {
   title: string;
-  role: string;
+  duty: string;
   value: string;
   other: string;
   nodes: ChainNode[];
@@ -48,11 +49,11 @@ interface HopProps {
   onChange: (v: string) => void;
 }
 
-const Hop: React.FC<HopProps> = ({ title, role, value, other, nodes, pool, onChange }) => (
+const Hop: React.FC<HopProps> = ({ title, duty, value, other, nodes, pool, onChange }) => (
   <div className="flex min-w-0 flex-1 flex-col gap-2">
     <span className="flex items-baseline gap-1.5 whitespace-nowrap px-1">
       <span className="text-[13px] font-semibold text-zinc-200">{title}</span>
-      <span className="truncate text-[12px] text-zinc-500">{role}</span>
+      <span className="truncate text-[12px] text-zinc-500">{duty}</span>
     </span>
     <Select
       aria-label={title}
@@ -102,11 +103,11 @@ export const ChainSection: React.FC<ChainSectionProps> = ({ chains, nodes, sugge
         <span className="flex h-10 items-center">
           <Arrow />
         </span>
-        <Hop title="中转" role="负责提速" value={relay} other={landing} nodes={nodes} pool onChange={setRelay} />
+        <Hop title="中转" duty="负责提速" value={relay} other={landing} nodes={nodes} pool onChange={setRelay} />
         <span className="flex h-10 items-center">
           <Arrow />
         </span>
-        <Hop title="落地" role="决定出口 IP" value={landing} other={relay} nodes={nodes} onChange={setLanding} />
+        <Hop title="落地" duty="决定出口 IP" value={landing} other={relay} nodes={nodes} onChange={setLanding} />
         <span className="flex h-10 items-center">
           <Arrow />
         </span>

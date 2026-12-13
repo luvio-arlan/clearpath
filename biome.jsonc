@@ -12,7 +12,106 @@
     "rules": {
       "preset": "recommended",
       // tsconfig 开了 noPropertyAccessFromIndexSignature，索引签名必须用方括号访问，与本规则相反。
-      "complexity": { "useLiteralKeys": "off" }
+      "complexity": { "useLiteralKeys": "off", "noExcessiveCognitiveComplexity": { "level": "error", "options": { "maxAllowedComplexity": 25 } } }
     }
-  }
+  },
+  // 认知复杂度：新代码上限 25；下列文件按 v7.0 现状冻结，只降不升（拆分后同步调低或删掉条目）。
+  "overrides": [
+    {
+      "includes": ["app/src/views/IpCareTab.tsx"],
+      "linter": { "rules": { "complexity": { "noExcessiveCognitiveComplexity": { "level": "error", "options": { "maxAllowedComplexity": 95 } } } } }
+    },
+    {
+      "includes": ["app/src/views/OverviewTab.tsx"],
+      "linter": { "rules": { "complexity": { "noExcessiveCognitiveComplexity": { "level": "error", "options": { "maxAllowedComplexity": 90 } } } } }
+    },
+    {
+      "includes": ["app/src/components/NodeRailList.tsx"],
+      "linter": { "rules": { "complexity": { "noExcessiveCognitiveComplexity": { "level": "error", "options": { "maxAllowedComplexity": 89 } } } } }
+    },
+    {
+      "includes": ["app/src/components/charts/TimeSeriesChart.tsx"],
+      "linter": { "rules": { "complexity": { "noExcessiveCognitiveComplexity": { "level": "error", "options": { "maxAllowedComplexity": 86 } } } } }
+    },
+    {
+      "includes": ["app/src/views/ShieldTab.tsx"],
+      "linter": { "rules": { "complexity": { "noExcessiveCognitiveComplexity": { "level": "error", "options": { "maxAllowedComplexity": 76 } } } } }
+    },
+    {
+      "includes": ["app/src/views/HudPanel.tsx"],
+      "linter": { "rules": { "complexity": { "noExcessiveCognitiveComplexity": { "level": "error", "options": { "maxAllowedComplexity": 63 } } } } }
+    },
+    {
+      "includes": ["app/src/views/CockpitApp.tsx"],
+      "linter": { "rules": { "complexity": { "noExcessiveCognitiveComplexity": { "level": "error", "options": { "maxAllowedComplexity": 58 } } } } }
+    },
+    {
+      "includes": ["app/src/lib/engine.ts", "app/src/views/SettingsTab.tsx", "app/src/views/WifiDoctorTab.tsx"],
+      "linter": { "rules": { "complexity": { "noExcessiveCognitiveComplexity": { "level": "error", "options": { "maxAllowedComplexity": 55 } } } } }
+    },
+    {
+      "includes": ["app/src/lib/diagnostic.ts"],
+      "linter": { "rules": { "complexity": { "noExcessiveCognitiveComplexity": { "level": "error", "options": { "maxAllowedComplexity": 53 } } } } }
+    },
+    {
+      "includes": ["app/src/components/engine/ExitProfilePanel.tsx"],
+      "linter": { "rules": { "complexity": { "noExcessiveCognitiveComplexity": { "level": "error", "options": { "maxAllowedComplexity": 52 } } } } }
+    },
+    {
+      "includes": ["app/src/components/profiles/SubscriptionListPanel.tsx"],
+      "linter": { "rules": { "complexity": { "noExcessiveCognitiveComplexity": { "level": "error", "options": { "maxAllowedComplexity": 50 } } } } }
+    },
+    {
+      "includes": ["app/src/components/engine/EngineToggleRow.tsx"],
+      "linter": { "rules": { "complexity": { "noExcessiveCognitiveComplexity": { "level": "error", "options": { "maxAllowedComplexity": 49 } } } } }
+    },
+    {
+      "includes": ["app/src/hooks/useUpdater.ts"],
+      "linter": { "rules": { "complexity": { "noExcessiveCognitiveComplexity": { "level": "error", "options": { "maxAllowedComplexity": 45 } } } } }
+    },
+    {
+      "includes": ["app/src/components/AppUpdateView.tsx"],
+      "linter": { "rules": { "complexity": { "noExcessiveCognitiveComplexity": { "level": "error", "options": { "maxAllowedComplexity": 44 } } } } }
+    },
+    {
+      "includes": ["app/src/lib/bypass.ts"],
+      "linter": { "rules": { "complexity": { "noExcessiveCognitiveComplexity": { "level": "error", "options": { "maxAllowedComplexity": 43 } } } } }
+    },
+    {
+      "includes": ["app/src/views/NetworkTab.tsx"],
+      "linter": { "rules": { "complexity": { "noExcessiveCognitiveComplexity": { "level": "error", "options": { "maxAllowedComplexity": 42 } } } } }
+    },
+    {
+      "includes": ["scripts/lint-garden.mjs"],
+      "linter": { "rules": { "complexity": { "noExcessiveCognitiveComplexity": { "level": "error", "options": { "maxAllowedComplexity": 41 } } } } }
+    },
+    {
+      "includes": ["app/src/components/AddNodeModal.tsx", "app/src/lib/tray.ts"],
+      "linter": { "rules": { "complexity": { "noExcessiveCognitiveComplexity": { "level": "error", "options": { "maxAllowedComplexity": 35 } } } } }
+    },
+    {
+      "includes": ["app/src/components/profiles/RulesPanel.tsx", "app/src/hooks/useTelemetry.ts"],
+      "linter": { "rules": { "complexity": { "noExcessiveCognitiveComplexity": { "level": "error", "options": { "maxAllowedComplexity": 33 } } } } }
+    },
+    {
+      "includes": ["app/src/components/StabilityMonitorCard.tsx"],
+      "linter": { "rules": { "complexity": { "noExcessiveCognitiveComplexity": { "level": "error", "options": { "maxAllowedComplexity": 31 } } } } }
+    },
+    {
+      "includes": ["app/src/components/engine/LinePicker.tsx"],
+      "linter": { "rules": { "complexity": { "noExcessiveCognitiveComplexity": { "level": "error", "options": { "maxAllowedComplexity": 29 } } } } }
+    },
+    {
+      "includes": ["app/src/components/profiles/RouteVerdict.tsx"],
+      "linter": { "rules": { "complexity": { "noExcessiveCognitiveComplexity": { "level": "error", "options": { "maxAllowedComplexity": 28 } } } } }
+    },
+    {
+      "includes": ["app/src/hooks/useWifiDiagnostics.ts"],
+      "linter": { "rules": { "complexity": { "noExcessiveCognitiveComplexity": { "level": "error", "options": { "maxAllowedComplexity": 27 } } } } }
+    },
+    {
+      "includes": ["app/src/components/AnimatedModal.tsx"],
+      "linter": { "rules": { "complexity": { "noExcessiveCognitiveComplexity": { "level": "error", "options": { "maxAllowedComplexity": 26 } } } } }
+    }
+  ]
 }

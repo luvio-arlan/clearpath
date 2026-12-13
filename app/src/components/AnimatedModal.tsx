@@ -99,6 +99,7 @@ export const AnimatedModal: React.FC<AnimatedModalProps> = ({
   const isVisible = phase === "entered";
 
   return createPortal(
+    // biome-ignore lint/a11y/useKeyWithClickEvents: 点遮罩关闭只是鼠标捷径，键盘用 Esc 关闭
     <div
       role="dialog"
       aria-modal="true"
@@ -111,6 +112,8 @@ export const AnimatedModal: React.FC<AnimatedModalProps> = ({
       }}
       className="modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
     >
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: 只阻止点击冒泡到 React 父组件，本身不是交互 */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: 只阻止点击冒泡到 React 父组件，本身不是交互 */}
       <div
         ref={panelRef}
         tabIndex={-1}

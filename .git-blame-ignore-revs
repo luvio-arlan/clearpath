@@ -1,0 +1,2 @@
+# 纯格式化提交，git blame 时跳过（git config blame.ignoreRevsFile .git-blame-ignore-revs）
+5ac0ca9d8b41b60baf03632d98c16c232b70d632

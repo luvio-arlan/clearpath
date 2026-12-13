@@ -83,6 +83,7 @@ export const FakeIpWhitelistSection: React.FC<FakeIpWhitelistSectionProps> = ({ 
           <div className="flex flex-wrap gap-1.5">
             {parsed.map((r, i) => (
               <span
+                // biome-ignore lint/suspicious/noArrayIndexKey: 按位置渲染（时间槽、日志行、可重复的输入），位置就是身份
                 key={`${r.raw}-${i}`}
                 className={`inline-flex max-w-full shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11.5px] ${
                   r.filter ? "bg-emerald-500/12 text-emerald-300" : r.cidrBypass ? "bg-sky-500/12 text-sky-300" : "bg-rose-500/12 text-rose-300"

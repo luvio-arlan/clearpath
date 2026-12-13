@@ -80,7 +80,7 @@ const PurityRing: React.FC<{ score: number | null | undefined; tone: Tone; label
   return (
     <div className="flex shrink-0 flex-col items-center gap-1" title={`纯净度 ${score ?? "--"} · ${label}`}>
       <div className={`relative ${pending ? "animate-pulse" : ""}`} style={{ width: size, height: size }}>
-        <svg viewBox={`0 0 ${size} ${size}`} className="h-full w-full -rotate-90">
+        <svg aria-hidden="true" viewBox={`0 0 ${size} ${size}`} className="h-full w-full -rotate-90">
           <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--sys-track)" strokeWidth="4" />
           <circle
             cx={size / 2}

@@ -83,6 +83,7 @@ const AgentLogo: React.FC<{ id: string; name: string }> = ({ id, name }) => (
 );
 
 const AgentCard: React.FC<{ agent: AiAgentInfo; selected: boolean; disabled: boolean; onToggle: () => void }> = ({ agent, selected, disabled, onToggle }) => (
+  // biome-ignore lint/a11y/useSemanticElements: 自绘复选控件：button 加 ARIA 角色，保留样式与键盘行为
   <button
     type="button"
     role="checkbox"

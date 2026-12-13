@@ -299,6 +299,7 @@ export const CockpitApp: React.FC = () => {
   return (
     <div data-workspace={workspace} className="cockpit-shell flex h-screen w-screen overflow-hidden">
       <aside className="cockpit-rail flex w-[var(--rail-w)] shrink-0 flex-col overflow-hidden">
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: 窗口拖拽区只响应鼠标，键盘没有对应操作 */}
         <div
           data-tauri-drag-region
           onMouseDown={handleDragMouseDown}
@@ -367,6 +368,7 @@ export const CockpitApp: React.FC = () => {
       </aside>
 
       <main className="relative flex min-w-0 flex-1 flex-col">
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: 窗口拖拽区只响应鼠标，键盘没有对应操作 */}
         <header
           data-tauri-drag-region
           onMouseDown={handleDragMouseDown}

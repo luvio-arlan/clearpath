@@ -319,6 +319,7 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
                     <span className="max-w-[35%] truncate text-[12px] text-zinc-400">{cleanLabel(node.city)}</span>
                   </div>
                 ) : (
+                  // biome-ignore lint/a11y/noLabelWithoutControl: 已在库中的节点不渲染复选框，其余分支 label 内含 input
                   <label
                     key={`${node.index}-${node.server}:${node.port}`}
                     title={`${node.server}:${node.port}`}

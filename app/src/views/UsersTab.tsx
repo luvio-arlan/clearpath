@@ -43,6 +43,7 @@ export const UsersTab: React.FC<UsersTabProps> = ({ node, clients, onShowQr, onT
             const subUrl = client.subUrl || node.subUrl;
 
             return (
+              // biome-ignore lint/suspicious/noArrayIndexKey: 按位置渲染（时间槽、日志行、可重复的输入），位置就是身份
               <div key={`${client.subId ?? client.email}:${index}`} className="glass-card glass-card-hover rounded-2xl p-5">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2.5">

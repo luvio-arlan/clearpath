@@ -30,7 +30,7 @@ export const GaugeRing: React.FC<GaugeRingProps> = ({ value, label, sublabel, si
   return (
     <div className="flex flex-col items-center gap-1.5">
       <div className="relative flex items-center justify-center" style={{ width: size, height: size }}>
-        <svg width={size} height={size} className="-rotate-90">
+        <svg aria-hidden="true" width={size} height={size} className="-rotate-90">
           <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="var(--gauge-track)" strokeWidth={stroke} />
           <circle
             cx={size / 2}

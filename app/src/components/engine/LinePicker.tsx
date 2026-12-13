@@ -168,6 +168,7 @@ const LinePickerContent: React.FC<LinePickerProps & { lines: ReturnType<typeof u
     body = (
       <div role="listbox" aria-label="线路" className="line-list flex shrink-0 flex-col gap-1.5 pb-1">
         {view.groups.length > 0 && (
+          // biome-ignore lint/a11y/useSemanticElements: 自绘线路列表，原生 select 无法承载分组与延迟信息
           <div role="group" aria-label="线路策略" className={`line-strategies grid grid-cols-1 gap-1 ${view.groups.length === 2 ? "line-pair" : ""}`}>
             {view.groups.map((g) => (
               <StrategyRow key={g.name} node={g} on={current === g.name} busy={switching === g.name} onPick={() => void pick(g.name)} />
@@ -175,6 +176,7 @@ const LinePickerContent: React.FC<LinePickerProps & { lines: ReturnType<typeof u
           </div>
         )}
         {view.sections.map((s) => (
+          // biome-ignore lint/a11y/useSemanticElements: 列表内的分组，fieldset 会带入表单语义与默认样式
           <div key={s.key} role="group" aria-label={`${s.region}，${s.nodes.length} 条线路`} className="flex flex-col gap-0.5">
             <div aria-hidden="true" className="line-region flex h-7 items-center gap-2 px-2">
               <RegionMark cc={s.cc} />
@@ -199,6 +201,7 @@ const LinePickerContent: React.FC<LinePickerProps & { lines: ReturnType<typeof u
   }
 
   return (
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: role 在 dialog 与 region 间切换，两者都支持 aria-label
     <div
       role={close ? "dialog" : "region"}
       aria-label="选择线路"

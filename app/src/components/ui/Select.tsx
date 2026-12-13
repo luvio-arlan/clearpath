@@ -179,6 +179,8 @@ export function Select<T extends string>({
             style={{ top: place.top, left: place.left, width: place.width, maxHeight: place.maxHeight, padding: PAD }}
           >
             {onClear && selected && (
+              // biome-ignore lint/a11y/useFocusableInteractive: listbox 采用 aria-activedescendant，键盘由触发按钮统一处理
+              // biome-ignore lint/a11y/useKeyWithClickEvents: listbox 采用 aria-activedescendant，键盘由触发按钮统一处理
               <div
                 role="option"
                 aria-selected={false}
@@ -195,6 +197,8 @@ export function Select<T extends string>({
             {options.map((o, i) => {
               const isSel = i === selectedIdx;
               return (
+                // biome-ignore lint/a11y/useKeyWithClickEvents: listbox 采用 aria-activedescendant，键盘由触发按钮统一处理
+                // biome-ignore lint/a11y/useFocusableInteractive: listbox 采用 aria-activedescendant，键盘由触发按钮统一处理
                 <div
                   key={o.value}
                   id={`${id}-${i}`}

@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test --experimental-strip-types \"src/**/*.test.ts\" && node qa/check-ui.mjs",
     "build": "tsc --noEmit && vite build",
-    "lint": "node ../scripts/lint-arch.mjs && knip",
+    "lint": "node ../scripts/lint-arch.mjs && biome check --error-on-warnings .. && knip",
     "format": "biome format --write ..",
     "check": "pnpm run lint && pnpm run typecheck && pnpm run test && node --test \"../scripts/*.test.mjs\" && node ../scripts/check-native.mjs",
     "check:build": "vite build && node ../scripts/check-budget.mjs",

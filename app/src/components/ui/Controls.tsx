@@ -55,6 +55,7 @@ export function SegmentedControl<T extends string>({ value, options, onChange, l
       {options.map((opt, position) => {
         const active = opt.id === value;
         return (
+          // biome-ignore lint/a11y/useSemanticElements: 自绘分段控件：button 加 ARIA 角色，配合方向键漫游焦点
           <button
             key={opt.id}
             type="button"

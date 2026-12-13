@@ -13,6 +13,7 @@ export const RegionMark: React.FC<{ cc?: string | null; flag?: string | null; si
   const box = size === "md" ? "h-[22px] w-[30px] rounded-[6px] text-[11.5px]" : "h-[18px] w-[26px] rounded-[5px] text-[11px]";
   return (
     <span
+      role="img"
       aria-label={code ?? "未知地区"}
       className={`inline-flex shrink-0 items-center justify-center bg-fill font-semibold leading-none tracking-[0.04em] text-zinc-300 shadow-[inset_0_0_0_0.5px_var(--sys-hairline)] ${box} ${className}`}
     >

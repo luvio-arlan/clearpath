@@ -437,6 +437,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({ node, state, intelKeysStat
               <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
               风险库与黑名单
             </span>
+            {/* biome-ignore lint/a11y/noStaticElementInteractions: 悬停只追加提示，里面的按钮本身可聚焦、可点击 */}
             <div ref={port25WrapRef} className="relative shrink-0" onMouseEnter={() => setPort25Hovered(true)} onMouseLeave={() => setPort25Hovered(false)}>
               <button
                 type="button"

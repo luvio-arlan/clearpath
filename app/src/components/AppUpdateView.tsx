@@ -163,6 +163,7 @@ export const AppUpdateView: React.FC<AppUpdateViewProps> = ({
     >
       <div aria-hidden="true" className={`pointer-events-none absolute inset-0 ${isBusy ? "update-ambient-glow" : ""}`} style={{ background: ambientBg }} />
 
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: 窗口拖拽区只响应鼠标，键盘没有对应操作 */}
       <div data-tauri-drag-region onMouseDown={onDragMouseDown} className="titlebar-drag absolute inset-x-0 top-0 flex items-center justify-between px-6 pt-5">
         <div data-no-drag className="titlebar-nodrag flex items-center gap-2">
           {previewMode && (

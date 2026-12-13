@@ -134,6 +134,7 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
                 <div className="flex items-center gap-[3px]">
                   {slots.map((sample, idx) => (
                     <div
+                      // biome-ignore lint/suspicious/noArrayIndexKey: 按位置渲染（时间槽、日志行、可重复的输入），位置就是身份
                       key={`rtt-${line.key}-${idx}`}
                       title={
                         sample
@@ -161,6 +162,7 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
                 <div className="flex items-center gap-[3px]">
                   {slots.map((sample, idx) => (
                     <div
+                      // biome-ignore lint/suspicious/noArrayIndexKey: 按位置渲染（时间槽、日志行、可重复的输入），位置就是身份
                       key={`loss-${line.key}-${idx}`}
                       title={sample ? `${line.label} · ${formatClock(sample.ts)} · 丢包 ${sample.lossPct.toFixed(1)}%` : "等待采样"}
                       className={`h-2.5 flex-1 rounded-full transition-transform duration-150 hover:scale-y-125 ${
