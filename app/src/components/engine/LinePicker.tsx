@@ -114,7 +114,8 @@ export const LinePicker: React.FC<LinePickerProps> = (props) => {
   return <LinePickerContent {...props} lines={lines} />;
 };
 
-const LinePickerContent: React.FC<LinePickerProps & { lines: ReturnType<typeof useLines> }> = ({
+/** @public Rendered directly by `qa/render.jsx`, which imports it dynamically after stubbing `window`, a use knip cannot see. */
+export const LinePickerContent: React.FC<LinePickerProps & { lines: ReturnType<typeof useLines> }> = ({
   closing = false,
   onRequestClose: close,
   footer,
