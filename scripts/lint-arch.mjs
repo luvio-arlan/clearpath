@@ -469,6 +469,8 @@ const quality = releaseJobs["quality-gate"] ?? "";
 const preflight = releaseJobs["preflight"] ?? "";
 const ciWait = releaseJobs["ci-wait"] ?? "";
 const build = releaseJobs["build-bundles"] ?? "";
+const draft = releaseJobs["draft-release"] ?? "";
+const smoke = releaseJobs["smoke"] ?? "";
 const publish = releaseJobs["publish-release"] ?? "";
 const buildRows = build.split(/^\s*- name: /m).slice(1);
 const macArmRow = buildRows.find((row) => row.startsWith("darwin-aarch64\n")) ?? "";
@@ -493,13 +495,21 @@ const releaseBuildOk =
   /tauri build [^\n]*--target "\$target"/.test(build) &&
   /tauri build [^\n]*--bundles nsis/.test(build);
 const releasePublishOk =
-  publish.includes("needs: [preflight, ci-wait, quality-gate, build-bundles]") &&
-  publish.includes("needs.build-bundles.result == 'success'") &&
-  ["ci-wait", "quality-gate"].every((job) => publish.includes(`contains(fromJSON('["success","skipped"]'), needs.${job}.result)`)) &&
-  ["assemble", "verify-live"].every((cmd) => publish.includes(`run: node scripts/release-manifest.mjs ${cmd}`));
+  draft.includes("needs: [preflight, ci-wait, quality-gate, build-bundles]") &&
+  draft.includes("needs.build-bundles.result == 'success'") &&
+  ["ci-wait", "quality-gate"].every((job) => draft.includes(`contains(fromJSON('["success","skipped"]'), needs.${job}.result)`)) &&
+  draft.includes("node scripts/release-manifest.mjs assemble") &&
+  draft.includes("--draft") &&
+  !/--draft=false/.test(draft) &&
+  ["darwin-aarch64", "darwin-x64", "windows-x86_64"].every((name) => smoke.includes(`name: ${name}`)) &&
+  smoke.includes("node scripts/smoke.mjs --verify-sums") &&
+  publish.includes("needs: [preflight, draft-release, smoke]") &&
+  publish.includes("needs.smoke.result == 'success'") &&
+  publish.includes("--draft=false") &&
+  publish.includes("run: node scripts/release-manifest.mjs verify-live");
 if (!releaseGateOk || !releaseBuildOk || !releasePublishOk || /releaseDraft:\s*["']?false/i.test(releaseText)) {
   failures.push(
-    `[RELEASE_WORKFLOW_PARITY] .github/workflows/release-app.yml must gate both OSes (reuse main CI, wait for it, or run the gate) and verify all three builds before publication.\n` +
+    `[RELEASE_WORKFLOW_PARITY] .github/workflows/release-app.yml must gate both OSes (reuse main CI, wait for it, or run the gate) and verify all three builds, upload them to a draft, smoke-test every installer and only then publish.\n` +
       `  Fix: Keep preflight CI lookup + ci-wait/quality-gate fallback, the darwin-aarch64 + darwin-x64 + windows build matrix, and centralized manifest assembly/live check; remove parallel releaseDraft: false.`,
   );
 }

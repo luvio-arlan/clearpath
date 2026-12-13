@@ -136,6 +136,7 @@ jobs:
           for target in $TARGETS; do
             node scripts/prepare-engine.mjs --target "$target"
           done
+      # Apple 凭据齐全时由 Tauri 签名并公证（ADR-0005）；缺任何一项都保持 ad-hoc，发布页标注「未公证」。
       - name: Build and stage bundles
         shell: bash
         env:
@@ -143,8 +144,20 @@ jobs:
           TARGETS: ${{ matrix.targets }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          SECRET_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          SECRET_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          SECRET_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          SECRET_APPLE_ID: ${{ secrets.APPLE_ID }}
+          SECRET_APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          SECRET_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
+          notarize=false
+          if [[ "$RUNNER_OS" == macOS && -n "$SECRET_APPLE_CERTIFICATE" && -n "$SECRET_APPLE_SIGNING_IDENTITY" && -n "$SECRET_APPLE_ID" && -n "$SECRET_APPLE_PASSWORD" && -n "$SECRET_APPLE_TEAM_ID" ]]; then
+            export APPLE_CERTIFICATE="$SECRET_APPLE_CERTIFICATE" APPLE_CERTIFICATE_PASSWORD="$SECRET_APPLE_CERTIFICATE_PASSWORD"
+            export APPLE_SIGNING_IDENTITY="$SECRET_APPLE_SIGNING_IDENTITY" APPLE_ID="$SECRET_APPLE_ID" APPLE_PASSWORD="$SECRET_APPLE_PASSWORD" APPLE_TEAM_ID="$SECRET_APPLE_TEAM_ID"
+            notarize=true
+          fi
           for target in $TARGETS; do
             if [[ "$target" == *windows* ]]; then
               pnpm --dir app tauri build --config src-tauri/tauri.release.conf.json --bundles nsis
@@ -163,6 +176,10 @@ jobs:
               for suffix in '' .sig; do
                 cp "$bundle/macos/Clearpath.app.tar.gz$suffix" "$out/Clearpath_${arch}.app.tar.gz$suffix"
               done
+              if [[ "$notarize" == true ]]; then
+                spctl --assess --type execute --verbose "$bundle/macos/Clearpath.app"
+                echo "notarized" > "$out/notarized.flag"
+              fi
             fi
             for file in "$out"/*; do test -s "$file"; done
           done
@@ -179,6 +196,12 @@ jobs:
               node scripts/verify-bundle.mjs "$target" "app/src-tauri/target/$target/release/bundle/macos/Clearpath.app.tar.gz"
             fi
           done
+      - name: Check installer size budget
+        shell: bash
+        run: |
+          set -euo pipefail
+          file=$(ls dist-release/${{ matrix.name }}/*.dmg dist-release/${{ matrix.name }}/*-setup.exe 2>/dev/null | head -1)
+          node scripts/smoke.mjs --size-only "${{ matrix.name }}" "$file"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: bundles-${{ matrix.name }}
@@ -186,7 +209,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  publish-release:
+  # 先建草稿：校验更新签名、生成 latest.json / SHA256SUMS 并上传到草稿 Release（草稿不创建 tag）。
+  draft-release:
     needs: [preflight, ci-wait, quality-gate, build-bundles]
     if: >-
       !cancelled() && needs.preflight.result == 'success' && needs.build-bundles.result == 'success' &&
@@ -209,7 +233,13 @@ jobs:
         with:
           pattern: bundles-*
           path: all-bundles/
-      - run: node scripts/release-manifest.mjs assemble --version "$VERSION" --repo "${{ github.repository }}" --bundles all-bundles --out release-out
+      - name: Assemble manifest, checksums and notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          flag=""
+          if [[ -n "$(find all-bundles -name notarized.flag)" ]]; then flag="--notarized"; fi
+          node scripts/release-manifest.mjs assemble --version "$VERSION" --repo "${{ github.repository }}" --bundles all-bundles --out release-out $flag
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-manifest
@@ -217,7 +247,7 @@ jobs:
             release-out/latest.json
             release-out/SHA256SUMS.txt
           if-no-files-found: error
-      - name: Publish verified assets from draft
+      - name: Upload assets to a draft release
         if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -230,11 +260,85 @@ jobs:
             test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$(git rev-parse HEAD)"
           fi
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release edit "$tag" --draft --notes-file release-out/release-notes.md --title "Clearpath $tag"
+            test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true
+            gh release edit "$tag" --notes-file release-out/release-notes.md --title "Clearpath $tag"
           else
             gh release create "$tag" --target "$GITHUB_SHA" --draft --title "Clearpath $tag" --notes-file release-out/release-notes.md
           fi
           gh release upload "$tag" release-out/*.dmg release-out/*.exe release-out/*.tar.gz release-out/*.sig release-out/latest.json release-out/SHA256SUMS.txt --clobber
-          gh release edit "$tag" --draft=false --prerelease=false --latest
-      - if: ${{ !inputs.dry_run }}
-        run: node scripts/release-manifest.mjs verify-live --version "$VERSION" --repo "${{ github.repository }}"
+
+  # 冒烟：在干净机器上核对与草稿相同的安装包（SHA256SUMS），安装并以 --smoke 启动，卡 app/budget.json 运行时预算。
+  smoke:
+    needs: [preflight, draft-release]
+    if: ${{ !cancelled() && needs.draft-release.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: darwin-aarch64
+            os: macos-latest
+          - name: darwin-x64
+            os: macos-latest
+          - name: windows-x86_64
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: bundles-${{ matrix.name }}
+          path: smoke-in/
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-manifest
+          path: smoke-in/
+      - name: Install Rosetta for the Intel build
+        if: matrix.name == 'darwin-x64'
+        run: /usr/bin/pgrep -q oahd || sudo softwareupdate --install-rosetta --agree-to-license
+      - name: Verify checksum and run the installer smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          file=$(ls smoke-in/${{ matrix.name }}/*.dmg smoke-in/${{ matrix.name }}/*-setup.exe 2>/dev/null | head -1)
+          node scripts/smoke.mjs --verify-sums smoke-in/SHA256SUMS.txt "$file" --out "smoke-${{ matrix.name }}.json"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: smoke-${{ matrix.name }}
+          path: smoke-${{ matrix.name }}.json
+          if-no-files-found: warn
+
+  # 三个安装包都冒烟通过才转正；转正时 GitHub 创建 vX.Y.Z tag（ADR-0002）。
+  publish-release:
+    needs: [preflight, draft-release, smoke]
+    if: ${{ !cancelled() && !inputs.dry_run && needs.draft-release.result == 'success' && needs.smoke.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: clearpath-latest-publication
+      cancel-in-progress: false
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: smoke-*
+          path: smoke/
+          merge-multiple: true
+      - name: Publish the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          { echo "### 安装包冒烟"; echo; echo '| 平台 | 结果 |'; echo '| --- | --- |'; for f in smoke/*.json; do echo "| $(basename "$f" .json) | \`$(cat "$f")\` |"; done; } >> "$GITHUB_STEP_SUMMARY"
+          gh release edit "v$VERSION" --draft=false --prerelease=false --latest
+      - run: node scripts/release-manifest.mjs verify-live --version "$VERSION" --repo "${{ github.repository }}"
