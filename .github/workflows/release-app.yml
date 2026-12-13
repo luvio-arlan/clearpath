@@ -200,7 +200,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          file=$(ls dist-release/${{ matrix.name }}/*.dmg dist-release/${{ matrix.name }}/*-setup.exe 2>/dev/null | head -1)
+          shopt -s nullglob
+          installers=(dist-release/${{ matrix.name }}/*.dmg dist-release/${{ matrix.name }}/*-setup.exe)
+          [[ ${#installers[@]} -eq 1 ]] || { echo "::error::expected one installer in dist-release/${{ matrix.name }}, found ${#installers[@]}"; exit 1; }
+          file="${installers[0]}"
           node scripts/smoke.mjs --size-only "${{ matrix.name }}" "$file"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -303,7 +306,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          file=$(ls smoke-in/${{ matrix.name }}/*.dmg smoke-in/${{ matrix.name }}/*-setup.exe 2>/dev/null | head -1)
+          shopt -s nullglob
+          installers=(smoke-in/${{ matrix.name }}/*.dmg smoke-in/${{ matrix.name }}/*-setup.exe)
+          [[ ${#installers[@]} -eq 1 ]] || { echo "::error::expected one installer in smoke-in/${{ matrix.name }}, found ${#installers[@]}"; exit 1; }
+          file="${installers[0]}"
           node scripts/smoke.mjs --verify-sums smoke-in/SHA256SUMS.txt "$file" --out "smoke-${{ matrix.name }}.json"
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

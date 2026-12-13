@@ -1,0 +1,9 @@
+# Check out LF everywhere so Biome's format check passes on Windows runners (core.autocrlf=true there).
+* text=auto eol=lf
+# Windows-only scripts keep the CRLF they had on Windows before this file existed.
+*.ps1 text eol=crlf
+*.nsh text eol=crlf
+# Binary assets.
+*.png binary
+*.ico binary
+*.icns binary
