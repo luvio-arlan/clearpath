@@ -180,6 +180,24 @@ pub fn build_ssh_args(
     remote_cmd: &str,
     is_windows: bool,
 ) -> Result<Vec<String>, String> {
+    build_ssh_args_at(
+        node,
+        mode,
+        extra_args,
+        remote_cmd,
+        is_windows,
+        control_path(),
+    )
+}
+
+fn build_ssh_args_at(
+    node: &NodeConfig,
+    mode: SshMode,
+    extra_args: &[String],
+    remote_cmd: &str,
+    is_windows: bool,
+    control: Option<PathBuf>,
+) -> Result<Vec<String>, String> {
     let host = validate::host(&node.host)?;
     let user = validate::ssh_user(&node.ssh_user)?;
     if node.ssh_port == 0 {
@@ -199,7 +217,7 @@ pub fn build_ssh_args(
         SshMode::Multiplexed { persist_secs } => {
             option("ServerAliveInterval=5".into());
             if !is_windows {
-                if let Some(path) = control_path() {
+                if let Some(path) = control {
                     option("ControlMaster=auto".into());
                     option(format!("ControlPersist={persist_secs}s"));
                     option(format!("ControlPath={}", path.display()));
@@ -278,15 +296,30 @@ mod tests {
     #[test]
     fn platform_options_and_home_paths() {
         let node = node("root", "1.2.3.4");
+        let short = PathBuf::from("/h/.config/clearpath/s-%C");
         for windows in [false, true] {
             for mode in [
                 SshMode::Dedicated,
                 SshMode::Multiplexed { persist_secs: 30 },
             ] {
-                let args = build_ssh_args(&node, mode, &[], "true", windows).unwrap();
+                let args =
+                    build_ssh_args_at(&node, mode, &[], "true", windows, Some(short.clone()))
+                        .unwrap();
                 assert_eq!(args.iter().any(|s| s.starts_with("Control")), !windows);
             }
         }
+        let unshared = build_ssh_args_at(
+            &node,
+            SshMode::Multiplexed { persist_secs: 30 },
+            &[],
+            "true",
+            false,
+            None,
+        )
+        .unwrap();
+        assert!(!unshared.iter().any(|s| s.starts_with("ControlPath")));
+        assert!(control_path_for(std::path::Path::new("/h/.config/clearpath")).is_some());
+        assert!(control_path_for(&PathBuf::from("/".repeat(60))).is_none());
         assert_eq!(
             expand_key_path(r"~\.ssh\id_ed25519"),
             expand_key_path("~/.ssh/id_ed25519")

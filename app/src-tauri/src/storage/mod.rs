@@ -165,18 +165,10 @@ fn home_dir() -> PathBuf {
     #[cfg(test)]
     {
         // Threads other than the test's own (the log writer, spawned workers) do not see TEST_HOME,
-        // so they get a shared scratch home instead of the developer's real data. It stays short on
-        // Unix because ssh's ControlPath socket under it must fit the 104-byte socket-path limit.
+        // so they get a shared scratch home instead of the developer's real data.
         TEST_HOME
             .with(|home| home.borrow().clone())
-            .unwrap_or_else(|| {
-                let base = if cfg!(windows) {
-                    std::env::temp_dir()
-                } else {
-                    PathBuf::from("/tmp")
-                };
-                base.join("clearpath-test-home")
-            })
+            .unwrap_or_else(|| std::env::temp_dir().join("clearpath-test-home"))
     }
     #[cfg(not(test))]
     {
