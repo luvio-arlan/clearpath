@@ -24,7 +24,15 @@
   "runtime": {
     "firstPaintMs": 3000,
     "residentBytes": 200000000,
-    "idleCpuPercent": 3
+    "idleCpuPercent": 3,
+    "byTarget": {
+      "macos-x86_64": {
+        "firstPaintMs": 12000
+      },
+      "windows-x86_64": {
+        "firstPaintMs": 7000
+      }
+    }
   },
   "installers": {
     "darwin-aarch64.dmg": 40000000,

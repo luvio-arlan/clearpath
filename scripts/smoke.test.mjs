@@ -16,6 +16,14 @@ test("T2 negative-control: runtime budget rejects regressions, missing readings 
   assert.ok(checkRuntimeBudget({ ok: true, firstPaintMs: 1, residentBytes: 1, idleCpuPercent: 0 }, {}).some((p) => p.includes("not set")));
 });
 
+test("T2 negative-control: a per-target override applies only to its own target", () => {
+  const perTarget = { ...budget, byTarget: { "windows-x86_64": { firstPaintMs: 7000 } } };
+  const run = { ok: true, firstPaintMs: 4673, residentBytes: 46_000_000, idleCpuPercent: 0.2 };
+  assert.deepEqual(checkRuntimeBudget({ ...run, os: "windows", arch: "x86_64" }, perTarget), []);
+  assert.ok(checkRuntimeBudget({ ...run, os: "macos", arch: "aarch64" }, perTarget)[0]?.includes("4673 ms exceeds 4000 ms"));
+  assert.ok(checkRuntimeBudget({ ...run, firstPaintMs: 7001, os: "windows", arch: "x86_64" }, perTarget)[0]?.includes("exceeds 7000 ms"));
+});
+
 test("T2 negative-control: smoke only accepts the installer listed in SHA256SUMS", () => {
   const sums = "aaa  Clearpath_7.0.0_aarch64.dmg\nbbb  Clearpath_7.0.0_x64-setup.exe\n";
   assert.equal(checkSum(sums, "Clearpath_7.0.0_aarch64.dmg", "aaa"), null);

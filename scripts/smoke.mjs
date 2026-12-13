@@ -16,8 +16,13 @@ const RUN_TIMEOUT_MS = 150_000;
 const SIDE_EXE = /^(uninstall|mihomo|clearpath-helper)/i;
 
 /** 预算检查：返回超标说明列表。缺失的读数算失败，不当作通过。 */
+/**
+ * `budget.byTarget["<os>-<arch>"]` overrides the base limits for one target. Cold start differs by
+ * platform for reasons outside the app (Rosetta translation, WebView2 start-up), so one number cannot fit all.
+ */
 export function checkRuntimeBudget(result, budget) {
   if (!result?.ok) return [`smoke run failed: ${result?.error ?? "no result"}`];
+  const limits = { ...budget, ...budget?.byTarget?.[`${result.os}-${result.arch}`] };
   const rows = [
     ["firstPaintMs", "cold start to first paint", "ms"],
     ["residentBytes", "idle resident memory", "bytes"],
@@ -25,7 +30,7 @@ export function checkRuntimeBudget(result, budget) {
   ];
   const problems = [];
   for (const [key, label, unit] of rows) {
-    const limit = budget?.[key];
+    const limit = limits[key];
     const value = result[key];
     if (typeof limit !== "number") problems.push(`budget.runtime.${key} is not set`);
     else if (typeof value !== "number") problems.push(`${label}: no reading`);
