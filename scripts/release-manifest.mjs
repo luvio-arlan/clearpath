@@ -74,7 +74,7 @@ export function extractReleaseNotes(changelogText, version) {
 }
 
 // GitHub 发布页 = 更新日志 + 下载区；App 内更新提示只用 extractReleaseNotes（不含表格与链接）。
-export function renderReleasePage(changelogText, version, repo) {
+export function renderReleasePage(changelogText, version, repo, { notarized = false } = {}) {
   const notes = extractReleaseNotes(changelogText, version).replace(/\n\n> [^\n]*$/, "");
   const url = (name) => `https://github.com/${repo}/releases/download/v${version}/${name}`;
   const link = (name) => `[${name}](${url(name)})`;
@@ -92,12 +92,23 @@ export function renderReleasePage(changelogText, version, repo) {
     `| Windows · x64 | ${link(`Clearpath_${version}_x64-setup.exe`)} | Windows 10 / 11 |`,
     "",
     "- **已安装用户**：在 App 内「设置与更新」或顶部更新胶囊一键更新，更新包经签名校验后自动重启，无需重新下载。",
-    "- **首次打开**：macOS 若提示无法验证开发者，前往「系统设置 → 隐私与安全性」点击「仍要打开」；Windows 若出现 SmartScreen 提示，点击「更多信息 → 仍要运行」。",
+    notarized
+      ? "- **签名状态**：macOS 安装包已用 Developer ID 签名并经 Apple 公证；Windows 安装包未做代码签名，若出现 SmartScreen 提示，点击「更多信息 → 仍要运行」。"
+      : "- **签名状态**：macOS 安装包**未经 Apple 公证**，Windows 安装包**未做代码签名**；完整性由 Ed25519 更新签名与下方 SHA-256 保证。首次打开时，macOS 前往「系统设置 → 隐私与安全性」点击「仍要打开」，Windows 在 SmartScreen 提示中点击「更多信息 → 仍要运行」。",
     `- **校验完整性**：全部安装包的 SHA-256 见 [SHA256SUMS.txt](${url("SHA256SUMS.txt")})，macOS 可在下载目录运行 \`shasum -a 256 -c SHA256SUMS.txt --ignore-missing\` 核对。`,
   ].join("\n");
 }
 
-export async function assembleRelease({ version, repo, bundlesDir, outDir, pubkeyBase64, changelogPath = "CHANGELOG.md", pubDate = new Date().toISOString() }) {
+export async function assembleRelease({
+  version,
+  repo,
+  bundlesDir,
+  outDir,
+  pubkeyBase64,
+  changelogPath = "CHANGELOG.md",
+  pubDate = new Date().toISOString(),
+  notarized = false,
+}) {
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`Invalid release version: ${version}`);
   const dmgs = ["aarch64", "x64"].map((arch) => `Clearpath_${version}_${arch}.dmg`);
   const updates = [`Clearpath_${version}_x64-setup.exe`, "Clearpath_aarch64.app.tar.gz", "Clearpath_x64.app.tar.gz"];
@@ -137,7 +148,7 @@ export async function assembleRelease({ version, repo, bundlesDir, outDir, pubke
     }
     await fs.writeFile(path.join(stage, "SHA256SUMS.txt"), `${sums.join("\n")}\n`);
     await fs.writeFile(path.join(stage, "latest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
-    await fs.writeFile(path.join(stage, "release-notes.md"), `${renderReleasePage(changelog, version, repo)}\n`);
+    await fs.writeFile(path.join(stage, "release-notes.md"), `${renderReleasePage(changelog, version, repo, { notarized })}\n`);
     await fs.rename(stage, outDir);
   } finally {
     await fs.rm(stage, { recursive: true, force: true });
@@ -184,7 +195,10 @@ export async function verifyLiveRelease({
 async function main([command, ...args]) {
   const { values } = parseArgs({
     args,
-    options: Object.fromEntries(["version", "repo", "bundles", "out", "tauri-conf", "changelog"].map((key) => [key, { type: "string" }])),
+    options: {
+      ...Object.fromEntries(["version", "repo", "bundles", "out", "tauri-conf", "changelog"].map((key) => [key, { type: "string" }])),
+      notarized: { type: "boolean" },
+    },
   });
   const { version, repo } = values;
   if (!version || !repo) throw new Error("Required: --version X.Y.Z --repo owner/repo");
@@ -198,9 +212,12 @@ async function main([command, ...args]) {
       outDir: values.out,
       pubkeyBase64: config.plugins.updater.pubkey,
       changelogPath: values.changelog,
+      notarized: values.notarized ?? false,
     });
   } else if (command === "page") {
-    process.stdout.write(`${renderReleasePage(await fs.readFile(values.changelog ?? "CHANGELOG.md", "utf8"), version, repo)}\n`);
+    process.stdout.write(
+      `${renderReleasePage(await fs.readFile(values.changelog ?? "CHANGELOG.md", "utf8"), version, repo, { notarized: values.notarized ?? false })}\n`,
+    );
   } else if (command === "verify-live") {
     const releases = `https://github.com/${repo}/releases`;
     await verifyLiveRelease({

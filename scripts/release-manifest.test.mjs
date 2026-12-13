@@ -4,7 +4,7 @@ import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto"
 import * as fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { assembleRelease, verifyMinisignSignature, verifyLiveRelease } from "./release-manifest.mjs";
+import { assembleRelease, renderReleasePage, verifyLiveRelease, verifyMinisignSignature } from "./release-manifest.mjs";
 import { LOCK } from "./prepare-engine.mjs";
 
 const version = "1.2.3";
@@ -76,6 +76,9 @@ test("T1: verified release has exact assets, six updater aliases, checksums and 
     assert.ok(page.includes(`[${name}](https://github.com/${repo}/releases/download/v${version}/${name})`), name);
   }
   assert.ok(page.includes(`(https://github.com/${repo}/releases/download/v${version}/SHA256SUMS.txt)`));
+  assert.ok(page.includes("**未经 Apple 公证**"), "unsigned builds must say so on the release page");
+  const notarizedPage = renderReleasePage("## v1.2.3\n\nNotes\n", version, repo, { notarized: true });
+  assert.ok(notarizedPage.includes("经 Apple 公证") && !notarizedPage.includes("未经 Apple 公证"));
   assert.equal(
     await read("SHA256SUMS.txt"),
     [...binaries]
