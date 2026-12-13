@@ -1,4 +1,4 @@
-import brandIcon from "../../src-tauri/icons/128x128@2x.png";
+import brandIcon from "../../src-tauri/icons/128x128.png";
 import { TRAY_OPTIONS } from "../lib/tray";
 import React, { Suspense, lazy, useState } from "react";
 import {
