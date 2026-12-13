@@ -29,6 +29,13 @@ async fn shred_file_async(path: &Path) {
     let _ = tokio::fs::remove_file(path).await;
 }
 
+/// 还没读完的投递文件放回原名，下一轮再试；放不回时留在 `.claiming-*`，由启动清理兜底，但要留下记录。
+async fn release_claim(claimed: &Path, original: &Path) {
+    if let Err(e) = tokio::fs::rename(claimed, original).await {
+        crate::storage::log::record("warn", &format!("inbox release {}: {e}", claimed.display()));
+    }
+}
+
 async fn quarantine(claimed: &Path, original: &Path, reason: &str, out: &mut InboxDrain) {
     let mut target = original.with_extension("json.invalid");
     if tokio::fs::try_exists(&target).await.unwrap_or(false) {
@@ -119,7 +126,7 @@ async fn drain_dir(dir: &Path, out: &mut InboxDrain) {
                 continue;
             }
             Err(_) => {
-                let _ = tokio::fs::rename(&claimed, &path).await;
+                release_claim(&claimed, &path).await;
                 continue;
             }
         };
@@ -130,7 +137,7 @@ async fn drain_dir(dir: &Path, out: &mut InboxDrain) {
                 continue;
             }
             Err(_) => {
-                let _ = tokio::fs::rename(&claimed, &path).await;
+                release_claim(&claimed, &path).await;
                 continue;
             }
         };
@@ -142,7 +149,7 @@ async fn drain_dir(dir: &Path, out: &mut InboxDrain) {
             Ok(Err(_)) => quarantine(&claimed, &path, "导入失败，请检查字段及存储状态", out).await,
             Err(_) if settled => quarantine(&claimed, &path, "导入任务异常中止", out).await,
             Err(_) => {
-                let _ = tokio::fs::rename(&claimed, &path).await;
+                release_claim(&claimed, &path).await;
             }
         }
     }
