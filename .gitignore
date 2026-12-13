@@ -6,7 +6,7 @@ Thumbs.db
 .claude/
 
 # Node & Frontend
-app/node_modules/
+node_modules/
 app/dist/
 app/.vite/
 .pnpm-store/

@@ -17,7 +17,8 @@ import {
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MAX_LINES = 680;
 const SMALL_TEXT_MAX = 17;
-const AGENTS_MAX_BYTES = 6500;
+const AGENTS_MAX_BYTES = 2500;
+const AGENTS_MAX_LINES = 30;
 const failures = [];
 
 function walk(dir, exts) {
@@ -532,6 +533,14 @@ if (
 const agentsPath = path.join(ROOT, "AGENTS.md");
 if (fs.existsSync(agentsPath)) {
   const bytes = fs.statSync(agentsPath).size;
+  const lines = fs.readFileSync(agentsPath, "utf8").trimEnd().split("\n").length;
+  if (lines > AGENTS_MAX_LINES) {
+    failures.push(
+      `[AGENTS_PROSE_BUDGET] AGENTS.md is ${lines} lines (max ${AGENTS_MAX_LINES}).\n` +
+        `  Why: AGENTS.md is the entry point, not the rulebook; long prose drifts from code and buries the boundaries.\n` +
+        `  Fix: Turn the rule into a lint-arch/lint-garden check, or move judgment to docs/ARCHITECTURE.md, docs/policy.md or docs/design/.`,
+    );
+  }
   if (bytes > AGENTS_MAX_BYTES) {
     failures.push(
       `[AGENTS_PROSE_BUDGET] AGENTS.md is ${bytes} bytes (max ${AGENTS_MAX_BYTES}).\n` +
