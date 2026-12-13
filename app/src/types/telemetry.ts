@@ -1,4 +1,23 @@
-import type { SubscriptionLive } from "./subscription";
+/** 订阅的实时用量随遥测快照下发，定义在这里，避免 telemetry ↔ subscription 循环引用。 */
+export interface SubscriptionUserInfo {
+  upload: number;
+  download: number;
+  total: number;
+  expire?: number | null;
+}
+
+export interface SubscriptionLive {
+  profileId: string;
+  profileName: string;
+  nodeCount: number;
+  userInfo: SubscriptionUserInfo | null;
+  mihomoConnected: boolean;
+  selected: string | null;
+  proxyName: string | null;
+  proxyFlag: string;
+  delayMs?: number | null;
+}
+
 export const DEMO_NODE_ID = "demo-la";
 
 export interface NodeConfig {
