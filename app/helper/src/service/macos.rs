@@ -54,7 +54,7 @@ fn launchctl(args: &[&str]) -> bool {
     sys::tool_blocking(LAUNCHCTL).args(args).output().is_ok_and(|o| o.status.success())
 }
 
-fn copy_bundled_geodata(src_dir: &Path) {
+fn copy_bundled_geodata(src_dir: &Path) -> Result<(), String> {
     let candidates = [
         src_dir.join("geodata"),
         src_dir.join("../Resources/geodata"),
@@ -62,10 +62,11 @@ fn copy_bundled_geodata(src_dir: &Path) {
     ];
     for name in paths::GEODATA_FILES {
         if let Some(src) = candidates.iter().map(|d| d.join(name)).find(|p| p.is_file()) {
-            let _ = install_root_owned(&src, &paths::install_dir().join(name), 0o644);
-            let _ = install_root_owned(&src, &paths::state_dir().join(name), 0o644);
+            install_root_owned(&src, &paths::install_dir().join(name), 0o644)?;
+            install_root_owned(&src, &paths::state_dir().join(name), 0o644)?;
         }
     }
+    Ok(())
 }
 
 pub fn install(args: &InstallArgs) -> Result<(), String> {
@@ -98,7 +99,7 @@ pub fn install(args: &InstallArgs) -> Result<(), String> {
     sys::write_private(&paths::install_record(), &json).map_err(|e| e.to_string())?;
     std::fs::set_permissions(paths::install_record(), std::fs::Permissions::from_mode(0o644)).map_err(|e| e.to_string())?;
     sys::ensure_private_dir(&paths::state_dir()).map_err(|e| e.to_string())?;
-    copy_bundled_geodata(src_dir);
+    copy_bundled_geodata(src_dir)?;
 
     std::fs::write(PLIST_PATH, plist()).map_err(|e| e.to_string())?;
     std::fs::set_permissions(PLIST_PATH, std::fs::Permissions::from_mode(0o644)).map_err(|e| e.to_string())?;
