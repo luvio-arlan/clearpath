@@ -41,3 +41,8 @@ pub fn quit_app(app: AppHandle) {
 pub fn play_ui_sound(cue: String, app: AppHandle) -> Result<bool, String> {
     crate::platform::sound::play(&app, &cue)
 }
+
+#[tauri::command]
+pub fn record_ui_error(scope: String, message: String) -> Result<(), String> {
+    crate::storage::log::record_ui(&scope, &message)
+}

@@ -155,6 +155,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::list_nodes,
             commands::get_recent_logs,
+            commands::record_ui_error,
             commands::get_active_node_id,
             commands::set_active_node,
             commands::detect_current_exit_node,

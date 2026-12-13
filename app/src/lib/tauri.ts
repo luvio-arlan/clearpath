@@ -54,6 +54,7 @@ function previewMain(tab: string): Promise<void> {
 export const api = {
   listNodes: (): Promise<NodeConfig[]> => invoke("list_nodes"),
   getRecentLogs: (limit?: number): Promise<string[]> => invoke("get_recent_logs", { limit: limit ?? null }),
+  recordUiError: (scope: string, message: string): Promise<void> => invoke("record_ui_error", { scope, message }),
   getActiveNodeId: (): Promise<string | null> => invoke("get_active_node_id"),
   setActiveNode: (nodeId: string): Promise<void> => invoke("set_active_node", { nodeId }),
   detectCurrentExitNode: (): Promise<DetectedExitNode> => invoke("detect_current_exit_node"),

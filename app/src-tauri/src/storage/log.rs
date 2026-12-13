@@ -49,6 +49,20 @@ pub fn record(level: &str, msg: &str) {
     let _ = sender.lock().unwrap_or_else(|p| p.into_inner()).try_send(line);
 }
 
+const MAX_UI_SCOPE: usize = 48;
+
+/// Webview 上报的失败；scope 来自不受信的前端，只允许短的 ASCII 标识，正文仍经 `redact` 与截断。
+pub fn record_ui(scope: &str, message: &str) -> Result<(), String> {
+    let valid = !scope.is_empty()
+        && scope.len() <= MAX_UI_SCOPE
+        && scope.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'));
+    if !valid {
+        return Err("invalid ui error scope".into());
+    }
+    record("warn", &format!("ui/{scope}: {message}"));
+    Ok(())
+}
+
 pub fn warn_on_err<T>(what: &str, result: Result<T, String>) {
     if let Err(e) = result {
         record("warn", &format!("{what}: {e}"));
@@ -124,7 +138,15 @@ pub fn redact(input: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::redact;
+    use super::{record_ui, redact};
+
+    #[test]
+    fn ui_error_scope_rejects_untrusted_shapes() {
+        for bad in ["", "a b", "../log", "x\nwarn", "门禁", &"s".repeat(49)] {
+            assert!(record_ui(bad, "msg").is_err(), "{bad:?}");
+        }
+        assert!(record_ui("stability.load-report_2", "msg").is_ok());
+    }
 
     #[test]
     fn redacts_ipv4_sockets_and_ipv6_but_keeps_other_text() {
