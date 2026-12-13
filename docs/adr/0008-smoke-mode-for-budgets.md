@@ -6,3 +6,4 @@
 - 执行：`scripts/smoke.mjs` 负责安装（`.dmg` 只读挂载、NSIS 静默安装到临时目录）、校验 `SHA256SUMS.txt`、运行并对照 `app/budget.json` 的 `runtime` 与 `installers` 预算。发布流水线在三个目标各跑一次，任一失败则草稿不转正。
 - 限制：CI 虚拟机与真机的数值不同，预算按本机实测留余量设定；冒烟测的是启动后 15 秒内的内存，与长时间空闲后的 `ps` RSS 不是同一口径。空闲 CPU 随桌面合成负载变化：本机安静时约 1 %，WindowServer 繁忙时 5–7 %；把稳定等待从 5 秒延长到 20 秒并不改变结果，进程内主要是 WebKit 显示刷新与 JavaScriptCore 回收线程，前端没有常驻动画。CI 若因此超预算，版本停在草稿，不会误发布。
 - 校准（2026-12-13，首次 CI 冒烟）：Apple Silicon 首屏 2001 ms；Intel 包在 Apple Silicon 虚拟机上经 Rosetta 运行，首次启动含二进制翻译，8273 ms；Windows 新虚拟机含 WebView2 冷启动，4673 ms。三者空闲 CPU 0.16–0.98 %。首屏预算改为按目标设定：基础 3000 ms 仍适用于 Apple Silicon，`byTarget` 给 Intel 12000 ms、Windows 7000 ms（约 1.5 倍单次实测）。每个目标目前只有一次样本，后续发版积累数据后再收紧。
+- 改为三次取中位数（2026-12-13，第二次 CI 冒烟）：同一份代码在 GitHub 共享 macOS 虚拟机上首屏从 2001 ms 跳到 5391 ms、Intel 从 8273 ms 跳到 14838 ms，Windows 反而从 4673 ms 降到 3676 ms。单次启动还包含系统对新二进制的一次性检查与 Rosetta 翻译。流水线改为同一安装连续启动三次，任一次失败即失败，按中位数对照预算；第一次的首屏另记为 `coldFirstPaintMs` 供观察。预算数值不变。

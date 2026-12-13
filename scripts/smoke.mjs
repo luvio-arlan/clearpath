@@ -39,6 +39,27 @@ export function checkRuntimeBudget(result, budget) {
   return problems;
 }
 
+const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+
+/**
+ * Several launches of the same install, summarised for the budget check. Any failed launch fails the
+ * whole run; otherwise each metric is the median, which absorbs shared-VM noise and the OS's one-time
+ * first-launch work (binary assessment, Rosetta translation). The first launch is kept as coldFirstPaintMs.
+ */
+export function summarizeRuns(results) {
+  const failed = results.find((r) => !r?.ok);
+  if (failed || results.length === 0) return failed ?? { ok: false, error: "no runs" };
+  const pick = (key) => (results.every((r) => typeof r[key] === "number") ? median(results.map((r) => r[key])) : undefined);
+  return {
+    ...results[0],
+    firstPaintMs: pick("firstPaintMs"),
+    residentBytes: pick("residentBytes"),
+    idleCpuPercent: pick("idleCpuPercent"),
+    coldFirstPaintMs: results[0].firstPaintMs,
+    runs: results.length,
+  };
+}
+
 /** 安装包体积预算的键：<矩阵名>.dmg 或 <矩阵名>-setup.exe。 */
 export function installerBudgetKey(name, file) {
   return `${name}${/\.dmg$/i.test(file) ? ".dmg" : "-setup.exe"}`;
@@ -110,11 +131,17 @@ async function main(argv) {
   const { values, positionals } = parseArgs({
     args: argv,
     allowPositionals: true,
-    options: { out: { type: "string" }, "no-budget": { type: "boolean" }, "size-only": { type: "string" }, "verify-sums": { type: "string" } },
+    options: {
+      out: { type: "string" },
+      runs: { type: "string", default: "1" },
+      "no-budget": { type: "boolean" },
+      "size-only": { type: "string" },
+      "verify-sums": { type: "string" },
+    },
   });
   const target = positionals[0];
   if (!target) {
-    console.error("Usage: node scripts/smoke.mjs <app|dmg|setup.exe|binary> [--out result.json] [--no-budget] [--verify-sums SHA256SUMS.txt]");
+    console.error("Usage: node scripts/smoke.mjs <app|dmg|setup.exe|binary> [--runs N] [--out result.json] [--no-budget] [--verify-sums SHA256SUMS.txt]");
     return 2;
   }
   if (values["size-only"]) {
@@ -141,12 +168,21 @@ async function main(argv) {
   }
   const out = path.resolve(values.out ?? path.join(os.tmpdir(), `clearpath-smoke-${process.pid}.json`));
   const { exe, cleanup } = resolveTarget(target);
-  let result;
+  const runs = Number.parseInt(values.runs, 10);
+  if (!(runs >= 1)) throw new Error(`--runs must be a positive integer, got ${values.runs}`);
+  const results = [];
   try {
-    result = await runSmoke(exe, out);
+    for (let i = 0; i < runs; i++) {
+      const r = await runSmoke(exe, out);
+      console.log(`run ${i + 1}/${runs}: ${JSON.stringify(r)}`);
+      results.push(r);
+      if (!r.ok) break;
+    }
   } finally {
     cleanup();
   }
+  const result = summarizeRuns(results);
+  fs.writeFileSync(out, `${JSON.stringify(result, null, 2)}\n`);
   console.log(JSON.stringify(result));
   if (values["no-budget"]) return result.ok ? 0 : 1;
   const problems = checkRuntimeBudget(result, readBudget().runtime);
@@ -157,7 +193,7 @@ async function main(argv) {
   }
   if (problems.length === 0) {
     console.log(
-      `smoke PASS (first paint ${result.firstPaintMs} ms, ${(result.residentBytes / 1048576).toFixed(1)} MiB resident, ${result.idleCpuPercent}% idle CPU)`,
+      `smoke PASS (median of ${result.runs}: first paint ${result.firstPaintMs} ms, cold ${result.coldFirstPaintMs} ms, ${(result.residentBytes / 1048576).toFixed(1)} MiB resident, ${result.idleCpuPercent}% idle CPU)`,
     );
   }
   return problems.length === 0 ? 0 : 1;

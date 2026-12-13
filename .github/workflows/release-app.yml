@@ -310,7 +310,7 @@ jobs:
           installers=(smoke-in/${{ matrix.name }}/*.dmg smoke-in/${{ matrix.name }}/*-setup.exe)
           [[ ${#installers[@]} -eq 1 ]] || { echo "::error::expected one installer in smoke-in/${{ matrix.name }}, found ${#installers[@]}"; exit 1; }
           file="${installers[0]}"
-          node scripts/smoke.mjs --verify-sums smoke-in/SHA256SUMS.txt "$file" --out "smoke-${{ matrix.name }}.json"
+          node scripts/smoke.mjs --runs 3 --verify-sums smoke-in/SHA256SUMS.txt "$file" --out "smoke-${{ matrix.name }}.json"
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

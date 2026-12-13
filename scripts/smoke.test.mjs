@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { checkRuntimeBudget, checkSum, installerBudgetKey } from "./smoke.mjs";
+import { checkRuntimeBudget, checkSum, installerBudgetKey, summarizeRuns } from "./smoke.mjs";
 
 const budget = { firstPaintMs: 4000, residentBytes: 150_000_000, idleCpuPercent: 1 };
 
@@ -22,6 +22,17 @@ test("T2 negative-control: a per-target override applies only to its own target"
   assert.deepEqual(checkRuntimeBudget({ ...run, os: "windows", arch: "x86_64" }, perTarget), []);
   assert.ok(checkRuntimeBudget({ ...run, os: "macos", arch: "aarch64" }, perTarget)[0]?.includes("4673 ms exceeds 4000 ms"));
   assert.ok(checkRuntimeBudget({ ...run, firstPaintMs: 7001, os: "windows", arch: "x86_64" }, perTarget)[0]?.includes("exceeds 7000 ms"));
+});
+
+test("T2 negative-control: repeated launches gate on the median and any failed launch fails", () => {
+  const run = (firstPaintMs) => ({ ok: true, os: "macos", arch: "aarch64", firstPaintMs, residentBytes: 100, idleCpuPercent: 0.5 });
+  const summary = summarizeRuns([run(5391), run(1200), run(1500)]);
+  assert.equal(summary.firstPaintMs, 1500);
+  assert.equal(summary.coldFirstPaintMs, 5391);
+  assert.deepEqual(checkRuntimeBudget(summary, budget), []);
+  assert.ok(checkRuntimeBudget(summarizeRuns([run(4500), run(4600), run(1000)]), budget)[0]?.includes("4500 ms exceeds"));
+  assert.equal(summarizeRuns([run(1000), { ok: false, error: "crash" }]).ok, false);
+  assert.equal(summarizeRuns([]).ok, false);
 });
 
 test("T2 negative-control: smoke only accepts the installer listed in SHA256SUMS", () => {

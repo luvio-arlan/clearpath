@@ -502,7 +502,7 @@ const releasePublishOk =
   draft.includes("--draft") &&
   !/--draft=false/.test(draft) &&
   ["darwin-aarch64", "darwin-x64", "windows-x86_64"].every((name) => smoke.includes(`name: ${name}`)) &&
-  smoke.includes("node scripts/smoke.mjs --verify-sums") &&
+  smoke.includes("node scripts/smoke.mjs --runs 3 --verify-sums") &&
   publish.includes("needs: [preflight, draft-release, smoke]") &&
   publish.includes("needs.smoke.result == 'success'") &&
   publish.includes("--draft=false") &&
