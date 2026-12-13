@@ -1,0 +1,5 @@
+#!/bin/sh
+# 快速检查：架构守卫 + 暂存文件的 Biome。完整门禁仍是 bash scripts/check.sh。
+set -e
+node scripts/lint-arch.mjs
+app/node_modules/.bin/biome check --staged --error-on-warnings --no-errors-on-unmatched
