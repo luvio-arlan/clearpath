@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   checkFrontendAsyncGuards,
+  checkFrontendGraph,
   checkNavTabsParity,
   checkPopoverHardening,
   checkRustSafetyAndHygiene,
@@ -99,4 +100,28 @@ test("T2 negative-control: swallowed promise rejections and empty catch blocks a
     { rel: "app/src/d.ts", text: 'try {\n  return JSON.parse(s);\n} catch {\n  return fallback;\n}\n' },
   ]);
   assert.deepEqual(good.filter((m) => m.includes("[NO_SWALLOWED_ERROR]")), []);
+});
+
+test("T2 negative-control: frontend layer direction and import cycles are rejected", () => {
+  const bad = checkFrontendGraph([
+    { rel: "app/src/lib/a.ts", text: 'import { useX } from "../hooks/useX";' },
+    { rel: "app/src/hooks/useX.ts", text: 'import { Card } from "../components/Card";\nexport const useX = 1;' },
+    { rel: "app/src/components/Card.tsx", text: 'import { Page } from "../views/Page";\nexport const Card = 1;' },
+    { rel: "app/src/views/Page.tsx", text: "export const Page = 1;" },
+    { rel: "app/src/types/a.ts", text: 'import type { B } from "./b";\nexport type A = B;' },
+    { rel: "app/src/types/b.ts", text: 'import type { A } from "./a";\nexport type B = A;' },
+  ]);
+  for (const edge of ["lib/a.ts -> hooks", "hooks/useX.ts -> components", "components/Card.tsx -> views"]) {
+    assert.ok(bad.some((m) => m.includes("[LAYER_DIRECTION]") && m.includes(edge)), edge);
+  }
+  assert.ok(bad.some((m) => m.includes("[NO_IMPORT_CYCLE]") && m.includes("types/a.ts") && m.includes("types/b.ts")));
+
+  const good = checkFrontendGraph([
+    { rel: "app/src/views/Page.tsx", text: 'import { Card } from "../components/Card";\nconst Lazy = import("../components/Heavy");' },
+    { rel: "app/src/components/Card.tsx", text: 'import { useX } from "../hooks/useX";\nimport type { T } from "../types/t";' },
+    { rel: "app/src/hooks/useX.ts", text: 'import { f } from "../lib/f.ts";' },
+    { rel: "app/src/lib/f.ts", text: 'import type { T } from "../types/t";\nexport const f = 1;' },
+    { rel: "app/src/types/t.ts", text: "export type T = 1;" },
+  ]);
+  assert.deepEqual(good, []);
 });

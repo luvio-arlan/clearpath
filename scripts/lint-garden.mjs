@@ -201,3 +201,65 @@ export function checkCleanWorkspace(rootDir) {
   }
   return failures;
 }
+
+const LAYER_RANK = { types: 0, lib: 1, hooks: 2, components: 3, views: 4 };
+const STATIC_IMPORT = /(?:^|\n)\s*(?:import|export)\s(?:[^;"']*?\sfrom\s)?["']([^"']+)["']/g;
+const DYNAMIC_IMPORT = /\bimport\(\s*["']([^"']+)["']\s*\)/g;
+
+function layerOf(rel) {
+  return rel.match(/^app\/src\/(types|lib|hooks|components|views)\//)?.[1] ?? null;
+}
+
+/** 前端只能向下依赖（views → components → hooks → lib → types），静态 import 不得成环。 */
+export function checkFrontendGraph(feSources) {
+  const failures = [];
+  const files = new Set(feSources.map((s) => s.rel));
+  const resolve = (from, spec) => {
+    if (!spec.startsWith(".")) return null;
+    const base = path.posix.normalize(path.posix.join(path.posix.dirname(from), spec));
+    return [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`, `${base}/index.tsx`].find((c) => files.has(c)) ?? null;
+  };
+  const graph = new Map();
+  for (const { rel, text } of feSources) {
+    const deps = [];
+    for (const [pattern, isStatic] of [[STATIC_IMPORT, true], [DYNAMIC_IMPORT, false]]) {
+      for (const m of text.matchAll(pattern)) {
+        const to = resolve(rel, m[1]);
+        if (!to) continue;
+        if (isStatic) deps.push(to);
+        const from = layerOf(rel);
+        const target = layerOf(to);
+        if (from && target && LAYER_RANK[target] > LAYER_RANK[from]) {
+          failures.push(
+            `[LAYER_DIRECTION] ${rel}: ${rel.slice("app/src/".length)} -> ${target} (${m[1]}).\n` +
+              `  Why: Lower layers must stay reusable and testable without UI; upward imports drag React views into pure logic.\n` +
+              `  Fix: Move the shared piece down (types/ or lib/), or pass it in as a parameter/callback. Order: views → components → hooks → lib → types.`
+          );
+        }
+      }
+    }
+    graph.set(rel, deps);
+  }
+  const state = new Map();
+  const stack = [];
+  const visit = (node) => {
+    state.set(node, 1);
+    stack.push(node);
+    for (const next of graph.get(node) ?? []) {
+      if (state.get(next) === 1) {
+        const cycle = [...stack.slice(stack.indexOf(next)), next].map((r) => r.slice("app/src/".length));
+        failures.push(
+          `[NO_IMPORT_CYCLE] ${cycle.join(" -> ")}.\n` +
+            `  Why: Import cycles make module init order fragile and stop modules from being understood or tested alone.\n` +
+            `  Fix: Move the shared declarations into the lower module (or types/) so the edge points one way.`
+        );
+      } else if (!state.has(next)) {
+        visit(next);
+      }
+    }
+    stack.pop();
+    state.set(node, 2);
+  };
+  for (const node of graph.keys()) if (!state.has(node)) visit(node);
+  return failures;
+}

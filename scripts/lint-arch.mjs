@@ -6,6 +6,7 @@ import { checkCoreSpawn, checkHelperAllowlist } from "./lint-engine.mjs";
 import {
   checkCleanWorkspace,
   checkFrontendAsyncGuards,
+  checkFrontendGraph,
   checkNavTabsParity,
   checkPopoverHardening,
   checkRustSafetyAndHygiene,
@@ -316,6 +317,7 @@ failures.push(
   ...checkCoreSpawn(engineRsSources),
   ...checkRustSafetyAndHygiene(engineRsSources),
   ...checkFrontendAsyncGuards(feSources),
+  ...checkFrontendGraph(feSources),
   ...checkCleanWorkspace(ROOT),
 );
 
