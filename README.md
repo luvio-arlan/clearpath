@@ -137,7 +137,7 @@ ssh <host> 'sudo sh -s' < scripts/vps-watchdog-harden.sh   # 假死自愈 + 6h �
 | [AGENTS.md](./AGENTS.md) | 工程架构地图、开发纪律与机械化质量门禁 |
 | [桌面端设计规范](./docs/design/workspace.md) | 双模式导航、排版与颜色、状态栏、交互和回归检查 |
 | [references/](./references/) | [Linux 主机基线与调优排障](./references/linux-host-guide.md)、[Wi-Fi 诊断与路由器调优](./references/wifi-router-guide.md)、Mihomo 覆写 / DNS / 规则参考模板 |
-| [docs/release.md](./docs/release.md) | Ed25519 签名、双端并行构建与自动发布流程 |
+| [docs/RELEASE.md](./docs/RELEASE.md) | Ed25519 签名、双端并行构建与自动发布流程 |
 | [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) | 随包独立开源组件（Mihomo，GPL-3.0）许可证与源码声明 |
 
 ## WebDAV 备份与迁移
