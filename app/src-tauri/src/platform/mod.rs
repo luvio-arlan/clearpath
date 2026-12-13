@@ -5,6 +5,7 @@ pub mod local_ipc;
 mod popover_dismiss;
 pub mod power;
 pub mod process;
+pub mod process_stats;
 pub mod sound;
 pub mod sys_proxy;
 pub mod tun_guard;

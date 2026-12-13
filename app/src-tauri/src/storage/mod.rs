@@ -141,7 +141,27 @@ pub(crate) fn isolated_storage(test: impl FnOnce()) {
     }
 }
 
+static HOME_OVERRIDE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// 冒烟模式：在系统临时目录下建独立 home，把全部持久化（配置、日志、收件箱）重定向过去，不读写用户数据。
+pub fn isolate_home_in_temp(name: &str) -> std::io::Result<()> {
+    let dir = std::env::temp_dir().join(name);
+    fs::create_dir_all(&dir)?;
+    if HOME_OVERRIDE.set(dir).is_err() {
+        log::record("warn", "storage: home override already set");
+    }
+    Ok(())
+}
+
+/// 写出不属于用户数据的结果文件（冒烟报告），路径由调用方给定。
+pub fn write_report(path: &Path, text: &str) -> std::io::Result<()> {
+    fs::write(path, text)
+}
+
 fn home_dir() -> PathBuf {
+    if let Some(dir) = HOME_OVERRIDE.get() {
+        return dir.clone();
+    }
     #[cfg(test)]
     if let Some(dir) = TEST_HOME.with(|home| home.borrow().clone()) {
         return dir;

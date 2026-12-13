@@ -3,7 +3,7 @@
     "PopoverHud": 392000,
     "CockpitApp": 460000
   },
-  "maxTotalBytes": 1000000,
+  "maxTotalBytes": 940000,
   "scenarios": {
     "tray": {
       "chunks": [
@@ -20,5 +20,15 @@
       ],
       "bytes": 575000
     }
+  },
+  "runtime": {
+    "firstPaintMs": 3000,
+    "residentBytes": 200000000,
+    "idleCpuPercent": 3
+  },
+  "installers": {
+    "darwin-aarch64.dmg": 40000000,
+    "darwin-x64.dmg": 42000000,
+    "windows-x86_64-setup.exe": 28000000
   }
 }

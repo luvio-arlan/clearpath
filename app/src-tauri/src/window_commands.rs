@@ -43,6 +43,11 @@ pub fn play_ui_sound(cue: String, app: AppHandle) -> Result<bool, String> {
 }
 
 #[tauri::command]
+pub fn report_first_paint(app: tauri::AppHandle, view: String) {
+    crate::smoke::on_first_paint(&app, &view);
+}
+
+#[tauri::command]
 pub fn record_ui_error(scope: String, message: String) -> Result<(), String> {
     crate::storage::log::record_ui(&scope, &message)
 }

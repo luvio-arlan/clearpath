@@ -25,6 +25,7 @@ mod platform;
 mod poller;
 mod probe_burst;
 mod shortcuts;
+mod smoke;
 pub mod ssh;
 mod ssh_audit;
 pub mod stability;
@@ -90,18 +91,31 @@ pub(crate) fn persist_on_exit(state: &CockpitState) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    smoke::mark_process_start();
     if std::env::args().skip(1).any(|a| a == "--mcp") {
         ai_bridge::mcp::run_stdio();
         return;
     }
+    if let Some(out) = smoke::requested() {
+        if let Err(e) = smoke::enable(out) {
+            eprintln!("smoke: cannot prepare isolated data dir: {e}");
+            std::process::exit(2);
+        }
+    }
     storage::log::install_panic_hook();
     storage::log::record("info", concat!("clearpath v", env!("CARGO_PKG_VERSION"), " starting"));
-    let builder = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+    let builder = tauri::Builder::default();
+    // 冒烟模式要能与正在运行的实例并存，所以不注册单实例。
+    let builder = if smoke::active() {
+        builder
+    } else {
+        builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(state) = app.try_state::<Arc<CockpitState>>() {
                 tray::show_main_window_internal(app, &state);
             }
         }))
+    };
+    let builder = builder
         .plugin(tauri_plugin_deep_link::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -131,6 +145,10 @@ pub fn run() {
             engine::watchdog::spawn(Arc::clone(&state));
             poller::spawn_background_loops(app.handle().clone(), state);
             ai_bridge::spawn(app.handle().clone());
+            smoke::arm_timeout(app.handle());
+            if smoke::active() {
+                return Ok(());
+            }
             shortcuts::apply(app.handle(), hotkeys);
             {
                 use tauri_plugin_deep_link::DeepLinkExt;
@@ -156,6 +174,7 @@ pub fn run() {
             commands::list_nodes,
             commands::get_recent_logs,
             commands::record_ui_error,
+            commands::report_first_paint,
             commands::get_active_node_id,
             commands::set_active_node,
             commands::detect_current_exit_node,
