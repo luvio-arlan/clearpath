@@ -40,4 +40,4 @@
 | 内核默认值 / 一键安心 | Rust `CustomConfig::default` 与前端 `DEFAULT_CUSTOM_CONFIG` 同步修改（`tests/invariants.rs` 逐字段校验），保留字段见 `lib/configPresets.ts` `restoreSafeMode` |
 | 持久化结构变更 | `storage/schema.rs` 递增 `SCHEMA_VERSION` 并追加 `MIGRATIONS` + 迁移单测 |
 | 运维脚本与文档（SSOT） | 幂等脚本放 `scripts/vps-*.sh`；调优笔记放 `references/`；`SKILL.md` 只做意图路由 |
-| 发版 | 同步三处版本号 → 更新 `CHANGELOG.md` → `bash scripts/check.sh` → 推 `vX.Y.Z` tag（见 [docs/release.md](./docs/release.md)） |
+| 发版 | 先写 `CHANGELOG.md` 的 `## vX.Y.Z` 段 → `node scripts/release.mjs X.Y.Z`（改版本号、快速门禁、推 main、从 main 触发发布以复用缓存；见 [docs/release.md](./docs/release.md)） |

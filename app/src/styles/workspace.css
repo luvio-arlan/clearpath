@@ -40,7 +40,7 @@
 }
 
 .rail-group > button[aria-current] {
-  color: var(--c-green-300);
+  color: var(--c-label-0);
   font-weight: 600;
 }
 
@@ -181,7 +181,12 @@ label:has(input.sr-only:focus-visible) {
 }
 
 .connection-bar[data-state="ok"] {
-  background: linear-gradient(108deg, var(--nav-sel), transparent 74%), var(--platter);
+  background: linear-gradient(108deg, var(--sys-ok-wash), transparent 68%), var(--platter);
+}
+
+.connection-bar .engine-orb[data-tone="ok"] {
+  background: var(--c-green-500);
+  color: var(--sys-ok-ink);
 }
 
 .connection-bar .ui-seg {
@@ -209,6 +214,24 @@ label:has(input.sr-only:focus-visible) {
   white-space: nowrap;
   font-size: 13px;
   font-weight: 600;
+}
+
+.connection-action[data-intent="stop"] {
+  border: 0.5px solid var(--sys-hairline);
+  background: transparent;
+  color: var(--c-label-2);
+  font-weight: 500;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.connection-action[data-intent="stop"]:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--c-red-400) 40%, transparent);
+  background: color-mix(in srgb, var(--c-red-500) 10%, transparent);
+  color: var(--c-red-400);
+}
+
+.connection-action[data-intent="stop"]:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .connection-action:disabled {

@@ -10,27 +10,35 @@ import type { ProxyGroup, ProxyNode } from "../../types/engine";
 interface RowProps {
   node: ProxyNode;
   current: boolean;
+  inUse: boolean;
   switching: boolean;
   testing: boolean;
   onPick: (name: string) => void;
 }
 
-const NodeRow = React.memo(({ node, current, switching, testing, onPick }: RowProps) => (
+const NodeRow = React.memo(({ node, current, inUse, switching, testing, onPick }: RowProps) => (
   <button
     type="button"
     role="option"
     aria-selected={current}
     onClick={() => onPick(node.name)}
     className={`line-node flex h-9 w-full shrink-0 items-center gap-2 rounded-[10px] px-2 text-left transition-colors ${
-      current ? "bg-[var(--nav-sel)]" : "hover:bg-hover"
+      current || inUse ? "bg-[var(--nav-sel)]" : "hover:bg-hover"
     }`}
   >
     <span className="flex w-[26px] shrink-0 justify-center text-[var(--sys-accent)]">
-      {switching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : current ? <Check className="h-3.5 w-3.5" strokeWidth={2.8} /> : null}
+      {switching ? (
+        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+      ) : current ? (
+        <Check className="h-3.5 w-3.5" strokeWidth={2.8} />
+      ) : inUse ? (
+        <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-[var(--sys-accent)]" />
+      ) : null}
     </span>
-    <span data-tip-overflow="" className={`min-w-0 flex-1 truncate text-[12.5px] ${current ? "font-semibold text-zinc-50" : "text-zinc-200"}`}>
+    <span data-tip-overflow="" className={`min-w-0 flex-1 truncate text-[12.5px] ${current || inUse ? "font-semibold text-zinc-50" : "text-zinc-200"}`}>
       {stripFlag(node.name)}
     </span>
+    {inUse && <span className="shrink-0 text-[11px] text-zinc-500">使用中</span>}
     <Latency ms={node.delayMs} pending={testing} />
   </button>
 ));
@@ -186,6 +194,7 @@ export const LinePickerContent: React.FC<LinePickerProps & { lines: ReturnType<t
                 key={n.name}
                 node={n}
                 current={current === n.name}
+                inUse={current !== n.name && activeGroup?.leaf === n.name}
                 switching={switching === n.name}
                 testing={testing}
                 onPick={pick}

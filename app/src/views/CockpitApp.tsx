@@ -261,7 +261,7 @@ export const CockpitApp: React.FC = () => {
       >
         <span className="flex min-w-0 items-center gap-3">
           <Icon
-            className={`h-[17px] w-[17px] shrink-0 ${active ? "text-emerald-400" : "text-zinc-400"}`}
+            className={`h-[17px] w-[17px] shrink-0 ${active ? "text-zinc-100" : "text-zinc-400"}`}
           />
           <span className="truncate">{item.label}</span>
         </span>

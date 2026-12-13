@@ -1,8 +1,10 @@
 # 签名与发版
 
-应用通过 `tauri-plugin-updater` 从 GitHub Releases 验签更新；推送 `vX.Y.Z` 标签即由 [release-app.yml](../.github/workflows/release-app.yml) 全自动构建发布。
+应用通过 `tauri-plugin-updater` 从 GitHub Releases 验签更新，由 [release-app.yml](../.github/workflows/release-app.yml) 全自动构建发布。推荐用 `scripts/release.mjs` 从 `main` 触发；推送 `vX.Y.Z` 标签仍然可用，但每次都要从零编译。
 
-流水线：`preflight` 核对版本并查询 `main` 上同一提交的 CI——已通过直接复用，进行中则 `ci-wait` 等它，没有才由 `quality-gate` 在 macOS + Windows 自跑；构建与门禁并行，两个 Mac 架构同机先后构建（只排一次 Mac 队列）；三个包全部就绪且门禁通过后才发布。建议先推 `main`、待 CI 变绿再推标签，发布约 10–15 分钟。
+流水线：`preflight` 核对版本并查询 `main` 上同一提交的 CI——已通过直接复用，进行中则 `ci-wait` 等它，没有才由 `quality-gate` 在 macOS + Windows 自跑；Apple Silicon、Intel、Windows 三个包各占一台机器与门禁并行构建；三个包全部就绪且门禁通过后才发布，标签由发布步骤创建。
+
+提速要点：GitHub 的 Actions 缓存按 ref 隔离，tag 触发的构建读不到上一次 tag 的 Rust 缓存。从 `main` 触发时缓存写入默认分支作用域，第二次起复用依赖编译产物。
 
 ## 一次性配置
 
@@ -15,14 +17,21 @@
 
 ## 发版
 
-同步 `app/package.json`、`app/src-tauri/Cargo.toml`（含 `Cargo.lock`）、`app/src-tauri/tauri.conf.json` 三处版本号，并在 `CHANGELOG.md` 顶部新增 `## vX.Y.Z`：
+一条命令完成：
 
 ```bash
-bash scripts/check.sh
-git commit -am "chore(release): vX.Y.Z" && git tag vX.Y.Z && git push origin main vX.Y.Z
+node scripts/release.mjs patch      # 或 minor / major / 4.3.0
 ```
 
-流水线：**质量门禁**（校验标签与版本，macOS + Windows 跑 `node scripts/check.mjs`）→ **并行构建**（Apple Silicon / Intel / Windows NSIS）→ **验签与原子发布**（验证三个更新包签名，生成 `latest.json` 与 `SHA256SUMS.txt`，草稿一次性转为 Latest 并在线复核下载）。手动运行可选 `dry_run`；发布后可用 `node scripts/release-manifest.mjs verify-live --version X.Y.Z --repo luvio-arlan/clearpath` 重跑线上检查。
+脚本依次执行：
+1. 同步 `app/package.json`、`app/src-tauri/tauri.conf.json`、`app/src-tauri/Cargo.toml` 和 `Cargo.lock` 里工作区成员的版本号。
+2. `CHANGELOG.md` 已有 `## vX.Y.Z` 段就沿用，没有就按上个 tag 以来的提交生成骨架。想写正式说明，先手写该段再运行。
+3. 跑 `check.mjs --fast`（几十秒）。完整门禁由 `main` 上的 CI 执行，发布流水线等它变绿才发布，失败则不发布。需要本地完整门禁时加 `--full`。
+4. 提交 `chore(release): vX.Y.Z` 并推送 `main`，再 `gh workflow run release-app.yml --ref main` 触发发布。
+
+其他参数：`--dry-run` 只改版本号与 CHANGELOG；`--no-publish` 只推送不触发；`--trailer "K: V"` 追加提交尾注。进度用 `gh run watch` 查看。
+
+流水线：**质量门禁**（复用或等待 `main` 的 CI，没有则 macOS + Windows 自跑 `node scripts/check.mjs`）→ **并行构建**（Apple Silicon / Intel / Windows NSIS 各一台机器）→ **验签与原子发布**（验证三个更新包签名，生成 `latest.json` 与 `SHA256SUMS.txt`，草稿一次性转为 Latest 并在线复核下载）。手动运行可选 `dry_run`；发布后可用 `node scripts/release-manifest.mjs verify-live --version X.Y.Z --repo luvio-arlan/clearpath` 重跑线上检查。
 
 ## 依赖升级
 

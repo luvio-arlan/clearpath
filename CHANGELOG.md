@@ -3,6 +3,18 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v4.3.0 — 2026-12-13
+
+### 配色与交互
+- 品牌色改用图标底色墨蓝。简洁白的主按钮为墨蓝，曜石黑的主按钮为近白配墨蓝字。侧栏、线路和策略的选中态改为中性底色。
+- 绿色只表示「已连通 / 健康 / 开启 / 下载」。代理开启后，连接卡的状态图标变为实心绿，是界面上唯一的大面积绿色。
+- 「断开连接」改为次级描边按钮，悬停时显红，不再比「开启代理」更醒目。
+- 使用「自动选择」「故障转移」等策略时，线路列表会标出实际使用的线路（「使用中」）。
+
+### 发版流程
+- 新增 `scripts/release.mjs`，一条命令完成改版本号、快速门禁、推送和发布。
+- 发布从 `main` 触发，Rust 编译缓存可跨版本复用。Apple Silicon 与 Intel 拆成两台机器并行构建。
+
 ## v4.2.2 — 2026-12-13
 
 ### 托盘浮窗与交互稳定性修复

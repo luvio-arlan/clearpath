@@ -17,4 +17,4 @@
 - 观测数据分开跟踪 [本机流量](app/src/hooks/useLiveTraffic.ts) 和 [主机轮询](app/src-tauri/src/poller.rs)。界面调试使用 [离线样本](app/src/lib/preview.ts) 和 [渲染测试](app/qa/render.jsx)。
 - MCP 从 [标准输入输出入口](app/src-tauri/src/ai_bridge/mcp.rs) 查 [工具分发](app/src-tauri/src/ai_bridge/tools.rs) 与 [网络工具](app/src-tauri/src/ai_bridge/expert_tools.rs)。
 - 界面先读 [设计规范](docs/design/workspace.md)，复用 [控件](app/src/components/ui/Controls.tsx) 和 [显示格式](app/src/lib/display.ts)。
-- 发版查 [流程](docs/release.md)、[依赖审计](scripts/check-advisories.sh)、[包内容校验](scripts/verify-bundle.mjs) 与 [更新签名](scripts/release-manifest.mjs)。版本以 [应用清单](app/package.json) 为准。
+- 发版查 [流程](docs/release.md)、[一键脚本](scripts/release.mjs)、[依赖审计](scripts/check-advisories.sh)、[包内容校验](scripts/verify-bundle.mjs) 与 [更新签名](scripts/release-manifest.mjs)。版本以 [应用清单](app/package.json) 为准。

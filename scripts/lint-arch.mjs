@@ -471,7 +471,8 @@ const ciWait = releaseJobs["ci-wait"] ?? "";
 const build = releaseJobs["build-bundles"] ?? "";
 const publish = releaseJobs["publish-release"] ?? "";
 const buildRows = build.split(/^\s*- name: /m).slice(1);
-const macRow = buildRows.find(row => row.startsWith("darwin\n")) ?? "";
+const macArmRow = buildRows.find(row => row.startsWith("darwin-aarch64\n")) ?? "";
+const macIntelRow = buildRows.find(row => row.startsWith("darwin-x64\n")) ?? "";
 const winRow = buildRows.find(row => row.startsWith("windows-x86_64\n")) ?? "";
 const releaseGateOk =
   quality.includes("os: [macos-latest, windows-latest]") && quality.includes("run: node scripts/check.mjs") &&
@@ -480,7 +481,8 @@ const releaseGateOk =
   ciWait.includes("if: needs.preflight.outputs.ci == 'pending'") && ciWait.includes("--exit-status");
 const releaseBuildOk =
   build.includes("runs-on: ${{ matrix.os }}") &&
-  macRow.includes("os: macos-latest") && /targets: "aarch64-apple-darwin x86_64-apple-darwin"/.test(macRow) &&
+  macArmRow.includes("os: macos-latest") && macArmRow.includes('targets: "aarch64-apple-darwin"') &&
+  macIntelRow.includes("os: macos-latest") && macIntelRow.includes('targets: "x86_64-apple-darwin"') &&
   winRow.includes("os: windows-latest") && winRow.includes('targets: "x86_64-pc-windows-msvc"') &&
   /tauri build [^\n]*--target "\$target"/.test(build) && /tauri build [^\n]*--bundles nsis/.test(build);
 const releasePublishOk =
@@ -490,7 +492,7 @@ const releasePublishOk =
   ["assemble", "verify-live"].every(cmd => publish.includes(`run: node scripts/release-manifest.mjs ${cmd}`));
 if (!releaseGateOk || !releaseBuildOk || !releasePublishOk || /releaseDraft:\s*["']?false/i.test(releaseText)) {
   failures.push(`[RELEASE_WORKFLOW_PARITY] .github/workflows/release-app.yml must gate both OSes (reuse main CI, wait for it, or run the gate) and verify all three builds before publication.\n` +
-    `  Fix: Keep preflight CI lookup + ci-wait/quality-gate fallback, the darwin (both arches) + windows build matrix, and centralized manifest assembly/live check; remove parallel releaseDraft: false.`);
+    `  Fix: Keep preflight CI lookup + ci-wait/quality-gate fallback, the darwin-aarch64 + darwin-x64 + windows build matrix, and centralized manifest assembly/live check; remove parallel releaseDraft: false.`);
 }
 
 const pkgTestScript = JSON.parse(pkgJson).scripts?.test ?? "";

@@ -108,7 +108,8 @@ export const EngineToggleRow: React.FC<EngineToggleRowProps> = ({ engine, verify
           disabled={!engine.ready || engine.updating || view.locked || pending !== null}
           aria-busy={view.busy}
           onClick={() => void toggle(!view.checked)}
-          className={`connection-action ${view.checked ? "lg-glass-pill text-zinc-100" : "lg-cta"}`}
+          data-intent={view.checked ? "stop" : "start"}
+          className={`connection-action ${view.checked ? "" : "lg-cta"}`}
         >
           {view.locked && view.busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <Power className="h-5 w-5" />}
           {!engine.ready || (view.busy && view.locked) ? "请稍候" : label}
