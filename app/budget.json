@@ -26,6 +26,9 @@
     "residentBytes": 200000000,
     "idleCpuPercent": 3,
     "byTarget": {
+      "macos-aarch64": {
+        "firstPaintMs": 5000
+      },
       "macos-x86_64": {
         "firstPaintMs": 12000
       },
