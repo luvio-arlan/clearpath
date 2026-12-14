@@ -85,7 +85,8 @@ export function summarizeUserInfo(
   return { usedBytes, totalBytes, pct, expireLabel };
 }
 
-export const QUOTA_GIB = 1024 ** 3;
+/** 配额输入按十进制 GB（1 GB = 10⁹ 字节），与 VPS 面板一致。 */
+export const QUOTA_GB = 1e9;
 const MAX_QUOTA_GB = 1024 * 1024;
 
 export function parseGbInput(raw: string, label: string, opts?: { allowZero?: boolean }): number | null {
@@ -98,12 +99,12 @@ export function parseGbInput(raw: string, label: string, opts?: { allowZero?: bo
   if (num > MAX_QUOTA_GB) {
     throw new Error(`${label}超出有效范围`);
   }
-  return Math.round(num * QUOTA_GIB);
+  return Math.round(num * QUOTA_GB);
 }
 
 export function formatGbInput(bytes: number | null | undefined): string {
   if (bytes == null || !Number.isFinite(bytes) || bytes < 0) return "";
-  const gb = bytes / QUOTA_GIB;
+  const gb = bytes / QUOTA_GB;
   return Number(gb.toFixed(2)).toString();
 }
 
@@ -137,7 +138,36 @@ export function expireTsToDateInput(ts: number | null | undefined): string {
 
 export function isQuotaOverrideEmpty(ov: SubscriptionQuotaOverride | null | undefined): boolean {
   if (!ov) return true;
-  return (ov.multiplier ?? 1) <= 1 && ov.totalBytes == null && ov.expire == null && ov.calibratedUsedBytes == null;
+  return (ov.multiplier ?? 1) <= 1 && ov.totalBytes == null && ov.expire == null && ov.calibratedUsedBytes == null && !ov.autoRatio;
+}
+
+export function formatRatio(milli: number): string {
+  return `${(milli / 1000).toFixed(2)}×`;
+}
+
+/** 列表上的计费口径标签；1× 不标注。 */
+export function billingModeTag(ov: SubscriptionQuotaOverride | null | undefined): string | null {
+  if (ov?.autoRatio) return ov.learnedRatioMilli != null ? `自动 ${formatRatio(ov.learnedRatioMilli)}` : "自动";
+  return ov?.multiplier === 2 ? "双向" : null;
+}
+
+const MIN_RATIO_MILLI = 500;
+const MAX_RATIO_MILLI = 4000;
+const MIN_LEARN_RAW_DELTA = 1e9;
+
+/** 与 Rust learn_ratio_milli 一致：相邻两次校准的「面板增量 ÷ 原始增量」。 */
+export function learnRatioMilli(prev: SubscriptionQuotaOverride | null | undefined, rawUsedNow: number, calibratedNow: number): number | null {
+  if (prev?.calibratedUsedBytes == null || prev.calibratedRawBaseline == null) return null;
+  const rawDelta = rawUsedNow - prev.calibratedRawBaseline;
+  const billedDelta = calibratedNow - prev.calibratedUsedBytes;
+  if (rawDelta < MIN_LEARN_RAW_DELTA || billedDelta < 0) return null;
+  const milli = Math.floor((billedDelta * 1000) / rawDelta);
+  return milli >= MIN_RATIO_MILLI && milli <= MAX_RATIO_MILLI ? milli : null;
+}
+
+function scaleRaw(ov: SubscriptionQuotaOverride, raw: number): number {
+  if (ov.autoRatio && ov.learnedRatioMilli != null) return Math.floor((raw * ov.learnedRatioMilli) / 1000);
+  return raw * (ov.multiplier >= 2 ? 2 : 1);
 }
 
 export function applyQuotaOverridePreview(
@@ -145,17 +175,16 @@ export function applyQuotaOverridePreview(
   ov: SubscriptionQuotaOverride | null | undefined,
 ): SubscriptionUserInfo | null {
   if (!ov || isQuotaOverrideEmpty(ov)) return raw ?? null;
-  const mult = ov.multiplier >= 2 ? 2 : 1;
   const rawUp = Math.max(0, raw?.upload ?? 0);
   const rawDown = Math.max(0, raw?.download ?? 0);
   const rawUsed = rawUp + rawDown;
-  let upload = rawUp * mult;
-  let download = rawDown * mult;
+  let upload = scaleRaw(ov, rawUp);
+  let download = scaleRaw(ov, rawDown);
   if (ov.calibratedUsedBytes != null) {
     const baseline = Math.max(0, ov.calibratedRawBaseline ?? 0);
     if (!(raw && rawUsed < baseline)) {
       upload = 0;
-      download = ov.calibratedUsedBytes + Math.max(0, rawUsed - baseline) * mult;
+      download = ov.calibratedUsedBytes + scaleRaw(ov, Math.max(0, rawUsed - baseline));
     }
   }
   const total = ov.totalBytes && ov.totalBytes > 0 ? ov.totalBytes : (raw?.total ?? 0);
@@ -172,12 +201,16 @@ export function resolveQuotaOverride(
   const rawUsed = Math.max(0, raw?.upload ?? 0) + Math.max(0, raw?.download ?? 0);
   const calibratedUsedBytes = req.recalibrate ? req.calibratedUsedBytes : (prev?.calibratedUsedBytes ?? null);
   const calibratedRawBaseline = req.recalibrate ? (req.calibratedUsedBytes != null ? rawUsed : null) : (prev?.calibratedRawBaseline ?? null);
+  const autoRatio = Boolean(req.autoRatio);
+  const learned = req.recalibrate && autoRatio && req.calibratedUsedBytes != null ? learnRatioMilli(prev, rawUsed, req.calibratedUsedBytes) : null;
   const next: SubscriptionQuotaOverride = {
-    multiplier: req.multiplier >= 2 ? 2 : 1,
+    multiplier: autoRatio || req.multiplier >= 2 ? 2 : 1,
     totalBytes: req.totalBytes && req.totalBytes > 0 ? req.totalBytes : null,
     expire: req.expire && req.expire > 0 ? req.expire : null,
     calibratedUsedBytes,
     calibratedRawBaseline,
+    autoRatio,
+    learnedRatioMilli: autoRatio ? (learned ?? prev?.learnedRatioMilli ?? null) : null,
   };
   return isQuotaOverrideEmpty(next) ? null : next;
 }
@@ -235,15 +268,15 @@ export function buildPreviewSubscriptions(): SubscriptionProfile[] {
       ruleCount: 42,
       groupCount: 3,
       userInfo: {
-        upload: 18 * 1024 ** 3,
-        download: 142 * 1024 ** 3,
-        total: 1000 * 1024 ** 3,
+        upload: 18e9,
+        download: 142e9,
+        total: 1000e9,
         expire: Math.floor((Date.now() + 45 * 86_400_000) / 1000),
       },
       rawUserInfo: {
-        upload: 18 * 1024 ** 3,
-        download: 142 * 1024 ** 3,
-        total: 1000 * 1024 ** 3,
+        upload: 18e9,
+        download: 142e9,
+        total: 1000e9,
         expire: Math.floor((Date.now() + 45 * 86_400_000) / 1000),
       },
       quotaOverride: null,

@@ -17,16 +17,26 @@ export function formatSpeedInline(bytesPerSec: number): string {
   return `${value} ${unit}`;
 }
 
-export function formatBytes(bytes: number): string {
+function scaleBytes(bytes: number, base: 1000 | 1024): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
   const units = ["B", "KB", "MB", "GB", "TB"];
   let idx = 0;
   let val = bytes;
-  while (val >= 1024 && idx < units.length - 1) {
-    val /= 1024;
+  while (val >= base && idx < units.length - 1) {
+    val /= base;
     idx++;
   }
   return `${val >= 100 ? val.toFixed(0) : val >= 10 ? val.toFixed(1) : val.toFixed(2)} ${units[idx]}`;
+}
+
+/** 流量与配额：十进制（1 GB = 10⁹ 字节），与 VPS 商家计费口径一致。 */
+export function formatBytes(bytes: number): string {
+  return scaleBytes(bytes, 1000);
+}
+
+/** 内存、Swap、磁盘等硬件容量沿用二进制口径。 */
+export function formatBinaryBytes(bytes: number): string {
+  return scaleBytes(bytes, 1024);
 }
 
 export function formatUptime(secs: number): string {

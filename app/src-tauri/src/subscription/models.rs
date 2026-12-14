@@ -15,6 +15,11 @@ pub const MAX_CHAINS: usize = 32;
 pub const MIN_TUN_MTU: u16 = 1280;
 pub const MAX_TUN_MTU: u16 = 9000;
 pub const MAX_QUOTA_BYTES: u64 = 1024 * 1024 * 1024 * 1024 * 1024;
+/// 自动折算系数以千分比存储，0.5× ~ 4× 之外视为校准输入错误。
+pub const MIN_RATIO_MILLI: u32 = 500;
+pub const MAX_RATIO_MILLI: u32 = 4000;
+/// 两次校准之间原始计数至少增长 1 GB（十进制）才学习系数，避免小样本放大误差。
+pub const MIN_LEARN_RAW_DELTA: u64 = 1_000_000_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -74,6 +79,11 @@ pub struct SubscriptionQuotaOverride {
     pub calibrated_used_bytes: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calibrated_raw_baseline: Option<u64>,
+    /// 自动模式：用相邻两次校准的「面板增量 ÷ 原始增量」折算新增流量。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_ratio: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub learned_ratio_milli: Option<u32>,
 }
 
 impl Default for SubscriptionQuotaOverride {
@@ -84,6 +94,8 @@ impl Default for SubscriptionQuotaOverride {
             expire: None,
             calibrated_used_bytes: None,
             calibrated_raw_baseline: None,
+            auto_ratio: false,
+            learned_ratio_milli: None,
         }
     }
 }
@@ -99,6 +111,22 @@ impl SubscriptionQuotaOverride {
         } else {
             self.calibrated_raw_baseline = Some(self.calibrated_raw_baseline.unwrap_or(0));
         }
+        if self.auto_ratio {
+            self.multiplier = 2;
+            self.learned_ratio_milli = self
+                .learned_ratio_milli
+                .filter(|r| (MIN_RATIO_MILLI..=MAX_RATIO_MILLI).contains(r));
+        } else {
+            self.learned_ratio_milli = None;
+        }
+    }
+
+    /// 新增原始流量折算为计费流量：已学到系数优先，否则按 1× / 2×。
+    pub fn scale(&self, raw: u64) -> u64 {
+        match self.learned_ratio_milli.filter(|_| self.auto_ratio) {
+            Some(milli) => u64::try_from(u128::from(raw) * u128::from(milli) / 1000).unwrap_or(u64::MAX),
+            None => raw.saturating_mul(if self.multiplier >= 2 { 2 } else { 1 }),
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -106,6 +134,7 @@ impl SubscriptionQuotaOverride {
             && self.total_bytes.is_none()
             && self.expire.is_none()
             && self.calibrated_used_bytes.is_none()
+            && !self.auto_ratio
     }
 
     pub fn clear_stale_calibration(&mut self, raw_used: u64) {
@@ -118,6 +147,18 @@ impl SubscriptionQuotaOverride {
     }
 }
 
+/// 用上一次校准锚点与本次校准值学习折算系数；样本不足或结果离谱时返回 None。
+pub fn learn_ratio_milli(prev: &SubscriptionQuotaOverride, raw_used_now: u64, calibrated_now: u64) -> Option<u32> {
+    let prev_used = prev.calibrated_used_bytes?;
+    let prev_raw = prev.calibrated_raw_baseline?;
+    let raw_delta = raw_used_now.checked_sub(prev_raw).filter(|&d| d >= MIN_LEARN_RAW_DELTA)?;
+    let billed_delta = calibrated_now.checked_sub(prev_used)?;
+    let milli = u128::from(billed_delta) * 1000 / u128::from(raw_delta);
+    u32::try_from(milli)
+        .ok()
+        .filter(|r| (MIN_RATIO_MILLI..=MAX_RATIO_MILLI).contains(r))
+}
+
 pub fn effective_user_info(
     raw: Option<&SubscriptionUserInfo>,
     override_cfg: Option<&SubscriptionQuotaOverride>,
@@ -125,7 +166,6 @@ pub fn effective_user_info(
     let Some(ov) = override_cfg.filter(|o| !o.is_empty()) else {
         return raw.cloned();
     };
-    let mult = if ov.multiplier >= 2 { 2u64 } else { 1u64 };
     let raw_up = raw.map_or(0, |r| r.upload);
     let raw_down = raw.map_or(0, |r| r.download);
     let raw_used = raw_up.saturating_add(raw_down);
@@ -134,13 +174,13 @@ pub fn effective_user_info(
         Some(calibrated) => {
             let baseline = ov.calibrated_raw_baseline.unwrap_or(0);
             if raw.is_some() && raw_used < baseline {
-                (raw_up.saturating_mul(mult), raw_down.saturating_mul(mult))
+                (ov.scale(raw_up), ov.scale(raw_down))
             } else {
-                let delta = raw_used.saturating_sub(baseline).saturating_mul(mult);
+                let delta = ov.scale(raw_used.saturating_sub(baseline));
                 (0, calibrated.saturating_add(delta))
             }
         }
-        None => (raw_up.saturating_mul(mult), raw_down.saturating_mul(mult)),
+        None => (ov.scale(raw_up), ov.scale(raw_down)),
     };
 
     let total = ov
@@ -466,6 +506,8 @@ pub struct UpdateSubscriptionQuotaRequest {
     pub calibrated_used_bytes: Option<u64>,
     #[serde(default)]
     pub recalibrate: bool,
+    #[serde(default)]
+    pub auto_ratio: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -510,6 +552,7 @@ mod tests {
             expire: Some(1_799_769_599),
             calibrated_used_bytes: Some(11 * GIB),
             calibrated_raw_baseline: Some(4 * GIB),
+            ..Default::default()
         };
         let next = SubscriptionUserInfo {
             upload: GIB / 2,
@@ -541,6 +584,46 @@ mod tests {
     }
 
     #[test]
+    fn auto_ratio_learns_from_two_calibrations_and_scales_new_traffic() {
+        const GB: u64 = 1_000_000_000;
+        let first = SubscriptionQuotaOverride {
+            multiplier: 2,
+            calibrated_used_bytes: Some(20 * GB),
+            calibrated_raw_baseline: Some(9 * GB),
+            auto_ratio: true,
+            ..Default::default()
+        };
+        // 面板从 20 GB 涨到 47.12 GB，原始计数从 9 GB 涨到 21 GB → 2.26×
+        let ratio = learn_ratio_milli(&first, 21 * GB, 47_120_000_000).unwrap();
+        assert_eq!(ratio, 2260);
+        // 样本太小、面板倒退、系数离谱都拒绝学习
+        assert_eq!(learn_ratio_milli(&first, 9 * GB + GB / 2, 22 * GB), None);
+        assert_eq!(learn_ratio_milli(&first, 21 * GB, 19 * GB), None);
+        assert_eq!(learn_ratio_milli(&first, 21 * GB, 90 * GB), None);
+
+        let mut ov = SubscriptionQuotaOverride {
+            calibrated_used_bytes: Some(47_120_000_000),
+            calibrated_raw_baseline: Some(21 * GB),
+            learned_ratio_milli: Some(ratio),
+            ..first.clone()
+        };
+        ov.normalize();
+        let raw = SubscriptionUserInfo {
+            upload: GB,
+            download: 21 * GB,
+            total: 0,
+            expire: None,
+        };
+        assert_eq!(effective_user_info(Some(&raw), Some(&ov)).unwrap().used_bytes(), 47_120_000_000 + 2_260_000_000);
+
+        // 切回固定倍率会丢弃学到的系数
+        ov.auto_ratio = false;
+        ov.normalize();
+        assert_eq!(ov.learned_ratio_milli, None);
+        assert_eq!(ov.scale(GB), 2 * GB);
+    }
+
+    #[test]
     fn effective_user_info_synthesizes_when_upstream_missing() {
         let ov = SubscriptionQuotaOverride {
             multiplier: 1,
@@ -548,6 +631,7 @@ mod tests {
             expire: Some(1_799_769_599),
             calibrated_used_bytes: Some(12 * GIB),
             calibrated_raw_baseline: Some(0),
+            ..Default::default()
         };
         let eff = effective_user_info(None, Some(&ov)).unwrap();
         assert_eq!(eff.used_bytes(), 12 * GIB);
@@ -563,6 +647,7 @@ mod tests {
             expire: Some(-5),
             calibrated_used_bytes: None,
             calibrated_raw_baseline: Some(999),
+            ..Default::default()
         };
         ov.normalize();
         assert_eq!(ov.multiplier, 2);

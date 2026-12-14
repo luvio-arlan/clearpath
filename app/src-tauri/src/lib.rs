@@ -39,6 +39,7 @@ mod webdav;
 mod wifi;
 mod window_commands;
 use tauri::Manager;
+mod vnstat;
 mod xui;
 
 use state::CockpitState;

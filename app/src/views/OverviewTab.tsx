@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowDown, ArrowUp, Check, ChevronRight, Copy, QrCode } 
 import type { IpCareReport, NodeConfig, TelemetrySnapshot } from "../types/telemetry";
 import { TrafficChart } from "../components/charts/TrafficChart";
 import { SegmentedControl } from "../components/ui/Controls";
-import { daysUntilReset, forecastCycleUsage, formatBytes, formatSpeed, formatUptime } from "../lib/format";
+import { daysUntilReset, forecastCycleUsage, formatBinaryBytes, formatBytes, formatSpeed, formatUptime } from "../lib/format";
 import { useTransientFlag } from "../hooks/useTransientFlag";
 import { useElementHeight } from "../hooks/useElementHeight";
 import { useThroughput } from "../hooks/useLiveTraffic";
@@ -259,9 +259,9 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ node, snapshot, ipCare
           </div>
           <div className="grid grid-cols-4 gap-4 min-[1100px]:gap-5">
             <Meter label="CPU" pct={xui?.cpuPercent ?? 0} sub={xui?.xrayVersion ? `Xray ${xui.xrayVersion}` : "--"} />
-            <Meter label="内存" pct={memPct} sub={xui ? `${formatBytes(xui.memUsed)} / ${formatBytes(xui.memTotal)}` : "--"} />
-            <Meter label="Swap" pct={swapPct} sub={xui && xui.swapTotal > 0 ? formatBytes(xui.swapUsed) : "未启用"} />
-            <Meter label="磁盘" pct={diskPct} sub={xui ? `${formatBytes(xui.diskUsed)} / ${formatBytes(xui.diskTotal)}` : "--"} />
+            <Meter label="内存" pct={memPct} sub={xui ? `${formatBinaryBytes(xui.memUsed)} / ${formatBinaryBytes(xui.memTotal)}` : "--"} />
+            <Meter label="Swap" pct={swapPct} sub={xui && xui.swapTotal > 0 ? formatBinaryBytes(xui.swapUsed) : "未启用"} />
+            <Meter label="磁盘" pct={diskPct} sub={xui ? `${formatBinaryBytes(xui.diskUsed)} / ${formatBinaryBytes(xui.diskTotal)}` : "--"} />
           </div>
         </div>
 

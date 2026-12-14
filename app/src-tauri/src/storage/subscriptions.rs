@@ -1,5 +1,5 @@
 use super::*;
-use crate::models::{CustomConfig, StoredSubscriptionMeta};
+use crate::models::{CustomConfig, StoredSubscriptionMeta, SubscriptionUserInfo};
 
 pub(super) static SUBSCRIPTIONS_LOCK: Mutex<()> = Mutex::new(());
 static SUBSCRIPTIONS_CACHE: Mutex<Option<(PathBuf, Vec<StoredSubscriptionMeta>)>> = Mutex::new(None);
@@ -157,6 +157,35 @@ pub fn update_subscription_error(previous: &StoredSubscriptionMeta, err_msg: Str
         *cache = Some((path, list));
     }
     Ok(())
+}
+
+/// 只刷新订阅上报用量，不动节点内容与 updated_at，供高频轻量探测使用。
+pub fn update_subscription_usage(
+    previous: &StoredSubscriptionMeta,
+    fresh: SubscriptionUserInfo,
+) -> Result<StoredSubscriptionMeta, String> {
+    let _guard = lock_ignoring_poison(&SUBSCRIPTIONS_LOCK);
+    validate_profile_id(&previous.id)?;
+    ensure_dirs()?;
+    let path = subscriptions_file();
+    let mut list: Vec<StoredSubscriptionMeta> =
+        load_json_for_write(&path)?.unwrap_or_default();
+    let pos = require_current(&list, previous)?;
+    let entry = &mut list[pos];
+    if let Some(quota) = entry.quota_override.as_mut() {
+        quota.clear_stale_calibration(fresh.used_bytes());
+        if quota.is_empty() {
+            entry.quota_override = None;
+        }
+    }
+    entry.user_info = Some(fresh);
+    let updated = entry.clone();
+    let json = serde_json::to_vec_pretty(&list).map_err(|e| e.to_string())?;
+    write_atomic_file(&path, &json, true)?;
+    if let Ok(mut cache) = SUBSCRIPTIONS_CACHE.lock() {
+        *cache = Some((path, list));
+    }
+    Ok(updated)
 }
 
 pub fn update_subscription_quota(

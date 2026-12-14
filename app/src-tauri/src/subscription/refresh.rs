@@ -11,6 +11,13 @@ pub(super) fn is_refresh_due(meta: &StoredSubscriptionMeta, now: time::OffsetDat
         .is_none_or(|t| now - t >= time::Duration::hours(hours))
 }
 
+/// 只探测正在使用、且曾上报过用量的远程订阅，避免对其它订阅源高频请求。
+pub(super) fn wants_usage_probe(meta: &StoredSubscriptionMeta, active_profile: Option<&str>) -> bool {
+    active_profile == Some(meta.id.as_str())
+        && meta.user_info.is_some()
+        && meta.url.as_deref().is_some_and(|u| !u.trim().is_empty())
+}
+
 pub(super) fn record_activation_result(
     meta: &mut StoredSubscriptionMeta,
     result: &Result<bool, String>,
@@ -54,6 +61,19 @@ mod tests {
         assert!(is_refresh_due(&meta(url, "2026-12-08T11:00:00Z", None), now));
         assert!(is_refresh_due(&meta(url, "2026-12-09T05:00:00Z", Some(6)), now));
         assert!(is_refresh_due(&meta(url, "garbage", None), now));
+    }
+
+    #[test]
+    fn usage_probe_only_targets_the_active_remote_profile_with_usage() {
+        let url = Some("https://sub.example.com/s");
+        let mut entry = meta(url, "2026-12-09T00:00:00Z", None);
+        assert!(!wants_usage_probe(&entry, Some("p")));
+        entry.user_info = Some(Default::default());
+        assert!(wants_usage_probe(&entry, Some("p")));
+        assert!(!wants_usage_probe(&entry, Some("other")));
+        assert!(!wants_usage_probe(&entry, None));
+        entry.url = None;
+        assert!(!wants_usage_probe(&entry, Some("p")));
     }
 
     #[test]

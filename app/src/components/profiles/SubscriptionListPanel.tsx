@@ -3,7 +3,7 @@ import { Check, FileCode2, FileText, Layers, Loader2, Play, Plus, RefreshCw, Rss
 import type { ParsedProxyPreview, SubscriptionProfile } from "../../types/subscription";
 import { formatBytes, formatCheckedAt } from "../../lib/format";
 import { stripFlag } from "../../lib/lines";
-import { formatAutoRefresh, formatSubscriptionFormat, isQuotaOverrideEmpty, summarizeUserInfo } from "../../lib/subscription";
+import { billingModeTag, formatAutoRefresh, formatSubscriptionFormat, isQuotaOverrideEmpty, summarizeUserInfo } from "../../lib/subscription";
 import { Select } from "../ui/Select";
 import { CardHeader, IconButton, PillButton, RegionMark, StatusDot } from "../ui/Primitives";
 import { cleanLabel, flagToCc } from "../../lib/display";
@@ -118,7 +118,8 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
           if (info && info.totalBytes > 0) {
             const [usedV, usedU] = splitBytes(info.usedBytes);
             const [leftV, leftU] = splitBytes(Math.max(0, info.totalBytes - info.usedBytes));
-            const usedLabel = profile.quotaOverride?.multiplier === 2 ? "已用 · 双向" : "已用";
+            const modeTag = billingModeTag(profile.quotaOverride);
+            const usedLabel = modeTag ? `已用 · ${modeTag}` : "已用";
             stats.push({ label: usedLabel, value: usedV, unit: usedU }, { label: "剩余", value: leftV, unit: leftU });
           }
           if (info?.expireLabel) stats.push({ label: "有效期", value: info.expireLabel.replace(/^剩余 /, "") });

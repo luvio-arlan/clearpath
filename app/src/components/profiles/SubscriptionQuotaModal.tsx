@@ -10,6 +10,7 @@ import {
   dateInputToExpireTs,
   expireTsToDateInput,
   formatGbInput,
+  formatRatio,
   isQuotaOverrideEmpty,
   parseGbInput,
   resolveQuotaOverride,
@@ -25,11 +26,40 @@ interface SubscriptionQuotaModalProps {
 }
 
 const BILLING_MODES = [
-  { id: "1", label: "单向（1×）", title: "按订阅原始上报流量统计" },
-  { id: "2", label: "双向（2×）", title: "适用于入站+出站双向计费的 VPS，新增流量按 2 倍折算" },
+  { id: "1", label: "单向 1×", title: "按订阅原始上报流量统计" },
+  { id: "2", label: "双向 2×", title: "适用于入站+出站双向计费的 VPS，新增流量按 2 倍折算" },
+  { id: "auto", label: "自动", title: "对照 VPS 面板校准两次后，按实际系数折算（含双向计费与协议开销）" },
 ] as const;
 
 type BillingMode = (typeof BILLING_MODES)[number]["id"];
+
+interface QuotaForm {
+  mode: BillingMode;
+  usedGb: string;
+  usedTouched: boolean;
+  totalGb: string;
+  expireDate: string;
+}
+
+function modeHint(mode: BillingMode, prevRatio: number | null, nextRatio: number | null): string {
+  if (mode === "1") return "按订阅响应头原始增量 1 倍统计";
+  if (mode === "2") return "后续新增流量按 2 倍叠加（匹配 VPS 入站 + 出站双向计费）";
+  if (nextRatio == null) return "暂按 2× 估算；用量涨过 1 GB 后再对照 VPS 面板校准一次，即可学到实际系数";
+  const fresh = nextRatio !== prevRatio ? "（本次校准学得）" : "";
+  return `新增流量按 ${formatRatio(nextRatio)} 折算${fresh}，每次对照面板校准都会更新系数`;
+}
+
+function formRequest(profileId: string, f: QuotaForm): UpdateSubscriptionQuotaRequest {
+  return {
+    profileId,
+    multiplier: f.mode === "1" ? 1 : 2,
+    totalBytes: parseGbInput(f.totalGb, "总流量配额"),
+    expire: dateInputToExpireTs(f.expireDate),
+    calibratedUsedBytes: f.usedTouched ? parseGbInput(f.usedGb, "已用流量", { allowZero: true }) : null,
+    recalibrate: f.usedTouched,
+    autoRatio: f.mode === "auto",
+  };
+}
 
 export const SubscriptionQuotaModal: React.FC<SubscriptionQuotaModalProps> = ({ profile, onClose, onSave }) => {
   const [mode, setMode] = useState<BillingMode>("1");
@@ -48,7 +78,7 @@ export const SubscriptionQuotaModal: React.FC<SubscriptionQuotaModalProps> = ({ 
     if (!profile) return;
     const ov = profile.quotaOverride;
     const effUsed = profile.userInfo ? profile.userInfo.upload + profile.userInfo.download : null;
-    setMode(ov?.multiplier === 2 ? "2" : "1");
+    setMode(ov?.autoRatio ? "auto" : ov?.multiplier === 2 ? "2" : "1");
     setUsedGb(ov?.calibratedUsedBytes != null && effUsed != null ? formatGbInput(effUsed) : "");
     setUsedTouched(false);
     setTotalGb(ov?.totalBytes != null ? formatGbInput(ov.totalBytes) : "");
@@ -60,41 +90,29 @@ export const SubscriptionQuotaModal: React.FC<SubscriptionQuotaModalProps> = ({ 
     if (!sending.current) onClose();
   };
 
-  const buildRequest = (target: SubscriptionProfile): UpdateSubscriptionQuotaRequest => ({
-    profileId: target.id,
-    multiplier: mode === "2" ? 2 : 1,
-    totalBytes: parseGbInput(totalGb, "总流量配额"),
-    expire: dateInputToExpireTs(expireDate),
-    calibratedUsedBytes: usedTouched ? parseGbInput(usedGb, "已用流量", { allowZero: true }) : null,
-    recalibrate: usedTouched,
-  });
+  const buildRequest = (target: SubscriptionProfile) => formRequest(target.id, { mode, usedGb, usedTouched, totalGb, expireDate });
 
-  const preview = useMemo(() => {
+  const draft = useMemo(() => {
     if (!profile) return null;
     try {
-      const req: UpdateSubscriptionQuotaRequest = {
-        profileId: profile.id,
-        multiplier: mode === "2" ? 2 : 1,
-        totalBytes: parseGbInput(totalGb, "总流量配额"),
-        expire: dateInputToExpireTs(expireDate),
-        calibratedUsedBytes: usedTouched ? parseGbInput(usedGb, "已用流量", { allowZero: true }) : null,
-        recalibrate: usedTouched,
-      };
+      const req = formRequest(profile.id, { mode, usedGb, usedTouched, totalGb, expireDate });
       const nextOv = resolveQuotaOverride(profile.quotaOverride, rawInfo, req);
       const eff = applyQuotaOverridePreview(rawInfo, nextOv);
       const q = describeQuota(eff, Date.now());
+      let text = "无配额信息";
       if (q) {
-        return `${formatBytes(q.used)} / ${formatBytes(q.total)} · ${expireLabel(q.expireDays)}`;
+        text = `${formatBytes(q.used)} / ${formatBytes(q.total)} · ${expireLabel(q.expireDays)}`;
+      } else if (eff?.expire) {
+        text = expireLabel(Math.ceil(((eff.expire > 1e12 ? eff.expire : eff.expire * 1000) - Date.now()) / 86_400_000));
       }
-      if (eff?.expire) {
-        const expDays = Math.ceil(((eff.expire > 1e12 ? eff.expire : eff.expire * 1000) - Date.now()) / 86_400_000);
-        return expireLabel(expDays);
-      }
-      return "无配额信息";
+      return { text, nextOv };
     } catch {
       return null;
     }
   }, [profile, rawInfo, mode, usedGb, usedTouched, totalGb, expireDate]);
+  const preview = draft?.text ?? null;
+  const prevRatio = profile?.quotaOverride?.learnedRatioMilli ?? null;
+  const nextRatio = draft?.nextOv?.learnedRatioMilli ?? null;
 
   const runSave = async (req: UpdateSubscriptionQuotaRequest) => {
     if (sending.current) return;
@@ -160,9 +178,7 @@ export const SubscriptionQuotaModal: React.FC<SubscriptionQuotaModalProps> = ({ 
                 setError(null);
               }}
             />
-            <span className="text-[11.5px] text-zinc-500">
-              {mode === "2" ? "后续新增流量按 2 倍叠加（匹配 VPS 入站 + 出站双向计费）" : "按订阅响应头原始增量 1 倍统计"}
-            </span>
+            <span className="text-[11.5px] text-zinc-500">{modeHint(mode, prevRatio, nextRatio)}</span>
           </div>
 
           <div className="grid grid-cols-2 gap-3">

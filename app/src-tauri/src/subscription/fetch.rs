@@ -85,3 +85,21 @@ pub(super) async fn fetch_subscription_url(url: &str) -> Result<FetchedSubscript
         remote_title,
     })
 }
+
+/// 轻量探测：只读取 `subscription-userinfo` 响应头，不下载正文。
+pub(super) async fn fetch_subscription_userinfo(url: &str) -> Result<Option<SubscriptionUserInfo>, String> {
+    let valid_url = crate::validate::http_url(url, "subscriptionUrl")?;
+    let resp = sub_http_client()?
+        .get(&valid_url)
+        .send()
+        .await
+        .map_err(|e| format!("探测订阅用量失败（{}）", crate::local_probe::describe_http_error(&e)))?;
+    if !resp.status().is_success() {
+        return Err(format!("订阅服务器返回 HTTP {}", resp.status().as_u16()));
+    }
+    Ok(resp
+        .headers()
+        .get("subscription-userinfo")
+        .and_then(|v| v.to_str().ok())
+        .and_then(parse_subscription_userinfo))
+}

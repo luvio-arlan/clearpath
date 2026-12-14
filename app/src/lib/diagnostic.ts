@@ -1,5 +1,5 @@
 import type { AuditItem, AuditReport, IpCareReport, LocalWifiReport, NodeConfig, StabilityReport, TelemetrySnapshot } from "../types/telemetry";
-import { describePanelTransport, describeRttMethod, formatBytes } from "./format.ts";
+import { describePanelTransport, describeRttMethod, formatBinaryBytes } from "./format.ts";
 export { describePanelTransport };
 import { describeIncidentBadge, formatDurationMs, formatIncidentWindow, formatUptimePct } from "./stability.ts";
 
@@ -136,7 +136,7 @@ export function buildAiRepairPrompt(
       `- 实时链路：健康分 ${snap.healthScore}/100 · RTT ${snap.rttMs != null ? `${snap.rttMs}ms` : "超时"} · 抖动 ±${snap.jitterMs}ms · 丢包 ${snap.packetLossPct}%`,
     );
     lines.push(
-      `- VPS 资源：CPU ${snap.xui.cpuPercent.toFixed(1)}% · RAM ${formatBytes(snap.xui.memUsed)}/${formatBytes(snap.xui.memTotal)} · Swap ${formatBytes(snap.xui.swapUsed)}/${formatBytes(snap.xui.swapTotal)} · Xray ${snap.xui.xrayState}`,
+      `- VPS 资源：CPU ${snap.xui.cpuPercent.toFixed(1)}% · RAM ${formatBinaryBytes(snap.xui.memUsed)}/${formatBinaryBytes(snap.xui.memTotal)} · Swap ${formatBinaryBytes(snap.xui.swapUsed)}/${formatBinaryBytes(snap.xui.swapTotal)} · Xray ${snap.xui.xrayState}`,
     );
     const sh = snap.localShield;
     lines.push(

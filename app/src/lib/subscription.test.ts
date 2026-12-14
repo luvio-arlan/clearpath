@@ -3,6 +3,7 @@ import { present } from "./testUtil.ts";
 import assert from "node:assert/strict";
 import {
   applyQuotaOverridePreview,
+  billingModeTag,
   buildPreviewSubscriptions,
   dateInputToExpireTs,
   expireTsToDateInput,
@@ -11,9 +12,10 @@ import {
   formatAutoRefresh,
   formatGbInput,
   formatSubscriptionFormat,
+  learnRatioMilli,
   parseGbInput,
   parseMultilineText,
-  QUOTA_GIB,
+  QUOTA_GB,
   resolveQuotaOverride,
   summarizeUserInfo,
 } from "./subscription.ts";
@@ -68,9 +70,9 @@ describe("subscription helpers", () => {
   it("validates GB and date inputs for quota calibration", () => {
     assert.equal(parseGbInput("", "已用流量", { allowZero: true }), null);
     assert.equal(parseGbInput("0", "已用流量", { allowZero: true }), 0);
-    assert.equal(parseGbInput("11.39", "已用流量", { allowZero: true }), Math.round(11.39 * QUOTA_GIB));
-    assert.equal(formatGbInput(Math.round(11.39 * QUOTA_GIB)), "11.39");
-    assert.equal(formatGbInput(500 * QUOTA_GIB), "500");
+    assert.equal(parseGbInput("11.39", "已用流量", { allowZero: true }), Math.round(11.39 * QUOTA_GB));
+    assert.equal(formatGbInput(Math.round(11.39 * QUOTA_GB)), "11.39");
+    assert.equal(formatGbInput(500 * QUOTA_GB), "500");
     assert.throws(() => parseGbInput("0", "总流量配额"));
     assert.throws(() => parseGbInput("-1", "已用流量", { allowZero: true }));
     assert.throws(() => parseGbInput("abc", "已用流量", { allowZero: true }));
@@ -83,23 +85,23 @@ describe("subscription helpers", () => {
   });
 
   it("mirrors Rust anchor-delta calibration and cycle reset semantics", () => {
-    const raw = { upload: QUOTA_GIB, download: 3 * QUOTA_GIB, total: 500 * QUOTA_GIB, expire: null };
+    const raw = { upload: QUOTA_GB, download: 3 * QUOTA_GB, total: 500 * QUOTA_GB, expire: null };
     const expire = present(dateInputToExpireTs("2027-01-12"));
     const ov = resolveQuotaOverride(null, raw, {
       profileId: "p1",
       multiplier: 2,
       totalBytes: null,
       expire,
-      calibratedUsedBytes: Math.round(11.39 * QUOTA_GIB),
+      calibratedUsedBytes: Math.round(11.39 * QUOTA_GB),
       recalibrate: true,
     });
     assert.ok(ov);
-    assert.equal(ov.calibratedRawBaseline, 4 * QUOTA_GIB);
+    assert.equal(ov.calibratedRawBaseline, 4 * QUOTA_GB);
 
     // Updating only expiry preserves original baseline when recalibrate is false
     const ov2 = resolveQuotaOverride(
       ov,
-      { ...raw, download: 5 * QUOTA_GIB },
+      { ...raw, download: 5 * QUOTA_GB },
       {
         profileId: "p1",
         multiplier: 2,
@@ -109,15 +111,15 @@ describe("subscription helpers", () => {
         recalibrate: false,
       },
     );
-    assert.equal(ov2?.calibratedRawBaseline, 4 * QUOTA_GIB);
+    assert.equal(ov2?.calibratedRawBaseline, 4 * QUOTA_GB);
 
     // +2 GiB raw growth => +4 GiB effective under 2x
-    const grown = applyQuotaOverridePreview({ ...raw, download: 5 * QUOTA_GIB }, ov);
-    assert.equal((grown?.upload ?? 0) + (grown?.download ?? 0), Math.round(11.39 * QUOTA_GIB) + 4 * QUOTA_GIB);
+    const grown = applyQuotaOverridePreview({ ...raw, download: 5 * QUOTA_GB }, ov);
+    assert.equal((grown?.upload ?? 0) + (grown?.download ?? 0), Math.round(11.39 * QUOTA_GB) + 4 * QUOTA_GB);
 
     // Upstream counter reset below baseline falls back to raw * 2
-    const reset = applyQuotaOverridePreview({ upload: 0, download: QUOTA_GIB, total: 500 * QUOTA_GIB, expire: null }, ov);
-    assert.equal((reset?.upload ?? 0) + (reset?.download ?? 0), 2 * QUOTA_GIB);
+    const reset = applyQuotaOverridePreview({ upload: 0, download: QUOTA_GB, total: 500 * QUOTA_GB, expire: null }, ov);
+    assert.equal((reset?.upload ?? 0) + (reset?.download ?? 0), 2 * QUOTA_GB);
 
     // Resetting all fields yields null override
     assert.equal(
@@ -131,5 +133,46 @@ describe("subscription helpers", () => {
       }),
       null,
     );
+  });
+});
+
+describe("auto billing ratio", () => {
+  const GB = QUOTA_GB;
+  const req = (calibratedUsedBytes: number | null) => ({
+    profileId: "p1",
+    multiplier: 2 as const,
+    totalBytes: 500 * GB,
+    expire: null,
+    calibratedUsedBytes,
+    recalibrate: calibratedUsedBytes != null,
+    autoRatio: true,
+  });
+
+  it("estimates 2x before learning, then learns the panel/raw ratio on the second calibration", () => {
+    const first = resolveQuotaOverride(null, { upload: 0, download: 9 * GB, total: 0, expire: null }, req(20 * GB));
+    assert.ok(first);
+    assert.equal(first.learnedRatioMilli, null);
+    assert.equal(billingModeTag(first), "自动");
+    const before = applyQuotaOverridePreview({ upload: 0, download: 10 * GB, total: 0, expire: null }, first);
+    assert.equal((before?.upload ?? 0) + (before?.download ?? 0), 22 * GB);
+
+    const raw = { upload: 0, download: 21 * GB, total: 0, expire: null };
+    const second = resolveQuotaOverride(first, raw, req(47_120_000_000));
+    assert.equal(second?.learnedRatioMilli, 2260);
+    assert.equal(billingModeTag(second), "自动 2.26×");
+    const after = applyQuotaOverridePreview({ upload: 0, download: 22 * GB, total: 0, expire: null }, second);
+    assert.equal((after?.upload ?? 0) + (after?.download ?? 0), 47_120_000_000 + 2_260_000_000);
+
+    // 只改到期日不重新学习，切回固定倍率则丢弃系数
+    assert.equal(resolveQuotaOverride(second, raw, req(null))?.learnedRatioMilli, 2260);
+    assert.equal(resolveQuotaOverride(second, raw, { ...req(null), autoRatio: false })?.learnedRatioMilli, null);
+  });
+
+  it("rejects small samples, panel regressions and implausible ratios like Rust", () => {
+    const prev = { multiplier: 2 as const, calibratedUsedBytes: 20 * GB, calibratedRawBaseline: 9 * GB, autoRatio: true };
+    assert.equal(learnRatioMilli(prev, 9.5 * GB, 22 * GB), null);
+    assert.equal(learnRatioMilli(prev, 21 * GB, 19 * GB), null);
+    assert.equal(learnRatioMilli(prev, 21 * GB, 90 * GB), null);
+    assert.equal(learnRatioMilli(null, 21 * GB, 30 * GB), null);
   });
 });

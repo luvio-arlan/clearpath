@@ -1,6 +1,6 @@
 use crate::models::{ClientQuota, NodeConfig, NodeSecrets, XuiStatus};
 use crate::panel_tunnel::{self, PanelTransport};
-use crate::ssh::{self, SshMode};
+use crate::vnstat;
 use reqwest::Client;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -8,16 +8,13 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 const CLIENTS_CACHE_TTL: Duration = Duration::from_secs(15);
-const VNSTAT_CACHE_TTL: Duration = Duration::from_secs(300);
 
 type ClientsCacheMap = HashMap<String, (Instant, Vec<ClientQuota>)>;
-type VnstatCacheMap = HashMap<String, (Instant, Option<u64>)>;
 
 static XUI_CLIENTS: OnceLock<Mutex<HashMap<String, Client>>> = OnceLock::new();
 static WARM_SESSIONS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 static COOKIE_ONLY_SESSIONS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 static CLIENTS_CACHE: OnceLock<Mutex<ClientsCacheMap>> = OnceLock::new();
-static VNSTAT_CACHE: OnceLock<Mutex<VnstatCacheMap>> = OnceLock::new();
 
 pub fn panel_is_monitored(status: &XuiStatus) -> bool {
     !status.panel_transport.is_empty() && status.panel_transport != "none"
@@ -53,68 +50,7 @@ pub fn evict_client(node_id: &str) {
         let mut guard = cache.lock().unwrap_or_else(|p| p.into_inner());
         guard.remove(node_id);
     }
-    if let Some(cache) = VNSTAT_CACHE.get() {
-        let mut guard = cache.lock().unwrap_or_else(|p| p.into_inner());
-        guard.remove(node_id);
-    }
-}
-
-fn parse_vnstat_monthly_bytes(raw: &str) -> Option<u64> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    let val: Value = serde_json::from_str(trimmed).ok()?;
-    let ifaces = val.get("interfaces")?.as_array()?;
-    ifaces
-        .iter()
-        .filter(|iface| iface.get("name").and_then(|v| v.as_str()) != Some("lo"))
-        .filter_map(|iface| {
-            let latest = iface.get("traffic")?.get("month")?.as_array()?.last()?;
-            let rx = latest.get("rx").and_then(|v| v.as_u64()).unwrap_or(0);
-            let tx = latest.get("tx").and_then(|v| v.as_u64()).unwrap_or(0);
-            let total = rx.saturating_add(tx);
-            (total > 0).then_some(total)
-        })
-        .max()
-}
-
-async fn fetch_host_monthly_bytes(node: &NodeConfig, force_refresh: bool) -> Option<u64> {
-    if node.ssh_port == 0 || node.ssh_user.trim().is_empty() {
-        return None;
-    }
-    if !force_refresh {
-        if let Some((at, val)) = VNSTAT_CACHE
-            .get_or_init(|| Mutex::new(HashMap::new()))
-            .lock()
-            .ok()
-            .and_then(|m| m.get(&node.id).copied())
-        {
-            if at.elapsed() < VNSTAT_CACHE_TTL {
-                return val;
-            }
-        }
-    }
-    let cmd = ssh::command(
-        node,
-        SshMode::Multiplexed { persist_secs: 60 },
-        &[],
-        "vnstat --json m 1 2>/dev/null || true",
-    )
-    .ok()?;
-    let parsed = ssh::run_output_bounded(cmd, Duration::from_secs(6), 64 * 1024)
-        .await
-        .ok()
-        .filter(|out| out.status.success())
-        .and_then(|out| String::from_utf8(out.stdout).ok())
-        .and_then(|text| parse_vnstat_monthly_bytes(&text));
-    if let Ok(mut m) = VNSTAT_CACHE
-        .get_or_init(|| Mutex::new(HashMap::new()))
-        .lock()
-    {
-        m.insert(node.id.clone(), (Instant::now(), parsed));
-    }
-    parsed
+    vnstat::forget(node_id);
 }
 
 fn get_or_create_client(node_id: &str, cache_key: &str) -> Result<Client, String> {
@@ -553,7 +489,7 @@ pub async fn fetch_xui_telemetry(
             .iter()
             .all(|c| c.up_bytes.saturating_add(c.down_bytes) == 0)
         {
-            status.host_monthly_bytes = fetch_host_monthly_bytes(node, false).await;
+            status.host_monthly_bytes = vnstat::fetch_cycle_bytes(node, false).await;
         }
         return (status, fresh_cached, false);
     }
@@ -574,7 +510,7 @@ pub async fn fetch_xui_telemetry(
             .iter()
             .all(|c| c.up_bytes.saturating_add(c.down_bytes) == 0)
         {
-            status.host_monthly_bytes = fetch_host_monthly_bytes(node, false).await;
+            status.host_monthly_bytes = vnstat::fetch_cycle_bytes(node, false).await;
         }
         return (status, cached, false);
     }
@@ -593,7 +529,7 @@ pub async fn fetch_xui_telemetry(
         .iter()
         .all(|c| c.up_bytes.saturating_add(c.down_bytes) == 0)
     {
-        status.host_monthly_bytes = fetch_host_monthly_bytes(node, force_slow).await;
+        status.host_monthly_bytes = vnstat::fetch_cycle_bytes(node, force_slow).await;
     }
 
     (status, clients, false)
@@ -611,29 +547,6 @@ mod tests {
         assert!(validate_envelope(&serde_json::json!({"success":false,"obj":[]}), false).is_err());
         assert_eq!(FetchErr::Transport("请求超时").into_message(true), "SSH 面板隧道连接中断，正在自动重连");
         assert_eq!(FetchErr::Transport("请求超时").into_message(false), "面板连接失败（请求超时）");
-    }
-
-    #[test]
-    fn parse_vnstat_monthly_bytes_picks_latest_non_loopback_month() {
-        let sample = r#"{
-            "vnstatversion": "2.12",
-            "jsonversion": "2",
-            "interfaces": [
-                {"name": "lo", "traffic": {"month": [{"rx": 999999999, "tx": 999999999}]}},
-                {"name": "ens17", "traffic": {"month": [
-                    {"date": {"year": 2026, "month": 11}, "rx": 1000, "tx": 2000},
-                    {"date": {"year": 2026, "month": 12}, "rx": 1500000000, "tx": 900000000}
-                ]}}
-            ]
-        }"#;
-        assert_eq!(parse_vnstat_monthly_bytes(sample), Some(2_400_000_000));
-        assert_eq!(
-            parse_vnstat_monthly_bytes(
-                r#"{"interfaces":[{"name":"ens17","traffic":{"month":[]}}]}"#
-            ),
-            None
-        );
-        assert_eq!(parse_vnstat_monthly_bytes(""), None);
     }
 
     #[test]

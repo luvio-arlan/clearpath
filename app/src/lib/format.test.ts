@@ -5,6 +5,7 @@ import {
   daysUntilReset,
   describeRttMethod,
   forecastCycleUsage,
+  formatBinaryBytes,
   formatBytes,
   formatCheckedAt,
   formatNodeSwitchLabel,
@@ -27,9 +28,12 @@ test("formatSpeed handles zero, KB/s, MB/s, GB/s, and non-finite inputs", () => 
 test("formatBytes formats across B/KB/MB/GB/TB boundaries", () => {
   assert.equal(formatBytes(0), "0 B");
   assert.equal(formatBytes(-5), "0 B");
-  assert.equal(formatBytes(1024), "1.00 KB");
-  assert.equal(formatBytes(512 * 1024 * 1024), "512 MB");
-  assert.equal(formatBytes(1.25 * 1024 ** 3), "1.25 GB");
+  assert.equal(formatBytes(1000), "1.00 KB");
+  assert.equal(formatBytes(512_000_000), "512 MB");
+  assert.equal(formatBytes(1.25e9), "1.25 GB");
+  // 47.12 GB 面板读数必须原样显示，而不是 43.9
+  assert.equal(formatBytes(47_120_000_000), "47.1 GB");
+  assert.equal(formatBinaryBytes(1.25 * 1024 ** 3), "1.25 GB");
 });
 
 test("formatUptime formats minutes, hours, and days", () => {

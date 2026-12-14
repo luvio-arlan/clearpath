@@ -10,6 +10,9 @@ export interface SubscriptionQuotaOverride {
   expire?: number | null;
   calibratedUsedBytes?: number | null;
   calibratedRawBaseline?: number | null;
+  /** 自动模式：按两次校准学到的系数折算，未学到前按 2× 估算。 */
+  autoRatio?: boolean;
+  learnedRatioMilli?: number | null;
 }
 
 export interface ParsedProxyPreview {
@@ -120,6 +123,7 @@ export interface UpdateSubscriptionQuotaRequest {
   expire: number | null;
   calibratedUsedBytes: number | null;
   recalibrate: boolean;
+  autoRatio?: boolean;
 }
 
 export interface BatchImportNodesRequest {

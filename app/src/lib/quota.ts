@@ -1,7 +1,8 @@
 import type { ClientQuota, NodeConfig, XuiStatus } from "../types/telemetry";
 import { billingCycleElapsedMs } from "./format.ts";
 
-const GIB = 1024 ** 3;
+/** 节点月流量按十进制 GB 计（与 VPS 商家口径一致）。 */
+const GB = 1e9;
 
 type QuotaSource = "xui" | "vnstat" | "nic";
 
@@ -18,7 +19,7 @@ type HostTrafficInput = Pick<XuiStatus, "netSentTotal" | "netRecvTotal" | "hostM
 
 export function summarizeQuota(node: NodeConfig, clients: ClientQuota[], xui?: HostTrafficInput | null, now: Date = new Date()): QuotaSummary {
   const clientUsed = clients.reduce((acc, c) => acc + c.upBytes + c.downBytes, 0);
-  const nodeTotal = node.monthlyTotalGb * GIB;
+  const nodeTotal = node.monthlyTotalGb * GB;
   const totalBytes = clients.length === 1 && clients[0].totalBytes > 0 ? clients[0].totalBytes : nodeTotal;
   const client = clients.length === 1 ? clients[0] : null;
   const ownerLabel = client?.email ?? null;
@@ -54,5 +55,5 @@ export function summarizeQuota(node: NodeConfig, clients: ClientQuota[], xui?: H
 }
 
 export function clientTotalBytes(node: NodeConfig, client: ClientQuota): number {
-  return client.totalBytes > 0 ? client.totalBytes : node.monthlyTotalGb * GIB;
+  return client.totalBytes > 0 ? client.totalBytes : node.monthlyTotalGb * GB;
 }

@@ -13,12 +13,12 @@ mod preview_cache;
 mod refresh;
 pub mod uri;
 
-use fetch::fetch_subscription_url;
+use fetch::{fetch_subscription_url, fetch_subscription_userinfo};
 pub(crate) use fetch::MAX_SUB_BODY_BYTES;
 use headers::default_name_from_url;
 pub use headers::mask_url;
 use models::{
-    effective_user_info, BatchImportNodesRequest, BatchImportNodesResult, ComposedConfigResult,
+    effective_user_info, learn_ratio_milli, BatchImportNodesRequest, BatchImportNodesResult, ComposedConfigResult,
     CustomConfig, ExportClashConfigRequest, ImportSubscriptionRequest, MihomoApplyResult,
     StoredSubscriptionMeta, SubscriptionProfile, SubscriptionQuotaOverride, SubscriptionUserInfo,
     UpdateSubscriptionQuotaRequest, MAX_QUOTA_BYTES,
@@ -240,16 +240,40 @@ pub mod commands {
         Ok(meta)
     }
 
+    /// 正在使用且上报用量的订阅每轮只探测响应头，让侧栏用量跟上面板，而不必整份重拉。
+    async fn probe_usage(meta: StoredSubscriptionMeta) -> bool {
+        let Some(url) = meta.url.clone() else { return false };
+        let fresh = match fetch_subscription_userinfo(&url).await {
+            Ok(Some(info)) => info,
+            Ok(None) => return false,
+            Err(err) => {
+                storage::log::record("warn", &format!("subscription usage probe failed: {err}"));
+                return false;
+            }
+        };
+        if meta.user_info.as_ref() == Some(&fresh) {
+            return false;
+        }
+        tokio::task::spawn_blocking(move || storage::update_subscription_usage(&meta, fresh))
+            .await
+            .is_ok_and(|r| r.is_ok())
+    }
+
     pub async fn refresh_due_subscriptions(app: &AppHandle, state: &Arc<CockpitState>) {
         let metas = tokio::task::spawn_blocking(storage::load_subscriptions_meta)
             .await
             .unwrap_or_default();
         let now = time::OffsetDateTime::now_utc();
+        let active = state.engine.snapshot().await.profile_id;
         let mut attempted = false;
-        for meta in metas.into_iter().filter(|m| refresh::is_refresh_due(m, now)) {
-            attempted = true;
-            if let Err(err) = refresh_profile(app, state, &meta.id).await {
-                storage::log::record("warn", &format!("subscription auto-refresh failed: {err}"));
+        for meta in metas {
+            if refresh::is_refresh_due(&meta, now) {
+                attempted = true;
+                if let Err(err) = refresh_profile(app, state, &meta.id).await {
+                    storage::log::record("warn", &format!("subscription auto-refresh failed: {err}"));
+                }
+            } else if refresh::wants_usage_probe(&meta, active.as_deref()) {
+                attempted |= probe_usage(meta).await;
             }
         }
         if attempted {
@@ -293,16 +317,20 @@ pub mod commands {
         let updated = tokio::task::spawn_blocking(move || {
             storage::update_subscription_quota(&pid, |meta| {
                 let prev = meta.quota_override.clone().unwrap_or_default();
+                let raw_used = meta.user_info.as_ref().map_or(0, SubscriptionUserInfo::used_bytes);
                 let (calibrated_used_bytes, calibrated_raw_baseline) = if request.recalibrate {
                     match request.calibrated_used_bytes {
-                        Some(used) => (
-                            Some(used),
-                            Some(meta.user_info.as_ref().map_or(0, SubscriptionUserInfo::used_bytes)),
-                        ),
+                        Some(used) => (Some(used), Some(raw_used)),
                         None => (None, None),
                     }
                 } else {
                     (prev.calibrated_used_bytes, prev.calibrated_raw_baseline)
+                };
+                let learned_ratio_milli = match (request.recalibrate, request.calibrated_used_bytes) {
+                    (true, Some(used)) if request.auto_ratio => {
+                        learn_ratio_milli(&prev, raw_used, used).or(prev.learned_ratio_milli)
+                    }
+                    _ => prev.learned_ratio_milli,
                 };
                 let mut next = SubscriptionQuotaOverride {
                     multiplier: request.multiplier,
@@ -310,6 +338,8 @@ pub mod commands {
                     expire: request.expire,
                     calibrated_used_bytes,
                     calibrated_raw_baseline,
+                    auto_ratio: request.auto_ratio,
+                    learned_ratio_milli,
                 };
                 next.normalize();
                 meta.quota_override = if next.is_empty() { None } else { Some(next) };
