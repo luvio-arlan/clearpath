@@ -3,6 +3,14 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v7.2.2 — 2026-12-14
+
+v7.2.2 让软件更新只说清楚一件事：已是最新，还是有新版本。
+
+### 修复
+- 检查更新时网络暂时连不上 GitHub，不再误报「暂未匹配到当前系统的自动更新包」并弹出黄色警告；改为在版本号旁轻提示「暂时连不上更新服务器，稍后会自动再试」。黄色提示只留给真正的下载或安装失败。
+- 设置里的网络服务只显示运行状态（如「正在接管流量」），不再显示内部版本号。
+
 ## v7.2.1 — 2026-12-14
 
 v7.2.1 让线路延迟读数更稳，偶发一次测慢不再把数字拉到 400ms 以上。
