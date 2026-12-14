@@ -30,7 +30,8 @@
         "firstPaintMs": 5000
       },
       "macos-x86_64": {
-        "firstPaintMs": 12000
+        "firstPaintMs": 12000,
+        "idleCpuPercent": 5
       },
       "windows-x86_64": {
         "firstPaintMs": 7000
