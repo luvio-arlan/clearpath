@@ -3,7 +3,7 @@ members = [".", "../helper", "../serde-with-macros"]
 default-members = [".", "../helper"]
 
 [workspace.package]
-version = "7.2.1"
+version = "7.2.2"
 
 [package]
 name = "native-isp-cockpit"
