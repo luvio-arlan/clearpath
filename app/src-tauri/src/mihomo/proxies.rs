@@ -62,9 +62,34 @@ fn is_selector(entry: &Value) -> bool {
         .is_some_and(|t| t.eq_ignore_ascii_case("selector"))
 }
 
+/// 单次 URL 测试易被偶发握手/抖动拉高（如 220ms 线路偶尔测出 400ms+），
+/// 取最近若干次成功样本的中位数；最新一次失败时如实返回 0。
+const DELAY_WINDOW: usize = 3;
+const DELAY_WINDOW_SPAN: time::Duration = time::Duration::minutes(3);
+
 fn last_delay(entry: &Value) -> Option<u32> {
     let hist = entry.get("history")?.as_array()?;
-    hist.last()?.get("delay")?.as_u64().map(|d| d.min(u64::from(u32::MAX)) as u32)
+    let sample = |h: &Value| h.get("delay").and_then(Value::as_u64).map(|d| d.min(u64::from(u32::MAX)) as u32);
+    let stamp = |h: &Value| h.get("time").and_then(Value::as_str).and_then(crate::clock::parse);
+    let newest = hist.last()?;
+    let latest = sample(newest)?;
+    if latest == 0 {
+        return Some(0);
+    }
+    let newest_at = stamp(newest);
+    let mut recent: Vec<u32> = hist
+        .iter()
+        .rev()
+        .take_while(|h| match (newest_at, stamp(h)) {
+            (Some(end), Some(at)) => end - at <= DELAY_WINDOW_SPAN,
+            _ => true,
+        })
+        .filter_map(sample)
+        .filter(|d| *d > 0)
+        .take(DELAY_WINDOW)
+        .collect();
+    recent.sort_unstable();
+    recent.get((recent.len() - 1) / 2).copied()
 }
 
 fn pick_group(map: &Map<String, Value>) -> Option<String> {
@@ -290,6 +315,25 @@ mod tests {
         let names: Vec<&str> = c.groups.iter().map(|g| g.name.as_str()).collect();
         assert_eq!(names, ["🚀 节点选择", "🤖 AI 专用", "🎬 流媒体"]);
         assert!(c.groups[1].nodes.iter().any(|n| n.name == "DIRECT" && n.kind == "direct"));
+    }
+
+    #[test]
+    fn delay_ignores_a_single_spike_but_reports_fresh_failures() {
+        let at = |s: u32| format!("2026-12-14T10:00:{s:02}.123456789+08:00");
+        let entry = |hist: &[(u32, u32)]| {
+            serde_json::json!({ "history": hist.iter().map(|(s, d)| serde_json::json!({ "time": at(*s), "delay": d })).collect::<Vec<_>>() })
+        };
+        assert_eq!(last_delay(&entry(&[(0, 220), (15, 222), (30, 431)])), Some(222), "one spike is smoothed out");
+        assert_eq!(last_delay(&entry(&[(0, 220), (15, 433), (30, 431)])), Some(431), "a sustained rise shows up");
+        assert_eq!(last_delay(&entry(&[(15, 222), (30, 431)])), Some(222), "two samples keep the lower one");
+        assert_eq!(last_delay(&entry(&[(0, 220), (15, 0), (30, 230)])), Some(220), "older timeouts are skipped");
+        assert_eq!(last_delay(&entry(&[(15, 222), (30, 0)])), Some(0), "a fresh timeout is never hidden");
+        let stale = serde_json::json!({ "history": [
+            { "time": "2026-12-14T09:00:00+08:00", "delay": 90 },
+            { "time": "2026-12-14T09:00:15+08:00", "delay": 95 },
+            { "time": "2026-12-14T10:00:00+08:00", "delay": 300 }
+        ]});
+        assert_eq!(last_delay(&stale), Some(300), "samples older than the window are ignored");
     }
 
     #[test]

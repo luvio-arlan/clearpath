@@ -23,12 +23,13 @@ pub fn invalidate_delay_cache() {
     }
 }
 
-async fn cached_leaf_delay(leaf: &str) -> Option<f64> {
+/// 返回 (最近实测值, 是否本次新测)。
+async fn cached_leaf_delay(leaf: &str) -> (Option<f64>, bool) {
     let slot = DELAY_CACHE.get_or_init(|| Mutex::new(None));
     if let Ok(guard) = slot.lock() {
         if let Some((cached_leaf, at, val)) = guard.as_ref() {
             if cached_leaf == leaf && at.elapsed() < DELAY_CACHE_TTL {
-                return *val;
+                return (*val, false);
             }
         }
     }
@@ -36,7 +37,7 @@ async fn cached_leaf_delay(leaf: &str) -> Option<f64> {
     if let Ok(mut guard) = slot.lock() {
         *guard = Some((leaf.to_string(), Instant::now(), val));
     }
-    val
+    (val, true)
 }
 
 pub fn pick_profile<'a>(
@@ -110,16 +111,23 @@ pub async fn build_snapshot(
     let remembered = state.settings.read().await.engine_profile_id.clone();
     let meta = pick_profile(&metas, engine.profile_id.as_deref(), remembered.as_deref())?;
 
-    let catalog = if shield.mihomo_connected {
+    let mut catalog = if shield.mihomo_connected {
         proxies::catalog().await
     } else {
         ProxyCatalog::default()
     };
     let is_direct = shield.mode.eq_ignore_ascii_case("direct");
-    let rtt_ms = match connected_leaf(&catalog) {
+    let (rtt_ms, fresh) = match connected_leaf(&catalog) {
         Some(leaf) if !is_direct => cached_leaf_delay(leaf).await,
-        _ => None,
+        _ => (None, false),
     };
+    if fresh && rtt_ms.is_some() {
+        // 新样本已写入内核历史，重读目录让托盘/弹窗与线路列表同用平滑后的延迟。
+        let next = proxies::catalog().await;
+        if next.connected && next.leaf == catalog.leaf {
+            catalog = next;
+        }
+    }
     let mut shield = shield.clone();
     if let Some(leak) = state
         .latest_leak
@@ -188,9 +196,12 @@ pub async fn build_snapshot(
         clients: Vec::new(),
         local_shield: shield,
         history,
-        subscription: Some(SubscriptionLive {
-            delay_ms: rtt_ms.map(|v| v.round() as u32),
-            ..live_from(meta, &catalog)
+        subscription: Some({
+            let live = live_from(meta, &catalog);
+            SubscriptionLive {
+                delay_ms: rtt_ms.map(|v| live.delay_ms.filter(|d| *d > 0).unwrap_or(v.round() as u32)),
+                ..live
+            }
         }),
     })
 }
