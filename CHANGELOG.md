@@ -3,6 +3,14 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v7.2.1 — 2026-12-14
+
+v7.2.1 让线路延迟读数更稳，偶发一次测慢不再把数字拉到 400ms 以上。
+
+### 修复
+- 线路延迟改为取最近 3 分钟内、最多 3 次成功测试的中位数：单次测试偶尔碰上握手慢或网络抖动时，不再把 220ms 左右的线路显示成 400ms+、手动刷新才恢复；连续两次变慢才会显示为变慢，最近一次超时仍会如实显示。
+- 菜单栏、悬浮面板与线路列表的延迟改为同一来源，不再出现菜单栏和列表各显示一个数的情况。
+
 ## v7.2.0 — 2026-12-13
 
 v7.2.0 让更新说明逐条可读，实时流量图悬停时不再上下跳动。
