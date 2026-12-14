@@ -256,19 +256,24 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # GitHub API 偶发临时拒绝（2026-12-10 的 HTTP 403）：幂等操作退避重试，约 3 分钟内自愈
+          retry() { for i in 1 2 3 4; do "$@" && return 0; [[ $i -lt 4 ]] || return 1; echo "::warning::'$*' failed (attempt $i), retrying"; sleep $((i * 30)); done; }
           tag="v$VERSION"
           remote_tag=$(git ls-remote origin "refs/tags/$tag")
           if [[ -n "$remote_tag" ]]; then
             git fetch origin "refs/tags/$tag"
             test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$(git rev-parse HEAD)"
           fi
-          if gh release view "$tag" >/dev/null 2>&1; then
-            test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true
-            gh release edit "$tag" --notes-file release-out/release-notes.md --title "Clearpath $tag"
-          else
-            gh release create "$tag" --target "$GITHUB_SHA" --draft --title "Clearpath $tag" --notes-file release-out/release-notes.md
-          fi
-          gh release upload "$tag" release-out/*.dmg release-out/*.exe release-out/*.tar.gz release-out/*.sig release-out/latest.json release-out/SHA256SUMS.txt --clobber
+          ensure_draft() {
+            if gh release view "$tag" >/dev/null 2>&1; then
+              test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true || { echo "$tag is already published" >&2; exit 1; }
+              gh release edit "$tag" --notes-file release-out/release-notes.md --title "Clearpath $tag"
+            else
+              gh release create "$tag" --target "$GITHUB_SHA" --draft --title "Clearpath $tag" --notes-file release-out/release-notes.md
+            fi
+          }
+          retry ensure_draft
+          retry gh release upload "$tag" release-out/*.dmg release-out/*.exe release-out/*.tar.gz release-out/*.sig release-out/latest.json release-out/SHA256SUMS.txt --clobber
 
   # 冒烟：在干净机器上核对与草稿相同的安装包（SHA256SUMS），安装并以 --smoke 启动，卡 app/budget.json 运行时预算。
   smoke:
@@ -346,5 +351,7 @@ jobs:
         run: |
           set -euo pipefail
           { echo "### 安装包冒烟"; echo; echo '| 平台 | 结果 |'; echo '| --- | --- |'; for f in smoke/*.json; do echo "| $(basename "$f" .json) | \`$(cat "$f")\` |"; done; } >> "$GITHUB_STEP_SUMMARY"
-          gh release edit "v$VERSION" --draft=false --prerelease=false --latest
+          # GitHub API 偶发临时拒绝（2026-12-10 的 HTTP 403）：幂等操作退避重试，约 3 分钟内自愈
+          retry() { for i in 1 2 3 4; do "$@" && return 0; [[ $i -lt 4 ]] || return 1; echo "::warning::'$*' failed (attempt $i), retrying"; sleep $((i * 30)); done; }
+          retry gh release edit "v$VERSION" --draft=false --prerelease=false --latest
       - run: node scripts/release-manifest.mjs verify-live --version "$VERSION" --repo "${{ github.repository }}"

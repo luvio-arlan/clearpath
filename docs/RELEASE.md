@@ -42,6 +42,8 @@ pnpm release 7.0.0      # 或 patch / minor / major
 | `smoke` | 三个平台各自下载安装包，先对照 `SHA256SUMS.txt` 校验，再安装并以 `--smoke` 启动，检查首屏时间、常驻内存与空闲 CPU（`budget.json` 的 `runtime`） | 草稿不转正 |
 | `publish-release` | 草稿一次性转为 Latest（此刻创建 tag），在线复核 `latest.json` 与下载 | 见下文回滚 |
 
+`draft-release` 与 `publish-release` 对 GitHub 的写操作都是幂等的，遇到临时拒绝（如 2026-12-10 的 `HTTP 403: Resource not accessible by integration`，同一配置前后均成功）会退避重试约 3 分钟；仍失败就过几分钟 `gh run rerun <run-id> --failed`，草稿会被复用，不必重新构建。
+
 手动运行可选 `dry_run`：构建、校验和冒烟全部执行，只是不上传、不转正。发布后可用 `node scripts/release-manifest.mjs verify-live --version X.Y.Z --repo luvio-arlan/clearpath` 重跑线上检查。
 
 本地复现冒烟：
