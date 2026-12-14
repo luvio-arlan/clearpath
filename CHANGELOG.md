@@ -3,6 +3,16 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v7.0.1 — 2026-12-13
+
+### 界面
+- 切换「日常 / 专业」时，侧栏不再跳动：两种模式共用同样的行高与间距，标志、模式切换、「连接概览」「我的订阅」和「系统设置」都停在原位。
+- 「系统设置」与「收起至状态栏」固定在侧栏底部，任何窗口尺寸下都不用滚动就能看到；专业模式条目较多时只滚动中间的导航区，底边淡出提示下方还有内容。
+
+### 工程
+- 冒烟测试在 CI 上连续启动三次、按中位数判定，Intel 与 Windows 使用各自的冷启动预算。
+- 测试日志与 SSH 连接复用改用隔离路径，不再写入开发者本机的真实目录；Windows 检出统一为 LF，格式检查不再误报。
+
 ## v7.0.0 — 2026-12-13
 
 v7.0.0 是工程定稿版：界面与功能保持 v4.3 的样子，重点是可靠性、可维护性和发布质量。版本号直接跳到 7，只表示定稿，不代表数据格式变化。
