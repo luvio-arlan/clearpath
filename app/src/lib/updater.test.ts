@@ -21,6 +21,13 @@ describe("updater helpers", () => {
     assert.equal(formatUpdateError("自定义中文错误提示"), "自定义中文错误提示");
   });
 
+  it("does not mistake a network failure on the manifest URL for a missing update package", () => {
+    const err = "error sending request for url (https://github.com/luvio-arlan/clearpath/releases/latest/download/latest.json)";
+    assert.match(formatUpdateError(err), /无法连接/);
+    assert.match(formatUpdateError("Could not fetch a valid release JSON from the remote"), /无法连接/);
+    assert.match(formatUpdateError("the platform `darwin-aarch64` was not found on the response `platforms` object"), /暂未匹配/);
+  });
+
   it("gates periodic checks by 6-hour interval", () => {
     const base = 1_700_000_000_000;
     assert.equal(isPeriodicCheckDue(null, base), true);

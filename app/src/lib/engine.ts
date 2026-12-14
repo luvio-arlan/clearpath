@@ -167,7 +167,7 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
                 ? modeCopy
                 : `系统代理 · ${modeCopy}`,
           hint: status.updateAvailable
-            ? `新版本包含网络服务更新（当前 v${status.helperVersion ?? "?"}），点击同步即可一键升级并自动恢复`
+            ? "新版本包含网络服务更新，点击同步即可一键升级并自动恢复"
             : `订阅：${profile}${uptime ? ` · 已连接 ${uptime}` : ""} · 端口 :${status.mixedPort}`,
           action: status.updateAvailable ? "update" : null,
         };

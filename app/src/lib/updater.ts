@@ -19,9 +19,12 @@ export function nextPreviewVersion(currentVersion: string): string {
   return `${currentVersion.replace(/^[vV]/, "")}-next`;
 }
 
+export const CHECK_UNREACHABLE = "暂时连不上更新服务器，稍后会自动再试";
+
 export function formatUpdateError(err: unknown): string {
   const raw = (err instanceof Error ? err.message : String(err ?? "")).trim();
-  const lower = raw.toLowerCase();
+  // 报错常带清单地址（…/latest.json），先去掉 URL 再归类，否则网络错误会被误判为「没有匹配的更新包」
+  const lower = raw.replace(/https?:\/\/\S+/gi, "").toLowerCase();
 
   if (!raw) {
     return "自动更新未能完成，请重试或手动下载最新版本";
@@ -35,11 +38,11 @@ export function formatUpdateError(err: unknown): string {
   if (/permission|eacces|denied|read-only|not writable|eperm/i.test(lower)) {
     return "应用目录缺少写入权限，请点击下方手动下载最新版本覆盖安装";
   }
-  if (/404|not found|no update|platform|target|manifest|json/i.test(lower)) {
-    return "暂未匹配到当前系统的自动更新包，可点击下方手动下载最新版本";
-  }
   if (/network|dns|connect|socket|tls|ssl|fetch|http|sending request|send request|request for url|reset|refused|502|503|504/i.test(lower)) {
     return "无法连接 GitHub 更新服务，请检查网络或代理后重试";
+  }
+  if (/404|not found|no update|platform|target|manifest|json/i.test(lower)) {
+    return "暂未匹配到当前系统的自动更新包，可点击下方手动下载最新版本";
   }
   if (/[\u4e00-\u9fff]/.test(raw)) {
     return raw.length > 96 ? `${raw.slice(0, 95)}…` : raw;

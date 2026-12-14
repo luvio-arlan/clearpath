@@ -23,8 +23,8 @@ function serviceSubtitle(s: EngineStatus, busy: boolean): string {
     : s.phase === "failed"
       ? "内核异常已停止"
       : "待命";
-  const version = s.helperVersion ? `v${s.helperVersion}` : "已安装";
-  return `${version} · ${state}${s.updateAvailable ? " · 可更新" : ""}`;
+  // 版本号对用户没有意义，只说服务状态；版本不兼容时由上面的 needsUpdate 分支提示
+  return `${state}${s.updateAvailable ? " · 可更新" : ""}`;
 }
 
 interface EngineServiceSectionProps {

@@ -51,6 +51,7 @@ function describeStatus(stage: UpdateStage, currentTag: string, t: TransferState
   if (stage === "installing") return t.stageDetail || "正在校验签名并安装，完成后自动重启…";
   if (stage === "checking") return "正在核对官方签名发布清单…";
   if (stage === "up-to-date") return `${currentTag} 已是最新版本`;
+  if (stage === "idle" && t.stageDetail) return `当前版本 ${currentTag} · ${t.stageDetail}`;
   return `当前版本 ${currentTag} · 安装更新后自动重启，数据与设置全部保留`;
 }
 

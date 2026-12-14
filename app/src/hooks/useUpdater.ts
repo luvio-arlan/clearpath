@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
-import { FALLBACK_RELEASES_URL, formatUpdateError, isPeriodicCheckDue, nextPreviewVersion } from "../lib/updater";
+import { CHECK_UNREACHABLE, FALLBACK_RELEASES_URL, formatUpdateError, isPeriodicCheckDue, nextPreviewVersion } from "../lib/updater";
 import type { GitHubReleaseInfo } from "../types/telemetry";
 import pkg from "../../package.json";
 import { reportError } from "../lib/report";
@@ -140,6 +140,14 @@ export function useUpdater(autoCheck: boolean) {
     [publishRelease],
   );
 
+  // 检查阶段失败只说明暂时连不上，不是更新包有问题：回到常态并给一句中性说明，黄色错误只留给下载/安装。
+  const markUnreachable = useCallback((err: unknown) => {
+    reportError("updater.check")(err);
+    setStage("idle");
+    setErrorMsg(null);
+    setStageDetail(CHECK_UNREACHABLE);
+  }, []);
+
   const checkForUpdates = useCallback(
     async (silent = false) => {
       if (!isTauriRuntime()) return simulatePreviewCheck(silent);
@@ -212,24 +220,17 @@ export function useUpdater(autoCheck: boolean) {
           if (seq !== requestSeqRef.current) return;
           publishRelease(gh);
           replaceTauriUpdate(null);
-          if (!silent) {
-            setStage("error");
-            setErrorMsg(formatUpdateError(err));
-          } else if (stageRef.current === "checking") {
-            setStage("idle");
-          }
+          if (!silent) markUnreachable(err);
+          else if (stageRef.current === "checking") setStage("idle");
         }
       } catch (err) {
         if (seq !== requestSeqRef.current) return;
-        if (!silent) {
-          setStage("error");
-          setErrorMsg(formatUpdateError(err));
-        }
+        if (!silent) markUnreachable(err);
       } finally {
         if (checkRef.current === seq) checkRef.current = null;
       }
     },
-    [hydrateTauriHandle, publishRelease, replaceTauriUpdate, simulatePreviewCheck],
+    [hydrateTauriHandle, markUnreachable, publishRelease, replaceTauriUpdate, simulatePreviewCheck],
   );
 
   useEffect(() => {
