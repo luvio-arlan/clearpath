@@ -20,11 +20,6 @@
   box-shadow: inset 0 0 0 0.5px var(--rail-edge), var(--rail-shadow);
 }
 
-[data-workspace="pro"] .cockpit-rail {
-  --rail-row: 34px;
-  --rail-gap: 16px;
-}
-
 .rail-group {
   display: flex;
   flex: none;
@@ -59,6 +54,8 @@
 .rail-scroll {
   scrollbar-width: none;
   scroll-padding-block: 12px;
+  /* 底部 16px 正好是 pb-4 留白：不溢出时看不出，专业模式溢出时提示下面还有内容 */
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent);
 }
 
 .rail-scroll::-webkit-scrollbar {
@@ -427,12 +424,6 @@ label:has(input.sr-only:focus-visible) {
 
   .cockpit-rail {
     --rail-brand-pt: 42px;
-  }
-
-  [data-workspace="pro"] .cockpit-rail {
-    --rail-row: 31px;
-    --rail-gap: 12px;
-    --rail-node-py: 6px;
   }
 
   .network-summary, .traffic-panel {

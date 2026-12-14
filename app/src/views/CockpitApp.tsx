@@ -316,42 +316,44 @@ export const CockpitApp: React.FC = () => {
         <div className="workspace-switch shrink-0 px-4">
           <SegmentedControl label="界面模式" value={workspace} options={MODES} onChange={switchMode} />
         </div>
-        <nav aria-label="主导航" className="rail-scroll flex min-h-0 flex-1 flex-col gap-[var(--rail-gap)] overflow-y-auto px-3 pb-4">
-          <div className="rail-group">
-            <h2>本机代理</h2>
-            {BASE_NAV.map(renderNavItem)}
-            {pro && PRO_NAV.map(renderNavItem)}
-          </div>
-          {pro && (
+        <nav aria-label="主导航" className="flex min-h-0 flex-1 flex-col">
+          <div className="rail-scroll flex min-h-0 flex-1 flex-col gap-[var(--rail-gap)] overflow-y-auto px-3 pb-4">
             <div className="rail-group">
-              <div className="-mx-3">
-                <Suspense fallback={null}>
-                  <NodeRailList
-                    nodes={nodes}
-                    activeNode={activeNode}
-                    isDemo={isDemo}
-                    hostless={hostless}
-                    exitTags={exitTags}
-                    onSelectNode={selectNode}
-                    onReorderNodes={reorderNodes}
-                    onRenameNode={renameNode}
-                    onRequestAdd={() => setAddModalOpen(true)}
-                    onRequestDelete={setPendingDeleteNode}
-                  />
-                </Suspense>
+              <h2>本机代理</h2>
+              {BASE_NAV.map(renderNavItem)}
+              {pro && PRO_NAV.map(renderNavItem)}
+            </div>
+            {pro && (
+              <div className="rail-group">
+                <div className="-mx-3">
+                  <Suspense fallback={null}>
+                    <NodeRailList
+                      nodes={nodes}
+                      activeNode={activeNode}
+                      isDemo={isDemo}
+                      hostless={hostless}
+                      exitTags={exitTags}
+                      onSelectNode={selectNode}
+                      onReorderNodes={reorderNodes}
+                      onRenameNode={renameNode}
+                      onRequestAdd={() => setAddModalOpen(true)}
+                      onRequestDelete={setPendingDeleteNode}
+                    />
+                  </Suspense>
+                </div>
+                {vpsItems.map(renderNavItem)}
               </div>
-              {vpsItems.map(renderNavItem)}
-            </div>
-          )}
-          {pro && (
-            <div className="rail-group">
-              <h2>本机诊断</h2>
-              {DIAGNOSTICS.map(renderNavItem)}
-            </div>
-          )}
-          <div className="rail-group mt-auto">
+            )}
+            {pro && (
+              <div className="rail-group">
+                <h2>本机诊断</h2>
+                {DIAGNOSTICS.map(renderNavItem)}
+              </div>
+            )}
+          </div>
+          <div className="rail-group shrink-0 px-3 pb-4">
             {!pro && live && <SubscriptionFooter live={live} />}
-            {pro && <h2>系统</h2>}
+            {pro && <hr className="mx-3 mb-2 h-px border-0 bg-hairline" />}
             {renderNavItem(SETTINGS)}
             {isTauriRuntime() && (
               <button
