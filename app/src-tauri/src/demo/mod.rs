@@ -370,6 +370,14 @@ pub fn build_demo_audit_report() -> AuditReport {
                 severity: "critical".into(),
             },
             AuditItem {
+                key: "reality_pq".into(),
+                label: "Reality 抗量子握手两端对齐".into(),
+                passed: Some(true),
+                actual: "Xray 25.3.6 · 订阅未开启 MLKEM".into(),
+                expected: "Xray >= 26.9.8 ⇔ 订阅开启 support-x25519mlkem768".into(),
+                severity: "critical".into(),
+            },
+            AuditItem {
                 key: "ufw".into(),
                 label: "UFW 最小暴露防火墙".into(),
                 passed: Some(true),

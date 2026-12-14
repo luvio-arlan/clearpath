@@ -181,7 +181,11 @@ pub async fn run_audit_once(
         },
     );
 
-    let report = ssh_audit::run_ssh_audit(&node).await;
+    let host = node.host.clone();
+    let client_pq = tokio::task::spawn_blocking(move || crate::subscription::reality_pq::scan_host(&host))
+        .await
+        .unwrap_or_default();
+    let report = ssh_audit::run_ssh_audit(&node, client_pq).await;
     if let Some(err) = &report.error {
         storage::log::record("warn", &format!("ssh audit: {err}"));
     }

@@ -10,6 +10,7 @@ pub mod models;
 pub mod parser;
 mod plain;
 mod preview_cache;
+pub mod reality_pq;
 mod refresh;
 pub mod uri;
 

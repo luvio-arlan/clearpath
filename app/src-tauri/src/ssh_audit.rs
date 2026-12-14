@@ -71,7 +71,13 @@ print(int(any(isinstance(r.get("protocol"), list) and "bittorrent" in r["protoco
 ' 2>/dev/null)
 fi
 echo "BT_BLOCK=${BT_BLOCK:-unknown}"
+XRAY_BIN=$(find /usr/local/x-ui/bin -maxdepth 1 -type f -name 'xray-linux-*' 2>/dev/null | head -n 1)
+echo "XRAY_VER=$([ -n "$XRAY_BIN" ] && "$XRAY_BIN" version 2>/dev/null | awk 'NR == 1 {print $2}')"
 "#;
+
+/// Xray 自该版本起 Reality 要求客户端启用 X25519MLKEM768；低于它的服务端又无法接受 MLKEM 握手。
+/// 两端必须一致：服务端 >= 该版本 ⇔ 订阅节点开启 `support-x25519mlkem768`。
+const XRAY_MLKEM_MIN: (u32, u32, u32) = (26, 9, 8);
 
 fn failed_report(node: &NodeConfig, error: String) -> AuditReport {
     AuditReport {
@@ -172,6 +178,37 @@ fn socket_buf_health(kv: &HashMap<String, String>) -> (Option<bool>, String) {
     }
 }
 
+fn parse_xray_version(raw: &str) -> Option<(u32, u32, u32)> {
+    let mut parts = raw.trim().trim_start_matches('v').split('.').map(|p| p.parse::<u32>().ok());
+    Some((parts.next()??, parts.next()??, parts.next().flatten().unwrap_or(0)))
+}
+
+/// 服务端 Xray 版本与本机订阅 `support-x25519mlkem768` 是否对齐；只改一端（如单独降级 Xray）即握手静默失败。
+fn reality_pq_health(kv: &HashMap<String, String>) -> (Option<bool>, String) {
+    let raw = kv.get("XRAY_VER").map(|s| s.trim()).unwrap_or_default();
+    let Some(ver) = parse_xray_version(raw) else {
+        return (None, "未识别 Xray 版本".into());
+    };
+    let count = |k: &str| kv.get(k).and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
+    let (on, off) = (count("CLIENT_PQ_ON"), count("CLIENT_PQ_OFF"));
+    if on + off == 0 {
+        return (None, format!("Xray {raw} · 本机无该主机 Reality 节点，未比对"));
+    }
+    if ver >= XRAY_MLKEM_MIN {
+        if off > 0 {
+            return (Some(false), format!("Xray {raw} 要求 MLKEM，但 {off} 个节点未开启 support-x25519mlkem768"));
+        }
+        return (Some(true), format!("Xray {raw} · 订阅已开启 MLKEM"));
+    }
+    if on > 0 {
+        return (
+            Some(false),
+            format!("Xray {raw} 不支持 MLKEM，但 {on} 个节点开启了 support-x25519mlkem768；升级 Xray，勿只降级服务端"),
+        );
+    }
+    (Some(true), format!("Xray {raw} · 订阅未开启 MLKEM"))
+}
+
 fn build_items(kv: &HashMap<String, String>) -> Vec<AuditItem> {
     let get = |k: &str| kv.get(k).cloned().unwrap_or_default();
     let qdisc = get("QDISC");
@@ -191,6 +228,7 @@ fn build_items(kv: &HashMap<String, String>) -> Vec<AuditItem> {
     let (ct_loose_ok, ct_loose_actual) = conntrack_loose_health(&get("CT_LOOSE"));
     let (reorder_ok, reorder_actual) = reordering_health(&get("REORDER"));
     let (buf_ok, buf_actual) = socket_buf_health(kv);
+    let (pq_ok, pq_actual) = reality_pq_health(kv);
 
     vec![
         item(
@@ -278,6 +316,14 @@ fn build_items(kv: &HashMap<String, String>) -> Vec<AuditItem> {
             "critical",
         ),
         item(
+            "reality_pq",
+            "Reality 抗量子握手两端对齐",
+            pq_ok,
+            pq_actual,
+            "Xray >= 26.9.8 ⇔ 订阅开启 support-x25519mlkem768",
+            "critical",
+        ),
+        item(
             "ufw",
             "UFW 最小暴露防火墙",
             ufw.contains("active") && !ufw.contains("inactive"),
@@ -333,7 +379,8 @@ fn audit_score(items: &[AuditItem]) -> u32 {
     ((passed * 100 + checked / 2).checked_div(checked).unwrap_or(0)) as u32
 }
 
-pub async fn run_ssh_audit(node: &NodeConfig) -> AuditReport {
+/// `client_pq`：本机订阅中指向该主机的 Reality 节点（开启 MLKEM 数，未开启数）。
+pub async fn run_ssh_audit(node: &NodeConfig, client_pq: (usize, usize)) -> AuditReport {
     let cmd = match ssh::command(node, SshMode::Multiplexed { persist_secs: 180 }, &[], AUDIT_SCRIPT) {
         Ok(cmd) => cmd,
         Err(_) => return failed_report(node, "SSH 主机或用户名无效".into()),
@@ -375,10 +422,14 @@ pub async fn run_ssh_audit(node: &NodeConfig) -> AuditReport {
             "DNS_BAD",
             "DNS_ROTATE",
             "BT_BLOCK",
+            "XRAY_VER",
         ],
     ) else {
         return failed_report(node, "SSH 体检响应格式无效".into());
     };
+    let mut kv = kv;
+    kv.insert("CLIENT_PQ_ON".into(), client_pq.0.to_string());
+    kv.insert("CLIENT_PQ_OFF".into(), client_pq.1.to_string());
     let items = build_items(&kv);
     let score = audit_score(&items);
 
@@ -465,8 +516,11 @@ mod tests {
             ("DNS_TOTAL", "2"),
             ("DNS_BAD", ""),
             ("BT_BLOCK", "1"),
+            ("XRAY_VER", "26.11.9"),
+            ("CLIENT_PQ_ON", "2"),
+            ("CLIENT_PQ_OFF", "0"),
         ]));
-        assert_eq!(items.len(), 15);
+        assert_eq!(items.len(), 16);
         assert!(items.iter().all(|i| i.passed == Some(true)), "{items:?}");
         assert_eq!(items[0].actual, "fq (已持久化)");
         assert_eq!(items.last().unwrap().key, "bt_block");
@@ -502,6 +556,21 @@ mod tests {
     }
 
     #[test]
+    fn reality_pq_flags_one_sided_xray_downgrade_or_upgrade() {
+        let check = |ver: &str, on: &str, off: &str| {
+            reality_pq_health(&kv(&[("XRAY_VER", ver), ("CLIENT_PQ_ON", on), ("CLIENT_PQ_OFF", off)])).0
+        };
+        // 3x-ui 订阅默认开 MLKEM，却把服务端单独降级：握手静默失败。
+        assert_eq!(check("26.3.27", "1", "0"), Some(false));
+        assert_eq!(check("26.11.9", "1", "0"), Some(true));
+        // 新版服务端 + 未开 MLKEM 的旧订阅：同样失败。
+        assert_eq!(check("26.9.8", "0", "1"), Some(false));
+        assert_eq!(check("v25.3.6", "0", "2"), Some(true));
+        assert_eq!(check("26.11.9", "0", "0"), None);
+        assert_eq!(check("", "1", "0"), None);
+    }
+
+    #[test]
     fn unknown_dns_and_bt_are_excluded_from_the_score() {
         let items = build_items(&kv(&[("DNS_BAD", "unknown"), ("BT_BLOCK", "unknown"), ("CC", "bbr")]));
         assert_eq!(
@@ -510,7 +579,7 @@ mod tests {
                 .filter(|i| i.passed.is_none())
                 .map(|i| i.key.as_str())
                 .collect::<Vec<_>>(),
-            ["conntrack_loose", "tcp_reordering", "socket_buf", "dns", "bt_block"]
+            ["conntrack_loose", "tcp_reordering", "socket_buf", "reality_pq", "dns", "bt_block"]
         );
         assert_eq!(audit_score(&items), 20);
     }
