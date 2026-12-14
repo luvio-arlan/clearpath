@@ -3,6 +3,16 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v7.1.1 — 2026-12-13
+
+v7.1.1 让主机体检提前发现「Reality 握手两端不一致」导致的静默断连。
+
+### 新增
+- 主机体检新增「Reality 抗量子握手两端对齐」：读取服务端 Xray 版本，和本机订阅里指向该主机的节点是否开启 `support-x25519mlkem768` 做比对。Xray `>= 26.9.8` 需要订阅开启 MLKEM，更低版本则不能开启；两端不一致时这一项会标红，并给出修复方向。
+
+### 修复
+- 运维指南里「Reality 握手失败就把服务端 Xray 降级」的建议改为先核对两端再动手。新版 3x-ui 订阅默认开启 MLKEM，只降级服务端会出现「端口有包、流量为 0」的断连。
+
 ## v7.1.0 — 2026-12-13
 
 v7.1.0 让应用里的流量读数和 VPS 商家面板对得上。
