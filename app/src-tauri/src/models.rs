@@ -438,6 +438,8 @@ pub struct GitHubReleaseInfo {
     pub release_notes: Option<String>,
     pub published_at: Option<String>,
     pub updater_ready: bool,
+    /// 本机平台更新包字节数（取自 GitHub 资产，清单回退路径下为空）。
+    pub download_size: Option<u64>,
 }
 
 pub use crate::dns_leak::{DnsResolverInfo, LeakCheckResult};

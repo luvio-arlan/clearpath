@@ -1,30 +1,9 @@
-import brandIcon from "../../src-tauri/icons/128x128.png";
 import { TRAY_OPTIONS } from "../lib/tray";
 import type React from "react";
 import { Suspense, lazy, useState } from "react";
-import {
-  AlertTriangle,
-  ChevronRight,
-  Download,
-  ExternalLink,
-  FolderSync,
-  KeyRound,
-  Maximize2,
-  Palette,
-  PanelTop,
-  Play,
-  Power,
-  Radar,
-  RefreshCw,
-  ShieldCheck,
-  SlidersHorizontal,
-  Volume2,
-} from "lucide-react";
-import { openUrl } from "@tauri-apps/plugin-opener";
-import { isTauriRuntime } from "../lib/tauri";
+import { ChevronRight, FolderSync, KeyRound, Palette, PanelTop, Play, Power, Radar, ShieldCheck, SlidersHorizontal, Volume2 } from "lucide-react";
 import { playCue, setSoundsEnabled, soundsEnabled } from "../lib/sound";
-import { FALLBACK_RELEASES_URL, formatTagVersion, summarizeReleaseNotes } from "../lib/updater";
-import { UpdateMeterBar } from "../components/UpdatePrimitives";
+import { SoftwareUpdateSection } from "../components/settings/SoftwareUpdateSection";
 import { GlassTransparencyControl } from "../components/GlassTransparencyControl";
 import { EngineServiceSection } from "../components/engine/EngineServiceSection";
 import { FormRow, FormSection, IconTile, SegmentedControl, Switch } from "../components/ui/Controls";
@@ -33,7 +12,6 @@ import { ShortcutSection } from "../components/settings/ShortcutSection";
 import type { NavKey } from "../lib/workspace";
 import type { AppSettings, AppSettingsPatch, GitHubReleaseInfo, IpIntelKeysPatch, IpIntelKeysStatus, PlatformInfo } from "../types/telemetry";
 import type { UpdateStage } from "../hooks/useUpdater";
-import pkg from "../../package.json";
 
 const AiBridgeModal = lazy(() => import("../components/AiBridgePanel").then((m) => ({ default: m.AiBridgeModal })));
 
@@ -48,6 +26,8 @@ interface SettingsTabProps {
   releaseInfo: GitHubReleaseInfo | null;
   progressPct: number;
   totalBytes: number;
+  downloadedBytes: number;
+  bytesPerSec: number;
   stageDetail: string | null;
   updateError: string | null;
   onCheckUpdate: () => void;
@@ -68,6 +48,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   releaseInfo,
   progressPct,
   totalBytes,
+  downloadedBytes,
+  bytesPerSec,
   stageDetail,
   updateError,
   onCheckUpdate,
@@ -78,7 +60,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 }) => {
   const [abuseKeyInput, setAbuseKeyInput] = useState("");
   const [ipqsKeyInput, setIpqsKeyInput] = useState("");
-  const [releaseLinkFailed, setReleaseLinkFailed] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [aiLoaded, setAiLoaded] = useState(false);
   const openAiBridge = () => {
@@ -100,28 +81,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   }
 
   const dailyIpCareEnabled = settings.ipCareDailyCheck ?? true;
-  const currentTag = formatTagVersion(releaseInfo?.currentVersion ?? pkg.version) ?? `v${pkg.version}`;
-  const latestTag = releaseInfo?.hasUpdate ? formatTagVersion(releaseInfo.latestVersion) : null;
-  const isUpdateActive = updateStage === "available" || updateStage === "downloading" || updateStage === "installing";
-  const isUpdateBusy = updateStage === "downloading" || updateStage === "installing";
-  const releaseNotesSummary = summarizeReleaseNotes(releaseInfo?.releaseNotes, 84);
-  const releasePageUrl = releaseInfo?.releaseUrl || FALLBACK_RELEASES_URL;
-
-  const openReleasePage = async () => {
-    setReleaseLinkFailed(false);
-    try {
-      const url = new URL(releasePageUrl);
-      if (!releasePageUrl.startsWith("https://") || url.username || url.password) {
-        setReleaseLinkFailed(true);
-        return;
-      }
-      if (isTauriRuntime()) await openUrl(url.href);
-      else window.open(url.href, "_blank", "noopener,noreferrer");
-    } catch {
-      setReleaseLinkFailed(true);
-    }
-  };
-
   const saveKey = async (which: "abuseipdb" | "ipqs", raw: string) => {
     const value = raw.trim();
     setSavingKey(which);
@@ -132,15 +91,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
       setSavingKey(null);
     }
   };
-
-  const updateStatus =
-    updateStage === "checking"
-      ? { label: "检查中", cls: "bg-fill text-zinc-300" }
-      : updateStage === "up-to-date"
-        ? { label: "已是最新", cls: "bg-emerald-500/14 text-emerald-400" }
-        : isUpdateActive && latestTag
-          ? { label: `新版本 ${latestTag}`, cls: "bg-emerald-500/14 text-emerald-400" }
-          : null;
 
   const intelKeys = [
     { id: "abuseipdb" as const, name: "AbuseIPDB", configured: intelKeysStatus.abuseipdbConfigured, input: abuseKeyInput, setInput: setAbuseKeyInput },
@@ -289,109 +239,21 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 
       <EngineServiceSection pro={pro} os={platformInfo.os} settings={settings} onSaveSettings={onSaveSettings} />
 
-      <FormSection title="软件更新">
-        <div className="ui-row px-3.5 py-3.5">
-          <div className="flex items-center gap-3.5">
-            <img src={brandIcon} alt="" className="h-11 w-11 shrink-0 rounded-[11px] shadow-sm" />
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[14px] font-semibold text-zinc-100">Clearpath</span>
-                <span className="font-mono-num text-[12px] text-zinc-400">{isUpdateActive && latestTag ? `${currentTag} → ${latestTag}` : currentTag}</span>
-                {updateStatus && (
-                  <span className={`inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-full px-2 text-[11px] font-medium ${updateStatus.cls}`}>
-                    {updateStatus.label}
-                  </span>
-                )}
-              </div>
-              <p
-                className="mt-0.5 truncate text-[12px] text-zinc-500"
-                title={isUpdateActive && releaseInfo?.releaseNotes ? releaseInfo.releaseNotes : undefined}
-              >
-                {updateStage === "downloading"
-                  ? totalBytes > 0
-                    ? `正在后台下载安装包… ${progressPct}%`
-                    : stageDetail || "正在连接更新服务器并下载安装包…"
-                  : updateStage === "installing"
-                    ? stageDetail || "正在验证更新，完成后自动重启…"
-                    : isUpdateActive
-                      ? releaseNotesSummary
-                      : "安装更新后将自动重启"}
-              </p>
-              <button
-                type="button"
-                onClick={openReleasePage}
-                title="在浏览器中查看 GitHub 更新日志与历史安装包"
-                className="mt-1 inline-flex cursor-pointer items-center gap-1 text-[12px] text-sky-400 transition hover:opacity-80"
-              >
-                更新日志
-                <ExternalLink className="h-3 w-3" />
-              </button>
-              {releaseLinkFailed && (
-                <p role="status" className="text-[12px] text-rose-400">
-                  无法打开更新页面
-                </p>
-              )}
-            </div>
-
-            {isUpdateBusy ? (
-              <button
-                type="button"
-                onClick={onOpenUpdateOverlay}
-                className="lg-glass-pill inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[12px] font-medium text-zinc-100"
-              >
-                <Maximize2 className="h-3.5 w-3.5" />
-                查看进度
-              </button>
-            ) : updateStage === "available" ? (
-              <button
-                type="button"
-                onClick={onInstallUpdate}
-                className="lg-cta inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[12px] font-medium"
-              >
-                <Download className="h-3.5 w-3.5" />
-                立即更新
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={onCheckUpdate}
-                disabled={updateStage === "checking"}
-                className="lg-glass-pill inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[12px] font-medium text-zinc-100 disabled:opacity-50"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${updateStage === "checking" ? "animate-spin" : ""}`} />
-                {updateStage === "checking" ? "检查中…" : updateStage === "error" ? "重试" : "检查更新"}
-              </button>
-            )}
-          </div>
-
-          {isUpdateBusy && (
-            <div className="mt-3 pl-[58px]">
-              <UpdateMeterBar
-                value={updateStage === "downloading" ? progressPct / 100 : 1}
-                height={4}
-                shimmer
-                indeterminate={updateStage === "downloading" && totalBytes <= 0}
-                tone={updateStage === "installing" ? "verify" : "progress"}
-              />
-            </div>
-          )}
-
-          {updateStage === "error" && updateError && (
-            <div className="ml-[58px] mt-3 flex items-center justify-between gap-3 rounded-[10px] bg-amber-500/12 px-3 py-2 text-[12px]">
-              <span className="flex min-w-0 items-center gap-2 text-amber-400">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">{updateError}</span>
-              </span>
-              <button type="button" onClick={openReleasePage} className="shrink-0 cursor-pointer whitespace-nowrap font-medium text-sky-400 hover:opacity-80">
-                手动下载
-              </button>
-            </div>
-          )}
-        </div>
-        <FormRow title="自动检查更新" subtitle="启动时检查，之后每 6 小时一次">
-          <Switch label="自动检查更新" checked={settings.autoCheckUpdates} onChange={(autoCheckUpdates) => onSaveSettings({ autoCheckUpdates })} />
-        </FormRow>
-      </FormSection>
+      <SoftwareUpdateSection
+        stage={updateStage}
+        releaseInfo={releaseInfo}
+        progressPct={progressPct}
+        downloadedBytes={downloadedBytes}
+        totalBytes={totalBytes}
+        bytesPerSec={bytesPerSec}
+        stageDetail={stageDetail}
+        error={updateError}
+        autoCheck={settings.autoCheckUpdates}
+        onToggleAutoCheck={(autoCheckUpdates) => onSaveSettings({ autoCheckUpdates })}
+        onCheck={onCheckUpdate}
+        onInstall={onInstallUpdate}
+        onOpenOverlay={onOpenUpdateOverlay}
+      />
 
       {pro && (
         <>

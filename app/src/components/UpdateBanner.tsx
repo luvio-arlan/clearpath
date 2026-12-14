@@ -9,11 +9,10 @@ interface UpdateBannerProps {
   releaseInfo: GitHubReleaseInfo | null;
   progressPct: number;
   totalBytes: number;
-  onInstall: () => void;
   onOpenOverlay: () => void;
 }
 
-export const UpdateBanner: React.FC<UpdateBannerProps> = ({ stage, releaseInfo, progressPct, totalBytes, onInstall, onOpenOverlay }) => {
+export const UpdateBanner: React.FC<UpdateBannerProps> = ({ stage, releaseInfo, progressPct, totalBytes, onOpenOverlay }) => {
   if (stage !== "available" && stage !== "downloading" && stage !== "installing") {
     return null;
   }
@@ -24,8 +23,8 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({ stage, releaseInfo, 
   return (
     <button
       type="button"
-      onClick={isBusy ? onOpenOverlay : onInstall}
-      title={isBusy ? "点击展开全屏更新进度" : "点击在应用内自动下载、校验签名并重启更新"}
+      onClick={onOpenOverlay}
+      title={isBusy ? "点击展开全屏更新进度" : "查看本次更新内容，确认后一键自动更新"}
       className={`titlebar-nodrag inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[11.5px] font-medium transition ${
         stage === "downloading"
           ? "border-sky-500/35 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25"

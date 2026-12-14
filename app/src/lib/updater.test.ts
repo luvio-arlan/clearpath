@@ -2,31 +2,17 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   PERIODIC_UPDATE_CHECK_MS,
+  formatByteSize,
   formatTagVersion,
+  formatTransferRate,
+  parseReleaseNotes,
   formatTransferProgress,
   formatUpdateError,
   isPeriodicCheckDue,
   nextPreviewVersion,
-  summarizeReleaseNotes,
 } from "./updater.ts";
 
 describe("updater helpers", () => {
-  it("summarizes markdown release notes cleanly and strips formatting noise", () => {
-    const raw = `
-### ✨ 交互升级
-- **节点拖拽重排**（\`NodeRailList.tsx\`）：零依赖平滑拖拽排序
-- **25 端口白话改版**：详见 [文档](https://example.com)
-> 已安装用户可在 App 内一键静默更新
-`;
-    const summary = summarizeReleaseNotes(raw, 120);
-    assert.ok(summary.includes("节点拖拽重排"));
-    assert.ok(!summary.includes("**"));
-    assert.ok(!summary.includes("`"));
-    assert.ok(!summary.includes("https://"));
-    assert.ok(!summary.includes("已安装用户"));
-    assert.equal(summarizeReleaseNotes("", 88), "包含最新功能优化与稳定性修复，支持应用内一键自动更新");
-  });
-
   it("maps raw updater failures into clear localized Chinese copy", () => {
     assert.match(formatUpdateError(new Error("request timed out")), /超时/);
     assert.match(formatUpdateError("Invalid minisign signature"), /签名校验/);
@@ -50,5 +36,57 @@ describe("updater helpers", () => {
     assert.equal(formatTransferProgress(5 * 1024 * 1024, 20 * 1024 * 1024), "5.0 / 20.0 MB");
     assert.equal(formatTransferProgress(3.2 * 1024 * 1024, 0), "已下载 3.2 MB");
     assert.equal(formatTransferProgress(0, 0), null);
+  });
+});
+
+describe("parseReleaseNotes", () => {
+  it("splits changelog bullets into titled items, keeps lead, drops download section", () => {
+    const raw = `v7.1.1 让主机体检提前发现「Reality 握手两端不一致」导致的静默断连。
+
+### 工程
+- 冒烟测试为 Apple Silicon 和 Intel 分别设定冷启动与空闲 CPU 预算。
+
+### 新增
+- 主机体检新增「Reality 抗量子握手两端对齐」：读取服务端 Xray 版本，和本机订阅比对。
+- **零手工干预**：覆盖安装后自动生效。
+
+### 修复
+- 流量与配额改按十进制显示和输入（1 GB = 10⁹ 字节），与 VPS 商家的计费口径一致；之前按 1024 换算却标成 GB，读数比面板少约 7%，剩余额度偏多。
+  继续说明 \`code\` 与 [链接](https://example.com)。
+
+---
+
+### 下载
+| 系统 | 安装包 |
+- **已安装用户**：在 App 内一键更新`;
+    const { lead, items } = parseReleaseNotes(raw);
+    assert.equal(lead, "v7.1.1 让主机体检提前发现「Reality 握手两端不一致」导致的静默断连。");
+    assert.deepEqual(
+      items.map((i) => [i.section, i.tone, i.title]),
+      [
+        ["新增", "new", "主机体检新增「Reality 抗量子握手两端对齐」"],
+        ["新增", "new", "零手工干预"],
+        ["修复", "fix", "流量与配额改按十进制显示和输入（1 GB = 10⁹ 字节）"],
+        ["工程", "other", "冒烟测试为 Apple Silicon 和 Intel 分别设定冷启动与空闲 CPU 预算"],
+      ],
+    );
+    assert.equal(items[0].detail, "读取服务端 Xray 版本，和本机订阅比对。");
+    assert.equal(items[1].detail, "覆盖安装后自动生效。");
+    assert.ok(items[2].detail?.endsWith("继续说明 code 与 链接。"));
+    assert.equal(items[3].detail, null);
+    assert.ok(!items.some((i) => i.title.includes("已安装用户")));
+  });
+
+  it("ignores colons inside brackets and handles empty input", () => {
+    const { items } = parseReleaseNotes("- 新增「模式：自动」开关，切换更顺滑");
+    assert.equal(items[0].title, "新增「模式：自动」开关，切换更顺滑");
+    assert.deepEqual(parseReleaseNotes(null), { lead: null, items: [] });
+  });
+
+  it("formats byte sizes and transfer rate", () => {
+    assert.equal(formatByteSize(13_841_203), "13.2 MB");
+    assert.equal(formatByteSize(0), null);
+    assert.equal(formatTransferRate(2 * 1024 * 1024, 12 * 1024 * 1024), "2.0 MB/s · 剩余约 6 秒");
+    assert.equal(formatTransferRate(0, 100), null);
   });
 });

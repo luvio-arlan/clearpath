@@ -31,6 +31,7 @@ fn default_release_info(current: &str) -> GitHubReleaseInfo {
         release_notes: None,
         published_at: None,
         updater_ready: false,
+        download_size: None,
     }
 }
 
@@ -93,6 +94,13 @@ fn parse_release_info_for(current: &str, json: &Value, os: &str, arch: &str) -> 
         info.updater_ready = names.clone().any(|name| name == "latest.json")
             && target_sig_suffix(os, arch)
                 .is_none_or(|suffix| names.any(|name| name.to_ascii_lowercase().ends_with(suffix)));
+        info.download_size = target_sig_suffix(os, arch).and_then(|sig| {
+            let bundle = sig.trim_end_matches(".sig");
+            assets.iter().find_map(|asset| {
+                let name = asset["name"].as_str()?.to_ascii_lowercase();
+                name.ends_with(bundle).then(|| asset["size"].as_u64()).flatten()
+            })
+        });
     }
 
     info
@@ -222,10 +230,14 @@ mod tests {
             "prerelease": false,
             "assets": [
                 { "name": "Clearpath_0.6.0_aarch64.app.tar.gz.SIG" },
-                { "name": "latest.json" }
+                { "name": "latest.json" },
+                { "name": "Clearpath_0.6.0_aarch64.app.tar.gz", "size": 13_841_203 },
+                { "name": "Clearpath_0.6.0_aarch64.dmg", "size": 20_000_000 }
             ]
         });
         let info = parse_release_info_for("0.5.4", &payload, "macos", "aarch64");
+        assert_eq!(info.download_size, Some(13_841_203));
+        assert_eq!(parse_release_info_for("0.5.4", &payload, "windows", "x86_64").download_size, None);
         assert!(info.has_update);
         assert_eq!(info.latest_version.as_deref(), Some("0.6.0"));
         assert!(info.updater_ready);

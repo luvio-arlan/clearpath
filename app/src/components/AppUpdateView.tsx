@@ -3,7 +3,8 @@ import { useEffect } from "react";
 import { ArrowDownToLine, ExternalLink, Minimize2, RotateCw, Sparkles, X } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { isTauriRuntime } from "../lib/tauri";
-import { FALLBACK_RELEASES_URL, formatTagVersion, formatTransferProgress, summarizeReleaseNotes } from "../lib/updater";
+import { FALLBACK_RELEASES_URL, formatByteSize, formatTagVersion, formatTransferProgress, formatTransferRate, parseReleaseNotes } from "../lib/updater";
+import { ReleaseNotesList } from "./ReleaseNotesList";
 import type { GitHubReleaseInfo } from "../types/telemetry";
 import type { UpdateStage } from "../hooks/useUpdater";
 import { UpdateMeterBar, UpdateOrbitalSpinner, UpdateShimmerText, type OrbitalSpinnerStatus } from "./UpdatePrimitives";
@@ -16,6 +17,7 @@ interface AppUpdateViewProps {
   progressPct: number;
   downloadedBytes: number;
   totalBytes: number;
+  bytesPerSec?: number;
   stageDetail: string | null;
   errorMsg: string | null;
   previewMode?: boolean;
@@ -75,12 +77,19 @@ function resolveSubtitle(
     case "up-to-date":
       return `当前版本 ${currentTag} 已为最新正式版`;
     case "available":
-      return summarizeReleaseNotes(releaseInfo?.releaseNotes, 96);
+      return parseReleaseNotes(releaseInfo?.releaseNotes).lead ?? "下载并校验签名后自动重启，订阅、线路与设置全部保留";
     case "error":
       return errorMsg || "自动更新未能完成，请重试或点击下方手动下载最新版本";
     default:
       return "更新期间您的 VPS 节点与本地代理连接不会中断";
   }
+}
+
+function resolveProgressCaption(stage: UpdateStage, totalBytes: number, progressValue: number, transferText: string | null): string {
+  if (stage === "checking") return "正在核对版本…";
+  if (stage === "installing") return "100%";
+  if (stage === "up-to-date") return "已是最新";
+  return totalBytes > 0 ? `${Math.round(progressValue * 100)}%` : (transferText ?? "正在连接…");
 }
 
 export const AppUpdateView: React.FC<AppUpdateViewProps> = ({
@@ -89,6 +98,7 @@ export const AppUpdateView: React.FC<AppUpdateViewProps> = ({
   progressPct,
   downloadedBytes,
   totalBytes,
+  bytesPerSec = 0,
   stageDetail,
   errorMsg,
   previewMode = false,
@@ -109,16 +119,9 @@ export const AppUpdateView: React.FC<AppUpdateViewProps> = ({
   const isIndeterminate = stage === "checking" || (stage === "downloading" && totalBytes <= 0);
   const progressValue = stage === "downloading" ? Math.max(0, Math.min(1, progressPct / 100)) : stage === "installing" || stage === "up-to-date" ? 1 : 0;
   const transferText = formatTransferProgress(downloadedBytes, totalBytes);
-  const progressCaption =
-    stage === "checking"
-      ? "正在核对版本…"
-      : stage === "installing"
-        ? "100%"
-        : stage === "up-to-date"
-          ? "已是最新"
-          : totalBytes > 0
-            ? `${Math.round(progressValue * 100)}%`
-            : (transferText ?? "正在连接…");
+  const rateText = formatTransferRate(bytesPerSec, totalBytes - downloadedBytes);
+  const sizeText = formatByteSize(releaseInfo?.downloadSize);
+  const progressCaption = resolveProgressCaption(stage, totalBytes, progressValue, transferText);
 
   const releaseUrl = releaseInfo?.releaseUrl || FALLBACK_RELEASES_URL;
   const ambientBg =
@@ -206,7 +209,7 @@ export const AppUpdateView: React.FC<AppUpdateViewProps> = ({
         </div>
       </div>
 
-      <div className="relative flex w-full max-w-[420px] flex-col items-center text-center">
+      <div className="relative flex w-full max-w-[460px] flex-col items-center text-center">
         <UpdateOrbitalSpinner size={56} status={orbitalStatus} />
 
         <h2 className="mt-7 text-[20px] font-semibold leading-snug tracking-[-0.015em]">
@@ -225,6 +228,7 @@ export const AppUpdateView: React.FC<AppUpdateViewProps> = ({
         {targetTag && stage !== "up-to-date" && (
           <div className="font-mono-num mt-2 text-[12px] font-medium tracking-[0.01em]" style={{ color: "var(--update-subtle)" }}>
             {currentTag} → {targetTag}
+            {stage === "available" && sizeText ? ` · ${sizeText}` : ""}
           </div>
         )}
 
@@ -242,14 +246,18 @@ export const AppUpdateView: React.FC<AppUpdateViewProps> = ({
             </div>
             {stage === "downloading" && totalBytes > 0 && transferText && (
               <div className="font-mono-num mt-1 text-[11.5px]" style={{ color: "var(--update-subtle)" }}>
-                {transferText}
+                {rateText ? `${transferText} · ${rateText}` : transferText}
               </div>
             )}
           </div>
         )}
 
         {stage === "available" && (
-          <div className="mt-7">
+          <ReleaseNotesList raw={releaseInfo?.releaseNotes} variant="overlay" maxVisible={3} className="mt-6 max-h-[38vh] w-full overflow-y-auto" />
+        )}
+
+        {stage === "available" && (
+          <div className="mt-6">
             <button
               type="button"
               onClick={onInstall}

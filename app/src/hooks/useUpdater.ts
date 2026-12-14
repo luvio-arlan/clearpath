@@ -33,9 +33,25 @@ function buildPreviewRelease(): GitHubReleaseInfo {
     latestVersion: nextVer,
     hasUpdate: true,
     releaseUrl: FALLBACK_RELEASES_URL,
-    releaseNotes: "- 沉浸式更新体验与后台每 6 小时自动检测\n- 签名验真与静默平滑重启优化",
+    releaseNotes: [
+      `v${nextVer} 让更新说明逐条可读，下载时显示速度与剩余时间。`,
+      "",
+      "### 新增",
+      "- 更新说明逐条展示：设置页与更新页按「标题 + 说明」列出本次改动，用圆点颜色区分新增、修复与升级提示。",
+      "- 下载速度与剩余时间：下载安装包时实时显示速度和预计剩余时间。",
+      "",
+      "### 修复",
+      "- 后台检查更新失败时不再打断当前操作，下次唤醒或联网后自动重试。",
+      "",
+      "### 升级提示",
+      "- **零手工干预**：覆盖安装后自动生效，订阅、线路与设置全部保留。",
+      "",
+      "### 工程",
+      "- 更新说明解析补充单元测试。",
+    ].join("\n"),
     publishedAt: new Date().toISOString(),
     updaterReady: true,
+    downloadSize: 13_841_203,
   };
 }
 
@@ -49,6 +65,7 @@ export function useUpdater(autoCheck: boolean) {
   const [progressPct, setProgressPct] = useState<number>(() => (urlPreviewMode ? 24 : 0));
   const [downloadedBytes, setDownloadedBytes] = useState<number>(0);
   const [totalBytes, setTotalBytes] = useState<number>(() => (urlPreviewMode ? 28_600_000 : 0));
+  const [bytesPerSec, setBytesPerSec] = useState<number>(0);
   const [stageDetail, setStageDetail] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lastCheckedAt, setLastCheckedAt] = useState<number | null>(null);
@@ -109,9 +126,23 @@ export function useUpdater(autoCheck: boolean) {
     [replaceTauriUpdate],
   );
 
+  // 浏览器预览：模拟一次检查，得到样例新版本，便于目测更新卡片。
+  const simulatePreviewCheck = useCallback(
+    (silent: boolean) => {
+      if (silent) return;
+      setStage("checking");
+      window.setTimeout(() => {
+        if (!mountedRef.current) return;
+        publishRelease(buildPreviewRelease());
+        setStage("available");
+      }, 600);
+    },
+    [publishRelease],
+  );
+
   const checkForUpdates = useCallback(
     async (silent = false) => {
-      if (!isTauriRuntime()) return;
+      if (!isTauriRuntime()) return simulatePreviewCheck(silent);
       if (!mountedRef.current || installingRef.current || checkRef.current !== null) return;
 
       const seq = ++requestSeqRef.current;
@@ -198,7 +229,7 @@ export function useUpdater(autoCheck: boolean) {
         if (checkRef.current === seq) checkRef.current = null;
       }
     },
-    [hydrateTauriHandle, publishRelease, replaceTauriUpdate],
+    [hydrateTauriHandle, publishRelease, replaceTauriUpdate, simulatePreviewCheck],
   );
 
   useEffect(() => {
@@ -270,6 +301,7 @@ export function useUpdater(autoCheck: boolean) {
 
     setTotalBytes(total);
     setDownloadedBytes(Math.round((pct / 100) * total));
+    setBytesPerSec(Math.round((total * 0.035) / 0.15));
     setProgressPct(pct);
     setStage("downloading");
     setStageDetail("更新期间您的 VPS 节点与本地代理连接不会中断");
@@ -339,6 +371,7 @@ export function useUpdater(autoCheck: boolean) {
     setProgressPct(0);
     setDownloadedBytes(0);
     setTotalBytes(0);
+    setBytesPerSec(0);
     setStage("downloading");
     setStageDetail("正在连接签名更新服务器…");
 
@@ -361,6 +394,9 @@ export function useUpdater(autoCheck: boolean) {
 
       let downloaded = 0;
       let total = 0;
+      let sampleAt = 0;
+      let sampleBytes = 0;
+      let rate = 0;
       setStageDetail("更新期间您的 VPS 节点与本地代理连接不会中断");
 
       await upd.download(
@@ -369,15 +405,27 @@ export function useUpdater(autoCheck: boolean) {
           if (event.event === "Started") {
             total = event.data.contentLength ?? 0;
             downloaded = 0;
+            sampleAt = performance.now();
+            sampleBytes = 0;
+            rate = 0;
             setTotalBytes(total);
             setDownloadedBytes(0);
           } else if (event.event === "Progress") {
             downloaded += event.data.chunkLength;
             setDownloadedBytes(downloaded);
+            const now = performance.now();
+            if (now - sampleAt >= 500) {
+              const inst = ((downloaded - sampleBytes) * 1000) / (now - sampleAt);
+              rate = rate > 0 ? rate * 0.6 + inst * 0.4 : inst;
+              sampleAt = now;
+              sampleBytes = downloaded;
+              setBytesPerSec(Math.round(rate));
+            }
             if (total > 0) {
               setProgressPct(Math.min(99, Math.round((downloaded / total) * 100)));
             }
           } else if (event.event === "Finished") {
+            setBytesPerSec(0);
             setProgressPct(100);
             setStage("installing");
             setStageDetail("正在校验 Ed25519 签名并安全安装…");
@@ -434,6 +482,7 @@ export function useUpdater(autoCheck: boolean) {
       setProgressPct(0);
       setDownloadedBytes(0);
       setTotalBytes(0);
+      setBytesPerSec(0);
     }
   }, [previewMode]);
 
@@ -444,6 +493,7 @@ export function useUpdater(autoCheck: boolean) {
     progressPct,
     downloadedBytes,
     totalBytes,
+    bytesPerSec,
     stageDetail,
     errorMsg,
     lastCheckedAt,

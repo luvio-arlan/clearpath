@@ -400,7 +400,6 @@ export const CockpitApp: React.FC = () => {
               releaseInfo={updater.releaseInfo}
               progressPct={updater.progressPct}
               totalBytes={updater.totalBytes}
-              onInstall={updater.installUpdate}
               onOpenOverlay={updater.openOverlay}
             />
             {platformInfo.framelessWindow && (
@@ -524,6 +523,8 @@ export const CockpitApp: React.FC = () => {
                 releaseInfo={updater.releaseInfo}
                 progressPct={updater.progressPct}
                 totalBytes={updater.totalBytes}
+                downloadedBytes={updater.downloadedBytes}
+                bytesPerSec={updater.bytesPerSec}
                 stageDetail={updater.stageDetail}
                 updateError={updater.errorMsg}
                 onCheckUpdate={() => updater.checkForUpdates(false)}
@@ -607,6 +608,7 @@ export const CockpitApp: React.FC = () => {
             progressPct={updater.progressPct}
             downloadedBytes={updater.downloadedBytes}
             totalBytes={updater.totalBytes}
+            bytesPerSec={updater.bytesPerSec}
             stageDetail={updater.stageDetail}
             errorMsg={updater.errorMsg}
             previewMode={updater.previewMode}

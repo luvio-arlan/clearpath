@@ -93,6 +93,15 @@ function yFor(f: Frame, group: Group, max: number, scale: ChartScale) {
   return (v: number) => f.base - scaleRatio(v, max, scale) * (f.base - f.top);
 }
 
+/**
+ * 提示框跟随光标平滑滑动：左端贴左、右端贴右，中间按比例过渡，
+ * 永不越出图表（越界会撑出滚动条，挤压图表高度导致整张曲线上下跳动），也不再在中点左右翻转。
+ */
+function tooltipStyle(x: number, width: number): React.CSSProperties {
+  const ratio = width > 0 ? Math.min(1, Math.max(0, x / width)) : 0;
+  return { transform: `translate(${x.toFixed(1)}px, 0) translateX(${(-ratio * 100).toFixed(2)}%)` };
+}
+
 interface Hover {
   idx: number;
   x: number;
@@ -476,11 +485,29 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
             ))}
           {hover && (
             <g>
-              <line x1={hover.x} x2={hover.x} y1={f.top} y2={f.base} stroke="var(--chart-cursor)" strokeWidth="1" strokeDasharray="2 3" />
+              <line
+                x1={0}
+                x2={0}
+                y1={f.top}
+                y2={f.base}
+                stroke="var(--chart-cursor)"
+                strokeWidth="1"
+                strokeDasharray="2 3"
+                className="chart-hover-glide"
+                style={{ transform: `translate(${hover.x}px, 0)` }}
+              />
               {hover.ys.map((y, i) => {
                 const ser = series[i];
                 return y == null || !ser ? null : (
-                  <circle key={ser.id} cx={hover.x} cy={y} r="3.2" fill="var(--chart-dot-fill)" stroke={ser.color} strokeWidth="1.8" />
+                  <circle
+                    key={ser.id}
+                    r="3.2"
+                    fill="var(--chart-dot-fill)"
+                    stroke={ser.color}
+                    strokeWidth="1.8"
+                    className="chart-hover-glide"
+                    style={{ transform: `translate(${hover.x}px, ${y}px)` }}
+                  />
                 );
               })}
             </g>
@@ -499,8 +526,8 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
 
         {row && hover && (
           <div
-            className="liquid-tooltip pointer-events-none absolute top-0 z-10 flex items-center gap-2.5 whitespace-nowrap rounded-[10px] px-2.5 py-1 font-mono-num text-[11px]"
-            style={hover.x > plotW / 2 ? { right: width - hover.x + 8 } : { left: hover.x + 8 }}
+            className="liquid-tooltip chart-hover-glide pointer-events-none absolute top-0 left-0 z-10 flex items-center gap-2.5 whitespace-nowrap rounded-[10px] px-2.5 py-1 font-mono-num text-[11px]"
+            style={tooltipStyle(hover.x, width)}
           >
             <span className="text-zinc-400">{timeLabel(row.ts)}</span>
             {tooltip

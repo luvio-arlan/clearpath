@@ -127,6 +127,12 @@
   animation: liquid-tooltip-in 150ms var(--ease-out) both;
 }
 
+/* 图表悬停：游标线、取样点与提示框在相邻样本间短暂滑行，避免逐点硬跳 */
+.chart-hover-glide {
+  transition: transform 90ms var(--ease-out);
+  will-change: transform;
+}
+
 .toast-motion {
   opacity: 0;
   transform: translate3d(0, 10px, 0) scale(0.96);

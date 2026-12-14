@@ -253,6 +253,8 @@ export interface GitHubReleaseInfo {
   releaseNotes?: string | null;
   publishedAt?: string | null;
   updaterReady: boolean;
+  /** 本机平台更新包字节数；清单回退路径下为空。 */
+  downloadSize?: number | null;
 }
 
 interface DnsResolverInfo {

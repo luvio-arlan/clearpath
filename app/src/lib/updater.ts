@@ -1,8 +1,6 @@
 export const PERIODIC_UPDATE_CHECK_MS = 6 * 60 * 60 * 1000;
 export const FALLBACK_RELEASES_URL = "https://github.com/luvio-arlan/clearpath/releases/latest";
 
-const DEFAULT_NOTES_SUMMARY = "包含最新功能优化与稳定性修复，支持应用内一键自动更新";
-
 export function formatTagVersion(raw?: string | null): string | null {
   const trimmed = raw?.trim();
   if (!trimmed) return null;
@@ -19,29 +17,6 @@ export function nextPreviewVersion(currentVersion: string): string {
     return `${parts[0]}.${parts[1]}.${parts[2] + 1}`;
   }
   return `${currentVersion.replace(/^[vV]/, "")}-next`;
-}
-
-export function summarizeReleaseNotes(raw?: string | null, maxLen = 88): string {
-  if (!raw?.trim()) return DEFAULT_NOTES_SUMMARY;
-  const lines = raw
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith("#") && !line.startsWith("---") && !line.startsWith(">"))
-    .map((line) =>
-      line
-        .replace(/^(?:[-*•]|\d+\.)\s+/, "")
-        .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-        .replace(/\*\*([^*]+)\*\*/g, "$1")
-        .replace(/`([^`]+)`/g, "$1")
-        .replace(/\s+/g, " ")
-        .trim(),
-    )
-    .filter(Boolean);
-
-  if (lines.length === 0) return DEFAULT_NOTES_SUMMARY;
-  const joined = lines.slice(0, 2).join(" · ");
-  if (joined.length <= maxLen) return joined;
-  return `${joined.slice(0, Math.max(1, maxLen - 1)).trimEnd()}…`;
 }
 
 export function formatUpdateError(err: unknown): string {
@@ -88,4 +63,150 @@ export function formatTransferProgress(downloadedBytes: number, totalBytes: numb
     return `已下载 ${(downloadedBytes / mb).toFixed(1)} MB`;
   }
   return null;
+}
+
+export type ReleaseNoteTone = "new" | "fix" | "upgrade" | "other";
+
+interface ReleaseNoteItem {
+  section: string | null;
+  tone: ReleaseNoteTone;
+  title: string;
+  detail: string | null;
+}
+
+export interface ParsedReleaseNotes {
+  lead: string | null;
+  items: ReleaseNoteItem[];
+}
+
+const OPEN_BRACKETS = "（(「『【《“[";
+const CLOSE_BRACKETS = "）)」』】》”]";
+// 工程类条目对用户价值最低，排到最后、默认折叠。
+const LOW_PRIORITY_SECTION = /^(工程|engineering|chore|ci|内部)/i;
+
+function cleanInline(text: string): string {
+  return text
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function sectionTone(section: string | null): ReleaseNoteTone {
+  if (!section) return "other";
+  if (/新增|新功能|feat|added|new/i.test(section)) return "new";
+  if (/修复|fix/i.test(section)) return "fix";
+  if (/升级|迁移|upgrade|migrat|breaking/i.test(section)) return "upgrade";
+  return "other";
+}
+
+/** 在括号外找第一个分隔符，返回其下标；找不到返回 -1。 */
+function findTopLevel(text: string, seps: string[], from: number, to: number): number {
+  let depth = 0;
+  for (let i = 0; i < Math.min(text.length, to); i++) {
+    const ch = text[i];
+    if (OPEN_BRACKETS.includes(ch)) depth++;
+    else if (CLOSE_BRACKETS.includes(ch)) depth = Math.max(0, depth - 1);
+    else if (depth === 0 && i >= from && seps.some((sep) => text.startsWith(sep, i))) return i;
+  }
+  return -1;
+}
+
+function splitTitle(raw: string): { title: string; detail: string | null } {
+  const bold = /^\*\*(.+?)\*\*\s*[：:—–-]?\s*/.exec(raw);
+  if (bold) {
+    const detail = raw
+      .slice(bold[0].length)
+      .replace(/\*\*([^*]+)\*\*/g, "$1")
+      .trim();
+    return { title: bold[1].trim(), detail: detail || null };
+  }
+  const text = raw.replace(/\*\*([^*]+)\*\*/g, "$1");
+  const finish = (cut: number, skip: number) => {
+    const detail = text.slice(cut + skip).trim();
+    return { title: text.slice(0, cut).trim(), detail: detail || null };
+  };
+  const colon = findTopLevel(text, ["：", ": "], 2, 44);
+  if (colon > 0) return finish(colon, text[colon] === "：" ? 1 : 2);
+  const stop = findTopLevel(text, ["。"], 4, 44);
+  if (stop > 0 && stop < text.length - 1) return finish(stop, 1);
+  if (text.length <= 44) return { title: text.replace(/[。.]$/, ""), detail: null };
+  const comma = findTopLevel(text, ["，", "；"], 6, 36);
+  if (comma > 0) return finish(comma, 1);
+  return { title: text.replace(/[。.]$/, ""), detail: null };
+}
+
+/**
+ * 把 CHANGELOG / GitHub Release 正文拆成「标题 + 说明」条目，供更新卡片逐条展示。
+ * 遇到 `---`（发布页下载区）即停止；引用行、二级标题与链接地址都会被剔除。
+ */
+export function parseReleaseNotes(raw?: string | null): ParsedReleaseNotes {
+  const items: (ReleaseNoteItem & { order: number })[] = [];
+  let lead: string | null = null;
+  let section: string | null = null;
+  let current: string[] | null = null;
+  let currentSection: string | null = null;
+
+  const flush = () => {
+    if (!current) return;
+    const text = cleanInline(current.join(" "));
+    current = null;
+    if (!text) return;
+    const { title, detail } = splitTitle(text);
+    items.push({ section: currentSection, tone: sectionTone(currentSection), title, detail, order: items.length });
+  };
+
+  for (const line of (raw ?? "").split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (/^-{3,}$|^\*{3,}$/.test(trimmed)) break;
+    if (!trimmed) {
+      flush();
+      continue;
+    }
+    if (trimmed.startsWith(">") || /^#{1,2}\s/.test(trimmed) || trimmed.startsWith("|")) {
+      flush();
+      continue;
+    }
+    const heading = /^#{3,6}\s+(.+)$/.exec(trimmed);
+    if (heading) {
+      flush();
+      section = cleanInline(heading[1].replace(/^[^\p{L}\p{N}]+/u, "")) || null;
+      if (section && /^(下载|downloads?)$/i.test(section)) break;
+      continue;
+    }
+    const bullet = /^(?:[-*•+]|\d+[.)])\s+(.*)$/.exec(trimmed);
+    if (bullet) {
+      flush();
+      current = [bullet[1]];
+      currentSection = section;
+      continue;
+    }
+    if (current) {
+      current.push(trimmed);
+    } else if (!lead && !section && items.length === 0) {
+      lead = cleanInline(trimmed.replace(/\*\*([^*]+)\*\*/g, "$1")) || null;
+    }
+  }
+  flush();
+
+  const rank = (item: ReleaseNoteItem) => (item.section && LOW_PRIORITY_SECTION.test(item.section) ? 1 : 0);
+  items.sort((a, b) => rank(a) - rank(b) || a.order - b.order);
+  return { lead, items: items.map(({ order: _order, ...item }) => item) };
+}
+
+export function formatByteSize(bytes?: number | null): string | null {
+  if (!bytes || !Number.isFinite(bytes) || bytes <= 0) return null;
+  const mb = bytes / (1024 * 1024);
+  return mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+/** 下载速度与剩余时间，如「2.4 MB/s · 剩余约 6 秒」；样本不足时返回 null。 */
+export function formatTransferRate(bytesPerSec: number, remainingBytes: number): string | null {
+  if (!Number.isFinite(bytesPerSec) || bytesPerSec <= 0) return null;
+  const mbps = bytesPerSec / (1024 * 1024);
+  const speed = mbps >= 1 ? `${mbps.toFixed(1)} MB/s` : `${Math.max(1, Math.round(bytesPerSec / 1024))} KB/s`;
+  if (!(remainingBytes > 0)) return speed;
+  const secs = Math.ceil(remainingBytes / bytesPerSec);
+  const eta = secs < 60 ? `${secs} 秒` : `${Math.ceil(secs / 60)} 分钟`;
+  return `${speed} · 剩余约 ${eta}`;
 }
