@@ -16,10 +16,11 @@
 
 ## 文档
 
-- [架构、依赖规则、防踩坑与常见改动入口](./docs/ARCHITECTURE.md)
+- [架构、依赖规则、防踩坑、待办迁移与常见改动入口](./docs/ARCHITECTURE.md)；仍生效的取舍见 [DECISIONS.md](./docs/DECISIONS.md)
 - [合规与凭据边界](./docs/policy.md)（动手前必读）
 - [桌面端设计规范](./docs/design/workspace.md)；改 UI 后在 `1140×780`、`940×640` 两档窗口与双主题下目测
 - [按任务查源码](./llms.txt)；用户明确提出运维请求时读 [SKILL.md](./SKILL.md)
+- 一个主题只有一份权威文档，改内容先找到它再改，不另起新文件；已完成的待办、进度清单与一次性报告直接删除，历史交给 git 与 CHANGELOG。
 
 ## 不可越过的边界
 
