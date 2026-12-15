@@ -37,24 +37,25 @@ Clearpath 是 Tauri v2 桌面应用：React 前端运行在系统 WebView 里，
 
 ## 状态与数据
 
-- 本机视角与 VPS 视角的数据分开：代理页只读本机 1 Hz 流量与当前出站线路，不读按节点存储的 `snapshot.history` / `rttMs`。
-- `useEngine`、`useLines`、`useExitProfile`、`useLiveTraffic` 是模块级共享缓存，组件不另起探测。
 - 持久化位于 `~/.config/clearpath/`，结构版本由 `storage/schema.rs` 的 `SCHEMA_VERSION` 管理。破坏性变化必须追加 `MIGRATIONS` 和迁移单测，禁止降级。
 - 日志写入 `~/.config/clearpath/logs/clearpath.log`（512 KB 轮转，写入前脱敏）；前端异常经 `reportError` → `record_ui_error` 写入同一文件。
 
-## 从现状到目标的迁移步骤
+## 特权服务与内核
 
-| 步骤 | 内容 | v7.0.0 |
-| --- | --- | --- |
-| 1 | 规则在零违规状态下接入：分层方向、循环依赖、平台 cfg 棘轮、Biome、knip | 完成 |
-| 2 | 打破 `types/telemetry ↔ types/subscription` 循环 | 完成 |
-| 3 | 拆分 `hooks/useTelemetry.ts`：Wi-Fi 诊断成为独立的 `useWifiDiagnostics` | 完成 |
-| 4 | `mihomo/ipc.rs` 的 Unix socket / 命名管道传输下沉到 `platform/local_ipc.rs` | 完成 |
-| 5 | `engine/install.rs` 的平台分支下沉到 `platform/` | 后续版本，棘轮已冻结 |
-| 6 | `tray/mod.rs` 的平台分支迁到 `platform/tray_*.rs`。macOS 非激活 NSPanel 行为易碎，单独一个版本做并真机回归 | 后续版本，棘轮已冻结 |
-| 7 | 开启 `noUncheckedIndexedAccess`：先图表与解析模块，逐模块清零 | 后续版本（见 ADR-0007） |
+- `app/helper` 只接受 `protocol.rs` 白名单命令（`HELPER_COMMAND_ALLOWLIST`），内核只能由 helper 启动（`NO_CORE_SPAWN_OUTSIDE_HELPER`），二者由 `scripts/lint-engine.mjs` 检查。
+- helper 净化后再拷贝配置：控制器强制为回环 TCP + 随机端口 + 随机 secret（mihomo 的 unix controller 不校验 secret 且会改成 `0666`），删除 `external-ui` 与越出运行目录的 provider，日志级别封顶 `warning`；只启动安装目录下 SHA-256 匹配的内核，配置先 `mihomo -t` 通过才替换。
+- 内核异常退出时先还原路由与 DNS，再按 1s/2s/4s… 退避重启（封顶 32s，连续 5 次失败停在「异常」）。内核版本跟随应用锁定在 `scripts/engine-lock.json`，不在线升级。
 
-每一步单独提交，重构与行为修改不混在同一个提交里。
+## 待办迁移
+
+存量已由棘轮冻结（ADR-0001），每完成一步就从表中删除。
+
+| 内容 | 前提 |
+| --- | --- |
+| `engine/install.rs` 的平台分支下沉到 `platform/` | 无 |
+| `tray/mod.rs` 的平台分支迁到 `platform/tray_*.rs` | macOS 非激活 NSPanel 行为易碎，单独一个版本做并真机回归 |
+| 开启 `noUncheckedIndexedAccess`，先图表与解析模块，逐模块清零 | 见 ADR-0007 |
+| Windows 接入睡眠 / 唤醒通知（`RegisterSuspendResumeNotification`） | 需要 Windows 真机回归，见 [PARITY.md](./PARITY.md#已知差距) |
 
 ## 防踩坑约束
 

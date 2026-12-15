@@ -1,6 +1,6 @@
 # 签名与发版
 
-应用通过 `tauri-plugin-updater` 从 GitHub Releases 验签更新，由 [release-app.yml](../.github/workflows/release-app.yml) 全自动构建发布。版本号只有一个来源：`app/package.json`，其余文件由脚本同步（[ADR-0006](./adr/0006-single-version-source.md)）。
+应用通过 `tauri-plugin-updater` 从 GitHub Releases 验签更新，由 [release-app.yml](../.github/workflows/release-app.yml) 全自动构建发布。版本号只有一个来源：`app/package.json`，其余文件由脚本同步（[ADR-0006](./DECISIONS.md#adr-0006--版本号以-apppackagejson-为唯一来源)）。
 
 ## 一次性配置
 
@@ -10,7 +10,7 @@
    ```
 2. 公钥填入 [tauri.conf.json](../app/src-tauri/tauri.conf.json) 的 `plugins.updater.pubkey`。
 3. 仓库 `Settings → Secrets and variables → Actions` 新增 `TAURI_SIGNING_PRIVATE_KEY`（私钥全文）与 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`（无密码留空）。
-4. 可选：Apple 公证。配齐 `APPLE_CERTIFICATE`、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_SIGNING_IDENTITY`、`APPLE_ID`、`APPLE_PASSWORD`、`APPLE_TEAM_ID` 后 macOS 包自动签名、公证并用 `spctl` 复核；缺任意一项则照常发布未公证包，Release 页面如实标注「未经 Apple 公证」（[ADR-0005](./adr/0005-notarization-conditional.md)）。Windows 目前不做代码签名，页面同样标注。
+4. 可选：Apple 公证。配齐 `APPLE_CERTIFICATE`、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_SIGNING_IDENTITY`、`APPLE_ID`、`APPLE_PASSWORD`、`APPLE_TEAM_ID` 后 macOS 包自动签名、公证并用 `spctl` 复核；缺任意一项则照常发布未公证包，Release 页面如实标注「未经 Apple 公证」（[ADR-0005](./DECISIONS.md#adr-0005--macos-签名与公证按凭据条件执行)）。Windows 目前不做代码签名，页面同样标注。
 
 ## 发版
 
@@ -25,7 +25,7 @@ pnpm release 7.0.0      # 或 patch / minor / major
 2. 同步 `app/package.json`、`app/src-tauri/tauri.conf.json`、`app/src-tauri/Cargo.toml` 和 `Cargo.lock` 里工作区成员的版本号。
 3. `CHANGELOG.md` 已有 `## vX.Y.Z` 段就沿用；没有就按上个 tag 以来的 Conventional Commits 生成，分「新增 / 修复 / 性能 / 工程」四组。想写面向用户的说明，先手写该段再运行。
 4. 跑完整门禁 `node scripts/check.mjs`（与 CI 相同）。赶时间可加 `--fast` 只跑快速门禁，流水线发布前仍会等 `main` 的完整 CI。
-5. 提交 `chore(release): vX.Y.Z` 并推送 `main`，再 `gh workflow run release-app.yml --ref main` 触发发布。不在本地打 tag：tag 由流水线在转正时创建，失败的构建不会留下 tag（[ADR-0002](./adr/0002-tag-created-by-pipeline.md)）。
+5. 提交 `chore(release): vX.Y.Z` 并推送 `main`，再 `gh workflow run release-app.yml --ref main` 触发发布。不在本地打 tag：tag 由流水线在转正时创建，失败的构建不会留下 tag（[ADR-0002](./DECISIONS.md#adr-0002--tag-由发布流水线在验证后创建)）。
 
 其他参数：`--dry-run` 只改版本号与 CHANGELOG；`--no-publish` 只推送不触发；`--trailer "K: V"` 追加提交尾注。进度用 `gh run watch` 查看。
 

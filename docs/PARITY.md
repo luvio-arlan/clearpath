@@ -19,13 +19,13 @@
 | 开机自启、全局快捷键、深链 | 支持 | 支持（深链写入当前用户注册表） | Tauri 插件 |
 | 自动更新 | 签名清单 + 校验和 | 同左 | `scripts/release-manifest.mjs` |
 | 冒烟模式 `--smoke` | 支持 | 支持 | 发布前在两端安装包上运行，见 `docs/RELEASE.md` |
-| 代码签名 | ad-hoc 签名；配置 Apple 证书后签名并公证（ADR-0005） | 未签名，首次运行有 SmartScreen 提示 | 发布说明如实标注 |
+| 代码签名 | ad-hoc 签名；配置 Apple 证书后签名并公证（[ADR-0005](./DECISIONS.md#adr-0005--macos-签名与公证按凭据条件执行)） | 未签名，首次运行有 SmartScreen 提示 | 发布说明如实标注 |
 
 ## 已知差距
 
 | 差距 | 影响 | 处理 |
 | --- | --- | --- |
-| Windows 未接入睡眠 / 唤醒通知 | 合盖唤醒后首轮探测可能记一次超时 | 记录在 `docs/AUDIT.md`；接入 `RegisterSuspendResumeNotification` 需要真机回归，留到后续版本 |
+| Windows 未接入睡眠 / 唤醒通知 | 合盖唤醒后首轮探测可能记一次超时 | 接入 `RegisterSuspendResumeNotification` 需要真机回归，列在 [ARCHITECTURE.md](./ARCHITECTURE.md#待办迁移) |
 | Windows 安装包未签名 | SmartScreen 提示「未知发布者」 | 需要代码签名证书，属于发布凭据，仓库内无法解决 |
 | macOS 未公证 | 首次打开需右键「打开」 | 同上，CI 已预留条件步骤 |
 
