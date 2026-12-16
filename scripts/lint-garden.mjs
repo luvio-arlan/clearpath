@@ -347,3 +347,39 @@ export function checkNoTodoMarkers(sources) {
   }
   return failures;
 }
+
+// 各 Safari 大版本完整提供的 ES 年份内置 API（Safari 15.0 缺 Array#at、Object.hasOwn；16 起补齐 ES2023 数组方法；18 补齐 Object.groupBy）。
+const ES_YEAR_BY_SAFARI = new Map([
+  [15, 2021],
+  [16, 2023],
+  [17, 2023],
+  [18, 2024],
+]);
+
+/** TS 的 lib 只声明构建目标里最老 Safari（= 最低 macOS 的 WKWebView）真正有的内置 API；esbuild 只降语法，不补 API。 */
+export function checkRuntimeBaseline({ viteConfig, tsconfig }) {
+  const safari = Number(/["']safari(\d+)/.exec(viteConfig)?.[1]);
+  const allowed = ES_YEAR_BY_SAFARI.get(safari);
+  if (allowed === undefined) {
+    return [
+      `[RUNTIME_BASELINE] app/vite.config.ts: build.target names no known safari version (got ${Number.isNaN(safari) ? "none" : safari}).\n` +
+        `  Fix: Keep a "safariNN" entry in build.target and list its ES year in ES_YEAR_BY_SAFARI (scripts/lint-garden.mjs).`,
+    ];
+  }
+  const libs = tsconfig.compilerOptions?.lib ?? [];
+  const years = libs.map((lib) => Number(/^es(\d{4})$/i.exec(lib)?.[1])).filter((y) => Number.isFinite(y));
+  const failures = [];
+  if (years.length === 0) {
+    failures.push(
+      `[RUNTIME_BASELINE] app/tsconfig.json: compilerOptions.lib names no ESyyyy entry.\n  Fix: Set "lib": ["ES${allowed}", "DOM", "DOM.Iterable"].`,
+    );
+  }
+  for (const year of years.filter((y) => y > allowed)) {
+    failures.push(
+      `[RUNTIME_BASELINE] app/tsconfig.json: lib ES${year} declares built-ins that safari${safari} (build.target) does not have.\n` +
+        `  Why: esbuild lowers syntax but never polyfills methods; Object.hasOwn shipped in v7.0.0 and blanked the main window on WebKit < 15.4.\n` +
+        `  Fix: Keep lib at ES${allowed} and use an older equivalent (arr[arr.length - 1], Map#has), or raise build.target and minimumSystemVersion together.`,
+    );
+  }
+  return failures;
+}

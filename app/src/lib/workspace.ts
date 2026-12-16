@@ -19,13 +19,14 @@ export const MODES = [
 export const MODE_KEY = "clearpath-workspace";
 const COMMON: readonly NavKey[] = ["proxy", "profiles", "settings"];
 export const HOST_ONLY = new Set<NavKey>(HOST_PAGES);
+const PROXY_VIEW = new Map<string, ProxyView>(Object.entries(PROXY_PAGES));
 
 export function isPage(key: string | null): key is NavKey {
-  return !!key && (Object.hasOwn(PROXY_PAGES, key) || ["wifi", "shield", "settings", ...HOST_PAGES].includes(key));
+  return !!key && (PROXY_VIEW.has(key) || ["wifi", "shield", "settings", ...HOST_PAGES].includes(key));
 }
 
 export function proxyPage(key: NavKey): ProxyView | null {
-  return Object.hasOwn(PROXY_PAGES, key) ? PROXY_PAGES[key as keyof typeof PROXY_PAGES] : null;
+  return PROXY_VIEW.get(key) ?? null;
 }
 
 export function switchWorkspace(mode: WorkspaceMode, page: NavKey): NavKey {

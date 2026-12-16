@@ -11,6 +11,7 @@ import {
   checkNoTodoMarkers,
   checkPlatformCfgRatchet,
   checkPopoverHardening,
+  checkRuntimeBaseline,
   checkRustSafetyAndHygiene,
   checkToolchainPinned,
 } from "./lint-garden.mjs";
@@ -315,6 +316,10 @@ failures.push(
   ...checkPlatformCfgRatchet(engineRsSources, JSON.parse(fs.readFileSync(path.join(ROOT, "scripts/platform-cfg-ratchet.json"), "utf8"))),
   ...checkCleanWorkspace(ROOT),
   ...checkToolchainPinned(walk(path.join(ROOT, ".github/workflows"), [".yml", ".yaml"]).map((f) => ({ rel: rel(f), text: fs.readFileSync(f, "utf8") }))),
+  ...checkRuntimeBaseline({
+    viteConfig: fs.readFileSync(path.join(ROOT, "app/vite.config.ts"), "utf8"),
+    tsconfig: JSON.parse(fs.readFileSync(path.join(ROOT, "app/tsconfig.json"), "utf8")),
+  }),
 );
 
 const tauriTsPath = path.join(ROOT, "app/src/lib/tauri.ts");

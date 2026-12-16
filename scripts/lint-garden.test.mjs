@@ -7,6 +7,7 @@ import {
   checkNoTodoMarkers,
   checkPlatformCfgRatchet,
   checkPopoverHardening,
+  checkRuntimeBaseline,
   checkRustSafetyAndHygiene,
   checkToolchainPinned,
 } from "./lint-garden.mjs";
@@ -189,4 +190,16 @@ test("T2 negative-control: TODO and FIXME markers are rejected in source", () =>
   assert.equal(bad.length, 2);
   assert.ok(bad[0].includes("a.ts:2"));
   assert.deepEqual(checkNoTodoMarkers([{ rel: "app/src/lib/c.ts", text: "const todoList = [];\nconst stodo = 1;" }]), []);
+});
+
+test("T2 negative-control: TS lib may not declare built-ins the oldest WebView lacks", () => {
+  const vite = 'build: { target: ["es2021", "chrome105", "safari15"] }';
+  const lib = (...l) => ({ compilerOptions: { lib: l } });
+  const bad = checkRuntimeBaseline({ viteConfig: vite, tsconfig: lib("ES2022", "DOM") });
+  assert.equal(bad.length, 1);
+  assert.ok(bad[0].includes("[RUNTIME_BASELINE]") && bad[0].includes("ES2022") && bad[0].includes("safari15"));
+  assert.ok(checkRuntimeBaseline({ viteConfig: vite, tsconfig: lib("DOM") })[0]?.includes("names no ESyyyy"));
+  assert.ok(checkRuntimeBaseline({ viteConfig: 'target: ["es2021"]', tsconfig: lib("ES2021") })[0]?.includes("no known safari"));
+  assert.deepEqual(checkRuntimeBaseline({ viteConfig: vite, tsconfig: lib("ES2021", "DOM", "DOM.Iterable") }), []);
+  assert.deepEqual(checkRuntimeBaseline({ viteConfig: vite.replace("safari15", "safari16"), tsconfig: lib("ES2023", "DOM") }), []);
 });
