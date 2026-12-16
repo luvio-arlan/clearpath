@@ -17,7 +17,7 @@ description: >-
 | 内核 TCP 调优、可达 DNS、Swap | [Stage 1](#stage-1--内核调优与可达-dns) | [sysctl-bbr-tuning.conf](./references/sysctl-bbr-tuning.conf) |
 | 1C1G 瘦身与安全加固 | [Stage 2](#stage-2--轻量主机加固) | [linux-host-guide.md](./references/linux-host-guide.md#二1c1g-调优与排障踩坑) |
 | 看板接入 / 自定义配置与主流订阅导入 / 诊断包 | [Stage 3](#stage-3--看板接入自定义配置与诊断包) | [cockpit-handoff.sh](./scripts/cockpit-handoff.sh) · [clash-verge-merge.yaml](./references/clash-verge-merge.yaml) · [clash-verge-dns.yaml](./references/clash-verge-dns.yaml) · [mihomo-rules.yaml](./references/mihomo-rules.yaml) |
-| 订阅反代下发 `localhost`、TLS/Reality 握手失败 | [Stage 3](#stage-3--看板接入自定义配置与诊断包) | [linux-host-guide.md](./references/linux-host-guide.md#7-订阅反代与客户端验收双-ua-必测) |
+| 服务端漏分流（验证域双出口）、订阅反代下发 `localhost`、TLS/Reality 握手失败 | [Stage 3](#stage-3--看板接入自定义配置与诊断包) | [linux-host-guide.md](./references/linux-host-guide.md#7-订阅反代元数据完备与客户端验收双-ua-必测) |
 | Wi-Fi 慢、抖动、路由器调优 | [Stage 4](#stage-4--本机-wi-fi-与路由器) | [wifi-router-guide.md](./references/wifi-router-guide.md) |
 | IP 信誉 / DNSBL / 地域一致性 | [Stage 5](#stage-5--ip-信誉只读巡检) | Clearpath「IP 养护」 |
 
@@ -58,6 +58,7 @@ ssh <host> 'sudo sh -s' < scripts/vps-dns-harden.sh   # 3/3 可达才保留，�
    - 支持按需自定义覆写与规则编排：并发与探活参数参考 [clash-verge-merge.yaml](./references/clash-verge-merge.yaml)，DNS 配置参考 [clash-verge-dns.yaml](./references/clash-verge-dns.yaml)，分流规则参考 [mihomo-rules.yaml](./references/mihomo-rules.yaml)（Fake-IP 模式下所有 `GEOIP` 规则必须携带 `,no-resolve`）。
    - **自建 3x-ui 订阅出厂必配**：配置新主机订阅时，务必同步配齐 `subTitle`（避免客户端回退显示裸 IP）、`remarkTemplate`（如 `{{INBOUND}} · Reality` 避免 `-Shared|📊` 尾巴）、流量配额与月重置（同时写 `clients.total_gb`、`inbounds.total/traffic_reset/traffic_reset_day` 与 `client_traffics` 表，确保 `Subscription-Userinfo` 中 `total > 0`，且 `cockpit-handoff` 同步带 `monthlyTotalGb`），以及 `subClashEnableRouting=true` + 完整 `subClashRules`；交付前 `curl -sI` 复核响应头。
    - **Reality 握手两端对齐**：改动服务端 Xray 版本（含降级、换面板版本）前，必须先确认订阅是否下发 `support-x25519mlkem768: true`；规则是 Xray `>= v26.9.8` ⇔ 订阅开启 MLKEM，只改一端会出现「端口有包、流量为 0」的静默握手失败。改完跑 Clearpath 主机体检，「Reality 抗量子握手两端对齐」须通过，再用本机内核实测出口。
+   - **服务端分流须补齐第三方验证域**：入口机做服务端落地分流时，单改订阅 `subClashRules` 无法修复漏分流（流量进入口机后由 Xray `routing.rules` 决定出站）。须在入口机 `xrayTemplateConfig` 落地规则里显式加入 `domain:anthropic.auth0.com`、`domain:hcaptcha.com`、`domain:challenges.cloudflare.com`、`domain:withpersona.com`、`domain:yoti.com` 与生态域，并同步补进 `subClashRules` 防客户端直连兜底；改 `/etc/x-ui/x-ui.db` 前必做 `sqlite3 .backup` 热备与 `xray run -test` 预校验，改后双出口对照实测。
    - 安全与合规边界：仅处理用户自行提供的配置与订阅源，不提供或推荐任何远端节点/订阅服务；订阅 URL、节点信息与鉴权凭据严禁写入仓库或明文输出，不得用于违法用途。
 
 ## Stage 4 · 本机 Wi-Fi 与路由器

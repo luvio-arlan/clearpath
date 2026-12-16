@@ -86,6 +86,7 @@ mtr -n -r -c 10 <SERVER_IP>   # 早晚各测一次，以终点跳丢包与 StDev
 | TCP 端口通但 TLS/Reality 握手即 `EOF` | 服务端系统 DNS `SERVFAIL` 导致回落目标解析失败 | 机内 `nslookup <TARGET_HOST>`、外网 `openssl s_client -connect <SERVER_IP>:<PORT> -servername <TARGET_HOST>` |
 | 某类客户端（如 Shadowrocket）开代理后国内外全断、无延迟 | 订阅反代透传 `127.0.0.1` 时未带真实 `Host`，下发了 `@localhost:<PORT>` | `curl -s -A "Shadowrocket/2.2.50" <SUB_URL> \| base64 -d` 核验服务器地址非 `localhost`/`127.0.0.1` |
 | TCP 通但 `CONNECT` 超时 / `REALITY authentication failed` / 端口有包但流量计数为 0 | Reality 抗量子握手两端不一致：服务端 Xray `>= v26.9.8` 要求 `X25519MLKEM768`，低于它的 Xray 又无法接受 MLKEM；新版 3x-ui 订阅默认下发 `support-x25519mlkem768: true` | **先对齐再动手**：读面板 Xray 版本 + `curl -s -A "clash.meta" <SUB_URL> \| grep -c support-x25519mlkem768`。订阅已开 MLKEM（Clearpath 内置 Mihomo 支持）→ 服务端保持 / 升级到 `>= v26.9.8`，**勿单独降级 Xray**；仅当必须兼容旧客户端才降级，且同步关闭订阅的 MLKEM。Clearpath「主机体检 · Reality 抗量子握手两端对齐」会自动比对 |
+| 主站出口一致，但登录 / 人机验证 / 身份风控域名走不同出口（漏分流、频繁触发二次验证） | 「入口机服务端分流 → 落地出站」架构下，客户端已把流量送入同一入口节点，但入口机 Xray 规则只配了 `geosite:anthropic`，未覆盖第三方验证域，导致其掉入入口机默认直出 | **先定界再改源头**：先用本机内核 `trace_route` 确认域名均命中同一入口节点；再检查入口机 `/usr/local/x-ui/bin/config.json` 指向落地出站的 `domain` 规则，补齐第三方验证域（`anthropic.auth0.com`、`hcaptcha.com`、`challenges.cloudflare.com`、`withpersona.com`、`yoti.com`）与附属生态域，改完做主站/验证域/普通流量对照验证 |
 
 ### 6. 频繁断流 3 分钟快速定界清单（实战精华）
 
@@ -113,3 +114,4 @@ mtr -n -r -c 10 <SERVER_IP>   # 早晚各测一次，以终点跳丢包与 StDev
   curl -s -A "Shadowrocket/2.2.50" "http://<SERVER_IP>:<SUB_PORT><SUB_PATH>" | base64 -d
   ```
 - **客户端避坑**：Windows Clash Verge 勿同时开启「系统代理」与「TUN 虚拟网卡」，日常用「规则」模式；订阅若含 `support-x25519mlkem768: true`，客户端内核与服务端 Xray（`>= v26.9.8`）都必须支持，升级或降级任一端前先核对另一端。
+- **服务端分流覆盖第三方验证域（单改订阅无法解决）**：采用「客户端 → 入口机（Xray 服务端路由）→ 落地机」解耦架构时，订阅的 `subClashRules` 仅控制客户端是否将流量送进入口机；是否经落地机出站由入口机 `xrayTemplateConfig` 的 `routing.rules` 决定。`geosite:anthropic` 仅含自有域，须显式补齐 `domain:anthropic.auth0.com`、`domain:hcaptcha.com`、`domain:challenges.cloudflare.com`、`domain:withpersona.com`、`domain:yoti.com`（精准匹配验证子域，避免误拖 `auth0.com` / `cloudflare.com` 全域）及附属生态域（如 `domain:antspace.dev`、`domain:claude.app`、`domain:claudestudio.com` 等），并同步写入 `subClashRules`（置于 `GEOSITE,CN` / `GEOIP,CN` 之前）作为客户端兜底。修改 `/etc/x-ui/x-ui.db` 前先 `sqlite3 ".backup"` 热备，并将合并后的临时配置通过 `xray run -test -c` 预校验后再重启 `x-ui`；验收时在入口机启临时 `127.0.0.1` SOCKS 沙箱，确认主站与 5 个验证域均经落地出站且返回落地出口 IP，而普通对照域（如 `www.cloudflare.com`）仍由入口机直出。
