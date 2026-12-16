@@ -3,6 +3,18 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v7.2.3 — 2026-12-15
+
+v7.2.3 修复较旧 macOS 上主窗口打开后一片空白的问题。
+
+### 修复
+- 系统 WebKit 低于 15.4 的 Mac（如未升级的 macOS 12.0–12.2）打开主窗口不再一片空白：v7.0.0 起界面用到了这些系统没有的 `Object.hasOwn`，每次渲染都会报错，现已改用兼容写法。
+
+### 工程
+- 前端开启 `noUncheckedIndexedAccess`，数组与下标取值必须先判空；图表几何、解析与更新说明模块的新旧实现经随机输入逐字节比对，输出一致。
+- 新增门禁 `RUNTIME_BASELINE`：TypeScript 只声明构建目标里最老 Safari 真正具备的内置 API，再用到旧 WebView 没有的方法会直接编译失败。
+- 提权安装网络服务的 macOS / Windows 分支移入 `platform/elevate.rs`，引擎模块不再含平台分支。
+
 ## v7.2.2 — 2026-12-14
 
 v7.2.2 让软件更新只说清楚一件事：已是最新，还是有新版本。
