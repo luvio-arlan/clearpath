@@ -69,7 +69,8 @@ export function SegmentedControl<T extends string>({ value, options, onChange, l
               if (next == null) return;
               event.preventDefault();
               event.currentTarget.parentElement?.querySelectorAll("button")[next]?.focus();
-              if (next !== index) onChange(options[next].id);
+              const target = options[next];
+              if (target && next !== index) onChange(target.id);
             }}
             title={opt.title}
             onClick={() => onChange(opt.id)}

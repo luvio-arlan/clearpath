@@ -104,7 +104,7 @@ export function formatDuration(ms: number): string {
 }
 
 export function mergeLogs(buffer: readonly KernelLogEntry[], incoming: readonly KernelLogEntry[], cap = LOG_CAP): KernelLogEntry[] {
-  const last = buffer.length > 0 ? buffer[buffer.length - 1].seq : 0;
+  const last = buffer[buffer.length - 1]?.seq ?? 0;
   const fresh = incoming.filter((e) => e.seq > last);
   if (fresh.length === 0) return buffer as KernelLogEntry[];
   const merged = [...buffer, ...fresh];

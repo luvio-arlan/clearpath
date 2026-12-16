@@ -73,7 +73,7 @@ export function useTelemetry(options?: UseTelemetryOptions) {
   const [activeNodeId, setActiveNodeId] = useState<string | null>(null);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const isDemo = Boolean(settings?.demoMode || nodes.length === 0);
-  const activeNode = isDemo ? DEMO_FALLBACK_NODE : (nodes.find((n) => n.id === activeNodeId) ?? nodes[0]);
+  const activeNode = isDemo ? DEMO_FALLBACK_NODE : (nodes.find((n) => n.id === activeNodeId) ?? nodes[0] ?? DEMO_FALLBACK_NODE);
   const [snapshot, storeSnapshot, clearSnapshot] = useNodeResults(activeNode.id, deleted, snapshotTime);
   const [platformInfo, setPlatformInfo] = useState<PlatformInfo>(() => detectBrowserPlatform());
   const [aiProbes, setAiProbes] = useState<AiProbeResult[]>([]);

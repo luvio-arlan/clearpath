@@ -51,7 +51,7 @@ test("sections keep subscription order and push unknown regions last", () => {
     ["香港", "日本", "其他地区"],
   );
   assert.deepEqual(
-    sections[1].nodes.map((n) => n.name),
+    sections[1]?.nodes.map((n) => n.name),
     ["🇯🇵 东京 01", "🇯🇵 大阪 02"],
   );
   assert.equal(total, 4);
@@ -59,9 +59,9 @@ test("sections keep subscription order and push unknown regions last", () => {
 
 test("delay sort puts the fastest region and node first, failures last", () => {
   const { sections } = buildSections(NODES, "", "delay");
-  assert.equal(sections[0].region, "日本");
+  assert.equal(sections[0]?.region, "日本");
   assert.deepEqual(
-    sections[0].nodes.map((n) => n.name),
+    sections[0]?.nodes.map((n) => n.name),
     ["🇯🇵 大阪 02", "🇯🇵 东京 01"],
   );
 });

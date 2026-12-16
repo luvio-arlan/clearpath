@@ -12,6 +12,7 @@ import {
   nextScale,
   scaleRatio,
   shouldSnapEnd,
+  tsAt,
   windowPeak,
   type ChartScale,
   type SeriesValue,
@@ -143,7 +144,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
   const plotW = Math.max(1, width - PAD_X * 2 - (axis ? GUTTER : 0));
   const padPx = Math.ceil(plotW * 0.1);
   const canvasW = spanMs ? Math.ceil(plotW * 1.6) + padPx : plotW + padPx * 2;
-  const groups: Group[] = mirror ? ["above", "below"] : ["main"];
+  const groups: readonly [Group, ...Group[]] = mirror ? ["above", "below"] : ["main"];
   const groupOf = (s: ChartSeries<T>): Group => (mirror ? (s.side ?? "above") : "main");
 
   const st = useRef({
@@ -180,7 +181,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
 
     const spanFor = (d: T[]) => {
       const cur = s.props.spanMs;
-      const full = s.end - d[0].ts;
+      const full = s.end - tsAt(d, 0);
       if (cur && s.props.grow) return cur;
       return cur ? Math.min(cur, Math.max(MIN_SPAN_MS, full)) : Math.max(1_000, full);
     };
@@ -191,9 +192,9 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
       const origin = s.view - span - padPx / px;
       const until = s.view + (canvasW - padPx - plotW) / px;
       let i0 = 0;
-      while (i0 < d.length - 1 && d[i0 + 1].ts < origin) i0++;
+      while (i0 < d.length - 1 && tsAt(d, i0 + 1) < origin) i0++;
       let i1 = d.length - 1;
-      while (i1 > 0 && d[i1 - 1].ts > until) i1--;
+      while (i1 > 0 && tsAt(d, i1 - 1) > until) i1--;
       const slice = d.slice(i0, i1 + 1);
       const toX = (ts: number) => (ts - origin) * px;
       const gap = gapMs ?? Math.max(3_500, medianInterval(d) * 3.5);
@@ -266,8 +267,8 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
         clearCanvas();
         return;
       }
-      const first = d[0].ts;
-      const latest = d[d.length - 1].ts;
+      const first = tsAt(d, 0);
+      const latest = tsAt(d, -1);
       const now = Date.now();
       if (s.dirty && live) s.lag = clampLag(medianInterval(d));
       const target = live && !reduce ? Math.min(now - s.lag, latest) : latest;
@@ -369,6 +370,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
     const ts = s.view - (plotW - (e.clientX - rect.left - PAD_X)) / s.px;
     const idx = nearestByTs(data, ts);
     const row = data[idx];
+    if (!row) return;
     const x = PAD_X + plotW - (s.view - row.ts) * s.px;
     if (x < PAD_X - 1 || x > PAD_X + plotW + 1 || row.ts > s.end + 1) {
       if (s.frozen) {
@@ -550,9 +552,9 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
           className="mt-1 flex items-center justify-between font-mono-num text-[11px] text-zinc-500"
           style={{ paddingLeft: PAD_X, paddingRight: PAD_X + (axis ? GUTTER : 0) }}
         >
-          <span>{timeLabel(data[0].ts)}</span>
-          {data.length > 2 && <span>{timeLabel(Math.round((data[0].ts + data[data.length - 1].ts) / 2))}</span>}
-          <span>{timeLabel(data[data.length - 1].ts)}</span>
+          <span>{timeLabel(tsAt(data, 0))}</span>
+          {data.length > 2 && <span>{timeLabel(Math.round((tsAt(data, 0) + tsAt(data, -1)) / 2))}</span>}
+          <span>{timeLabel(tsAt(data, -1))}</span>
         </div>
       )}
     </div>

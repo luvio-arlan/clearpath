@@ -26,10 +26,6 @@
 
 `pnpm release` 同步 `tauri.conf.json`、`Cargo.toml` 工作区版本与 `Cargo.lock` 中的工作区成员，`VERSION_PARITY` 阻断不一致。Tauri 与 Cargo 都要求字面版本号，脚本同步 + 规则兜底是最小方案。
 
-## ADR-0007 · 暂不开启 `noUncheckedIndexedAccess`
-
-开启后约 234 处报错，集中在图表几何与解析代码，且 `TS_ESCAPE_HATCH` 禁止用 `!` 绕过。已开启零报错的 `noImplicitOverride` 与 `noPropertyAccessFromIndexSignature`；`noUncheckedIndexedAccess` 按模块逐步清零。
-
 ## ADR-0008 · 用冒烟启动模式卡运行时预算
 
 应用支持 `--smoke [--smoke-out <file>]`：数据目录重定向到临时目录，首屏渲染后等 5 秒，再采样 10 秒空闲 CPU，把首屏耗时、常驻内存、空闲 CPU 写成 JSON 后退出（写文件是因为 Windows GUI 进程没有控制台）；90 秒无首屏即失败。`scripts/smoke.mjs` 负责安装、校验 `SHA256SUMS.txt` 并对照 `app/budget.json`。

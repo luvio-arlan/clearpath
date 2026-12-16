@@ -67,7 +67,9 @@ export function previewKernelLogs(after: number, level: KernelLogLevel, now: num
   const head = 40 + Math.floor((now - BOOT) / 1500);
   const entries: KernelLogEntry[] = [];
   for (let seq = Math.max(after + 1, head - 300); seq <= head; seq++) {
-    const [lv, message] = LINES[seq % LINES.length];
+    const line = LINES[seq % LINES.length];
+    if (!line) continue;
+    const [lv, message] = line;
     if (rank[lv] >= rank[level]) entries.push({ seq, ts: now - (head - seq) * 1500, level: lv, message });
   }
   return { connected: true, entries };

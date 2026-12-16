@@ -37,7 +37,7 @@ interface LineSection {
   nodes: ProxyNode[];
 }
 
-const delayKey = (n: ProxyNode) => (n.delayMs && n.delayMs > 0 ? n.delayMs : Number.MAX_SAFE_INTEGER);
+const delayKey = (n: ProxyNode | undefined) => (n?.delayMs && n.delayMs > 0 ? n.delayMs : Number.MAX_SAFE_INTEGER);
 
 export function catalogGroups(catalog: ProxyCatalog | null): ProxyGroup[] {
   if (!catalog?.connected) return [];
@@ -49,7 +49,7 @@ export function catalogGroups(catalog: ProxyCatalog | null): ProxyGroup[] {
 export function resolveActiveGroup(catalog: ProxyCatalog | null, selectedGroup: string | null): ProxyGroup | null {
   const groups = catalogGroups(catalog);
   if (groups.length === 0) return null;
-  return groups.find((g) => g.name === selectedGroup) ?? groups[0];
+  return groups.find((g) => g.name === selectedGroup) ?? groups[0] ?? null;
 }
 
 /** 当前实际出站叶子线路的实测延迟：在所有策略组里按名字找第一条非组节点。 */

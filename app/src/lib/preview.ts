@@ -41,7 +41,7 @@ export const DEMO_NODE: NodeConfig = {
 
 export function buildBrowserPreviewData() {
   const now = Date.now();
-  const history = Array.from({ length: 42 }, (_, idx) => {
+  const sampleAt = (idx: number) => {
     const p = idx * 0.42;
     const vpsDown = Math.round(5_800_000 + Math.sin(p * 0.75) * 3_100_000 + Math.cos(p * 1.9) * 1_100_000);
     const vpsUp = Math.round(980_000 + Math.cos(p * 0.65) * 420_000);
@@ -56,9 +56,9 @@ export function buildBrowserPreviewData() {
       localDownBps: Math.max(360_000, Math.round(vpsDown * 0.92)),
       localUpBps: Math.max(80_000, Math.round(vpsUp * 0.88)),
     };
-  });
-
-  const last = history[history.length - 1];
+  };
+  const history = Array.from({ length: 42 }, (_, idx) => sampleAt(idx));
+  const last = sampleAt(41);
   const snapshot: TelemetrySnapshot = {
     nodeId: DEMO_NODE_ID,
     timestamp: now,
@@ -458,7 +458,7 @@ export function buildPreviewStabilityReport(nodeId: string, range: StabilityRang
     outageCount: slot.outageCount,
   }));
 
-  const outageTs = statusBars[outageIdx].startTs;
+  const outageTs = start + outageIdx * stepMs;
   const incidents: StabilityIncident[] = [
     {
       id: `inc-${outageTs}`,
@@ -475,7 +475,7 @@ export function buildPreviewStabilityReport(nodeId: string, range: StabilityRang
     },
   ];
   if (range !== "24h") {
-    const degTs = statusBars[degradedIdx].startTs;
+    const degTs = start + degradedIdx * stepMs;
     incidents.push({
       id: `inc-${degTs}`,
       kind: "degraded",

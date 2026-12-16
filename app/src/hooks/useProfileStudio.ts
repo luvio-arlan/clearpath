@@ -163,7 +163,7 @@ export function useProfileStudio(onToast: (msg: string) => void, pro: boolean, v
         ruleCount: 10,
         groupCount: 2,
         updatedAt: new Date().toISOString(),
-        nodes: buildPreviewSubscriptions()[0].nodes.slice(0, 2),
+        nodes: buildPreviewSubscriptions()[0]?.nodes.slice(0, 2) ?? [],
       };
       setProfiles((prev) => [mock, ...prev]);
       setSelectedProfileId(id);

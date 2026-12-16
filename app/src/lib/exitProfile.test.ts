@@ -66,9 +66,9 @@ test("purity, IP kind, and risk badges reflect clean ISP vs flagged datacenter",
     ["DNSBL 0/5"],
   );
   const riskyBadges = buildRiskBadges(sampleIp({ dnsblListed: 1, isProxy: true, isTor: true }), true);
-  assert.equal(riskyBadges[0].tone, "rose");
-  assert.equal(riskyBadges[1].tone, "rose");
-  assert.equal(riskyBadges[2].label, "IPv6 泄露");
+  assert.equal(riskyBadges[0]?.tone, "rose");
+  assert.equal(riskyBadges[1]?.tone, "rose");
+  assert.equal(riskyBadges[2]?.label, "IPv6 泄露");
 });
 
 test("shield tile shows active TUN protection instead of misleading standby copy", () => {

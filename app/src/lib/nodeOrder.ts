@@ -8,8 +8,7 @@ export function moveItem<T>(items: readonly T[], fromIndex: number, toIndex: num
     return items.slice();
   }
   const next = items.slice();
-  const [moved] = next.splice(fromIndex, 1);
-  next.splice(toIndex, 0, moved);
+  next.splice(toIndex, 0, ...next.splice(fromIndex, 1));
   return next;
 }
 
@@ -34,15 +33,41 @@ export function reorderNodesByIds<T extends { id: string }>(items: readonly T[],
   return reordered;
 }
 
+export interface DragBounds {
+  stepY: number;
+  minDeltaY: number;
+  maxDeltaY: number;
+  originCenter: number;
+}
+
+/** 拖动的位移步长（相邻行间距，单行时取自身高度 + 4）与上下夹紧范围。 */
+export function dragBounds(spans: readonly VerticalSpan[], originIndex: number): DragBounds | null {
+  const origin = spans[originIndex];
+  const first = spans[0];
+  const last = spans[spans.length - 1];
+  if (!origin || !first || !last) return null;
+  const next = spans[originIndex + 1];
+  const prev = originIndex > 0 ? spans[originIndex - 1] : undefined;
+  const stepY = next ? next.top - origin.top : prev ? origin.top - prev.top : origin.bottom - origin.top + 4;
+  return {
+    stepY,
+    minDeltaY: first.top - origin.top - 4,
+    maxDeltaY: last.bottom - origin.bottom + 4,
+    originCenter: (origin.top + origin.bottom) / 2,
+  };
+}
+
+const centerOf = (span: VerticalSpan | undefined) => (span ? (span.top + span.bottom) / 2 : Number.NaN);
+
 export function resolveDropIndex(dragCenterY: number, spans: readonly VerticalSpan[], fromIndex: number): number {
-  if (spans.length === 0 || fromIndex < 0 || fromIndex >= spans.length) {
+  const originCenter = centerOf(spans[fromIndex]);
+  if (Number.isNaN(originCenter)) {
     return fromIndex;
   }
-  const originCenter = (spans[fromIndex].top + spans[fromIndex].bottom) / 2;
   if (dragCenterY > originCenter) {
     let target = fromIndex;
     for (let i = fromIndex + 1; i < spans.length; i += 1) {
-      if (dragCenterY > (spans[i].top + spans[i].bottom) / 2) {
+      if (dragCenterY > centerOf(spans[i])) {
         target = i;
       } else {
         break;
@@ -53,7 +78,7 @@ export function resolveDropIndex(dragCenterY: number, spans: readonly VerticalSp
   if (dragCenterY < originCenter) {
     let target = fromIndex;
     for (let i = fromIndex - 1; i >= 0; i -= 1) {
-      if (dragCenterY < (spans[i].top + spans[i].bottom) / 2) {
+      if (dragCenterY < centerOf(spans[i])) {
         target = i;
       } else {
         break;

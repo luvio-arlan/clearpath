@@ -36,7 +36,7 @@ const log = (seq: number, level: KernelLogEntry["level"], message = `m${seq}`): 
 
 test("speeds come from per-id byte deltas and new connections start at zero", () => {
   const first = withSpeeds([], [conn({ download: 1000, upload: 100 })], 0);
-  assert.deepEqual([first[0].downBps, first[0].upBps], [0, 0]);
+  assert.deepEqual([first[0]?.downBps, first[0]?.upBps], [0, 0]);
   const next = withSpeeds(first, [conn({ download: 3000, upload: 50 }), conn({ id: "b", download: 900 })], 500);
   assert.deepEqual(
     next.map((r) => [r.id, r.downBps, r.upBps]),
@@ -134,13 +134,15 @@ test("process summary groups exact names, retains unknowns, and aggregates only 
     ],
     0,
   );
-  rows[0].downBps = 400;
-  rows[1].upBps = 60;
+  const [web, webDirect] = rows;
+  assert.ok(web && webDirect);
+  web.downBps = 400;
+  webDirect.upBps = 60;
   const result = sortConnections(groupByProcess(rows), "traffic");
   assert.deepEqual(
     result.map((g) => g.id),
     ["Web", "WebHelper", ""],
   );
   assert.deepEqual(result[0], { id: "Web", count: 2, proxy: 1, direct: 1, downBps: 400, upBps: 60, download: 100, upload: 90, startMs: 5 });
-  assert.equal(groupByProcess(filterConnections(rows, "web", "direct"))[0].count, 1);
+  assert.equal(groupByProcess(filterConnections(rows, "web", "direct"))[0]?.count, 1);
 });

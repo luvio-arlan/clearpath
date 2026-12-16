@@ -70,8 +70,8 @@ test("composed YAML rules and group names are extracted", () => {
   assert.deepEqual(parseYamlGroupNames(yaml), ["🚀 节点选择", "Auto"]);
   const rules = parseYamlRules(yaml);
   assert.equal(rules.length, 3);
-  assert.equal(rules[2].type, "MATCH");
-  assert.equal(rules[2].target, "🚀 节点选择");
+  assert.equal(rules[2]?.type, "MATCH");
+  assert.equal(rules[2]?.target, "🚀 节点选择");
 });
 
 test("serde_yaml style unindented sequences are parsed", () => {

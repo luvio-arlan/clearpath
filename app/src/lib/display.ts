@@ -8,9 +8,8 @@ const EDGE = /^[\s|·•\-_:：/\\]+|[\s|·•\-_:：/\\]+$/g;
 
 export function flagToCc(flag: string | null | undefined): string | null {
   if (!flag) return null;
-  const points = [...flag.matchAll(REGIONAL)].map((m) => (m[0].codePointAt(0) ?? 0) - 0x1f1e6 + 65);
-  if (points.length < 2) return null;
-  return String.fromCharCode(points[0], points[1]);
+  const [a, b] = [...flag.matchAll(REGIONAL)].map((m) => (m[0].codePointAt(0) ?? 0) - 0x1f1e6 + 65);
+  return a === undefined || b === undefined ? null : String.fromCharCode(a, b);
 }
 
 export function normalizeCc(cc: string | null | undefined): string | null {

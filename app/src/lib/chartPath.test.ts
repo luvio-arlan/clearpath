@@ -33,15 +33,17 @@ test("curveYAt follows the drawn curve and stays within segment bounds", () => {
 test("uneven sample spacing never loops back or overshoots neighbours", () => {
   const xs = [0, 150, 151, 152, 153, 300, 301, 302];
   const vals = [40, 90, 10, 95, 0, 60, 5, 70];
-  const pts = xs.map((x, i) => ({ x, y: vals[i] }));
-  const nums = [...buildSmoothPath(pts).matchAll(/(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)/g)].map((m) => [Number(m[1]), Number(m[2])]);
-  for (let i = 1; i < nums.length; i++) assert.ok(nums[i][0] >= nums[i - 1][0] - 0.05, `x goes backwards at ${i}`);
-  assert.ok(nums.every(([, y]) => y >= 0 && y <= 95));
+  const pts = xs.map((x, i) => ({ x, y: vals[i] ?? NaN }));
+  const nums = [...buildSmoothPath(pts).matchAll(/(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) }));
+  for (const [i, p] of nums.entries()) assert.ok(i === 0 || p.x >= (nums[i - 1]?.x ?? NaN) - 0.05, `x goes backwards at ${i}`);
+  assert.ok(nums.every(({ y }) => y >= 0 && y <= 95));
   for (let x = 0; x <= 302; x += 0.5) {
     const y = curveYAt(pts, x) ?? NaN;
-    const i = xs.findIndex((v, k) => x >= v && x <= xs[k + 1]);
-    const lo = Math.min(vals[i], vals[i + 1] ?? vals[i]);
-    const hi = Math.max(vals[i], vals[i + 1] ?? vals[i]);
+    const i = xs.findIndex((v, k) => x >= v && x <= (xs[k + 1] ?? NaN));
+    const a = vals[i] ?? NaN;
+    const b = vals[i + 1] ?? a;
+    const lo = Math.min(a, b);
+    const hi = Math.max(a, b);
     assert.ok(y >= lo - 1e-9 && y <= hi + 1e-9, `y ${y} escapes [${lo}, ${hi}] at x=${x}`);
   }
 });

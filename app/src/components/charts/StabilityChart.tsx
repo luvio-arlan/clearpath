@@ -36,14 +36,14 @@ export const StabilityChart: React.FC<{ data: StabilityCurvePoint[]; range: Stab
     if (data.length === 0) return [];
     const half = medianInterval(data) / 2;
     const segs = buildCurveSegments(data);
+    const span = (a: number, b: number) => {
+      const from = data[a]?.ts;
+      const to = data[b]?.ts;
+      return from === undefined || to === undefined ? [] : [{ from: from - half, to: to + half }];
+    };
     return [
-      ...segs.degradedIndices.map((i) => ({ from: data[i].ts - half, to: data[i].ts + half, fill: "var(--stability-degraded-band)" })),
-      ...segs.outageRanges.map(([a, b]) => ({
-        from: data[a].ts - half,
-        to: data[b].ts + half,
-        fill: "var(--stability-outage-band)",
-        edge: "var(--stability-outage-stroke)",
-      })),
+      ...segs.degradedIndices.flatMap((i) => span(i, i).map((r) => ({ ...r, fill: "var(--stability-degraded-band)" }))),
+      ...segs.outageRanges.flatMap(([a, b]) => span(a, b).map((r) => ({ ...r, fill: "var(--stability-outage-band)", edge: "var(--stability-outage-stroke)" }))),
     ];
   }, [data]);
 

@@ -60,7 +60,7 @@ function formatIpv6(v: bigint): string {
 }
 
 export function canonicalCidr(raw: string): string | null {
-  const [ip, lenRaw, extra] = raw.trim().split("/");
+  const [ip = "", lenRaw, extra] = raw.trim().split("/");
   if (extra !== undefined) return null;
   const len = lenRaw === undefined ? null : /^\d{1,3}$/.test(lenRaw) ? Number(lenRaw) : NaN;
   const v4 = parseIpv4(ip);
@@ -84,19 +84,20 @@ function make(kind: BypassKind, value: string): BypassEntry {
 
 function hostOf(raw: string): string {
   let s = raw.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "");
-  s = s.split(/[/?#]/)[0];
+  s = s.split(/[/?#]/)[0] ?? "";
   s = s.slice(s.lastIndexOf("@") + 1);
   if (s.startsWith("[")) return s.slice(1, s.indexOf("]") > 0 ? s.indexOf("]") : undefined);
-  return (s.match(/:/g) ?? []).length === 1 ? s.split(":")[0] : s;
+  return (s.match(/:/g) ?? []).length === 1 ? (s.split(":")[0] ?? s) : s;
 }
 
 export function parseBypassLine(line: string): BypassParseResult | null {
   const raw = line.trim();
   if (!raw || raw.startsWith("#")) return null;
   const rule = raw.split(",").map((p) => p.trim());
-  const ruleKind = rule.length >= 2 ? RULE_PREFIX[rule[0].toUpperCase()] : undefined;
+  const [head = "", body = ""] = rule;
+  const ruleKind = rule.length >= 2 ? RULE_PREFIX[head.toUpperCase()] : undefined;
   if (ruleKind) {
-    const value = ruleKind === "cidr" ? canonicalCidr(rule[1]) : ruleKind === "keyword" ? keyword(rule[1]) : canonicalDomain(rule[1]);
+    const value = ruleKind === "cidr" ? canonicalCidr(body) : ruleKind === "keyword" ? keyword(body) : canonicalDomain(body);
     return value ? { raw, entry: make(ruleKind, value) } : { raw, error: "规则内容无效" };
   }
   if (/^[\d.]+(\/\d+)?$/.test(raw) || (raw.includes(":") && /^[0-9a-f:[\]]+(\/\d+)?$/i.test(raw))) {
@@ -150,18 +151,19 @@ function parseFakeIpLine(line: string): FakeIpParseResult | null {
   const raw = line.trim();
   if (!raw || raw.startsWith("#")) return null;
   const parts = raw.split(",").map((p) => p.trim());
+  const [head = "", payload = ""] = parts;
   if (parts.length >= 2) {
-    const kind = parts[0].toUpperCase();
+    const kind = head.toUpperCase();
     if (kind === "DOMAIN") {
-      const d = canonicalDomain(parts[1]);
+      const d = canonicalDomain(payload);
       return d ? { raw, filter: d } : { raw, error: "域名格式无效" };
     }
     if (kind === "DOMAIN-SUFFIX") {
-      const d = canonicalDomain(parts[1].replace(/^\.+/, ""));
+      const d = canonicalDomain(payload.replace(/^\.+/, ""));
       return d ? { raw, filter: `+.${d}` } : { raw, error: "域名格式无效" };
     }
     if (kind === "IP-CIDR" || kind === "IP-CIDR6") {
-      const cidr = canonicalCidr(parts[1]);
+      const cidr = canonicalCidr(payload);
       return cidr ? { raw, cidrBypass: make("cidr", cidr) } : { raw, error: "IP 或网段格式无效" };
     }
   }
@@ -248,12 +250,13 @@ export function suggestChains(nodes: ChainNode[]): ProxyChain[] {
 function rawSuggestions(nodes: ChainNode[]): ProxyChain[] {
   const relays = nodes.filter((n) => RELAY_HINT.test(n.name) && !LANDING_HINT.test(n.name));
   const landings = nodes.filter((n) => LANDING_HINT.test(n.name) && !RELAY_HINT.test(n.name));
-  if (nodes.length === 2 && relays.length + landings.length === 1) {
-    const [a, b] = nodes;
-    const relay = relays.length ? relays[0] : a === landings[0] ? b : a;
+  const [a, b] = nodes;
+  if (a && b && nodes.length === 2 && relays.length + landings.length === 1) {
+    const relay = relays[0] ?? (a === landings[0] ? b : a);
     const landing = relay === a ? b : a;
     return [{ relay: relay.name, landing: landing.name, enabled: true }];
   }
-  if (relays.length !== 1) return [];
-  return landings.map((l) => ({ relay: relays[0].name, landing: l.name, enabled: true }));
+  const [relay] = relays;
+  if (!relay || relays.length !== 1) return [];
+  return landings.map((l) => ({ relay: relay.name, landing: l.name, enabled: true }));
 }

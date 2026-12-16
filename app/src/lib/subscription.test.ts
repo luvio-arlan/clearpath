@@ -59,7 +59,7 @@ describe("subscription helpers", () => {
   });
 
   it("filters proxy nodes by search query and protocol", () => {
-    const nodes = buildPreviewSubscriptions()[0].nodes;
+    const nodes = buildPreviewSubscriptions()[0]?.nodes ?? [];
     assert.equal(filterProxyNodes(nodes, "tokyo", "all").length, 1);
     assert.equal(filterProxyNodes(nodes, "", "hysteria2").length, 1);
     assert.equal(filterProxyNodes(nodes, "203.0.113.88", "vless").length, 1);

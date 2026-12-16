@@ -13,8 +13,9 @@ export function nextPreviewVersion(currentVersion: string): string {
     .replace(/^[vV]/, "")
     .split(".")
     .map((n) => Number.parseInt(n, 10));
-  if (parts.length >= 3 && parts.every((n) => Number.isFinite(n))) {
-    return `${parts[0]}.${parts[1]}.${parts[2] + 1}`;
+  const [major, minor, patch] = parts;
+  if (major !== undefined && minor !== undefined && patch !== undefined && parts.every((n) => Number.isFinite(n))) {
+    return `${major}.${minor}.${patch + 1}`;
   }
   return `${currentVersion.replace(/^[vV]/, "")}-next`;
 }
@@ -107,7 +108,7 @@ function sectionTone(section: string | null): ReleaseNoteTone {
 function findTopLevel(text: string, seps: string[], from: number, to: number): number {
   let depth = 0;
   for (let i = 0; i < Math.min(text.length, to); i++) {
-    const ch = text[i];
+    const ch = text.charAt(i);
     if (OPEN_BRACKETS.includes(ch)) depth++;
     else if (CLOSE_BRACKETS.includes(ch)) depth = Math.max(0, depth - 1);
     else if (depth === 0 && i >= from && seps.some((sep) => text.startsWith(sep, i))) return i;
@@ -122,7 +123,7 @@ function splitTitle(raw: string): { title: string; detail: string | null } {
       .slice(bold[0].length)
       .replace(/\*\*([^*]+)\*\*/g, "$1")
       .trim();
-    return { title: bold[1].trim(), detail: detail || null };
+    return { title: (bold[1] ?? "").trim(), detail: detail || null };
   }
   const text = raw.replace(/\*\*([^*]+)\*\*/g, "$1");
   const finish = (cut: number, skip: number) => {
@@ -138,6 +139,8 @@ function splitTitle(raw: string): { title: string; detail: string | null } {
   if (comma > 0) return finish(comma, 1);
   return { title: text.replace(/[。.]$/, ""), detail: null };
 }
+
+const capture = (re: RegExp, text: string): string | null => re.exec(text)?.[1] ?? null;
 
 /**
  * 把 CHANGELOG / GitHub Release 正文拆成「标题 + 说明」条目，供更新卡片逐条展示。
@@ -170,17 +173,17 @@ export function parseReleaseNotes(raw?: string | null): ParsedReleaseNotes {
       flush();
       continue;
     }
-    const heading = /^#{3,6}\s+(.+)$/.exec(trimmed);
-    if (heading) {
+    const heading = capture(/^#{3,6}\s+(.+)$/, trimmed);
+    if (heading !== null) {
       flush();
-      section = cleanInline(heading[1].replace(/^[^\p{L}\p{N}]+/u, "")) || null;
+      section = cleanInline(heading.replace(/^[^\p{L}\p{N}]+/u, "")) || null;
       if (section && /^(下载|downloads?)$/i.test(section)) break;
       continue;
     }
-    const bullet = /^(?:[-*•+]|\d+[.)])\s+(.*)$/.exec(trimmed);
-    if (bullet) {
+    const bullet = capture(/^(?:[-*•+]|\d+[.)])\s+(.*)$/, trimmed);
+    if (bullet !== null) {
       flush();
-      current = [bullet[1]];
+      current = [bullet];
       currentSection = section;
       continue;
     }

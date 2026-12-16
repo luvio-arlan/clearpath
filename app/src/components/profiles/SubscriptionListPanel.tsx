@@ -385,5 +385,5 @@ function protoLabel(proto: string): string {
 function splitBytes(bytes: number): [string, string] {
   const text = formatBytes(bytes);
   const m = text.match(/^([\d.,]+)\s*(\S+)$/);
-  return m ? [m[1], m[2]] : [text, ""];
+  return m?.[1] && m[2] ? [m[1], m[2]] : [text, ""];
 }

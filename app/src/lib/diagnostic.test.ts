@@ -172,11 +172,13 @@ test("buildIpCareAppealSummary and buildIpCarePrompt format structured geolocati
 test("AI exports omit credentials in legacy errors, findings and raw SSH output", () => {
   const secret = `password=PRIVATE_P Bearer PRIVATE_B {"apiKey":"PRIVATE K"} api_token='PRIVATE T'`;
   const node = { ...SAMPLE_NODE, name: secret, host: "private.host.example" };
+  const [finding] = ANOMALY_IP_CARE.findings;
+  assert.ok(finding);
   const report = {
     ...ANOMALY_IP_CARE,
     org: secret,
     error: `${node.host}: ${secret}`,
-    findings: [{ ...ANOMALY_IP_CARE.findings[0], evidence: secret, action: secret }],
+    findings: [{ ...finding, evidence: secret, action: secret }],
   };
   const audit = {
     nodeId: node.id,

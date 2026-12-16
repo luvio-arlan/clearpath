@@ -7,7 +7,7 @@ interface RuleTypeMeta {
   noResolve?: boolean;
 }
 
-export const RULE_TYPES: ReadonlyArray<RuleTypeMeta> = [
+export const RULE_TYPES: readonly [RuleTypeMeta, ...RuleTypeMeta[]] = [
   { id: "DOMAIN-SUFFIX", label: "域名后缀", placeholder: "openai.com" },
   { id: "DOMAIN", label: "完整域名", placeholder: "api.example.com" },
   { id: "DOMAIN-KEYWORD", label: "域名关键词", placeholder: "google" },
@@ -180,7 +180,7 @@ export function parseYamlRules(yaml: string): ParsedRule[] {
     }
     if (inRules && /^[^\s-]/.test(line)) break;
     const m = inRules ? line.match(/^\s*-\s+(.+)$/) : null;
-    const parsed = m ? parseRuleLine(yamlScalar(m[1])) : null;
+    const parsed = m?.[1] ? parseRuleLine(yamlScalar(m[1])) : null;
     if (parsed) out.push(parsed);
   }
   return out;
@@ -196,7 +196,7 @@ export function parseYamlGroupNames(yaml: string): string[] {
     }
     if (inGroups && /^[^\s-]/.test(line)) break;
     const m = inGroups ? (line.match(/^\s*-\s+name:\s*(.+)$/) ?? line.match(/^\s*-\s+\{\s*name:\s*([^,}]+)/)) : null;
-    if (m) names.push(yamlScalar(m[1]));
+    if (m?.[1]) names.push(yamlScalar(m[1]));
   }
   return names.filter((n) => !HIDDEN_GROUPS.has(n));
 }
@@ -226,8 +226,7 @@ export function matchHost(rules: ParsedRule[], query: string): HostVerdict | nul
   const host = normalizeHost(query);
   if (!host) return null;
   let maybe: HostVerdict["maybe"] = null;
-  for (let index = 0; index < rules.length; index++) {
-    const rule = rules[index];
+  for (const [index, rule] of rules.entries()) {
     const p = rule.payload.toLowerCase();
     const hit =
       (rule.type === "DOMAIN" && host === p) ||

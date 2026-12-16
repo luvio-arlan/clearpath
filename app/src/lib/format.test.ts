@@ -94,10 +94,10 @@ test("formatNodeSwitchLabel disambiguates duplicate cities via unique ispTag or 
     { city: "Tokyo", ispTag: "BGP", host: "198.51.100.5" },
   ];
   const counts = buildNodeSwitchLabelMap(nodes);
-  assert.equal(formatNodeSwitchLabel(nodes[0], counts), "San Jose");
-  assert.equal(formatNodeSwitchLabel(nodes[1], counts), "Los Angeles · 9929");
-  assert.equal(formatNodeSwitchLabel(nodes[2], counts), "Los Angeles · CMIN2");
-  assert.equal(formatNodeSwitchLabel(nodes[3], counts), "Tokyo · 198.51.100.4");
+  assert.deepEqual(
+    nodes.slice(0, 4).map((n) => formatNodeSwitchLabel(n, counts)),
+    ["San Jose", "Los Angeles · 9929", "Los Angeles · CMIN2", "Tokyo · 198.51.100.4"],
+  );
   assert.equal(formatNodeSwitchLabel({ city: " ", ispTag: "CN2", host: "198.51.100.6" }, counts), "198.51.100.6");
 });
 

@@ -5,7 +5,21 @@ interface StatusBadgeProps {
   label?: string;
 }
 
-const CONFIG: Record<string, { dot: string; pill: string; text: string; defaultLabel: string }> = {
+interface BadgeStyle {
+  dot: string;
+  pill: string;
+  text: string;
+  defaultLabel: string;
+}
+
+const DEGRADED: BadgeStyle = {
+  dot: "bg-amber-400",
+  pill: "bg-amber-500/16",
+  text: "text-amber-300",
+  defaultLabel: "波动",
+};
+
+const CONFIG: Record<string, BadgeStyle> = {
   optimal: {
     dot: "bg-emerald-400",
     pill: "bg-emerald-500/14",
@@ -18,12 +32,7 @@ const CONFIG: Record<string, { dot: string; pill: string; text: string; defaultL
     text: "text-sky-300",
     defaultLabel: "演示预览",
   },
-  degraded: {
-    dot: "bg-amber-400",
-    pill: "bg-amber-500/16",
-    text: "text-amber-300",
-    defaultLabel: "波动",
-  },
+  degraded: DEGRADED,
   idle: {
     dot: "bg-zinc-400",
     pill: "bg-zinc-500/14",
@@ -39,7 +48,7 @@ const CONFIG: Record<string, { dot: string; pill: string; text: string; defaultL
 };
 
 export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, label }) => {
-  const style = CONFIG[status] ?? CONFIG["degraded"];
+  const style = CONFIG[status] ?? DEGRADED;
   return (
     <span
       className={`inline-flex h-[22px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[12px] font-medium ${style.pill} ${style.text}`}

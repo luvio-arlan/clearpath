@@ -20,8 +20,8 @@ type HostTrafficInput = Pick<XuiStatus, "netSentTotal" | "netRecvTotal" | "hostM
 export function summarizeQuota(node: NodeConfig, clients: ClientQuota[], xui?: HostTrafficInput | null, now: Date = new Date()): QuotaSummary {
   const clientUsed = clients.reduce((acc, c) => acc + c.upBytes + c.downBytes, 0);
   const nodeTotal = node.monthlyTotalGb * GB;
-  const totalBytes = clients.length === 1 && clients[0].totalBytes > 0 ? clients[0].totalBytes : nodeTotal;
-  const client = clients.length === 1 ? clients[0] : null;
+  const client = clients.length === 1 ? (clients[0] ?? null) : null;
+  const totalBytes = client && client.totalBytes > 0 ? client.totalBytes : nodeTotal;
   const ownerLabel = client?.email ?? null;
   const clientQuota = {
     totalBytes,

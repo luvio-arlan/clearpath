@@ -4,7 +4,7 @@ import { Check, GripVertical, Pencil, Plus, Trash2, X } from "lucide-react";
 import { RegionMark } from "./ui/RegionMark";
 import type { NodeConfig } from "../types/telemetry";
 import { cleanLabel } from "../lib/display";
-import { moveItem, normalizeNodeName, resolveDropIndex, type VerticalSpan } from "../lib/nodeOrder";
+import { dragBounds, moveItem, normalizeNodeName, resolveDropIndex, type VerticalSpan } from "../lib/nodeOrder";
 
 interface NodeRailListProps {
   nodes: NodeConfig[];
@@ -34,6 +34,8 @@ const EXIT_TAG_HINT: Record<string, string> = {
   出口: "自动识别：本机代理当前出口 IP 落在这台 VPS（在「代理」页切换线路即可改变）",
   "AI 出口": "自动识别：AI 流量出口 IP 落在这台 VPS（由「规则」页的 AI 分流决定）",
 };
+const exitHint = (tag: string | undefined) => (tag ? EXIT_TAG_HINT[tag] : undefined);
+
 const EDGE_SCROLL_PX = 24;
 
 export const NodeRailList: React.FC<NodeRailListProps> = ({
@@ -129,16 +131,9 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
       });
     }
 
-    const originSpan = spans[originIndex];
-    const stepY =
-      originIndex + 1 < spans.length
-        ? spans[originIndex + 1].top - originSpan.top
-        : originIndex > 0
-          ? originSpan.top - spans[originIndex - 1].top
-          : originSpan.bottom - originSpan.top + 4;
-    const minDeltaY = spans[0].top - originSpan.top - 4;
-    const maxDeltaY = spans[spans.length - 1].bottom - originSpan.bottom + 4;
-    const originCenter = (originSpan.top + originSpan.bottom) / 2;
+    const bounds = dragBounds(spans, originIndex);
+    if (!bounds) return;
+    const { stepY, minDeltaY, maxDeltaY, originCenter } = bounds;
 
     const startClientY = e.clientY;
     let lastClientY = e.clientY;
@@ -363,7 +358,7 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
                       type="button"
                       aria-pressed={selected}
                       aria-keyshortcuts={canReorder ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
-                      title={exitTags?.[n.id] ? EXIT_TAG_HINT[exitTags[n.id]] : undefined}
+                      title={exitHint(exitTags?.[n.id])}
                       onClick={() => onSelectNode(n.id)}
                       onDoubleClick={(e) => {
                         e.stopPropagation();
@@ -411,7 +406,7 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
                   <span className="flex shrink-0 items-center justify-end pl-1.5">
                     {exitTags?.[n.id] ? (
                       <span
-                        title={EXIT_TAG_HINT[exitTags[n.id]] ?? undefined}
+                        title={exitHint(exitTags[n.id])}
                         className={`whitespace-nowrap rounded-full bg-emerald-500/15 px-1.5 text-[11px] font-medium leading-[18px] text-emerald-300 ${
                           drag ? "" : "group-hover:hidden group-has-[:focus-visible]:hidden"
                         }`}

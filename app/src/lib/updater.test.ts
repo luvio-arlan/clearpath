@@ -77,16 +77,16 @@ describe("parseReleaseNotes", () => {
         ["工程", "other", "冒烟测试为 Apple Silicon 和 Intel 分别设定冷启动与空闲 CPU 预算"],
       ],
     );
-    assert.equal(items[0].detail, "读取服务端 Xray 版本，和本机订阅比对。");
-    assert.equal(items[1].detail, "覆盖安装后自动生效。");
-    assert.ok(items[2].detail?.endsWith("继续说明 code 与 链接。"));
-    assert.equal(items[3].detail, null);
+    assert.equal(items[0]?.detail, "读取服务端 Xray 版本，和本机订阅比对。");
+    assert.equal(items[1]?.detail, "覆盖安装后自动生效。");
+    assert.ok(items[2]?.detail?.endsWith("继续说明 code 与 链接。"));
+    assert.equal(items[3]?.detail, null);
     assert.ok(!items.some((i) => i.title.includes("已安装用户")));
   });
 
   it("ignores colons inside brackets and handles empty input", () => {
     const { items } = parseReleaseNotes("- 新增「模式：自动」开关，切换更顺滑");
-    assert.equal(items[0].title, "新增「模式：自动」开关，切换更顺滑");
+    assert.equal(items[0]?.title, "新增「模式：自动」开关，切换更顺滑");
     assert.deepEqual(parseReleaseNotes(null), { lead: null, items: [] });
   });
 

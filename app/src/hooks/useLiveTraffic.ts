@@ -40,10 +40,8 @@ function backfill(force = false) {
       let merged = events.length > 0 ? mergeTrafficSeries(events.map(toPoint), series) : series;
       for (const pt of pendingPts) merged = appendSample(merged, pt, KEEP_MS);
       pendingPts = [];
-      if (merged.length > 0) {
-        const tip = merged[merged.length - 1].ts;
-        merged = merged.filter((p) => p.ts >= tip - KEEP_MS);
-      }
+      const tip = merged[merged.length - 1]?.ts;
+      if (tip !== undefined) merged = merged.filter((p) => p.ts >= tip - KEEP_MS);
       backfilling = false;
       if (merged !== series) {
         series = merged;
@@ -169,6 +167,6 @@ export function useThroughput(
       return { data: live, spanMs: 60_000, grow: true, tip: last && isFreshSample(last.ts, Date.now()) ? last : null };
     }
     const data = (history ?? []).flatMap((pt) => (pt.xuiConnected === false ? [] : [{ ts: pt.ts, down: pt.vpsDownBps, up: pt.vpsUpBps }]));
-    return { data, spanMs: data.length > 1 ? Math.max(60_000, data[data.length - 1].ts - data[0].ts) : 60_000, grow: false, tip: null };
+    return { data, spanMs: data.length > 1 ? Math.max(60_000, (data[data.length - 1]?.ts ?? 0) - (data[0]?.ts ?? 0)) : 60_000, grow: false, tip: null };
   }, [history, live, local]);
 }

@@ -24,11 +24,8 @@ export function appendSample(series: TrafficPoint[], pt: TrafficPoint, keepMs: n
   const next = { ts: pt.ts, down: clean(pt.down), up: clean(pt.up) };
   const last = series[series.length - 1];
   if (last && pt.ts <= last.ts) return last.ts - pt.ts > CLOCK_RESET_MS ? [next] : series;
-  let start = 0;
-  while (start < series.length && series[start].ts < pt.ts - keepMs) start++;
-  const out = series.slice(start);
-  out.push(next);
-  return out;
+  const start = series.findIndex((p) => p.ts >= pt.ts - keepMs);
+  return [...(start < 0 ? [] : series.slice(start)), next];
 }
 
 /** 1Hz 实时流为主；实时流未覆盖的时段（窗口隐藏、断流）用轮询历史补齐。 */
@@ -49,6 +46,6 @@ export function mergeTrafficSeries(history: TrafficPoint[], live: TrafficPoint[]
 /** 只保留最近一次连接的样本（后端环形缓冲可能还留着上次连接的数据）。 */
 export function currentSession(series: TrafficPoint[], gapMs = SESSION_GAP_MS): TrafficPoint[] {
   let i = series.length - 1;
-  while (i > 0 && series[i].ts - series[i - 1].ts <= gapMs) i--;
+  while (i > 0 && (series[i]?.ts ?? 0) - (series[i - 1]?.ts ?? 0) <= gapMs) i--;
   return i <= 0 ? series : series.slice(i);
 }

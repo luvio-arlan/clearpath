@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { moveItem, normalizeNodeName, renameNodeInList, reorderNodesByIds, resolveDropIndex } from "./nodeOrder.ts";
+import { dragBounds, moveItem, normalizeNodeName, renameNodeInList, reorderNodesByIds, resolveDropIndex } from "./nodeOrder.ts";
 
 test("moveItem shifts elements cleanly and ignores out-of-range moves", () => {
   assert.deepEqual(moveItem(["a", "b", "c"], 0, 2), ["b", "c", "a"]);
@@ -45,4 +45,17 @@ test("normalizeNodeName and renameNodeInList sanitize, clamp, and update city & 
   assert.deepEqual(updated[0], { id: "a", city: "LA · AI 落地", name: "LA · AI 落地", host: "1.1.1.1" });
   assert.deepEqual(updated[1], items[1]);
   assert.deepEqual(renameNodeInList(items, "a", "   "), items);
+});
+
+test("dragBounds steps by the neighbouring row and clamps to the list edges", () => {
+  const spans = [
+    { top: 0, bottom: 52 },
+    { top: 56, bottom: 108 },
+    { top: 112, bottom: 164 },
+  ];
+  assert.deepEqual(dragBounds(spans, 0), { stepY: 56, minDeltaY: -4, maxDeltaY: 116, originCenter: 26 });
+  assert.deepEqual(dragBounds(spans, 2), { stepY: 56, minDeltaY: -116, maxDeltaY: 4, originCenter: 138 });
+  assert.equal(dragBounds([{ top: 10, bottom: 40 }], 0)?.stepY, 34);
+  assert.equal(dragBounds(spans, 3), null);
+  assert.equal(dragBounds([], 0), null);
 });

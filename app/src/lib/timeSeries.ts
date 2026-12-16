@@ -53,6 +53,11 @@ export function axisValue(ratio: number, max: number, scale: ChartScale): number
   return (scale === "sqrt" ? ratio * ratio : ratio) * max;
 }
 
+/** 第 i 个样本的时间戳（负数从尾部数）；越界返回 NaN，比较恒为 false。 */
+export function tsAt<T extends { ts: number }>(rows: readonly T[], i: number): number {
+  return rows[i < 0 ? rows.length + i : i]?.ts ?? Number.NaN;
+}
+
 /** 按时间戳二分查找最近样本。 */
 export function nearestByTs<T extends { ts: number }>(rows: T[], ts: number): number {
   const n = rows.length;
@@ -61,16 +66,18 @@ export function nearestByTs<T extends { ts: number }>(rows: T[], ts: number): nu
   let hi = n - 1;
   while (hi - lo > 1) {
     const m = (lo + hi) >> 1;
-    if (rows[m].ts <= ts) lo = m;
+    if (tsAt(rows, m) <= ts) lo = m;
     else hi = m;
   }
-  return Math.abs(rows[hi].ts - ts) < Math.abs(rows[lo].ts - ts) ? hi : lo;
+  return Math.abs(tsAt(rows, hi) - ts) < Math.abs(tsAt(rows, lo) - ts) ? hi : lo;
 }
 
 export function windowPeak<T extends { ts: number }>(rows: T[], fromTs: number, value: (r: T) => SeriesValue): number {
   let peak = 0;
-  for (let i = rows.length - 1; i >= 0 && rows[i].ts >= fromTs; i--) {
-    const v = value(rows[i]);
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i];
+    if (!row || row.ts < fromTs) break;
+    const v = value(row);
     if (finite(v) && v > peak) peak = v;
   }
   return peak;
@@ -80,12 +87,11 @@ export function windowPeak<T extends { ts: number }>(rows: T[], fromTs: number, 
 export function medianInterval<T extends { ts: number }>(rows: T[], take = 9): number {
   const gaps: number[] = [];
   for (let i = rows.length - 1; i > 0 && gaps.length < take; i--) {
-    const d = rows[i].ts - rows[i - 1].ts;
+    const d = tsAt(rows, i) - tsAt(rows, i - 1);
     if (d > 0) gaps.push(d);
   }
-  if (gaps.length === 0) return 1000;
   gaps.sort((a, b) => a - b);
-  return gaps[gaps.length >> 1];
+  return gaps[gaps.length >> 1] ?? 1000;
 }
 
 /** 渲染滞后上限：防止首样本大断档把滞后拉到几十秒。 */
@@ -140,9 +146,9 @@ export function buildSeriesGeometry(runs: Run[], toX: (ts: number) => number, to
   let area = "";
   let bridges = "";
   pts.forEach((seg, i) => {
-    if (seg.length === 0) return;
     const head = seg[0];
     const tail = seg[seg.length - 1];
+    if (!head || !tail) return;
     if (seg.length === 1) {
       line += ` M ${fmt(head.x)} ${fmt(head.y)} h 0.01`;
     } else {
@@ -151,8 +157,8 @@ export function buildSeriesGeometry(runs: Run[], toX: (ts: number) => number, to
       area += ` ${d} L ${fmt(tail.x)} ${fmt(baseY)} L ${fmt(head.x)} ${fmt(baseY)} Z`;
     }
     const prev = pts[i - 1];
-    if (runs[i].bridged && prev && prev.length > 0) {
-      const p = prev[prev.length - 1];
+    const p = prev?.[prev.length - 1];
+    if (runs[i]?.bridged && p) {
       bridges += ` M ${fmt(p.x)} ${fmt(p.y)} L ${fmt(head.x)} ${fmt(head.y)}`;
     }
   });

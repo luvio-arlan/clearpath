@@ -37,10 +37,10 @@ test("series geometry follows the time axis and closes areas to the baseline", (
     60,
   );
   assert.equal(g.runs.length, 1);
-  assert.ok(g.runs[0].every((p) => p.y <= 60 && p.y >= 0));
+  assert.ok(g.runs[0]?.every((p) => p.y <= 60 && p.y >= 0));
   assert.ok(g.area.endsWith("Z"));
-  assert.equal(g.runs[0][0].x, 0);
-  assert.equal(g.runs[0][11].x, 110);
+  assert.equal(g.runs[0]?.[0]?.x, 0);
+  assert.equal(g.runs[0]?.[11]?.x, 110);
 });
 
 test("runs break on null and long gaps, and bridge only across unobserved samples", () => {
