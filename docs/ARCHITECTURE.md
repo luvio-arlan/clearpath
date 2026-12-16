@@ -52,7 +52,6 @@ Clearpath 是 Tauri v2 桌面应用：React 前端运行在系统 WebView 里，
 
 | 内容 | 前提 |
 | --- | --- |
-| `engine/install.rs` 的平台分支下沉到 `platform/` | 无 |
 | `tray/mod.rs` 的平台分支迁到 `platform/tray_*.rs` | macOS 非激活 NSPanel 行为易碎，单独一个版本做并真机回归 |
 | 开启 `noUncheckedIndexedAccess`，先图表与解析模块，逐模块清零 | 见 ADR-0007 |
 | Windows 接入睡眠 / 唤醒通知（`RegisterSuspendResumeNotification`） | 需要 Windows 真机回归，见 [PARITY.md](./PARITY.md#已知差距) |

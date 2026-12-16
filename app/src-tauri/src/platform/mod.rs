@@ -1,3 +1,4 @@
+pub mod elevate;
 pub mod fs_sec;
 pub mod http;
 pub mod local_ipc;

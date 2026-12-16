@@ -6,7 +6,6 @@
   "app/helper/src/service/mod.rs": 11,
   "app/helper/src/sys.rs": 6,
   "app/src-tauri/src/engine/helper_client.rs": 3,
-  "app/src-tauri/src/engine/install.rs": 10,
   "app/src-tauri/src/lib.rs": 3,
   "app/src-tauri/src/local_probe.rs": 3,
   "app/src-tauri/src/storage/restore.rs": 1,
