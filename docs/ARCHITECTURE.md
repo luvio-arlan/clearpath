@@ -59,7 +59,7 @@ Clearpath 是 Tauri v2 桌面应用：React 前端运行在系统 WebView 里，
 
 - **本机与 VPS 数据不串**：代理页只展示本机视角（1Hz `cockpit://live-traffic` + `get_live_traffic_history`，延迟取当前出站线路），不得读取按 VPS 节点存储的 `snapshot.history` / `rttMs`；`useEngine`、`useLines`、`useExitProfile`、`useLiveTraffic` 为模块级共享缓存，勿在组件内另起探测。
 - **复用既有原语与最小 diff**：优先复用既有组件与工具（`Controls.tsx`、`Select.tsx`、`Primitives.tsx`、`RegionMark.tsx`、`charts/TimeSeriesChart`、`lib/display.ts`、`lib/floating.ts`、`ssh::run_output_bounded`、`storage::SaveGate`），实现文件注释占比保持精简（仅留防踩坑约束）。
-- **设计、音效与目测**：界面遵循 [桌面端设计规范](./design/workspace.md)（大号核心数值 + 简短标签、零重复入口、零死控件、界面零 emoji 经 `lib/display.ts` 剥离并换 `RegionMark`）；可点击控件自动由 `lib/sound.ts` 发声，静音区加 `data-sound="off"`；改 UI 后在 `pnpm --dir app dev` 复核 `1140×780` 与 `940×640` 两档窗口及双主题。
+- **界面与音效**：遵循 [桌面端设计规范](./design/workspace.md)；界面零 emoji，由 `lib/display.ts` 剥离并换 `RegionMark`；可点击控件自动由 `lib/sound.ts` 发声，静音区加 `data-sound="off"`。
 - **平台暗坑**：特权 helper 更新只比对 `helper/fingerprint.rs` 指纹（源码 + 内核 sha），不比版本号；macOS 托盘浮窗必须在 `platform/window.rs` 中先转非激活 `NSPanel` 再挂液态玻璃（否则 `set_class` 会冲掉 KVO 子类导致切主题闪退），刘海屏菜单栏挤压排查用 `log show --predicate 'process == "MenuBarAgent"'`。
 
 ## 常见改动入口
@@ -71,4 +71,4 @@ Clearpath 是 Tauri v2 桌面应用：React 前端运行在系统 WebView 里，
 | 内核默认值 / 一键安心 | Rust `CustomConfig::default` 与前端 `DEFAULT_CUSTOM_CONFIG` 同步修改（`tests/invariants.rs` 逐字段校验），保留字段见 `lib/configPresets.ts` `restoreSafeMode` |
 | 持久化结构变更 | `storage/schema.rs` 递增 `SCHEMA_VERSION` 并追加 `MIGRATIONS` + 迁移单测 |
 | 运维脚本与文档（SSOT） | 幂等脚本放 `scripts/vps-*.sh`；调优笔记放 `references/`；`SKILL.md` 只做意图路由 |
-| 发版 | 先写 `CHANGELOG.md` 的 `## vX.Y.Z` 段 → `pnpm release X.Y.Z`（校验干净 → 改版本号 → 完整门禁 → 推 main → 草稿 → 冒烟 → 转正；回滚见 [docs/RELEASE.md](./RELEASE.md)） |
+| 发版 | 先写 `CHANGELOG.md` 的 `## vX.Y.Z` 段 → `pnpm release X.Y.Z`；流程与回滚见 [RELEASE.md](./RELEASE.md) |

@@ -14,7 +14,7 @@
 - 连接状态从 [共享缓存](app/src/hooks/useEngine.ts) 查 [状态合并](app/src-tauri/src/engine/models.rs)、[启停与切换](app/src-tauri/src/engine/commands.rs)、[系统代理](app/src-tauri/src/platform/sys_proxy.rs) 与 [特权服务](app/helper/src/main.rs)。
 - 订阅从 [编辑器](app/src/hooks/useProfileStudio.ts) 查 [并发保存](app/src-tauri/src/subscription/config_save.rs)、[配置合成](app/src-tauri/src/subscription/compose/mod.rs) 与 [默认值测试](app/src-tauri/tests/invariants.rs)。
 - 备份从 [加密与传输](app/src-tauri/src/webdav.rs) 查 [校验](app/src-tauri/src/storage/backup.rs)、[恢复事务](app/src-tauri/src/storage/restore.rs) 与 [隔离测试](app/src-tauri/src/storage/backup_tests.rs)。
-- 观测数据分开跟踪 [本机流量](app/src/hooks/useLiveTraffic.ts) 和 [主机轮询](app/src-tauri/src/poller.rs)。界面调试使用 [离线样本](app/src/lib/preview.ts) 和 [渲染测试](app/qa/render.jsx)。
+- 观测数据分开跟踪 [本机流量](app/src/hooks/useLiveTraffic.ts) 和 [主机轮询](app/src-tauri/src/poller.rs)。界面调试使用 [离线样本](app/src/lib/preview.ts) 和 [渲染测试](app/qa/render.jsx)，纯计算基准跑 `node --experimental-strip-types` [app/qa/bench.mjs](app/qa/bench.mjs)。
 - MCP 从 [标准输入输出入口](app/src-tauri/src/ai_bridge/mcp.rs) 查 [工具分发](app/src-tauri/src/ai_bridge/tools.rs) 与 [网络工具](app/src-tauri/src/ai_bridge/expert_tools.rs)。
 - 界面先读 [设计规范](docs/design/workspace.md)，复用 [控件](app/src/components/ui/Controls.tsx) 和 [显示格式](app/src/lib/display.ts)。
 - 发版查 [流程](docs/RELEASE.md)、[一键脚本](scripts/release.mjs)、[依赖审计](scripts/check-advisories.sh)、[包内容校验](scripts/verify-bundle.mjs) 与 [更新签名](scripts/release-manifest.mjs)。版本以 [应用清单](app/package.json) 为准。

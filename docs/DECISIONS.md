@@ -28,10 +28,10 @@
 
 ## ADR-0008 · 用冒烟启动模式卡运行时预算
 
-应用支持 `--smoke [--smoke-out <file>]`：数据目录重定向到临时目录，首屏渲染后等 5 秒，再采样 10 秒空闲 CPU，把首屏耗时、常驻内存、空闲 CPU 写成 JSON 后退出（写文件是因为 Windows GUI 进程没有控制台）；90 秒无首屏即失败。`scripts/smoke.mjs` 负责安装、校验 `SHA256SUMS.txt` 并对照 `app/budget.json`。
+应用支持 `--smoke [--smoke-out <file>]`：数据目录重定向到临时目录，首屏后采样空闲 CPU，把首屏耗时、常驻内存、空闲 CPU 写成 JSON 后退出（写文件是因为 Windows GUI 进程没有控制台）。`scripts/smoke.mjs` 负责安装、校验 `SHA256SUMS.txt` 并对照 `app/budget.json`。
 
 - 同一安装连续启动三次，任一失败即失败，按中位数比预算；第一次记为 `coldFirstPaintMs` 仅供观察。
-- GitHub 共享虚拟机读数波动大，预算按目标单独设定（`budget.json` 的 `byTarget`）：Apple Silicon 首屏 5000 ms，Intel（Rosetta）12000 ms 且空闲 CPU 5 %，Windows 7000 ms。本机 M 系列真机首屏中位数约 0.7 秒，真实回归会在本机与 CI 的大幅跳变上暴露。
+- GitHub 共享虚拟机读数波动大，预算按目标单独设定（`budget.json` 的 `byTarget`），只拦大幅回归；细小回归靠本机真机读数暴露。
 
 ## ADR-0009 · AGENTS.md 只做入口
 
