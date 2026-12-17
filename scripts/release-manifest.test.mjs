@@ -4,7 +4,7 @@ import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto"
 import * as fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { assembleRelease, renderReleasePage, verifyLiveRelease, verifyMinisignSignature } from "./release-manifest.mjs";
+import { assembleRelease, backoffDelay, LIVE_RETRY, renderReleasePage, verifyLiveRelease, verifyMinisignSignature } from "./release-manifest.mjs";
 import { LOCK } from "./prepare-engine.mjs";
 
 const version = "1.2.3";
@@ -142,4 +142,16 @@ test("T1: live check retries stale metadata and checks each distinct asset", asy
   assert.deepEqual(heads.sort(), [...binaries.slice(2).map((name) => `https://example.org/${name}`), options.expectedSha256Url].sort());
   length = "0";
   await assert.rejects(verifyLiveRelease({ ...options, retries: 0 }), /missing or empty/);
+});
+
+test("T2 negative-control: live check waits minutes, not seconds, for the release CDN", () => {
+  const windowMs = ({ retries, delayMs, maxDelayMs }) =>
+    Array.from({ length: retries }, (_, attempt) => backoffDelay(attempt, delayMs, maxDelayMs)).reduce((sum, ms) => sum + ms, 0);
+  assert.deepEqual(
+    [0, 1, 2, 3, 9].map((attempt) => backoffDelay(attempt, LIVE_RETRY.delayMs, LIVE_RETRY.maxDelayMs)),
+    [4000, 8000, 16000, 30000, 30000],
+  );
+  const total = windowMs(LIVE_RETRY);
+  assert.ok(total >= 240_000 && total <= 420_000, `total wait ${total / 1000}s should cover CDN propagation without stalling the job`);
+  assert.ok(windowMs({ retries: 8, delayMs: 4000, maxDelayMs: 4000 }) < 240_000, "the v7.2.3 window (8 x 4s) must fail this guard");
 });

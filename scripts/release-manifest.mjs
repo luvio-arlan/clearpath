@@ -155,12 +155,21 @@ export async function assembleRelease({
   }
 }
 
+// releases/latest/download 的重定向与 latest.json 有 CDN 缓存，转正后常要一两分钟才指向新版（v7.2.3 等 32 秒不够而判红）。
+export const LIVE_RETRY = { retries: 12, delayMs: 4000, maxDelayMs: 30000 };
+
+/** 第 attempt 次重试前的等待：从 delayMs 起翻倍，封顶 maxDelayMs。 */
+export function backoffDelay(attempt, delayMs, maxDelayMs) {
+  return Math.min(maxDelayMs, delayMs * 2 ** attempt);
+}
+
 export async function verifyLiveRelease({
   url = "https://github.com/luvio-arlan/clearpath/releases/latest/download/latest.json",
   expectedVersion,
   expectedSha256Url,
-  retries = 8,
-  delayMs = 4000,
+  retries = LIVE_RETRY.retries,
+  delayMs = LIVE_RETRY.delayMs,
+  maxDelayMs = LIVE_RETRY.maxDelayMs,
 }) {
   for (let attempt = 0; ; attempt++) {
     try {
@@ -187,7 +196,9 @@ export async function verifyLiveRelease({
       return;
     } catch (error) {
       if (attempt >= retries) throw error;
-      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      const wait = backoffDelay(attempt, delayMs, maxDelayMs);
+      console.warn(`live check ${attempt + 1}/${retries}: ${error.message}; retrying in ${wait / 1000}s`);
+      await new Promise((resolve) => setTimeout(resolve, wait));
     }
   }
 }
