@@ -13,7 +13,7 @@ description: >-
 
 | 用户意图 | 阶段 | 权威参考 |
 | :--- | :--- | :--- |
-| 新机验收 / 先归因再升级 | [Stage 0](#stage-0--本机归因与主机基线) | [linux-host-guide.md](./references/linux-host-guide.md) |
+| 新机验收 / 入口落地解耦 / 先归因再升级 | [Stage 0](#stage-0--本机归因与主机基线) | [linux-host-guide.md](./references/linux-host-guide.md) |
 | 内核 TCP 调优、可达 DNS、Swap | [Stage 1](#stage-1--内核调优与可达-dns) | [sysctl-bbr-tuning.conf](./references/sysctl-bbr-tuning.conf) |
 | 1C1G 瘦身与安全加固 | [Stage 2](#stage-2--轻量主机加固) | [linux-host-guide.md](./references/linux-host-guide.md#二1c1g-调优与排障踩坑) |
 | 看板接入 / 自定义配置与主流订阅导入 / 诊断包 | [Stage 3](#stage-3--看板接入自定义配置与诊断包) | [cockpit-handoff.sh](./scripts/cockpit-handoff.sh) · [clash-verge-merge.yaml](./references/clash-verge-merge.yaml) · [clash-verge-dns.yaml](./references/clash-verge-dns.yaml) · [mihomo-rules.yaml](./references/mihomo-rules.yaml) |
@@ -24,7 +24,7 @@ description: >-
 ## Stage 0 · 本机归因与主机基线
 
 1. 若存在 `~/.config/clearpath/`，先只读 `audit_reports.json`、`carrier_history.json`、`history.json` 量化远端基线、丢包与真实 RTT。
-2. 先排除本机 Wi-Fi 与配置漂移，再判断公网链路瓶颈（见 [linux-host-guide.md](./references/linux-host-guide.md)）。基线：`Debian 12` / `Ubuntu 24.04`、独立 IPv4、`>= 1GB` 内存、`>= 10GB` SSD。
+2. 先排除本机 Wi-Fi 与配置漂移，再判断公网链路瓶颈；开通新机先查退款/流量红线并只读验 IP 原生归属与 DNSBL，再做绕开 TUN 的物理网卡全串行同口径验收；风控敏感域建议「优化入口 + 同城洁净落地」解耦并手动切异构热备（见 [linux-host-guide.md](./references/linux-host-guide.md)）。基线：`Debian 12` / `Ubuntu 24.04`、独立 IPv4、`>= 1GB` 内存、`>= 10GB` SSD。
 
 ## Stage 1 · 内核调优与可达 DNS
 
@@ -36,16 +36,16 @@ ssh <host> 'sudo sh -s' < scripts/vps-fq-persist.sh   # fq 热切 + vps-fq-qdisc
 ssh <host> 'sudo sh -s' < scripts/vps-dns-harden.sh   # 3/3 可达才保留，禁用 rotate，全失败不改动
 ```
 
-- **复核防覆盖**：`ip -4 route show default`（排查镜像 `if-up.d` 强写 `initcwnd 10000`）与 `sysctl net.ipv4.tcp_fastopen net.ipv4.tcp_ecn net.ipv4.tcp_congestion_control net.core.default_qdisc net.netfilter.nf_conntrack_tcp_loose net.ipv4.tcp_reordering net.ipv4.tcp_mtu_probing net.core.rmem_max`；若被 `999-*.conf` 静默覆盖，备份移除冲突文件后 `sysctl --system && ip tcp_metrics flush` 复核。
+- **复核防覆盖**：`ip -4 route show default`（排查镜像 `if-up.d` 强写 `initcwnd 10000`）与 `sysctl net.ipv4.tcp_fastopen net.ipv4.tcp_ecn net.ipv4.tcp_congestion_control net.core.default_qdisc net.netfilter.nf_conntrack_tcp_loose net.ipv4.tcp_reordering net.ipv4.tcp_mtu_probing net.core.rmem_max`；若被 `999-*.conf` / `zz-*.conf` 静默覆盖，备份移除冲突文件后 `sysctl --system && ip tcp_metrics flush` 复核。
 - **关键基线**：1GB 内存 `256KB / 16MB` 缓冲；`tcp_fastopen=0`、`tcp_ecn=0` 防 SYN 黑洞；`nf_conntrack_tcp_loose=1` 防 UFW 误杀 `INVALID` 业务包；`tcp_reordering=3`、`tcp_mtu_probing=2`、`tcp_no_metrics_save=1`、`tcp_keepalive_time=120`。
-- **Swap**：`swapon --show` 为空时配 1GB `/swapfile` 或 512MB `zstd` `zram`。
+- **Swap**：`<= 1GB` 内存（含 `768MB` 档位）或 `swapon --show` 为空时必配 `1GB` `/swapfile` 或 `512MB` `zstd` `zram`。
 
 ## Stage 2 · 轻量主机加固
 
 细节见 [linux-host-guide.md](./references/linux-host-guide.md#二1c1g-调优与排障踩坑)。
 
 1. **瘦身与自愈**：按需卸载 `snapd`；`journald` 限 `SystemMaxUse=200M`；装 `vnstat`；部署 [vps-watchdog-harden.sh](./scripts/vps-watchdog-harden.sh)。
-2. **UFW（严禁远程 `ufw reset`）**：先放行 `<SSH_PORT>/tcp` 与业务端口，再 `default deny incoming` → `--force enable` → `status numbered` 复核。
+2. **防火墙与 UFW（严禁远程 `ufw reset`）**：改 SSH 或业务端口前先确认云商控制台外层安全组/防火墙已放行目标端口；机内先放行 `<SSH_PORT>/tcp` 与业务端口，再 `default deny incoming` → `--force enable` → `status numbered` 复核。
 3. **SSH 与 Fail2ban**：另开会话验证公钥登录后再关密码登录（`PasswordAuthentication no`、`PermitRootLogin prohibit-password`，`sshd -t && systemctl reload ssh`）；Fail2ban 守护实际 SSH 端口。
 
 ## Stage 3 · 看板接入、自定义配置与诊断包
@@ -56,7 +56,7 @@ ssh <host> 'sudo sh -s' < scripts/vps-dns-harden.sh   # 3/3 可达才保留，�
 4. **自定义配置与主流订阅自由导入**：
    - 支持用户自由导入与管理自有 **Clash（Mihomo）**、**Sing-box**、**V2Ray/Xray**、**Surge** 等主流格式的订阅链接（URL）或本地配置文件，并协助完成客户端接入、格式转换与本地语法校验。
    - 支持按需自定义覆写与规则编排：并发与探活参数参考 [clash-verge-merge.yaml](./references/clash-verge-merge.yaml)，DNS 配置参考 [clash-verge-dns.yaml](./references/clash-verge-dns.yaml)，分流规则参考 [mihomo-rules.yaml](./references/mihomo-rules.yaml)（Fake-IP 模式下所有 `GEOIP` 规则必须携带 `,no-resolve`）。
-   - **自建 3x-ui 订阅**：出厂配齐 `subTitle`、`remarkTemplate`、流量配额与月重置、`subClashRules`（`cockpit-handoff` 同步带 `monthlyTotalGb`）；改服务端 Xray 版本前先核对 Reality 抗量子握手两端对齐；服务端分流须在入口机规则里补齐第三方验证域。清单、验收命令与改库前备份见 [linux-host-guide.md §5–§7](./references/linux-host-guide.md#7-订阅反代元数据完备与客户端验收双-ua-必测)，改完跑 Clearpath 主机体检。
+   - **自建 3x-ui 订阅**：出厂配齐 `subTitle`、`remarkTemplate`、流量配额与月重置、`subClashRules`（`cockpit-handoff` 同步带 `monthlyTotalGb`）；改服务端 Xray 版本前先核对 Reality 抗量子握手两端对齐；服务端分流须在入口机规则里补齐第三方验证域，且客户端禁开自动 Fallback 防跨 ASN 横跳风控。清单、验收命令与改库前备份见 [linux-host-guide.md §5–§7](./references/linux-host-guide.md#7-订阅反代元数据完备与客户端验收双-ua-必测)，改完跑 Clearpath 主机体检。
 
 ## Stage 4 · 本机 Wi-Fi 与路由器
 
@@ -65,5 +65,5 @@ ssh <host> 'sudo sh -s' < scripts/vps-dns-harden.sh   # 3/3 可达才保留，�
 
 ## Stage 5 · IP 信誉只读巡检
 
-- **严禁**部署定时脚本高频请求外部站点；由看板每日低频只读巡检多源 GeoIP 与 5 个 DoH DNSBL（过滤 `127.255.255.*` 策略码）及出站 25 端口。
+- **严禁**部署定时脚本高频请求外部站点；由看板每日低频只读巡检多源 GeoIP（警惕跨区广播段与「静态住宅」污标）与 5 个 DoH DNSBL（过滤 `127.255.255.*` 策略码）及出站 25 端口。
 - 维护要点：封堵非必要出站 25 端口；最小暴露、不做无授权扫描或压测；确认无异常流量后再通过官方入口申诉历史误报或过期 GeoIP。

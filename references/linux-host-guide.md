@@ -14,28 +14,31 @@
 
 | 维度 | 建议 | 说明 |
 | :--- | :--- | :--- |
-| 系统 | `Debian 12` / `Ubuntu 24.04 LTS`（`x86_64`） | 原生支持 `BBR`、`fq`、`systemd` |
-| CPU / 内存 | `>= 1 vCPU` / `>= 1GB` | 512MB 易 OOM；1GB 配 512MB `zram` 或 1GB Swap |
-| 磁盘 | `>= 10GB SSD` | 限制 `journald` 体积（`SystemMaxUse=200M`） |
-| 网络 | 独立公网 IPv4 | 便于访问控制与 IP 信誉观测 |
+| 系统 | `Debian 12` / `Ubuntu 24.04 LTS`（`x86_64`） | 原生支持 `BBR`、`fq`、`systemd`；慎用刚发布的新大版本云镜像（如部分 `Debian 13` 镜像存在 `grub-pc` 缺目标盘符导致升级中断） |
+| CPU / 内存 | `>= 1 vCPU` / `>= 1GB` | `<= 1GB`（含 `768MB` 档位）开机必配 `1GB` Swap 或 `512MB` `zram`；`512MB` 易 OOM |
+| 磁盘 | `>= 10GB SSD`（顺序写 `>= 150 MB/s`） | 限制 `journald` 体积（`SystemMaxUse=200M`）；持续 `< 100 MB/s` 警惕宿主机存储超售与 I/O 僵死 |
+| 网络 | 独立公网 IPv4 | 便于访问控制与 IP 信誉观测；若带公网 IPv6，须同步检查代理出站防泄露策略（见 §二.7） |
 
-### 3. 新机验收（只读）
+### 3. 新机验收（只读、同口径串行）
 
 ```bash
 cat /etc/os-release | grep PRETTY_NAME; uname -r; nproc; free -h; df -h /
+dd if=/dev/zero of=/var/tmp/cp_io_test bs=64k count=2048 conv=fdatasync; rm -f /var/tmp/cp_io_test   # 128MB 顺序写，< 100 MB/s 警惕存储超售
 curl -4 -s -o /dev/null -w "Down: %{speed_download} B/s | TTFB: %{time_starttransfer}s\n" "https://speed.cloudflare.com/__down?bytes=25000000"
 for ns in 1.1.1.1 8.8.8.8 9.9.9.9; do dig +time=1 +tries=1 @"$ns" example.com A | grep -E "Query time:|status:"; done
-mtr -n -r -c 10 <SERVER_IP>   # 早晚各测一次，以终点跳丢包与 StDev 为准
+mtr -n -r -c 10 <SERVER_IP>   # 早晚各测一次；服务端亦应对电/联/移同靶点分别回测，核验三网是否偏科
 ```
 
-- **先验 IP，再压测**：开通后先用看板只读核验多源 GeoIP 一致性与 DNSBL（如前任滥用残留），再投入配置或大流量测速；部分服务商退款窗口限制流量（常见 72 小时内 `< 10 GB`），采购前请核对其退款与免责条款。
+- **先查条款再验 IP，最后跑大流量测速**：采购前核对退款窗口、流量上限（VPS 常见 24–72h 内 `< 10 GB`，静态 IP / 代理服务可严至 `24h / 500 MB`）、通道扣费及「路由 / GeoIP 不符拒退」免责条款；新购避开代理以防触发人工风控审核，新厂商或异构备机优先短周期（月付）验证稳定性后再考虑长付。
+- **IP 纯净度与原生归属核验**：开通后先用看板只读核验多源 GeoIP 一致性、RIR/ASN 原生归属、IP 类型标签与 5 源 DNSBL。警惕**跨区广播 IP**（易致应用商店锁区或偶发跨区 GeoIP 漂移）以及名不副实的「静态住宅 / 家宽」标签（可能实为跨洲广播段、`DCH`/`Proxy` 污标且高延迟、无自助换 IP）。
+- **同口径横向对照**：多台主机横评须在本机绑定物理网卡（如 macOS `en0`）绕开 TUN、全串行零并发实测直连 ICMP / TCP-443 与单线程国际吞吐；采用「入口 → 落地」解耦架构时，同步在入口机实测到落地机的单跳延迟（同城宜 `1–2 ms`），并用长周期（百小时级）低频观测暴露偶发丢包或宿主机僵死。
 - 严禁高频探测脚本反复请求外部网站。
 
-### 4. 升级的投入产出比
+### 4. 架构解耦、异构容灾与升级投入产出比
 
-1. 链路已达「零丢包 + BBR 吞吐充足 + IP 信誉一致」时，为更低绝对延迟加节点边际收益很低。
-2. 需要容灾时，备机应满足**不同厂商、不同上游 ASN、不同机房**，并通过同等的丢包与 IP 信誉验收。
-3. 上传或同步时全网卡顿多为家用路由器 Bufferbloat：在路由器上行启用 **SQM / CAKE**（限速至实测上行 85%–90%），收益往往大于换主机。
+1. **线路与身份彻底解耦**：不要指望单台主机同时满足「晚高峰高速零丢包」与「风控敏感服务（如 AI 平台、账号验证域）洁净零漂移」。住宅 / 双 ISP 段主机直连回国常在晚高峰突发高丢包且带宽受限；更稳且综合成本更低的方案是**高质回国优化入口机负责常规大流量直出 + 同城加密隧道（~1–2 ms）将风控敏感域固定转发至洁净原生 / 双 ISP 落地机**。入口与落地尽量同城部署（跨城数百公里会白增 `10 ms+` 往返），落地机只做同城出口、不承担回国直连。
+2. **异构热备共用同一落地，禁开客户端自动 Fallback**：高可用场景下，备选入口应满足**不同厂商、不同上游优化线路（如不同运营商精品回程组合）、不同机房**，并通过同等丢包验收后**共用同一台同城落地机**——手动切入口时敏感服务出口 IP 保持不变。**严禁在客户端开启自动 Fallback / 负载均衡**，避免连接在多 ASN 入口间无感横跳，或落地异常时静默回退机房直出触发风控。
+3. **升级投入产出比**：链路已达「晚高峰零丢包 + 单线程吞吐充足 + 落地 IP 信誉一致」时，为追更低绝对延迟加节点边际收益很低；上传或同步时全网卡顿多为家用路由器 Bufferbloat，在路由器上行启用 **SQM / CAKE**（限速至实测上行 85%–90%），收益往往大于换主机。
 
 ## 二、1C1G 调优与排障踩坑
 
@@ -43,7 +46,7 @@ mtr -n -r -c 10 <SERVER_IP>   # 早晚各测一次，以终点跳丢包与 StDev
 
 | 坑 | 根因 | 解法 |
 | :--- | :--- | :--- |
-| 写了 `99-vps-tuning.conf`，`tcp_fastopen` / `nf_conntrack_tcp_loose` / 缓冲上限仍被覆盖 | 镜像预置字典序更晚的 `999-sysctl.conf` 静默覆盖（常见破坏项：`tcp_fastopen=3`、`nf_conntrack_tcp_loose=0`、`tcp_reordering=300`、1C1G 下 `64MB` 缓冲、`tcp_synack_retries=2`、`tcp_no_metrics_save=0`） | 整文件备份并移除/禁用 `999-*.conf`，用 [`sysctl-bbr-tuning.conf`](./sysctl-bbr-tuning.conf) 覆盖 `99-vps-tuning.conf` 后执行 `sysctl --system` 并逐项复核运行值 |
+| 写了 `99-vps-tuning.conf`，`tcp_fastopen` / `nf_conntrack_tcp_loose` / 缓冲上限仍被覆盖 | 镜像预置字典序更晚的 `999-*.conf` 或 `zz-*.conf`（如云商预设 `zz-*-tcp.conf`）静默覆盖（常见破坏项：`tcp_fastopen=3`、`nf_conntrack_tcp_loose=0`、`tcp_reordering=300`、1C1G 下 `64MB` 缓冲、`tcp_synack_retries=2`、`tcp_no_metrics_save=0`） | 整文件备份并移除/禁用冲突的 `999-*.conf` / `zz-*.conf`，用 [`sysctl-bbr-tuning.conf`](./sysctl-bbr-tuning.conf) 覆盖 `99-vps-tuning.conf` 后执行 `sysctl --system` 并逐项复核运行值 |
 | 公网 `mtr` 零丢包，但 TCP 重传率 > 2%、乱序 > 30%、频繁超时断流且偶发降速到几十 KB/s | 镜像预置 `/etc/network/if-up.d/50-set-initcwnd` 等脚本把默认路由强设为 `initcwnd 10000 initrwnd 10000`，新连接首 RTT 突发灌爆跨洋路由与网关缓冲，触发尾丢包后 `cwnd` 塌缩至 `4` 并被 `tcp_metrics` 缓存 | `ip -4 route show default` 核验；移走/禁用 `if-up.d` 脚本，执行 `ip -4 route replace default via <GW> dev <DEV> proto static` 去除 `initcwnd/initrwnd`，再 `ip tcp_metrics flush` 清空污染缓存 |
 | UFW 开启后业务端口（如 443）持续丢包断流，`iptables` 显示 `ctstate INVALID` 计数飙升 | `nf_conntrack_tcp_loose=0` 叠加 UFW 的 `ctstate INVALID -> DROP`，跨洋乱序、重传或 NAT 抖动下的正常 `ACK`/`ACK PSH` 被直接丢弃 | 设为 `net.netfilter.nf_conntrack_tcp_loose = 1` 并重载 `sysctl --system`，验证 `iptables -L ufw-before-input -n -v` 的 `INVALID` 增量为 0 |
 | 手机热点（蜂窝网络）或 PPPoE 下频繁卡死 10–30 秒、SSH 卡在 `expecting SSH2_MSG_KEX_ECDH_REPLY` | 接入链路存在 1400B/1492B PMTU 黑洞且丢弃 ICMP `Fragmentation Needed`；`tcp_mtu_probing=1` 需等多次 RTO 超时才降 MSS | `ping -D -s 1372` 与 `-s 1400` 定位路径 MTU；服务端设 `net.ipv4.tcp_mtu_probing = 2` 主动探测；蜂窝/PPPoE 场景下客户端 TUN MTU 可调至 `1360`–`1400` |
@@ -54,12 +57,13 @@ mtr -n -r -c 10 <SERVER_IP>   # 早晚各测一次，以终点跳丢包与 StDev
 
 ### 2. 瘦身与稳定性
 
-- **`apt` 占锁**：统一 `apt-get -o DPkg::Lock::Timeout=180 …`，切勿 `kill -9 dpkg`。
-- **磁盘 / 内存吃紧**：不用 Snap 就卸载 `snapd`；`/etc/systemd/journald.conf.d/limit.conf` 写 `SystemMaxUse=200M` 后重启 `systemd-journald`；配 512MB `zram` 或 1GB Swap（`vm.swappiness = 10`）；装 `vnstat` 做零开销月度流量统计。
+- **`apt` 占锁与 `grub-pc` 缺盘符**：统一 `apt-get -o DPkg::Lock::Timeout=180 …`，切勿 `kill -9 dpkg`。若新镜像（如部分 `Debian 13`）升级 `grub-pc` 时因 debconf 缺少引导盘符中断，先用 `lsblk -no PKNAME "$(findmnt -no SOURCE /)"` 查真实根磁盘（如 `vda` / `sda`），再 `dpkg-reconfigure grub-pc` 选中对应 `/dev/<DISK>` 后执行 `dpkg --configure -a`。
+- **磁盘 / 内存吃紧**：不用 Snap 就卸载 `snapd`；`/etc/systemd/journald.conf.d/limit.conf` 写 `SystemMaxUse=200M` 后重启 `systemd-journald`；`<= 1GB`（含 `768MB` 档位）开机必配 `1GB` Swap 或 `512MB` `zram`（`vm.swappiness = 10`）；装 `vnstat` 做零开销月度流量统计。
 - **SQLite WAL 备份**：不要直接 `cp` 主库，用 `sqlite3 app.db ".backup '/root/backup/app.db'"`；回滚前先停服务并删除 `-wal` / `-shm`。
 
 ### 3. 防火墙与 SSH
 
+- **先查云商外层防火墙再改端口**：部分云主机在控制台外层强制启用安全组/防火墙（默认仅放行 `22` / `443` 等端口）。修改 SSH 端口或新增面板/业务端口前，**须先在云商面板放行目标端口**，并在主机内同步放行 UFW、另开新终端实测新端口可连后再关闭旧会话或收回 `22`。
 - **UFW 不断线顺序**（严禁远程 `ufw reset`）：
   ```bash
   ufw allow <SSH_PORT>/tcp && ufw default deny incoming && ufw default allow outgoing
@@ -69,20 +73,22 @@ mtr -n -r -c 10 <SERVER_IP>   # 早晚各测一次，以终点跳丢包与 StDev
 
 ### 4. 后台 `Online` 但全端口超时（假死）
 
-- **定界**：从同区域另一台主机同时测网关（`.1`）与目标机——网关正常而目标 100% 丢包，即为单机假死或单 IP 黑洞。重启后 `journalctl -b -1` 无 OOM 且日志戛然而止，多为宿主机抖动或虚拟网卡僵死。
-- **加固**：[`vps-watchdog-harden.sh`](../scripts/vps-watchdog-harden.sh) 写入 `hung_task_timeout_secs=60` + `hung_task_panic=1` + `panic=5`（D 状态满 60 秒纯内核态重启，**勿设 10 秒等过激阈值**），并安装 5 分钟一次的 `vps-net-watchdog.timer`：开机 10 分钟保护、网关与 `1.1.1.1` 双目标、连续 3 次失联才重启、6 小时防循环冷却。宿主机硬宕或单 IP 黑洞仍需后台重启或冗余备机。
+- **定界**：从同区域另一台主机同时测网关（`.1`）与目标机——网关正常而目标 100% 丢包，即为单机假死或单 IP 黑洞。重启后 `journalctl -b -1` 无 OOM 且日志戛然而止，多为宿主机抖动、虚拟网卡僵死或宿主机 VirtIO 磁盘 I/O 硬卡死（常伴随后台面板转圈及日常顺序写 `< 100 MB/s` 的超售慢盘特征）。
+- **加固**：[`vps-watchdog-harden.sh`](../scripts/vps-watchdog-harden.sh) 写入 `hung_task_timeout_secs=60` + `hung_task_panic=1` + `panic=5`（D 状态满 60 秒纯内核态重启，**勿设 10 秒等过激阈值**），并安装 5 分钟一次的 `vps-net-watchdog.timer`：开机 10 分钟保护、网关与 `1.1.1.1` 双目标、连续 3 次失联才重启、6 小时防循环冷却。宿主机级 VirtIO 存储僵死、硬宕或单 IP 黑洞超出 guest 自愈能力，仍需控制台硬重启、手动切换异构热备或迁离超售宿主机。
 
 ### 5. 排障决策表
 
 | 现象 | 先查 | 命令 |
 | :--- | :--- | :--- |
 | 只有某台电脑慢 | 本机 Wi-Fi | [`mac-wifi-diag.sh`](../scripts/mac-wifi-diag.sh) / [wifi-router-guide.md](./wifi-router-guide.md) |
-| 公网低丢包但业务频繁断流、高重传/高乱序 | 镜像 `initcwnd`、UFW `INVALID` 丢包与 `999-sysctl.conf` | `ip route show default`、`iptables -L ufw-before-input -n -v`、`sysctl net.netfilter.nf_conntrack_tcp_loose net.ipv4.tcp_reordering net.core.rmem_max`、`nstat -az TcpOutSegs TcpRetransSegs TcpExtTCPTimeouts TcpExtTCPAbortOnTimeout` |
+| 公网低丢包但业务频繁断流、高重传/高乱序 | 镜像 `initcwnd`、UFW `INVALID` 丢包与 `999-*.conf` / `zz-*.conf` 覆写 | `ip route show default`、`iptables -L ufw-before-input -n -v`、`sysctl net.netfilter.nf_conntrack_tcp_loose net.ipv4.tcp_reordering net.core.rmem_max`、`nstat -az TcpOutSegs TcpRetransSegs TcpExtTCPTimeouts TcpExtTCPAbortOnTimeout` |
 | 热点/PPPoE 下小包能通但传数据或 SSH 握手卡死 | PMTU 黑洞 | 本机 `ping -D -s 1372 <IP>` vs `-s 1400 <IP>`；服务端确认 `net.ipv4.tcp_mtu_probing = 2` |
 | 新建连接偶发 1–3 秒卡顿 | `sysctl` 与 DNS | `sysctl net.ipv4.tcp_fastopen`，检查 `/etc/resolv.conf` 及服务端日志 `features/dns` |
 | 吞吐上不去但延迟平稳 | 队列与拥塞算法 | `tc qdisc show` 确认 `fq` + `bbr`；`ss -tin` 查 `cwnd` 与 `rcv_ooopack` |
 | 晚高峰多终端同时变慢 | 公网路由 | 双向 `mtr -n -r -c 10 <IP>` |
-| 偶发服务重启或 SSH 无响应 | OOM / 磁盘满 | `dmesg -T \| grep -i oom`、`df -h`、`free -h` |
+| 偶发服务重启或 SSH 无响应 | OOM / 磁盘满 / 宿主机存储 I/O 卡死 | `dmesg -T \| grep -i oom`、`df -h`、`free -h`、轻量顺序写基准 |
+| 改完 SSH 端口后直接失联，后台重启仍超时 | 云商控制台外层强制防火墙/安全组仅放行默认端口（如 `22` / `443`） | 登录云商面板放行 `<SSH_PORT>`，必要时通过 VNC 回退 `sshd` 端口并重测 |
+| `apt-get upgrade` 在 `grub-pc` 阶段缺盘符报错 | 云镜像 debconf 的 `grub-pc/install_devices` 未绑定当前根块设备（新大版本镜像高发） | `lsblk -no PKNAME "$(findmnt -no SOURCE /)"` 查真实根盘，`dpkg-reconfigure grub-pc` 选中 `/dev/<DISK>` 后 `dpkg --configure -a` |
 | TCP 端口通但 TLS/Reality 握手即 `EOF` | 服务端系统 DNS `SERVFAIL` 导致回落目标解析失败 | 机内 `nslookup <TARGET_HOST>`、外网 `openssl s_client -connect <SERVER_IP>:<PORT> -servername <TARGET_HOST>` |
 | 某类客户端（如 Shadowrocket）开代理后国内外全断、无延迟 | 订阅反代透传 `127.0.0.1` 时未带真实 `Host`，下发了 `@localhost:<PORT>` | `curl -s -A "Shadowrocket/2.2.50" <SUB_URL> \| base64 -d` 核验服务器地址非 `localhost`/`127.0.0.1` |
 | TCP 通但 `CONNECT` 超时 / `REALITY authentication failed` / 端口有包但流量计数为 0 | Reality 抗量子握手两端不一致：服务端 Xray `>= v26.9.8` 要求 `X25519MLKEM768`，低于它的 Xray 又无法接受 MLKEM；新版 3x-ui 订阅默认下发 `support-x25519mlkem768: true` | **先对齐再动手**：读面板 Xray 版本 + `curl -s -A "clash.meta" <SUB_URL> \| grep -c support-x25519mlkem768`。订阅已开 MLKEM（Clearpath 内置 Mihomo 支持）→ 服务端保持 / 升级到 `>= v26.9.8`，**勿单独降级 Xray**；仅当必须兼容旧客户端才降级，且同步关闭订阅的 MLKEM。Clearpath「主机体检 · Reality 抗量子握手两端对齐」会自动比对 |
@@ -117,5 +123,5 @@ mtr -n -r -c 10 <SERVER_IP>   # 早晚各测一次，以终点跳丢包与 StDev
   curl -s -A "clash-verge/2.0" "http://<SERVER_IP>:<SUB_PORT><SUB_PATH>" | grep -E "server:|port:"
   curl -s -A "Shadowrocket/2.2.50" "http://<SERVER_IP>:<SUB_PORT><SUB_PATH>" | base64 -d
   ```
-- **客户端避坑**：Windows Clash Verge 勿同时开启「系统代理」与「TUN 虚拟网卡」，日常用「规则」模式；订阅若含 `support-x25519mlkem768: true`，客户端内核与服务端 Xray（`>= v26.9.8`）都必须支持，升级或降级任一端前先核对另一端。
+- **客户端避坑**：Windows Clash Verge 勿同时开启「系统代理」与「TUN 虚拟网卡」，日常用「规则」模式；订阅若含 `support-x25519mlkem768: true`，客户端内核与服务端 Xray（`>= v26.9.8`）都必须支持，升级或降级任一端前先核对另一端；采用入口 + 落地解耦架构时，客户端**禁开自动 Fallback / 负载均衡**（改用手动切入口，避免风控敏感会话跨 ASN 横跳或落地故障时静默回退机房直出）。
 - **服务端分流覆盖第三方验证域（单改订阅无法解决）**：采用「客户端 → 入口机（Xray 服务端路由）→ 落地机」解耦架构时，订阅的 `subClashRules` 仅控制客户端是否将流量送进入口机；是否经落地机出站由入口机 `xrayTemplateConfig` 的 `routing.rules` 决定。`geosite:anthropic` 仅含自有域，须显式补齐 `domain:anthropic.auth0.com`、`domain:hcaptcha.com`、`domain:challenges.cloudflare.com`、`domain:withpersona.com`、`domain:yoti.com`（精准匹配验证子域，避免误拖 `auth0.com` / `cloudflare.com` 全域）及附属生态域（如 `domain:antspace.dev`、`domain:claude.app`、`domain:claudestudio.com` 等），并同步写入 `subClashRules`（置于 `GEOSITE,CN` / `GEOIP,CN` 之前）作为客户端兜底。修改 `/etc/x-ui/x-ui.db` 前先 `sqlite3 ".backup"` 热备，并将合并后的临时配置通过 `xray run -test -c` 预校验后再重启 `x-ui`；验收时在入口机启临时 `127.0.0.1` SOCKS 沙箱，确认主站与 5 个验证域均经落地出站且返回落地出口 IP，而普通对照域（如 `www.cloudflare.com`）仍由入口机直出。
