@@ -109,7 +109,8 @@ mtr -n -r -c 10 <SERVER_IP>   # 早晚各测一次；服务端亦应对电/联/�
 
 ### 7. 订阅反代、元数据完备与客户端验收（双 UA 必测）
 
-- **服务端反代与源头防 DNS 泄露**：将面板订阅监听收口至 `127.0.0.1:2097`，在公网 `:2096` 前置轻量透明代理（仅向 Clash/Mihomo YAML 响应注入 `dns` + `sniffer`，Shadowrocket/v2rayN base64 原样透传）。反代转发时注意清空面板 `subDomain` 校验（或透传匹配的 `Host` 头防 `403`），并在返回前将解码后的 `@localhost:` / `@127.0.0.1:` 兜底替换为 `@<SERVER_IP>:`。
+- **服务端反代与源头防 DNS 泄露**：将面板订阅监听收口至 `127.0.0.1:2097`，在公网 `:2096` 前置轻量透明代理（仅向 Clash/Mihomo YAML 响应注入 `unified-delay: true`、`dns` + `sniffer`，并为 `proxy-groups` 中未指定测速地址的策略组补全 `url: http://www.gstatic.com/generate_204`；Shadowrocket/v2rayN base64 原样透传）。反代转发时注意清空面板 `subDomain` 校验（或透传匹配的 `Host` 头防 `403`），并在返回前将解码后的 `@localhost:` / `@127.0.0.1:` 兜底替换为 `@<SERVER_IP>:`。
+  - **为何源头必补 `unified-delay: true` + `http://` 测速 URL**：美西直连（单程 RTT ~165 ms）叠加 `VLESS + Reality（MLKEM768）+ xtls-rprx-vision` 时，若客户端未启用统一延迟或默认用 `https://` 测速，会把 TCP + Reality + 目标站 TLS + HTTP 整套冷启动（4–5 个 RTT）全计入延迟，导致面板虚高到 `800–1200 ms`（而复用连接下的真实 RTT 仅 ~170 ms）。订阅源头统一注入后，遵循配置的 Mihomo 客户端可直接对齐真实 RTT；若移动端 FlClash 等客户端开启了全局测速覆写，需在客户端将测速链接同步改为 `http://www.gstatic.com/generate_204` 并开启「统一延迟」。
 - **3x-ui 多表订阅出厂必配（避免导入后显示裸 IP 或无流量进度条）**：
   1. `subTitle`：设置易读订阅名称，驱动响应头 `Profile-Title`（base64）与 `Content-Disposition`。
   2. `remarkTemplate`：设为 `{{INBOUND}} · Reality` 等干净模板，避免节点名被拼接 `-Shared|📊` 尾巴。

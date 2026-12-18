@@ -1,7 +1,8 @@
-# Mihomo v1.19+ Merge.yaml: concurrent TCP, 15s keepalive, domain sniffer
+# Mihomo v1.19+ Merge.yaml: concurrent TCP, 15s keepalive, unified-delay, domain sniffer
 tcp-concurrent: true
 keep-alive-idle: 15
 keep-alive-interval: 15
+unified-delay: true
 global-client-fingerprint: chrome
 find-process-mode: off
 sniffer:
