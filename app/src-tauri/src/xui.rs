@@ -27,7 +27,7 @@ fn build_client() -> Result<Client, String> {
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(6))
         .connect_timeout(Duration::from_secs(4))
-        .pool_idle_timeout(Duration::from_secs(90))
+        .pool_idle_timeout(Duration::from_secs(20))
         .build()
         .map_err(|_| "初始化面板 HTTP 客户端失败".to_string())
 }
@@ -352,45 +352,6 @@ pub async fn fetch_xui_telemetry(
         return (status, Vec::new(), false);
     }
 
-    let route = panel_tunnel::resolve(node).await;
-    status.panel_transport = route.transport.as_str().to_string();
-    if route.transport == PanelTransport::Paused {
-        status.error = Some(route.error.unwrap_or_else(|| {
-            "SSH 加密隧道重连中：为防面板 Token 明文泄露，已暂停面板 API".to_string()
-        }));
-        return (status, last_known_clients(&node.id), route.cached_backoff);
-    }
-
-    let base = route.base.as_str();
-    let cache_key = format!("{}::{}", node.id, base);
-    let client = match get_or_create_client(&node.id, &cache_key) {
-        Ok(c) => c,
-        Err(e) => {
-            status.error = Some(e);
-            return (status, Vec::new(), false);
-        }
-    };
-
-    let status_url = format!("{}/panel/api/server/status", base);
-    let legacy_status_url = format!("{}/server/status", base);
-    let inbounds_url = format!("{}/panel/api/inbounds/list", base);
-    let onlines_url = format!("{}/panel/api/inbounds/onlines", base);
-
-    let use_cookie_only = COOKIE_ONLY_SESSIONS
-        .get_or_init(|| Mutex::new(HashSet::new()))
-        .lock()
-        .ok()
-        .is_some_and(|s| s.contains(&cache_key));
-
-    let mut active_token = if use_cookie_only {
-        None
-    } else {
-        secrets
-            .api_token
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-    };
-
     let cached_clients = if !force_slow {
         CLIENTS_CACHE
             .get_or_init(|| Mutex::new(HashMap::new()))
@@ -406,133 +367,192 @@ pub async fn fetch_xui_telemetry(
         None
     };
 
-    let need_clients = cached_clients.is_none();
-    let warm = is_session_warm(&cache_key);
-
-    let (first_try, prefetched_clients) = if need_clients && warm {
-        let (st, onl, inb) = tokio::join!(
-            fetch_authed_json(&client, &status_url, false, active_token),
-            fetch_authed_json(&client, &onlines_url, true, active_token),
-            fetch_authed_json(&client, &inbounds_url, false, active_token)
-        );
-        (st, Some((onl, inb)))
-    } else {
-        (
-            fetch_authed_json(&client, &status_url, false, active_token).await,
-            None,
-        )
-    };
-
-    let over_tunnel = route.transport == PanelTransport::SshTunnel;
-    let mut used_fallback_login = false;
-    let status_json = match first_try {
-        Ok(v) => {
-            mark_session_warm(&cache_key, true);
-            Ok(v)
+    for attempt in 0..2u8 {
+        status = XuiStatus {
+            xray_state: "unknown".to_string(),
+            ..Default::default()
+        };
+        let route = panel_tunnel::resolve(node).await;
+        status.panel_transport = route.transport.as_str().to_string();
+        if route.transport == PanelTransport::Paused {
+            status.error = Some(route.error.unwrap_or_else(|| {
+                "SSH 加密隧道重连中：为防面板 Token 明文泄露，已暂停面板 API".to_string()
+            }));
+            return (status, last_known_clients(&node.id), route.cached_backoff);
         }
-        Err(err @ FetchErr::Transport(_)) => {
-            mark_session_warm(&cache_key, false);
-            if over_tunnel {
-                panel_tunnel::reset(&node.id).await;
+
+        let base = route.base.as_str();
+        let cache_key = format!("{}::{}", node.id, base);
+        let client = match get_or_create_client(&node.id, &cache_key) {
+            Ok(c) => c,
+            Err(e) => {
+                status.error = Some(e);
+                return (status, Vec::new(), false);
             }
-            Err(err.into_message(over_tunnel))
-        }
-        Err(FetchErr::Api(first_err)) => {
-            mark_session_warm(&cache_key, false);
-            if let (Some(user), Some(pass)) = (
-                node.panel_username.as_deref(),
-                secrets.panel_password.as_deref(),
-            ) {
-                if let Err(login_err) = login_with_cookie(&client, base, user, pass).await {
-                    if matches!(login_err, FetchErr::Transport(_)) && over_tunnel {
-                        panel_tunnel::reset(&node.id).await;
-                    }
-                    Err(login_err.into_message(over_tunnel))
-                } else {
-                    used_fallback_login = true;
-                    active_token = None;
-                    let retry = match fetch_authed_json(&client, &status_url, false, None).await {
-                        Ok(v) => Ok(v),
-                        Err(err @ FetchErr::Transport(_)) => Err(err),
-                        Err(_) => fetch_authed_json(&client, &legacy_status_url, true, None).await,
-                    };
-                    if retry.is_ok() {
-                        mark_session_warm(&cache_key, true);
-                        if let Ok(mut s) = COOKIE_ONLY_SESSIONS
-                            .get_or_init(|| Mutex::new(HashSet::new()))
-                            .lock()
-                        {
-                            s.insert(cache_key.clone());
-                        }
-                    } else if matches!(retry, Err(FetchErr::Transport(_))) && over_tunnel {
-                        panel_tunnel::reset(&node.id).await;
-                    }
-                    retry.map_err(|e| e.into_message(over_tunnel))
-                }
-            } else {
-                Err(first_err)
-            }
-        }
-    };
+        };
 
-    match status_json {
-        Ok(val) => parse_status_obj(&mut status, &val),
-        Err(e) => {
-            status.error = Some(e);
-            let clients = cached_clients.unwrap_or_else(|| last_known_clients(&node.id));
-            return (status, clients, false);
-        }
-    }
+        let status_url = format!("{}/panel/api/server/status", base);
+        let legacy_status_url = format!("{}/server/status", base);
+        let inbounds_url = format!("{}/panel/api/inbounds/list", base);
+        let onlines_url = format!("{}/panel/api/inbounds/onlines", base);
 
-    if let Some(fresh_cached) = cached_clients {
-        if fresh_cached
-            .iter()
-            .all(|c| c.up_bytes.saturating_add(c.down_bytes) == 0)
-        {
-            status.host_monthly_bytes = vnstat::fetch_cycle_bytes(node, false).await;
-        }
-        return (status, fresh_cached, false);
-    }
+        let use_cookie_only = COOKIE_ONLY_SESSIONS
+            .get_or_init(|| Mutex::new(HashSet::new()))
+            .lock()
+            .ok()
+            .is_some_and(|s| s.contains(&cache_key));
 
-    let (online_res, inbounds_res) = match (prefetched_clients, used_fallback_login) {
-        (Some(pair), false) => pair,
-        _ => {
-            tokio::join!(
+        let mut active_token = if use_cookie_only {
+            None
+        } else {
+            secrets
+                .api_token
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+        };
+
+        let need_clients = cached_clients.is_none();
+        let warm = is_session_warm(&cache_key);
+
+        let (first_try, prefetched_clients) = if need_clients && warm {
+            let (st, onl, inb) = tokio::join!(
+                fetch_authed_json(&client, &status_url, false, active_token),
                 fetch_authed_json(&client, &onlines_url, true, active_token),
                 fetch_authed_json(&client, &inbounds_url, false, active_token)
+            );
+            (st, Some((onl, inb)))
+        } else {
+            (
+                fetch_authed_json(&client, &status_url, false, active_token).await,
+                None,
             )
-        }
-    };
+        };
 
-    if inbounds_res.is_err() {
-        let cached = last_known_clients(&node.id);
-        if cached
+        let over_tunnel = route.transport == PanelTransport::SshTunnel;
+        let can_retry_tunnel = attempt == 0 && over_tunnel && route.reused;
+        let mut tunnel_dropped = false;
+        let mut used_fallback_login = false;
+        let status_json = match first_try {
+            Ok(v) => {
+                mark_session_warm(&cache_key, true);
+                Ok(v)
+            }
+            Err(err @ FetchErr::Transport(_)) => {
+                mark_session_warm(&cache_key, false);
+                if over_tunnel {
+                    tunnel_dropped = true;
+                    panel_tunnel::reset(&node.id).await;
+                }
+                Err(err.into_message(over_tunnel))
+            }
+            Err(FetchErr::Api(first_err)) => {
+                mark_session_warm(&cache_key, false);
+                if let (Some(user), Some(pass)) = (
+                    node.panel_username.as_deref(),
+                    secrets.panel_password.as_deref(),
+                ) {
+                    if let Err(login_err) = login_with_cookie(&client, base, user, pass).await {
+                        if matches!(login_err, FetchErr::Transport(_)) && over_tunnel {
+                            tunnel_dropped = true;
+                            panel_tunnel::reset(&node.id).await;
+                        }
+                        Err(login_err.into_message(over_tunnel))
+                    } else {
+                        used_fallback_login = true;
+                        active_token = None;
+                        let retry = match fetch_authed_json(&client, &status_url, false, None).await
+                        {
+                            Ok(v) => Ok(v),
+                            Err(err @ FetchErr::Transport(_)) => Err(err),
+                            Err(_) => {
+                                fetch_authed_json(&client, &legacy_status_url, true, None).await
+                            }
+                        };
+                        if retry.is_ok() {
+                            mark_session_warm(&cache_key, true);
+                            if let Ok(mut s) = COOKIE_ONLY_SESSIONS
+                                .get_or_init(|| Mutex::new(HashSet::new()))
+                                .lock()
+                            {
+                                s.insert(cache_key.clone());
+                            }
+                        } else if matches!(retry, Err(FetchErr::Transport(_))) && over_tunnel {
+                            tunnel_dropped = true;
+                            panel_tunnel::reset(&node.id).await;
+                        }
+                        retry.map_err(|e| e.into_message(over_tunnel))
+                    }
+                } else {
+                    Err(first_err)
+                }
+            }
+        };
+
+        if tunnel_dropped && can_retry_tunnel {
+            continue;
+        }
+
+        match status_json {
+            Ok(val) => parse_status_obj(&mut status, &val),
+            Err(e) => {
+                status.error = Some(e);
+                let clients = cached_clients.unwrap_or_else(|| last_known_clients(&node.id));
+                return (status, clients, false);
+            }
+        }
+
+        if let Some(fresh_cached) = cached_clients {
+            if fresh_cached
+                .iter()
+                .all(|c| c.up_bytes.saturating_add(c.down_bytes) == 0)
+            {
+                status.host_monthly_bytes = vnstat::fetch_cycle_bytes(node, false).await;
+            }
+            return (status, fresh_cached, false);
+        }
+
+        let (online_res, inbounds_res) = match (prefetched_clients, used_fallback_login) {
+            (Some(pair), false) => pair,
+            _ => {
+                tokio::join!(
+                    fetch_authed_json(&client, &onlines_url, true, active_token),
+                    fetch_authed_json(&client, &inbounds_url, false, active_token)
+                )
+            }
+        };
+
+        if inbounds_res.is_err() {
+            let cached = last_known_clients(&node.id);
+            if cached
+                .iter()
+                .all(|c| c.up_bytes.saturating_add(c.down_bytes) == 0)
+            {
+                status.host_monthly_bytes = vnstat::fetch_cycle_bytes(node, false).await;
+            }
+            return (status, cached, false);
+        }
+        let clients = parse_clients(
+            node,
+            online_res.map_err(|e| e.into_message(over_tunnel)),
+            inbounds_res.map_err(|e| e.into_message(over_tunnel)),
+        );
+        if let Ok(mut m) = CLIENTS_CACHE
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+        {
+            m.insert(node.id.clone(), (Instant::now(), clients.clone()));
+        }
+        if clients
             .iter()
             .all(|c| c.up_bytes.saturating_add(c.down_bytes) == 0)
         {
-            status.host_monthly_bytes = vnstat::fetch_cycle_bytes(node, false).await;
+            status.host_monthly_bytes = vnstat::fetch_cycle_bytes(node, force_slow).await;
         }
-        return (status, cached, false);
-    }
-    let clients = parse_clients(
-        node,
-        online_res.map_err(|e| e.into_message(over_tunnel)),
-        inbounds_res.map_err(|e| e.into_message(over_tunnel)),
-    );
-    if let Ok(mut m) = CLIENTS_CACHE
-        .get_or_init(|| Mutex::new(HashMap::new()))
-        .lock()
-    {
-        m.insert(node.id.clone(), (Instant::now(), clients.clone()));
-    }
-    if clients
-        .iter()
-        .all(|c| c.up_bytes.saturating_add(c.down_bytes) == 0)
-    {
-        status.host_monthly_bytes = vnstat::fetch_cycle_bytes(node, force_slow).await;
+
+        return (status, clients, false);
     }
 
-    (status, clients, false)
+    (status, last_known_clients(&node.id), false)
 }
 
 #[cfg(test)]

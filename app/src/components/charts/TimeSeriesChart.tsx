@@ -12,6 +12,8 @@ import {
   nextScale,
   scaleRatio,
   shouldSnapEnd,
+  smoothLag,
+  stabilizeTarget,
   tsAt,
   windowPeak,
   type ChartScale,
@@ -155,6 +157,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
     origin: 0,
     px: 1,
     lag: 0,
+    lagTarget: 0,
     lastFrame: 0,
     frozen: false,
     dirty: true,
@@ -186,11 +189,11 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
       return cur ? Math.min(cur, Math.max(MIN_SPAN_MS, full)) : Math.max(1_000, full);
     };
 
-    const build = (span: number) => {
+    const build = (span: number, recenter: boolean) => {
       const { data: d, series: list, gapMs, bands: bandList } = s.props;
       const px = plotW / span;
-      const origin = s.view - span - padPx / px;
-      const until = s.view + (canvasW - padPx - plotW) / px;
+      const origin = recenter ? s.view - span - padPx / px : s.origin;
+      const until = origin + canvasW / px;
       let i0 = 0;
       while (i0 < d.length - 1 && tsAt(d, i0 + 1) < origin) i0++;
       let i1 = d.length - 1;
@@ -219,7 +222,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
       });
       s.origin = origin;
       s.px = px;
-      s.builtEnd = s.view;
+      if (recenter) s.builtEnd = s.view;
       s.dirty = false;
     };
 
@@ -253,7 +256,23 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
       s.end = Number.NaN;
       s.view = Number.NaN;
       s.builtEnd = Number.NaN;
+      s.lag = 0;
+      s.lagTarget = 0;
       s.dirty = false;
+    };
+
+    const stepLag = (d: T[], dt: number, live?: number) => {
+      if (!live) return;
+      if (s.dirty) {
+        s.lagTarget = clampLag(medianInterval(d));
+        if (!(s.lag > 0) || reduce) s.lag = s.lagTarget;
+      }
+      if (s.lagTarget > 0) s.lag = reduce ? s.lagTarget : smoothLag(s.lag, s.lagTarget, dt);
+    };
+
+    const needsRecenter = (span: number, latest: number) => {
+      if (!Number.isFinite(s.builtEnd) || s.px !== plotW / span) return true;
+      return (s.view - span - s.origin) * s.px < padPx * 0.25 || (Math.max(s.view, latest) - s.origin) * s.px > canvasW - padPx * 0.5;
     };
 
     const frame = (t: number) => {
@@ -270,10 +289,11 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
       const first = tsAt(d, 0);
       const latest = tsAt(d, -1);
       const now = Date.now();
-      if (s.dirty && live) s.lag = clampLag(medianInterval(d));
-      const target = live && !reduce ? Math.min(now - s.lag, latest) : latest;
-      const dt = s.lastFrame ? Math.min(64, Math.max(0, t - s.lastFrame)) : 16;
+      const dt = s.lastFrame ? Math.min(1_000, Math.max(0, t - s.lastFrame)) : 16;
       s.lastFrame = t;
+      stepLag(d, dt, live);
+      const rawTarget = live && !reduce ? Math.min(now - s.lag, latest) : latest;
+      const target = stabilizeTarget(s.end, rawTarget, s.lag, live, reduce);
 
       if (s.dirty) {
         const from = live ? latest - live - s.lag : first;
@@ -294,7 +314,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
         } else {
           s.end = ease(s.end, target, dt, FOLLOW_MS);
         }
-        moving = Boolean(live) && (Math.abs(target - s.end) > 0.5 || now - s.lag < latest);
+        moving = Boolean(live) && (Math.abs(target - s.end) > 0.5 || now - s.lag < latest || Math.abs(s.lagTarget - s.lag) >= 1);
         for (const g of groups) {
           const cur = s.max[g];
           const tgt = s.target[g] ?? 1;
@@ -309,8 +329,8 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
 
       const span = spanFor(d);
       s.view = live && s.props.grow ? Math.max(s.end, first + span) : s.end;
-      const stale = Math.abs(s.view - s.builtEnd) * s.px > padPx / 2 || !Number.isFinite(s.builtEnd);
-      if (s.dirty || rescale || stale || s.px !== plotW / span) build(span);
+      const recenter = needsRecenter(span, latest);
+      if (s.dirty || rescale || recenter) build(span, recenter);
       const shift = plotW - (s.view - s.origin) * s.px;
       const headX = Math.max(0, plotW - (s.view - s.end) * s.px);
       if (layerRef.current) layerRef.current.style.transform = `translate3d(${shift.toFixed(3)}px,0,0)`;

@@ -27,10 +27,17 @@
   gap: 2px;
 }
 
-.rail-group > h2 {
-  padding: 0 10px 4px;
+.rail-group > h2,
+.rail-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 24px;
+  margin-bottom: 2px;
+  padding: 0 4px 0 12px;
   font-size: 11px;
   font-weight: 600;
+  letter-spacing: 0.02em;
   color: var(--c-label-4);
 }
 
@@ -150,9 +157,11 @@ textarea.ui-field {
   cursor: pointer;
 }
 
-:where(button, input, textarea, a, [tabindex]):focus-visible {
-  outline: 2px solid var(--sys-focus);
-  outline-offset: 2px;
+@layer base {
+  :where(button, input, textarea, a, [tabindex]):focus-visible {
+    outline: 2px solid var(--sys-focus);
+    outline-offset: 2px;
+  }
 }
 
 label:has(input.sr-only:focus-visible) {

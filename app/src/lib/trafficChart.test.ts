@@ -13,6 +13,8 @@ import {
   niceCeil,
   scaleRatio,
   shouldSnapEnd,
+  smoothLag,
+  stabilizeTarget,
   windowPeak,
 } from "./timeSeries.ts";
 import { placeFloating } from "./floating.ts";
@@ -178,6 +180,11 @@ test("live chart snaps on reopen jumps and clamps lag against wide startup gaps"
   assert.equal(shouldSnapEnd(10_000, 25_000, 2_000, 60_000), true);
   assert.equal(shouldSnapEnd(10_000, 9_500, 2_000, 60_000), true);
   assert.equal(shouldSnapEnd(10_000, 10_500, 2_000, 60_000, true), true);
+  assert.equal(smoothLag(0, 2_000, 16), 2_000);
+  const eased = smoothLag(2_000, 2_600, 16);
+  assert.ok(eased > 2_000 && eased < 2_010, `lag step ${eased} must ease gently without exceeding frame dt`);
+  assert.equal(stabilizeTarget(10_000, 9_920, 2_000, 60_000), 10_000);
+  assert.equal(stabilizeTarget(10_000, 9_000, 2_000, 60_000), 9_000);
 });
 
 test("a future or expired throughput sample cannot appear as the current speed", () => {

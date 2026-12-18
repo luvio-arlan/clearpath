@@ -100,6 +100,19 @@ export function clampLag(medMs: number): number {
   return Math.min(m * 2, m + 4_000);
 }
 
+/** 平滑渲染滞后：样本间隔轻微波动时不瞬间拉大 lag，避免目标时间倒退触发回跳卡顿。 */
+export function smoothLag(cur: number, target: number, dt: number, tau = 2_000): number {
+  if (!Number.isFinite(cur) || cur <= 0 || dt <= 0) return target;
+  const next = cur + (target - cur) * (1 - Math.exp(-dt / tau));
+  return Math.abs(target - next) < 1 ? target : next;
+}
+
+/** 目标时间防微抖：lag 或时钟小幅波动时不倒退触发回跳，大跨度切源/回拨仍交由 shouldSnapEnd 对齐。 */
+export function stabilizeTarget(cur: number, raw: number, lag: number, live?: number, reduce = false): number {
+  if (!live || reduce || !Number.isFinite(cur)) return raw;
+  return raw < cur && cur - raw < Math.max(300, lag * 0.25) ? cur : raw;
+}
+
 /** 隐藏恢复或大跨度跳变时直接对齐目标时间，避免 180ms 缓动高速甩屏。 */
 export function shouldSnapEnd(cur: number, target: number, lag: number, live?: number, reduce = false): boolean {
   if (!Number.isFinite(cur) || reduce || !live) return true;

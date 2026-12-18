@@ -10,6 +10,7 @@ use tokio::sync::Mutex;
 const READY_TIMEOUT: Duration = Duration::from_secs(15);
 const FIRST_FAILURE_BACKOFF: Duration = Duration::from_secs(15);
 const RECONNECT_BACKOFF: Duration = Duration::from_secs(4);
+const MAX_PROBE_ATTEMPTS: u8 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PanelTransport {
@@ -35,6 +36,7 @@ pub struct PanelRoute {
     pub transport: PanelTransport,
     pub error: Option<String>,
     pub cached_backoff: bool,
+    pub reused: bool,
 }
 
 struct Tunnel {
@@ -140,12 +142,13 @@ fn split_http_panel(panel_url: &str) -> Option<(u16, String)> {
     Some((port, url.path().trim_end_matches('/').to_string()))
 }
 
-fn tunneled(local_port: u16, path: &str) -> PanelRoute {
+fn tunneled(local_port: u16, path: &str, reused: bool) -> PanelRoute {
     PanelRoute {
         base: format!("http://127.0.0.1:{local_port}{path}"),
         error: None,
         transport: PanelTransport::SshTunnel,
         cached_backoff: false,
+        reused,
     }
 }
 
@@ -157,6 +160,7 @@ pub async fn resolve(node: &NodeConfig) -> PanelRoute {
             error: None,
             transport: PanelTransport::Tls,
             cached_backoff: false,
+            reused: false,
         };
     }
     let has_key = node
@@ -169,6 +173,7 @@ pub async fn resolve(node: &NodeConfig) -> PanelRoute {
             error: None,
             transport: PanelTransport::Plaintext,
             cached_backoff: false,
+            reused: false,
         };
     };
     let fingerprint = format!(
@@ -191,6 +196,7 @@ pub async fn resolve(node: &NodeConfig) -> PanelRoute {
                 error: None,
                 transport: PanelTransport::Plaintext,
                 cached_backoff: false,
+                reused: false,
             }
         } else {
             PanelRoute { error, cached_backoff, ..paused() }
@@ -213,7 +219,7 @@ pub async fn resolve(node: &NodeConfig) -> PanelRoute {
             alive.then_some(t.local_port)
         });
         if let Some(port) = reusable {
-            return tunneled(port, &path);
+            return tunneled(port, &path, true);
         }
         reg.tunnels.remove(&node.id);
         let proven = reg.proven.contains(&node.id);
@@ -240,7 +246,7 @@ pub async fn resolve(node: &NodeConfig) -> PanelRoute {
             reg.retry_after.remove(&node.id);
             reg.proven.insert(node.id.clone());
             reg.tunnels.insert(node.id.clone(), tunnel);
-            tunneled(port, &path)
+            tunneled(port, &path, false)
         }
         Err(reason) => {
             let reason = Some(reason);
@@ -256,6 +262,7 @@ fn paused() -> PanelRoute {
         error: None,
         transport: PanelTransport::Paused,
         cached_backoff: false,
+        reused: false,
     }
 }
 
@@ -295,6 +302,7 @@ async fn spawn_tunnel(node: &NodeConfig, panel_port: u16, path: &str) -> Result<
     let stdin = child.stdin.take();
 
     let deadline = Instant::now() + READY_TIMEOUT;
+    let mut probe_failures: u8 = 0;
     loop {
         if let Ok(Some(status)) = child.try_wait() {
             return Err(match status.code() {
@@ -308,16 +316,20 @@ async fn spawn_tunnel(node: &NodeConfig, panel_port: u16, path: &str) -> Result<
         )
         .await;
         if let Ok(Ok(stream)) = probe {
-            return if panel_answers(stream, path).await {
-                Ok(Tunnel {
+            if panel_answers(stream, path).await {
+                return Ok(Tunnel {
                     child,
                     _stdin: stdin,
                     local_port,
                     fingerprint: String::new(),
-                })
-            } else {
-                Err("面板经 SSH 隧道无响应（sshd 可能禁用了 TCP 转发）".to_string())
-            };
+                });
+            }
+            probe_failures = probe_failures.saturating_add(1);
+            if probe_failures >= MAX_PROBE_ATTEMPTS || Instant::now() >= deadline {
+                return Err("面板经 SSH 隧道无响应（sshd 可能禁用了 TCP 转发）".to_string());
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            continue;
         }
         if Instant::now() >= deadline {
             return Err("SSH 隧道握手超时，等待自动重连".to_string());
@@ -371,7 +383,10 @@ mod tests {
         let first = resolve(&node).await;
         assert_eq!(first.transport, PanelTransport::Paused);
         assert!(!first.cached_backoff);
+        assert!(!first.reused);
         assert!(first.base.is_empty());
+        assert!(tunneled(12345, "/p", true).reused);
+        assert!(!tunneled(12345, "/p", false).reused);
         let second = resolve(&node).await;
         assert_eq!(second.transport, PanelTransport::Paused);
         assert!(second.cached_backoff);

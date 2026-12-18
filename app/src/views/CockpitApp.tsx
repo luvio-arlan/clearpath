@@ -311,7 +311,7 @@ export const CockpitApp: React.FC = () => {
             <div className="truncate text-[16px] font-semibold tracking-[-0.02em] text-zinc-100">Clearpath</div>
           </div>
         </div>
-        <div className="workspace-switch shrink-0 px-4">
+        <div className="workspace-switch shrink-0 px-3">
           <SegmentedControl label="工作区" value={workspace} options={MODES} onChange={switchMode} />
         </div>
         <nav aria-label="主导航" className="flex min-h-0 flex-1 flex-col">
@@ -330,22 +330,20 @@ export const CockpitApp: React.FC = () => {
             ) : (
               <>
                 <div className="rail-group">
-                  <div className="-mx-3">
-                    <Suspense fallback={null}>
-                      <NodeRailList
-                        nodes={nodes}
-                        activeNode={activeNode}
-                        isDemo={isDemo}
-                        hostless={hostless}
-                        exitTags={exitTags}
-                        onSelectNode={selectNode}
-                        onReorderNodes={reorderNodes}
-                        onRenameNode={renameNode}
-                        onRequestAdd={() => setAddModalOpen(true)}
-                        onRequestDelete={setPendingDeleteNode}
-                      />
-                    </Suspense>
-                  </div>
+                  <Suspense fallback={null}>
+                    <NodeRailList
+                      nodes={nodes}
+                      activeNode={activeNode}
+                      isDemo={isDemo}
+                      hostless={hostless}
+                      exitTags={exitTags}
+                      onSelectNode={selectNode}
+                      onReorderNodes={reorderNodes}
+                      onRenameNode={renameNode}
+                      onRequestAdd={() => setAddModalOpen(true)}
+                      onRequestDelete={setPendingDeleteNode}
+                    />
+                  </Suspense>
                 </div>
                 {vpsItems.length > 0 && (
                   <div className="rail-group">

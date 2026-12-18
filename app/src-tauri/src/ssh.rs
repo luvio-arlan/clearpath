@@ -230,8 +230,8 @@ fn build_ssh_args_at(
                 option("ControlPath=none".into());
             }
             for value in [
-                "ServerAliveInterval=15",
-                "ServerAliveCountMax=3",
+                "ServerAliveInterval=10",
+                "ServerAliveCountMax=2",
                 "ExitOnForwardFailure=yes",
             ] {
                 option(value.into());

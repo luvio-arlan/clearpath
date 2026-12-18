@@ -66,3 +66,12 @@ test("macOS traffic lights stay clear above the floating sidebar brand icon", ()
   assert.ok(railMarginTop + brandPt - trafficBottom >= 16, `brand icon too close to traffic lights (${railMarginTop + brandPt} vs ${trafficBottom})`);
   assert.ok(railW >= 240, `sidebar width ${railW}px is too cramped`);
 });
+
+test("default focus-visible outline stays in @layer base so .ui-field and utilities do not double-ring", () => {
+  const ws = readFileSync(new URL("../styles/workspace.css", import.meta.url), "utf8");
+  const lg = readFileSync(new URL("../styles/liquid-glass.css", import.meta.url), "utf8");
+  assert.match(ws, /@layer\s+base\s*\{[\s\S]*?:where\([^)]*input[^)]*\):focus-visible\s*\{[\s\S]*?outline:\s*2px\s+solid\s+var\(--sys-focus\)/);
+  assert.match(lg, /\.ui-field\s+:where\(input,\s*textarea\):focus-visible\s*\{\s*outline:\s*none;\s*\}/);
+  assert.match(lg, /\.ui-select\[data-open\]\[data-placement="right"\]\s+\.ui-select-chevron\s*\{\s*transform:\s*rotate\(-90deg\);\s*\}/);
+  assert.match(ws, /\.rail-group\s*>\s*h2,\s*\.rail-group-head\s*\{/);
+});

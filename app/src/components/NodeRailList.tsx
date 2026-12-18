@@ -55,9 +55,9 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
   const activeExitTag = !isDemo ? exitTags?.[displayNode.id] : undefined;
 
   return (
-    <div className="shrink-0 px-3 pt-1">
-      <div className="mb-1.5 flex h-6 items-center justify-between pl-3 pr-1">
-        <span className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-500">
+    <>
+      <div className="rail-group-head">
+        <span className="flex items-center gap-1.5">
           <span>VPS 节点</span>
           {!hostless && multi && (
             <span className="rounded-full bg-fill px-1.5 font-mono-num text-[11px] font-medium leading-[17px] text-zinc-400">{nodes.length}</span>
@@ -76,7 +76,7 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
         )}
       </div>
 
-      <div className="py-0.5">
+      <div>
         {hostless ? (
           <button
             type="button"
@@ -147,6 +147,7 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
             aria-expanded={open}
             aria-controls={open ? popoverId : undefined}
             data-open={open || undefined}
+            data-placement="right"
             title={exitHint(activeExitTag)}
             onClick={() => (open ? closePopover(false) : setOpen(true))}
             onKeyDown={(e) => {
@@ -190,6 +191,6 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
           onClose={closePopover}
         />
       )}
-    </div>
+    </>
   );
 };

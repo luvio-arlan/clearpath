@@ -318,6 +318,10 @@ html[data-runtime="browser"] .hover-lens-shell {
   box-shadow: 0 0 0 3px var(--sys-focus);
 }
 
+.ui-field :where(input, textarea):focus-visible {
+  outline: none;
+}
+
 /* 菜单类浮层承载可点选文字，底色近不透明，避免背后内容透出干扰阅读。 */
 .float-surface.float-menu {
   background: var(--menu-bg) !important;
@@ -351,6 +355,10 @@ html[data-runtime="browser"] .hover-lens-shell {
 
 .ui-select[data-open] .ui-select-chevron {
   transform: rotate(180deg);
+}
+
+.ui-select[data-open][data-placement="right"] .ui-select-chevron {
+  transform: rotate(-90deg);
 }
 
 .float-item {

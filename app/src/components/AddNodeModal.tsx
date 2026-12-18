@@ -533,7 +533,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({ open, inboxDir, plat
                   <input
                     value={monthlyTotalGb}
                     onChange={(e) => setMonthlyTotalGb(e.target.value)}
-                    className="w-full rounded-lg border border-hairline bg-well px-3 py-2 font-mono-num text-[12px] text-zinc-100 outline-none"
+                    className="w-full rounded-lg border border-hairline bg-well px-3 py-2 font-mono-num text-[12px] text-zinc-100 outline-none focus:border-emerald-500/50"
                   />
                 </label>
                 <label className="block">
@@ -541,7 +541,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({ open, inboxDir, plat
                   <input
                     value={resetDay}
                     onChange={(e) => setResetDay(e.target.value)}
-                    className="w-full rounded-lg border border-hairline bg-well px-3 py-2 font-mono-num text-[12px] text-zinc-100 outline-none"
+                    className="w-full rounded-lg border border-hairline bg-well px-3 py-2 font-mono-num text-[12px] text-zinc-100 outline-none focus:border-emerald-500/50"
                   />
                 </label>
                 <label className="block">
@@ -550,7 +550,7 @@ export const AddNodeModal: React.FC<AddNodeModalProps> = ({ open, inboxDir, plat
                     value={sshKeyPath}
                     onChange={(e) => setSshKeyPath(e.target.value)}
                     placeholder="~/.ssh/id_ed25519"
-                    className="w-full rounded-lg border border-hairline bg-well px-3 py-2 font-mono-num text-[12px] text-zinc-100 outline-none"
+                    className="w-full rounded-lg border border-hairline bg-well px-3 py-2 font-mono-num text-[12px] text-zinc-100 outline-none focus:border-emerald-500/50"
                   />
                 </label>
               </div>
