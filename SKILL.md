@@ -17,7 +17,7 @@ description: >-
 | 内核 TCP 调优、可达 DNS、Swap | [Stage 1](#stage-1--内核调优与可达-dns) | [sysctl-bbr-tuning.conf](./references/sysctl-bbr-tuning.conf) |
 | 1C1G 瘦身与安全加固 | [Stage 2](#stage-2--轻量主机加固) | [linux-host-guide.md](./references/linux-host-guide.md#二1c1g-调优与排障踩坑) |
 | 看板接入 / 自定义配置与主流订阅导入 / 诊断包 | [Stage 3](#stage-3--看板接入自定义配置与诊断包) | [cockpit-handoff.sh](./scripts/cockpit-handoff.sh) · [clash-verge-merge.yaml](./references/clash-verge-merge.yaml) · [clash-verge-dns.yaml](./references/clash-verge-dns.yaml) · [mihomo-rules.yaml](./references/mihomo-rules.yaml) |
-| 服务端漏分流（验证域双出口）、订阅反代下发 `localhost`、TLS/Reality 握手失败 | [Stage 3](#stage-3--看板接入自定义配置与诊断包) | [linux-host-guide.md](./references/linux-host-guide.md#7-订阅反代元数据完备与客户端验收双-ua-必测) |
+| 服务端漏分流（验证域双出口）、订阅反代下发 `localhost`、TLS/Reality 握手失败、3x-ui 面板 `403` 失联 | [Stage 3](#stage-3--看板接入自定义配置与诊断包) | [linux-host-guide.md](./references/linux-host-guide.md#7-订阅反代元数据完备与客户端验收双-ua-必测) |
 | Wi-Fi 慢、抖动、路由器调优 | [Stage 4](#stage-4--本机-wi-fi-与路由器) | [wifi-router-guide.md](./references/wifi-router-guide.md) |
 | IP 信誉 / DNSBL / 地域一致性 | [Stage 5](#stage-5--ip-信誉只读巡检) | Clearpath「IP 养护」 |
 
@@ -51,7 +51,7 @@ ssh <host> 'sudo sh -s' < scripts/vps-dns-harden.sh   # 3/3 可达才保留，�
 ## Stage 3 · 看板接入、自定义配置与诊断包
 
 1. 从 [Releases](https://github.com/luvio-arlan/clearpath/releases/latest) 安装，或 `pnpm --dir app install && pnpm --dir app tauri build`。
-2. 为监控生成独立 Ed25519 密钥（`~/.ssh/id_ed25519_clearpath`），用 `cockpit-handoff` 脚本向 `~/.local/share/clearpath/inbox/` 原子投递清单；看板约 1 秒内认领，以 `0600` 写入后覆零删除临时文件。
+2. 为监控生成独立 Ed25519 密钥（`~/.ssh/id_ed25519_clearpath`），用 `cockpit-handoff` 脚本向 `~/.local/share/clearpath/inbox/` 原子投递清单（对接 `3x-ui >= 3.12` 时须先签发 `apiToken` 并验 `Bearer` 返回 `200` 再一并投递，防 `/login` CSRF `403` 误报面板失联）；看板约 1 秒内认领，以 `0600` 写入后覆零删除临时文件。
 3. 收到脱敏诊断包时按归因分流：Wi-Fi 回落 2.4GHz / 网关抖动 `>= 5ms` → Stage 4；`qdisc` 非 `fq`、`tcp_fastopen != 0`、DNS 不可达或 `rotate` → Stage 1/2；公网丢包或 IP 信誉异常 → `mtr` 双向核验 + Stage 5。
 4. **自定义配置与主流订阅自由导入**：
    - 支持用户自由导入与管理自有 **Clash（Mihomo）**、**Sing-box**、**V2Ray/Xray**、**Surge** 等主流格式的订阅链接（URL）或本地配置文件，并协助完成客户端接入、格式转换与本地语法校验。
