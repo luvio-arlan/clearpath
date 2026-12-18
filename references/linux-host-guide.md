@@ -83,6 +83,7 @@ mtr -n -r -c 10 <SERVER_IP>   # 早晚各测一次；服务端亦应对电/联/�
 | 只有某台电脑慢 | 本机 Wi-Fi | [`mac-wifi-diag.sh`](../scripts/mac-wifi-diag.sh) / [wifi-router-guide.md](./wifi-router-guide.md) |
 | 公网低丢包但业务频繁断流、高重传/高乱序 | 镜像 `initcwnd`、UFW `INVALID` 丢包与 `999-*.conf` / `zz-*.conf` 覆写 | `ip route show default`、`iptables -L ufw-before-input -n -v`、`sysctl net.netfilter.nf_conntrack_tcp_loose net.ipv4.tcp_reordering net.core.rmem_max`、`nstat -az TcpOutSegs TcpRetransSegs TcpExtTCPTimeouts TcpExtTCPAbortOnTimeout` |
 | 热点/PPPoE 下小包能通但传数据或 SSH 握手卡死 | PMTU 黑洞 | 本机 `ping -D -s 1372 <IP>` vs `-s 1400 <IP>`；服务端确认 `net.ipv4.tcp_mtu_probing = 2` |
+| 手机空闲后旧连接卡住，新连接仍能打开网页 | 在同一接入网区分空闲失效、VPN 退出和网络切换 | [检查实际入口的空闲 TCP 计时器并复测](#8-手机端空闲断流与-tcp-保活) |
 | 新建连接偶发 1–3 秒卡顿 | `sysctl` 与 DNS | `sysctl net.ipv4.tcp_fastopen`，检查 `/etc/resolv.conf` 及服务端日志 `features/dns` |
 | 吞吐上不去但延迟平稳 | 队列与拥塞算法 | `tc qdisc show` 确认 `fq` + `bbr`；`ss -tin` 查 `cwnd` 与 `rcv_ooopack` |
 | 晚高峰多终端同时变慢 | 公网路由 | 双向 `mtr -n -r -c 10 <IP>` |
@@ -103,7 +104,7 @@ mtr -n -r -c 10 <SERVER_IP>   # 早晚各测一次；服务端亦应对电/联/�
 1. **查路由初始窗口**：`ip -4 route show default` 不应出现 `initcwnd 10000` 等离谱值；同步查 `/etc/network/if-up.d/`，移除后 `ip route replace` + `ip tcp_metrics flush`。
 2. **查 UFW `INVALID` 静默丢包**：`iptables -L ufw-before-input -n -v` 若 `ctstate INVALID DROP` 达数万包且 `dmesg` 在业务端口持续丢 `ACK`/`ACK PSH`，立即确认 `nf_conntrack_tcp_loose=1`。
 3. **查 `sysctl` 字典序覆写**：`ls /etc/sysctl.d/` 警惕镜像自带的 `999-*.conf` 或 `zz-*.conf`（如云商预设 `zz-*-tcp.conf` 会晚于 `99-*.conf` 加载并覆盖 `tcp_wmem`/`tcp_fastopen`）；备份移除冲突文件后 `sysctl --system && ip tcp_metrics flush`，再用 `nstat -az TcpOutSegs TcpRetransSegs TcpExtTCPTimeouts TcpExtTCPAbortOnTimeout TcpExtPruneCalled` 与 `ss -tin`（看 `cwnd`、`reordering`、`rcv_ooopack`）量化前后对比。
-4. **查路径 MTU 黑洞**：客户端直连物理网卡用 `ping -D -s 1372` / `-s 1400` / `-s 1472` 对比目标与国内公共 DNS；服务端启用 `tcp_mtu_probing=2`。
+4. **查路径 MTU 黑洞**：macOS 绑定物理网卡，用 IPv4 `ping -D -s 1372` / `-s 1400` / `-s 1472` 对比目标与对照地址。先核对接口 MTU，普通 IPv4 回显包还要加 28 字节头部。若本机报 `Message too long`，该包没有上路，不能据此判定手机路径丢包。服务端核对 `tcp_mtu_probing`。
 5. **查应用层 DNS 与超时**：核查代理内核日志是否有大量 `features/dns: empty response`（避免内部 DNS 地址撞上中转分流规则），并确保 `tcpUserTimeout` 留足跨洋抖动余量（如 `30000`–`35000ms`）。
 6. **查公网与中转对照**：服务端对三网 DNS 跑 `mtr -n -r -c 10`，若有落地机则对比直出与中转段的重传率与 `INVALID` 丢包，快速锁定问题节点。
 
@@ -126,3 +127,35 @@ mtr -n -r -c 10 <SERVER_IP>   # 早晚各测一次；服务端亦应对电/联/�
   ```
 - **客户端避坑**：Windows Clash Verge 勿同时开启「系统代理」与「TUN 虚拟网卡」，日常用「规则」模式；订阅若含 `support-x25519mlkem768: true`，客户端内核与服务端 Xray（`>= v26.9.8`）都必须支持，升级或降级任一端前先核对另一端；采用入口 + 落地解耦架构时，客户端**禁开自动 Fallback / 负载均衡**（改用手动切入口，避免风控敏感会话跨 ASN 横跳或落地故障时静默回退机房直出）。
 - **服务端分流覆盖第三方验证域（单改订阅无法解决）**：采用「客户端 → 入口机（Xray 服务端路由）→ 落地机」解耦架构时，订阅的 `subClashRules` 仅控制客户端是否将流量送进入口机；是否经落地机出站由入口机 `xrayTemplateConfig` 的 `routing.rules` 决定。`geosite:anthropic` 仅含自有域，须显式补齐 `domain:anthropic.auth0.com`、`domain:hcaptcha.com`、`domain:challenges.cloudflare.com`、`domain:withpersona.com`、`domain:yoti.com`（精准匹配验证子域，避免误拖 `auth0.com` / `cloudflare.com` 全域）及附属生态域（如 `domain:antspace.dev`、`domain:claude.app`、`domain:claudestudio.com` 等），并同步写入 `subClashRules`（置于 `GEOSITE,CN` / `GEOIP,CN` 之前）作为客户端兜底。修改 `/etc/x-ui/x-ui.db` 前先 `sqlite3 ".backup"` 热备，并将合并后的临时配置通过 `xray run -test -c` 预校验后再重启 `x-ui`；验收时在入口机启临时 `127.0.0.1` SOCKS 沙箱，确认主站与 5 个验证域均经落地出站且返回落地出口 IP，而普通对照域（如 `www.cloudflare.com`）仍由入口机直出。
+
+### 8. 手机端空闲断流与 TCP 保活
+
+先记下手机系统、FlClash 与内核版本、出站模式、断流时间及时区。固定一个入口，分别在 Wi-Fi 和蜂窝网络测试。桌面测速和主机体检正常，只能说明各自探测的链路当时可用。
+
+| 断流时的现象 | 下一步 |
+| :--- | :--- |
+| VPN 图标消失或前台服务退出 | 查按需运行、后台限制和系统 VPN 事件 |
+| 只在 Wi-Fi 与蜂窝切换后出现 | 检查网络改变后的新连接能否重建。源地址变化后，TCP 保活无法迁移旧连接 |
+| 新连接也失败，或仅部分域名失败 | 对齐手机错误时间，分别核对 DNS、握手、客户端覆写和服务端分流。订阅能下载不代表手机实际应用了其中的设置 |
+| 同一网络空闲后旧连接挂起，新建连接正常 | 记录空闲时长，检查入站套接字，验证中间设备回收空闲连接的假设 |
+
+**先查连接。** 看板的 `tcp_keepalive_time` 只代表[内核默认值](https://docs.kernel.org/networking/ip-sysctl.html#tcp-variables)，须应用启用 `SO_KEEPALIVE` 才有意义。[Mihomo 文档](https://wiki.metacubex.one/config/general/#tcp-keep-alive)注明 Android 强制禁用 TCP 保活，不能仅凭订阅里的 `keep-alive-idle` 判断手机发了探测包。[Xray 的 TCP 监听实现](https://github.com/XTLS/Xray-core/blob/main/transport/internet/system_listener.go)也可能默认关闭保活。核对实际内核版本和运行状态。
+
+保持一条测试连接空闲至少 60 秒，在 Linux 入口按实际 TCP 监听端口运行[只读脚本](../scripts/vps-tcp-keepalive.sh)。主备分开测，不要粘贴原始连接列表。
+
+```bash
+ssh <HOST> 'sh -s -- <TCP_PORT>' < scripts/vps-tcp-keepalive.sh
+```
+
+- `idle_60s` 只计收发队列均为空、双向数据均空闲至少 60 秒、没有其他计时器占用的已建立连接。`keepalive` 和 `no_timer` 分别表示[当前可见保活计时器](https://man7.org/linux/man-pages/man8/ss.8.html)和未见计时器。按端口汇总，不能识别具体手机或证明探测已获应答。
+- `excluded` 表示活跃、有排队数据或有其他计时器的连接，`unknown` 表示信息不全。`idle_60s=0` 时没有可判读样本。查询失败时脚本返回非零状态。多次观察再判断。
+
+**单变量验证。** 仅当症状与空闲相关且多次未见保活时，保留备用入口作对照。先用 SQLite 在线备份并保护备份权限，记录原值。对 TCP 主入站，可在管理端将以下两个示例字段合并进 `streamSettings.sockopt`，保留已有选项。在隔离环境用同版本 Xray 做配置校验和握手验证，安排可短暂重连的时段生效。
+
+```json
+{ "tcpKeepAliveIdle": 45, "tcpKeepAliveInterval": 15 }
+```
+
+45 秒是空闲到首次探测的时间，15 秒是未获应答时的重试间隔。频繁探测会增加流量和耗电，按实测空闲失效时间调整。不要同时改 MTU、DNS 或全局超时。
+
+**验收与回滚。** 确认主备均能新建连接。主入口用新连接重复采样，随后让同一条 TLS 连接空闲超过两个探测周期，再发请求并确认没有自动重连。测试目标本身应支持足够长的空闲时间。在原手机复测锁屏唤醒、同网空闲和切网后的新连接，比较调整前后同条件的失败次数。若握手异常、耗电明显增加或复测无收益，恢复该入站原字段并重载复核，避免整库回退覆盖其他变更。
