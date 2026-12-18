@@ -88,6 +88,7 @@ mtr -n -r -c 10 <SERVER_IP>   # 早晚各测一次，以终点跳丢包与 StDev
 | TCP 通但 `CONNECT` 超时 / `REALITY authentication failed` / 端口有包但流量计数为 0 | Reality 抗量子握手两端不一致：服务端 Xray `>= v26.9.8` 要求 `X25519MLKEM768`，低于它的 Xray 又无法接受 MLKEM；新版 3x-ui 订阅默认下发 `support-x25519mlkem768: true` | **先对齐再动手**：读面板 Xray 版本 + `curl -s -A "clash.meta" <SUB_URL> \| grep -c support-x25519mlkem768`。订阅已开 MLKEM（Clearpath 内置 Mihomo 支持）→ 服务端保持 / 升级到 `>= v26.9.8`，**勿单独降级 Xray**；仅当必须兼容旧客户端才降级，且同步关闭订阅的 MLKEM。Clearpath「主机体检 · Reality 抗量子握手两端对齐」会自动比对 |
 | 主站出口一致，但登录 / 人机验证 / 身份风控域名走不同出口（漏分流、频繁触发二次验证） | 「入口机服务端分流 → 落地出站」架构下，客户端已把流量送入同一入口节点，但入口机 Xray 规则只配了 `geosite:anthropic`，未覆盖第三方验证域，导致其掉入入口机默认直出 | **先定界再改源头**：先用本机内核 `trace_route` 确认域名均命中同一入口节点；再检查入口机 `/usr/local/x-ui/bin/config.json` 指向落地出站的 `domain` 规则，补齐第三方验证域（`anthropic.auth0.com`、`hcaptcha.com`、`challenges.cloudflare.com`、`withpersona.com`、`yoti.com`）与附属生态域，改完做主站/验证域/普通流量对照验证 |
 | 看板报「面板管理接口失联 / 面板登录失败（HTTP 403）」，但 SSH 与节点流量均正常 | `3x-ui >= 3.12` 对 `/login` 表单启用 CSRF 校验，仅传面板账密会被拒，接入清单缺少 Bearer `apiToken` | 先在目标机执行 `/usr/local/x-ui/x-ui setting -getApiToken` 签发管理员 Token，用 `curl -H "Authorization: Bearer <TOKEN>" http://<SERVER_IP>:<PANEL_PORT>/<BASE_PATH>/panel/api/server/status` 验 `200`，再通过 `cockpit-handoff.sh` 连同 `apiToken` 投递；严禁跳过 Token 仅传账密接入 |
+| 客户端已关 `ipv6: false`，切换到带公网 IPv6 的新 VPS 后仍报「IPv6 泄露」（返回的是 VPS 自身 IPv6） | Fake-IP 把纯 `AAAA` 探针域（如 `api6.ipify.org`）交给服务端解析；Xray `direct` 出站若设为 `UseIPv4`，在目标无 `A` 记录时仍会回退 VPS 的 IPv6 出站 | 将入口机 `xrayTemplateConfig` 中 `freedom`（`direct`）出站的 `domainStrategy` 从 `UseIPv4` 改为 **`ForceIPv4`**（严格禁止代理出站回退 IPv6，不影响主机系统自身 IPv6），重启 `x-ui` 后复测防泄露 |
 
 ### 6. 频繁断流 3 分钟快速定界清单（实战精华）
 
@@ -109,6 +110,7 @@ mtr -n -r -c 10 <SERVER_IP>   # 早晚各测一次，以终点跳丢包与 StDev
   3. **流量配额与月重置**：新版 3x-ui 响应头 `Subscription-Userinfo` 读取 `client_traffics` 表——必须同步写入 `clients.total_gb`、`inbounds.total/traffic_reset/traffic_reset_day` 与 `client_traffics` 记录，确保 `total > 0`。
   4. **分流规则**：启用 `subClashEnableRouting=true`、`subClashRemoteDNS=true` 与完整 `subClashRules`（首条放行 `<SERVER_IP>/32` 直连防环，Fake-IP 下 `GEOIP` 须带 `,no-resolve`）。
   5. **面板 API Token（看板接入必带）**：`3x-ui >= 3.12` 的 `/login` 开启 CSRF 防护（非浏览器表单返回 `403`）；接入 Clearpath 看板前必须先执行 `/usr/local/x-ui/x-ui setting -getApiToken` 签发 Token，并用 `Authorization: Bearer <TOKEN>` 实测 `/panel/api/server/status` 返回 `200` 后再连同 `apiToken` 投递 `cockpit-handoff.sh`，避免接入即误报「面板管理接口失联」。
+  6. **直出出站强制 `ForceIPv4`**：带公网 IPv6 的 VPS 在 `xrayTemplateConfig` 的 `direct`（`freedom`）出站必须使用 `domainStrategy: "ForceIPv4"` 而非 `UseIPv4`（`UseIPv4` 对纯 `AAAA` 域名会回退服务端 IPv6，触发「IPv6 泄露」告警并造成机房 `/64` 双栈出口分裂）。
 - **上线前响应头 + 双 UA 验收**：
   ```bash
   curl -sI -A "clash.meta" "http://<SERVER_IP>:<SUB_PORT><SUB_PATH>" | grep -iE "^(Profile-Title|Content-Disposition|Subscription-Userinfo):"
