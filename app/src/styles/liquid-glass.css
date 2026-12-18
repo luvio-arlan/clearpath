@@ -312,7 +312,8 @@ html[data-runtime="browser"] .hover-lens-shell {
   color: var(--c-label-5);
 }
 
-.ui-field:focus {
+.ui-field:focus,
+.ui-field:focus-within {
   border-color: transparent;
   box-shadow: 0 0 0 3px var(--sys-focus);
 }

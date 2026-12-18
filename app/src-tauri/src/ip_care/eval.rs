@@ -187,6 +187,35 @@ pub fn evaluate_google_radar(radar: &mut IpCareGoogleRadar, expected_country: Op
     radar.summary = format!("三核区域一致（{}）", present.join(" / "));
 }
 
+fn network_type_label(raw: &str) -> &str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "isp" => "运营商 (ISP)",
+        "hosting" => "数据中心机房",
+        "business" => "商业网络",
+        "education" => "教育网",
+        "government" => "政务网",
+        "banking" => "金融网络",
+        _ => raw.trim(),
+    }
+}
+
+fn format_isp_evidence(asn_type: Option<&str>, company_type: Option<&str>, is_datacenter: bool) -> String {
+    let mut parts = Vec::new();
+    if let Some(a) = asn_type.map(str::trim).filter(|s| !s.is_empty() && *s != "-") {
+        parts.push(format!("ASN 归属：{}", network_type_label(a)));
+    }
+    if let Some(c) = company_type.map(str::trim).filter(|s| !s.is_empty() && *s != "-") {
+        parts.push(format!("机构属性：{}", network_type_label(c)));
+    }
+    if !parts.is_empty() {
+        parts.join(" · ")
+    } else if is_datacenter {
+        "情报库将其判定为机房数据中心段，未返回细分运营商字段".into()
+    } else {
+        "ASN 与机构归属未同时标记为运营商 (ISP)".into()
+    }
+}
+
 fn push_finding(
     findings: &mut Vec<IpCareFinding>,
     severity: &str,
@@ -228,27 +257,32 @@ pub fn compute_score_and_findings(report: &IpCareReport) -> (u32, String, Vec<Ip
 
     if report.is_tor == Some(true) {
         score -= 30;
-        push_finding(&mut f, "P0", "tor_exit", "被标记为 Tor 出口节点", "is_tor=true".into(), "建议尽快更换原生 ISP 节点");
+        push_finding(&mut f, "P0", "tor_exit", "被标记为 Tor 出口节点", "情报库将其标记为 Tor 出口节点".into(), "建议尽快更换原生 ISP 节点");
     }
     if report.is_abuser == Some(true) {
         score -= 20;
-        push_finding(&mut f, "P0", "abuser_flag", "存在历史滥用记录 (Abuser)", "is_abuser=true".into(), "排查开放代理或 BT 流量并持续关注风控");
+        push_finding(&mut f, "P0", "abuser_flag", "存在历史滥用记录 (Abuser)", "情报库记录该地址存在历史滥用行为".into(), "排查开放代理或 BT 流量并持续关注风控");
     }
     if report.is_proxy == Some(true) || report.is_vpn == Some(true) {
         score -= 15;
-        push_finding(&mut f, "P1", "proxy_vpn_flag", "被情报库识别为 Proxy / VPN", format!("is_proxy={:?}, is_vpn={:?}", report.is_proxy, report.is_vpn), "保持严格个人独享与零 BT/爬虫习惯，降低二次降权风险");
+        let evidence = match (report.is_proxy == Some(true), report.is_vpn == Some(true)) {
+            (true, true) => "情报库同时标记为代理与 VPN 出口",
+            (true, false) => "情报库标记为代理出口",
+            _ => "情报库标记为 VPN 出口",
+        };
+        push_finding(&mut f, "P1", "proxy_vpn_flag", "被情报库识别为 Proxy / VPN", evidence.into(), "保持严格个人独享与零 BT/爬虫习惯，降低二次降权风险");
     }
     if report.is_datacenter == Some(true) {
         score -= 12;
         push_finding(
             &mut f, "P1", "datacenter_ip", "机房数据中心属性 (非双 ISP)",
-            format!("asn_type={}, company_type={}", report.asn_type.as_deref().unwrap_or("-"), report.company_type.as_deref().unwrap_or("-")),
+            format_isp_evidence(report.asn_type.as_deref(), report.company_type.as_deref(), true),
             "机房段在 AI 平台容忍度较低，高敏场景优先双 ISP 原生段",
         );
     } else if report.is_dual_isp == Some(false) {
         push_finding(
             &mut f, "P2", "non_dual_isp", "单边非 ISP 属性",
-            format!("asn_type={}, company_type={}", report.asn_type.as_deref().unwrap_or("-"), report.company_type.as_deref().unwrap_or("-")),
+            format_isp_evidence(report.asn_type.as_deref(), report.company_type.as_deref(), false),
             "可正常使用，关注 AI 平台是否出现 Cloudflare 盾质询",
         );
     }
@@ -265,19 +299,19 @@ pub fn compute_score_and_findings(report: &IpCareReport) -> (u32, String, Vec<Ip
     if let Some(s) = report.ipqs_score {
         if s >= 75 {
             score -= 25;
-            push_finding(&mut f, "P0", "ipqs_high", "IPQS 欺诈分高危", format!("Fraud Score {s}/100"), "高欺诈分易触发风控，建议更换纯净原生段");
+            push_finding(&mut f, "P0", "ipqs_high", "IPQS 欺诈分高危", format!("IPQS 欺诈分 {s}/100"), "高欺诈分易触发风控，建议更换纯净原生段");
         } else if s >= 40 {
             score -= 10;
-            push_finding(&mut f, "P1", "ipqs_watch", "IPQS 欺诈分偏高", format!("Fraud Score {s}/100"), "避免频繁切换地区，保持固定客户端与分流");
+            push_finding(&mut f, "P1", "ipqs_watch", "IPQS 欺诈分偏高", format!("IPQS 欺诈分 {s}/100"), "避免频繁切换地区，保持固定客户端与分流");
         }
     }
     if let Some(s) = report.ipapi_abuser_score {
         if s >= 0.50 {
             score -= 20;
-            push_finding(&mut f, "P0", "ipapi_abuser_score", "IP 综合风险分高危", format!("risk_score={:.0}%", s * 100.0), "当前 IP 风险库分值偏高，建议排查滥用并评估更换纯净原生段");
+            push_finding(&mut f, "P0", "ipapi_abuser_score", "IP 综合风险分高危", format!("综合风险分 {:.0}%", s * 100.0), "当前 IP 风险库分值偏高，建议排查滥用并评估更换纯净原生段");
         } else if s >= 0.25 {
             score -= 10;
-            push_finding(&mut f, "P1", "ipapi_abuser_score", "IP 综合风险分偏高", format!("risk_score={:.0}%", s * 100.0), "同段存在轻度风控信号，保持独享低噪使用并持续观察");
+            push_finding(&mut f, "P1", "ipapi_abuser_score", "IP 综合风险分偏高", format!("综合风险分 {:.0}%", s * 100.0), "同段存在轻度风控信号，保持独享低噪使用并持续观察");
         }
     }
 
@@ -303,11 +337,22 @@ pub fn compute_score_and_findings(report: &IpCareReport) -> (u32, String, Vec<Ip
     }
     if f.is_empty() {
         let dnsbl_note = if report.dnsbl_checked > 0 {
-            format!("DNSBL 零命中 ({}/{})", 0, report.dnsbl_checked)
+            format!("DNSBL 零命中 (0/{})", report.dnsbl_checked)
         } else {
             "DNSBL 未核验".into()
         };
-        push_finding(&mut f, "OK", "ip_clean", "IP 纯净度与风控状态良好", format!("双 ISP={:?} · {dnsbl_note} · Google={}", report.is_dual_isp, report.google_radar.status), "继续保持独享、关闭定位与防 BT 规则的日常养护习惯");
+        let isp_note = match report.is_dual_isp {
+            Some(true) => "双 ISP 原生段",
+            Some(false) => "非双 ISP",
+            None => "ISP 属性未细分",
+        };
+        let google_note = match report.google_radar.status.as_str() {
+            "ok" => "Google 区域正常",
+            "cn_locked" => "Google 判定 CN",
+            "drifted" => "Google 区域漂移",
+            _ => "Google 未核验",
+        };
+        push_finding(&mut f, "OK", "ip_clean", "IP 纯净度与风控状态良好", format!("{isp_note} · {dnsbl_note} · {google_note}"), "继续保持独享、关闭定位与防 BT 规则的日常养护习惯");
     }
 
     let final_score = score.clamp(0, 100) as u32;
@@ -456,5 +501,25 @@ mod tests {
         };
         let alerts = detect_drift(Some(&prev), &report);
         assert_eq!(alerts.len(), 4, "{alerts:?}");
+    }
+
+    #[test]
+    fn findings_use_human_chinese_evidence_without_raw_debug_keys() {
+        let report = IpCareReport {
+            is_datacenter: Some(true),
+            is_proxy: Some(true),
+            is_vpn: Some(false),
+            is_tor: Some(true),
+            ipapi_abuser_score: Some(0.42),
+            ..IpCareReport::default()
+        };
+        let (_, _, findings) = compute_score_and_findings(&report);
+        for item in &findings {
+            for forbidden in ["asn_type=", "company_type=", "is_proxy=", "is_tor=", "risk_score=", "Some("] {
+                assert!(!item.evidence.contains(forbidden), "raw debug text in finding {}: {}", item.code, item.evidence);
+            }
+        }
+        assert_eq!(format_isp_evidence(Some("hosting"), Some("business"), true), "ASN 归属：数据中心机房 · 机构属性：商业网络");
+        assert!(format_isp_evidence(None, None, true).contains("机房数据中心"));
     }
 }

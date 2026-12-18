@@ -3,6 +3,7 @@ import { Globe2, Network, RefreshCw, ShieldCheck } from "lucide-react";
 import type { ExitProfileSnapshot } from "../../types/engine";
 import { CardHeader, PillButton, RegionMark, TONE_TEXT, type Tone } from "../ui/Primitives";
 import { summarizeWeb } from "../../lib/exitProfile";
+import { describeIpv6State } from "../../lib/leak";
 
 interface Props {
   profile: ExitProfileSnapshot | null;
@@ -22,9 +23,16 @@ const Row: React.FC<{ icon: React.ReactNode; title: string; children: React.Reac
 
 export const NetworkSummary: React.FC<Props> = ({ profile, loading, error, onRefresh, direct }) => {
   const exit = profile?.overseas;
-  const leak = direct ? null : profile?.ipv6Leak;
   const web = summarizeWeb(profile?.webChecks ?? []);
   const waiting = loading && !profile ? "检测中" : "未检测";
+  const v6 = describeIpv6State({
+    applicable: !direct,
+    checking: loading && !profile,
+    hasProfile: Boolean(profile),
+    ipv6Leak: profile?.ipv6Leak,
+    ipv6Status: profile?.ipv6Status,
+    ipv6Summary: profile?.ipv6Summary,
+  });
   return (
     <section aria-label="网络检测" className="glass-card network-summary flex shrink-0 flex-col gap-2 rounded-2xl px-5 py-4">
       <CardHeader
@@ -50,8 +58,8 @@ export const NetworkSummary: React.FC<Props> = ({ profile, loading, error, onRef
             {profile ? web.label : waiting}
           </span>
         </Row>
-        <Row icon={<ShieldCheck size={16} />} title="IPv6 泄露" tone={leak == null ? "zinc" : leak ? "rose" : "emerald"}>
-          {direct ? "直连时不适用" : leak == null ? (profile ? "暂无法判断" : waiting) : leak ? "检测到风险" : "未发现"}
+        <Row icon={<ShieldCheck size={16} />} title="IPv6 泄露" tone={v6.tone}>
+          <span title={profile?.ipv6Summary ?? undefined}>{v6.shortLabel}</span>
         </Row>
       </div>
     </section>

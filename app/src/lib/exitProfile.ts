@@ -3,6 +3,7 @@ import type { ExitIpDetail, ExitProfileSnapshot } from "../types/engine.ts";
 export interface ToneBadge {
   label: string;
   tone: "emerald" | "sky" | "amber" | "rose" | "zinc";
+  title?: string;
 }
 
 export function describePurity(score: number | null | undefined, level: string | undefined): ToneBadge {
@@ -28,7 +29,7 @@ export function describeAiStatus(status: string): ToneBadge {
   return { label: "未测", tone: "zinc" };
 }
 
-export function buildRiskBadges(detail: ExitIpDetail, ipv6Leak: boolean | null): ToneBadge[] {
+export function buildRiskBadges(detail: ExitIpDetail, ipv6Leak: boolean | null, ipv6Status?: string | null, ipv6Summary?: string | null): ToneBadge[] {
   const badges: ToneBadge[] = [];
   if (detail.dnsblChecked > 0) {
     badges.push(
@@ -50,10 +51,12 @@ export function buildRiskBadges(detail: ExitIpDetail, ipv6Leak: boolean | null):
   } else if (detail.isProxy === false && detail.isVpn === false && detail.isTor === false && detail.isAbuser === false) {
     badges.push({ label: "未发现风险标记", tone: "emerald" });
   }
-  if (ipv6Leak === false) {
-    badges.push({ label: "未发现 IPv6 泄露", tone: "emerald" });
-  } else if (ipv6Leak === true) {
-    badges.push({ label: "IPv6 泄露", tone: "rose" });
+  if (ipv6Status === "leaked" || ipv6Leak === true) {
+    badges.push({ label: "IPv6 泄露", tone: "rose", ...(ipv6Summary ? { title: ipv6Summary } : {}) });
+  } else if (ipv6Status === "proxy_ipv6") {
+    badges.push({ label: "代理 IPv6 出站", tone: "amber", title: ipv6Summary || "流量经代理节点的 IPv6 出站（未泄露本机）" });
+  } else if (ipv6Status === "clean" || ipv6Leak === false) {
+    badges.push({ label: "未发现 IPv6 泄露", tone: "emerald", ...(ipv6Summary ? { title: ipv6Summary } : {}) });
   }
   return badges;
 }
@@ -80,6 +83,8 @@ export function describeShieldTile(opts: {
   systemProxy: boolean;
   mixedPort: number;
   ipv6Leak: boolean | null | undefined;
+  ipv6Status?: string | null | undefined;
+  ipv6Summary?: string | null | undefined;
   fakeIpEnabled: boolean | null | undefined;
 }): { title: string; tone: ToneBadge["tone"]; detail: string } {
   if (opts.isDirect) {
@@ -88,8 +93,11 @@ export function describeShieldTile(opts: {
   if (!opts.connected) {
     return { title: "未开启", tone: "zinc", detail: "开启代理后自动守护" };
   }
-  if (opts.ipv6Leak === true) {
-    return { title: "IPv6 泄露", tone: "rose", detail: "请检查 IPv6 和 DNS 设置" };
+  if (opts.ipv6Status === "leaked" || opts.ipv6Leak === true) {
+    return { title: "IPv6 泄露", tone: "rose", detail: opts.ipv6Summary || "请检查 IPv6 和 DNS 设置" };
+  }
+  if (opts.ipv6Status === "proxy_ipv6") {
+    return { title: "代理 IPv6 出站", tone: "amber", detail: opts.ipv6Summary || "经代理节点 IPv6 出站，未泄露本机" };
   }
   if (opts.tunEnabled) {
     const stack = opts.tunStack || "mixed";

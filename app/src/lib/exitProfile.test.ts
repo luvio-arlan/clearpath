@@ -69,6 +69,11 @@ test("purity, IP kind, and risk badges reflect clean ISP vs flagged datacenter",
   assert.equal(riskyBadges[0]?.tone, "rose");
   assert.equal(riskyBadges[1]?.tone, "rose");
   assert.equal(riskyBadges[2]?.label, "IPv6 泄露");
+
+  const proxyV6Badges = buildRiskBadges(sampleIp(), false, "proxy_ipv6", "经代理节点 IPv6 出站（US）");
+  assert.equal(proxyV6Badges[2]?.label, "代理 IPv6 出站");
+  assert.equal(proxyV6Badges[2]?.tone, "amber");
+  assert.match(proxyV6Badges[2]?.title ?? "", /US/);
 });
 
 test("shield tile shows active TUN protection instead of misleading standby copy", () => {
@@ -108,6 +113,22 @@ test("shield tile shows active TUN protection instead of misleading standby copy
     fakeIpEnabled: true,
   });
   assert.equal(leaked.tone, "rose");
+
+  const proxyV6 = describeShieldTile({
+    connected: true,
+    isDirect: false,
+    tunEnabled: true,
+    tunStack: "mixed",
+    systemProxy: false,
+    mixedPort: 7897,
+    ipv6Leak: false,
+    ipv6Status: "proxy_ipv6",
+    ipv6Summary: "经代理节点 IPv6 出站（US · 未泄露本机）",
+    fakeIpEnabled: true,
+  });
+  assert.equal(proxyV6.title, "代理 IPv6 出站");
+  assert.equal(proxyV6.tone, "amber");
+  assert.match(proxyV6.detail, /未泄露本机/);
 });
 
 test("per-service AI exits carry provenance and a plain summary", () => {

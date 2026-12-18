@@ -19,6 +19,8 @@ const { HudPanel } = await import("../src/views/HudPanel");
 const { TrayHoverCard } = await import("../src/views/TrayHoverCard");
 const { ShieldTab } = await import("../src/views/ShieldTab");
 const { ActivityPanel } = await import("../src/components/activity/ActivityPanel");
+const { NodeRailList } = await import("../src/components/NodeRailList");
+const { IpCareFindingList } = await import("../src/components/IpCareFindingList");
 const { snapshot } = buildBrowserPreviewData();
 const profiles = state === "empty" ? [] : buildPreviewSubscriptions();
 const [profile] = profiles;
@@ -112,6 +114,25 @@ assert.match(multiMenu, /aria-label="切换 VPS"/);
 assert.match(multiMenu, /演示城市 0/);
 assert.doesNotMatch(multiMenu, /演示城市 7/);
 assert.equal(multiMenu.match(/aria-label="复制 VPS 地址"/g)?.length, 1);
+const railNoop = { onSelectNode: () => {}, onReorderNodes: () => {}, onRenameNode: () => {}, onRequestAdd: () => {}, onRequestDelete: () => {} };
+const singleRail = render(<NodeRailList nodes={[hosts[0]]} activeNode={hosts[0]} isDemo={false} {...railNoop} />);
+assert.match(singleRail, /演示城市 0/);
+assert.doesNotMatch(singleRail, /aria-haspopup="dialog"/);
+const multiRail = render(<NodeRailList nodes={hosts} activeNode={hosts[3]} isDemo={false} exitTags={{ 3: "AI 出口" }} {...railNoop} />);
+assert.match(multiRail, /aria-haspopup="dialog"/);
+assert.match(multiRail, /演示城市 3/);
+assert.match(multiRail, /AI 出口/);
+assert.doesNotMatch(multiRail, /演示城市 0/);
+assert.doesNotMatch(multiRail, /演示城市 7/);
+const findingsHtml = render(
+  <IpCareFindingList
+    findings={[
+      { severity: "P1", code: "datacenter_ip", title: "机房数据中心属性 (非双 ISP)", evidence: "asn_type=-, company_type=-", action: "优先双 ISP 原生段" },
+    ]}
+  />,
+);
+assert.match(findingsHtml, /机房数据中心属性/);
+assert.doesNotMatch(findingsHtml, /asn_type=|company_type=/);
 const view = (pro) =>
   render(
     <SubscriptionListPanel

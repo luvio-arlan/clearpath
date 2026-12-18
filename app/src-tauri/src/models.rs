@@ -229,6 +229,9 @@ pub struct LocalShieldStatus {
     pub tcp_concurrent: Option<bool>,
     pub exit_ipv4: Option<String>,
     pub ipv6_leak: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub ipv6_status: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub exit_ipv6: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub ipv6_summary: Option<String>,
     pub matches_vps_ip: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dns_leak: Option<bool>,

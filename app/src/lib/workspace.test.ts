@@ -2,18 +2,27 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { HOST_PAGES, discardsProxyDraft, isPage, proxyPage, switchWorkspace, workspaceFor } from "./workspace.ts";
 
-test("defaults to daily, keeps shared destinations and opens deep links without changing the preference", () => {
-  for (const key of ["proxy", "profiles", "settings"] as const) {
-    assert.equal(workspaceFor(key, null), "daily");
-    assert.equal(workspaceFor(key, "bogus"), "daily");
-    assert.equal(workspaceFor(key, "pro"), "pro");
-    assert.equal(switchWorkspace("daily", key), key);
-  }
-  for (const key of [...HOST_PAGES, "wifi", "shield", "config", "activity", "rules", "compose"] as const) {
+test("separates subscription/proxy pages from VPS pages while sharing settings", () => {
+  assert.equal(workspaceFor("settings", null), "proxy");
+  assert.equal(workspaceFor("settings", "daily"), "proxy");
+  assert.equal(workspaceFor("settings", "bogus"), "proxy");
+  assert.equal(workspaceFor("settings", "pro"), "vps");
+  assert.equal(workspaceFor("settings", "vps"), "vps");
+  assert.equal(switchWorkspace("proxy", "settings"), "settings");
+  assert.equal(switchWorkspace("vps", "settings"), "settings");
+
+  for (const key of ["proxy", "profiles", "rules", "activity", "config", "compose", "wifi", "shield"] as const) {
     assert.ok(isPage(key));
-    assert.equal(workspaceFor(key, "daily"), "pro");
-    assert.equal(switchWorkspace("daily", key), "proxy");
-    assert.equal(switchWorkspace("pro", key), key);
+    assert.equal(workspaceFor(key, "vps"), "proxy");
+    assert.equal(switchWorkspace("proxy", key), key);
+    assert.equal(switchWorkspace("vps", key), "overview");
+  }
+
+  for (const key of HOST_PAGES) {
+    assert.ok(isPage(key));
+    assert.equal(workspaceFor(key, "proxy"), "vps");
+    assert.equal(switchWorkspace("vps", key), key);
+    assert.equal(switchWorkspace("proxy", key), "proxy");
   }
 });
 

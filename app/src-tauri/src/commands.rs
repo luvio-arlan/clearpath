@@ -451,7 +451,8 @@ pub async fn probe_exit_profile_cmd(
             result.ipv6_leak,
             matches_vps_ip,
             result.checked_at.clone(),
-        );
+        )
+        .with_ipv6_detail(result.ipv6_status.clone(), result.exit_ipv6.clone(), result.ipv6_summary.clone());
         jobs::apply_leak_result(
             &app,
             &state,

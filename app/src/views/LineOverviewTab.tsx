@@ -154,6 +154,7 @@ export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({ pro, loading, 
   );
   const shield = snapshot?.localShield;
   const isDirect = running && mode === "direct";
+  const ipv6Src = exitProfile.profile ?? shield;
   const shieldView = describeShieldTile({
     connected: Boolean(shield?.mihomoConnected),
     isDirect,
@@ -161,7 +162,9 @@ export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({ pro, loading, 
     tunStack: shield?.tunStack,
     systemProxy: engine.status.systemProxy,
     mixedPort: engine.status.mixedPort,
-    ipv6Leak: exitProfile.profile?.ipv6Leak ?? shield?.ipv6Leak,
+    ipv6Leak: ipv6Src?.ipv6Leak,
+    ipv6Status: ipv6Src?.ipv6Status,
+    ipv6Summary: ipv6Src?.ipv6Summary,
     fakeIpEnabled: shield?.fakeIpEnabled,
   });
   const shieldBadge: ShieldBadge = { label: shieldView.title, tone: shieldView.tone, detail: shieldView.detail };

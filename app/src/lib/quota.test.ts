@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { clientTotalBytes, summarizeQuota } from "./quota.ts";
+import { clientTotalBytes, maskSubscriptionUrl, summarizeQuota } from "./quota.ts";
 import type { ClientQuota, NodeConfig } from "../types/telemetry.ts";
 
 const GB = 1e9;
@@ -113,4 +113,10 @@ test("summarizeQuota prefers vnstat monthly total and prevents cross-cycle NIC o
   );
   assert.equal(freshInstall.source, "vnstat");
   assert.equal(freshInstall.usedBytes, 4.2 * GB);
+});
+
+test("maskSubscriptionUrl redacts long secret path segments while preserving host and tail", () => {
+  assert.equal(maskSubscriptionUrl("http://203.0.113.88:2096/054smussegxzsc54/b18279d083034955"), "http://203.0.113.88:2096/••••sc54/••••4955");
+  assert.equal(maskSubscriptionUrl("http://203.0.113.88:2096/mihomo/b18279d083034955"), "http://203.0.113.88:2096/mihomo/••••4955");
+  assert.equal(maskSubscriptionUrl("not-a-valid-url-token-1234"), "not-a-va••••1234");
 });

@@ -3,7 +3,7 @@ import type React from "react";
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Minimize2 } from "lucide-react";
-import { ALL_ITEMS, BASE_NAV, DIAGNOSTICS, PRO_NAV, SETTINGS, VPS_NAV, type NavItem } from "../components/navigation";
+import { ALL_ITEMS, DIAGNOSTICS, PROXY_NAV, SETTINGS, VPS_NAV, type NavItem } from "../components/navigation";
 import {
   HOST_ONLY,
   MODES,
@@ -17,7 +17,6 @@ import {
   type WorkspaceMode,
 } from "../lib/workspace";
 import { SegmentedControl } from "../components/ui/Controls";
-import { SubscriptionFooter } from "../components/engine/SubscriptionQuota";
 import { useTelemetry } from "../hooks/useTelemetry";
 import { useUpdater } from "../hooks/useUpdater";
 import { useExitSnapshot } from "../hooks/useExitProfile";
@@ -76,7 +75,7 @@ function startMode(): WorkspaceMode {
 export const CockpitApp: React.FC = () => {
   const [nav, setPage] = useState<NavKey>(startPage);
   const [workspace, setWorkspace] = useState<WorkspaceMode>(startMode);
-  const pro = workspace === "pro";
+  const vpsWorkspace = workspace === "vps";
   const proxyView = proxyPage(nav);
   const dirtyDraft = useRef(false);
   const [leaveFor, setLeaveFor] = useState<{ page: NavKey; mode?: WorkspaceMode } | null>(null);
@@ -93,7 +92,7 @@ export const CockpitApp: React.FC = () => {
   }, []);
   const switchMode = (mode: WorkspaceMode) => {
     const nextPage = switchWorkspace(mode, nav);
-    if (dirtyDraft.current && mode === "daily" && nextPage !== nav) {
+    if (discardsProxyDraft(dirtyDraft.current, nextPage) && nextPage !== nav) {
       setLeaveFor({ page: nextPage, mode });
       return;
     }
@@ -206,14 +205,13 @@ export const CockpitApp: React.FC = () => {
   const followedIp = useRef<string | null>(null);
   const scrollRef = useScrollFade<HTMLDivElement>();
   useEffect(() => {
-    if (!pro || !exitIp || followedIp.current === exitIp) return;
+    if (!vpsWorkspace || !exitIp || followedIp.current === exitIp) return;
     const hit = nodes.find((n) => n.host === exitIp);
     if (!hit) return;
     followedIp.current = exitIp;
     if (hit.id !== activeNode.id) selectNode(hit.id);
-  }, [pro, exitIp, nodes, activeNode.id, selectNode]);
-  const showUsersTab = (snapshot?.clients.length ?? 0) > 1;
-  const vpsItems = hostless ? [] : VPS_NAV.filter((i) => i.id !== "users" || showUsersTab);
+  }, [vpsWorkspace, exitIp, nodes, activeNode.id, selectNode]);
+  const vpsItems = hostless || nodes.length === 0 ? [] : VPS_NAV;
   const engine = useEngineStatus();
   const engineOn = engine.phase === "running";
   const isDirectMode = engineOn && normalizeMode(engine.mode) === "direct";
@@ -223,8 +221,8 @@ export const CockpitApp: React.FC = () => {
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
   }, [nav, workspace, scrollRef]);
   useEffect(() => {
-    if ((nav === "users" && snapshot && !showUsersTab) || (hostless && HOST_ONLY.has(nav))) setNav("proxy");
-  }, [nav, snapshot, showUsersTab, hostless, setNav]);
+    if (hostless && HOST_ONLY.has(nav) && nav !== "overview") setPage("overview");
+  }, [nav, hostless]);
 
   const deepLink = useDeepLinkImport();
   useEffect(() => {
@@ -314,46 +312,52 @@ export const CockpitApp: React.FC = () => {
           </div>
         </div>
         <div className="workspace-switch shrink-0 px-4">
-          <SegmentedControl label="界面模式" value={workspace} options={MODES} onChange={switchMode} />
+          <SegmentedControl label="工作区" value={workspace} options={MODES} onChange={switchMode} />
         </div>
         <nav aria-label="主导航" className="flex min-h-0 flex-1 flex-col">
           <div className="rail-scroll flex min-h-0 flex-1 flex-col gap-[var(--rail-gap)] overflow-y-auto px-3 pb-4">
-            <div className="rail-group">
-              <h2>本机代理</h2>
-              {BASE_NAV.map(renderNavItem)}
-              {pro && PRO_NAV.map(renderNavItem)}
-            </div>
-            {pro && (
-              <div className="rail-group">
-                <div className="-mx-3">
-                  <Suspense fallback={null}>
-                    <NodeRailList
-                      nodes={nodes}
-                      activeNode={activeNode}
-                      isDemo={isDemo}
-                      hostless={hostless}
-                      exitTags={exitTags}
-                      onSelectNode={selectNode}
-                      onReorderNodes={reorderNodes}
-                      onRenameNode={renameNode}
-                      onRequestAdd={() => setAddModalOpen(true)}
-                      onRequestDelete={setPendingDeleteNode}
-                    />
-                  </Suspense>
+            {!vpsWorkspace ? (
+              <>
+                <div className="rail-group">
+                  <h2>代理与订阅</h2>
+                  {PROXY_NAV.map(renderNavItem)}
                 </div>
-                {vpsItems.map(renderNavItem)}
-              </div>
-            )}
-            {pro && (
-              <div className="rail-group">
-                <h2>本机诊断</h2>
-                {DIAGNOSTICS.map(renderNavItem)}
-              </div>
+                <div className="rail-group">
+                  <h2>本机诊断</h2>
+                  {DIAGNOSTICS.map(renderNavItem)}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="rail-group">
+                  <div className="-mx-3">
+                    <Suspense fallback={null}>
+                      <NodeRailList
+                        nodes={nodes}
+                        activeNode={activeNode}
+                        isDemo={isDemo}
+                        hostless={hostless}
+                        exitTags={exitTags}
+                        onSelectNode={selectNode}
+                        onReorderNodes={reorderNodes}
+                        onRenameNode={renameNode}
+                        onRequestAdd={() => setAddModalOpen(true)}
+                        onRequestDelete={setPendingDeleteNode}
+                      />
+                    </Suspense>
+                  </div>
+                </div>
+                {vpsItems.length > 0 && (
+                  <div className="rail-group">
+                    <h2>主机运维</h2>
+                    {vpsItems.map(renderNavItem)}
+                  </div>
+                )}
+              </>
             )}
           </div>
           <div className="rail-group shrink-0 px-3 pb-4">
-            {!pro && live && <SubscriptionFooter live={live} />}
-            {pro && <hr className="mx-3 mb-2 h-px border-0 bg-hairline" />}
+            <hr className="mx-3 mb-2 h-px border-0 bg-hairline" />
             {renderNavItem(SETTINGS)}
             {isTauriRuntime() && (
               <button
@@ -422,7 +426,7 @@ export const CockpitApp: React.FC = () => {
             {proxyView && (
               <ProxyTab
                 view={proxyView}
-                pro={pro}
+                pro
                 onNavigate={setNav}
                 onDraftChange={recordDraft}
                 toolbarSlot={toolbarSlot}
@@ -435,17 +439,16 @@ export const CockpitApp: React.FC = () => {
                 onPendingImportTaken={deepLink.clear}
               />
             )}
-            {nav === "overview" && !hostless && nodes.length === 0 && (
+            {nav === "overview" && (hostless || nodes.length === 0) && (
               <WelcomeCard onImport={() => setNav("profiles")} onAddHost={() => setAddModalOpen(true)} />
             )}
-            {nav === "overview" && !hostless && (
+            {nav === "overview" && !hostless && nodes.length > 0 && (
               <OverviewTab
                 node={activeNode}
                 snapshot={snapshot}
                 ipCareReport={latestIpCare}
                 onOpenIpCare={() => setNav("ipcare")}
-                onShowQr={(title, url) => setQrState({ title, url })}
-                onToast={showToast}
+                onOpenSubDistribute={() => setNav("users")}
               />
             )}
             {nav === "network" && (
@@ -478,7 +481,14 @@ export const CockpitApp: React.FC = () => {
               />
             )}
             {nav === "users" && (
-              <UsersTab node={activeNode} clients={snapshot?.clients ?? []} onShowQr={(title, url) => setQrState({ title, url })} onToast={showToast} />
+              <UsersTab
+                key={activeNode.id}
+                node={activeNode}
+                clients={snapshot?.clients ?? []}
+                onShowQr={(title, url) => setQrState({ title, url })}
+                onOpenProfiles={() => setNav("profiles")}
+                onToast={showToast}
+              />
             )}
             {nav === "audit" && (
               <AuditTab
@@ -513,7 +523,7 @@ export const CockpitApp: React.FC = () => {
             )}
             {nav === "settings" && (
               <SettingsTab
-                pro={pro}
+                pro
                 platformInfo={platformInfo}
                 settings={settings}
                 intelKeysStatus={intelKeysStatus}

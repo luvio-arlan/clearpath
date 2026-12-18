@@ -73,7 +73,6 @@ static LAST_HEAD_PROBE: OnceLock<Mutex<HashMap<String, (Instant, f64)>>> = OnceL
 static RTT_HTTP_CLIENT: OnceLock<Client> = OnceLock::new();
 static AI_PROBE_CLIENT: OnceLock<Client> = OnceLock::new();
 static LEAK_V4_CLIENT: OnceLock<Client> = OnceLock::new();
-static LEAK_V6_CLIENT: OnceLock<Client> = OnceLock::new();
 
 fn rtt_http_client() -> Option<&'static Client> {
     if RTT_HTTP_CLIENT.get().is_none() {
@@ -113,17 +112,6 @@ pub(crate) fn leak_v4_client() -> Option<&'static Client> {
         { let _ = LEAK_V4_CLIENT.set(c); }
     }
     LEAK_V4_CLIENT.get()
-}
-
-fn leak_v6_client() -> Option<&'static Client> {
-    if LEAK_V6_CLIENT.get().is_none() {
-        if let Ok(c) = crate::platform::http::client_builder()
-            .timeout(Duration::from_millis(2500))
-            .pool_idle_timeout(Duration::from_secs(30))
-            .build()
-        { let _ = LEAK_V6_CLIENT.set(c); }
-    }
-    LEAK_V6_CLIENT.get()
 }
 
 async fn probe_panel_head_rtt(node_id: &str, trimmed_panel: &str) -> Option<f64> {
@@ -427,14 +415,6 @@ pub(crate) async fn fetch_exit_ipv4(client: &Client) -> Option<String> {
     None
 }
 
-fn ipv6_answer(body: &[u8]) -> Option<bool> {
-    let trimmed = std::str::from_utf8(body).ok()?.trim();
-    trimmed
-        .parse::<std::net::Ipv6Addr>()
-        .is_ok()
-        .then_some(true)
-}
-
 async fn matches_vps(exit: Option<&str>, host: Option<&str>) -> Option<bool> {
     let exit = exit?.parse::<std::net::Ipv4Addr>().ok()?;
     let host = host?;
@@ -449,30 +429,17 @@ async fn matches_vps(exit: Option<&str>, host: Option<&str>) -> Option<bool> {
     Some(addresses.any(|addr| addr.ip() == std::net::IpAddr::V4(exit)))
 }
 
-pub(crate) async fn probe_ipv6_leak() -> Option<bool> {
-    let c = leak_v6_client()?;
-    match c.get("https://api6.ipify.org").send().await {
-        Ok(resp) if resp.status().is_success() => bounded_body(resp, 4096)
-            .await
-            .ok()
-            .as_deref()
-            .and_then(ipv6_answer),
-        Err(_) => Some(false),
-        Ok(_) => None,
-    }
-}
-
 pub async fn run_leak_check(node_id: Option<&str>, vps_host: Option<&str>) -> LeakCheckResult {
     let client_v4 = leak_v4_client();
 
-    let (exit_ipv4, ipv6_leak, dns) = tokio::join!(
+    let (exit_ipv4, ipv6, dns) = tokio::join!(
         async {
             match client_v4 {
                 Some(c) => fetch_exit_ipv4(c).await,
                 None => None,
             }
         },
-        probe_ipv6_leak(),
+        crate::dns_leak::probe_ipv6_leak(None),
         crate::dns_leak::probe_dns_leak(client_v4),
     );
 
@@ -481,7 +448,10 @@ pub async fn run_leak_check(node_id: Option<&str>, vps_host: Option<&str>) -> Le
 
     LeakCheckResult {
         node_id: node_id.map(str::to_owned),
-        ipv6_leak: online.then_some(ipv6_leak).flatten(),
+        ipv6_leak: online.then_some(ipv6.ipv6_leak).flatten(),
+        ipv6_status: if online { ipv6.ipv6_status } else { None },
+        exit_ipv6: if online { ipv6.exit_ipv6 } else { None },
+        ipv6_summary: if online { ipv6.ipv6_summary } else { None },
         exit_ipv4,
         matches_vps_ip,
         dns_leak: online.then_some(dns.dns_leak).flatten(),
@@ -592,8 +562,6 @@ mod tests {
         assert_eq!(parse_ipv4_answer(b" 198.51.100.7\n"), Some("198.51.100.7".into()));
         assert_eq!(parse_ipv4_answer(b"fl=1\nip=203.0.113.9\nloc=US\n"), Some("203.0.113.9".into()));
         assert_eq!(parse_ipv4_answer(b"2001:db8::1\n"), None);
-        assert_eq!(ipv6_answer(b" ::1\n"), Some(true));
-        assert_eq!(ipv6_answer(b"Error: unavailable"), None);
         assert_eq!(matches_vps(None, Some("localhost")).await, None);
         assert_eq!(matches_vps(Some("127.0.0.1"), None).await, None);
         assert_eq!(

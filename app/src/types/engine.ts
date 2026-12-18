@@ -107,6 +107,9 @@ export interface ExitProfileSnapshot {
   webChecks: ExitWebCheck[];
   direct: DirectExitInfo | null;
   ipv6Leak: boolean | null;
+  ipv6Status?: "clean" | "proxy_ipv6" | "leaked" | string | null;
+  exitIpv6?: string | null;
+  ipv6Summary?: string | null;
   googleRegion: string | null;
   googleStatus: "ok" | "drifted" | "cn_locked" | "unavailable" | string;
   partial: boolean;

@@ -4,7 +4,7 @@ import { ChevronRight, Globe2, Layers, Network, RefreshCw, ShieldAlert, ShieldCh
 import { CardHeader, PillButton, TONE_TEXT, type Tone } from "../components/ui/Primitives";
 import { useVisibleInterval } from "../hooks/useVisibleInterval";
 import { formatCheckedAt, formatSpeedInline } from "../lib/format";
-import { leakNeedsCheck, leakSummary } from "../lib/leak";
+import { describeIpv6State, leakNeedsCheck, leakSummary } from "../lib/leak";
 import { api, isTauriRuntime } from "../lib/tauri";
 import type { LeakCheckResult, LocalShieldStatus } from "../types/telemetry";
 
@@ -81,8 +81,15 @@ export const ShieldTab: React.FC<ShieldTabProps> = ({ shield, leakResult, nodeHo
     ["QUIC 拦截", enabled(device?.quicBlocked)],
     ["TCP 并发建连", enabled(device?.tcpConcurrent)],
   ];
-  const leak = result.ipv6Leak;
   const dnsLeak = result.dnsLeak;
+  const v6 = describeIpv6State({
+    applicable: connected && !direct,
+    checking,
+    ipv6Leak: result.ipv6Leak,
+    ipv6Status: result.ipv6Status,
+    exitIpv6: result.exitIpv6,
+    ipv6Summary: result.ipv6Summary,
+  });
   return (
     <div className="flex flex-col gap-4">
       <CardHeader
@@ -129,18 +136,10 @@ export const ShieldTab: React.FC<ShieldTabProps> = ({ shield, leakResult, nodeHo
         />
         <Reading
           label="IPv6 防泄露"
-          icon={leak == null ? <ShieldQuestion size={16} /> : leak ? <ShieldAlert size={16} /> : <ShieldCheck size={16} />}
-          tone={direct || !connected || leak == null ? "zinc" : leak ? "rose" : "emerald"}
-          text={direct || !connected ? "不适用" : leak == null ? (checking ? "检测中…" : "暂无法判断") : leak ? "检测到泄露" : "未发现泄露"}
-          detail={
-            direct || !connected
-              ? "当前未通过代理线路"
-              : leak == null
-                ? "尚未获得有效的 IPv6 结果"
-                : leak
-                  ? "检测到绕过代理的 IPv6 出口"
-                  : "本次检测未发现绕行的 IPv6 出口"
-          }
+          icon={result.ipv6Leak == null ? <ShieldQuestion size={16} /> : v6.leaked ? <ShieldAlert size={16} /> : <ShieldCheck size={16} />}
+          tone={v6.tone}
+          text={v6.label}
+          detail={v6.detail}
         />
       </div>
 

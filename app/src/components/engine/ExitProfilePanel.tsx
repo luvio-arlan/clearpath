@@ -218,7 +218,8 @@ export const ExitProfilePanel: React.FC<ExitProfilePanelProps> = ({ profile, loa
   const overseas = profile.overseas;
   const purity = describePurity(overseas?.purityScore, overseas?.purityLevel);
   const showShield = Boolean(shield && shield.tone !== "zinc");
-  const badges = overseas ? [describeIpKind(overseas), ...buildRiskBadges(overseas, showShield ? null : profile.ipv6Leak)] : [];
+  const riskV6 = showShield ? null : profile;
+  const badges = overseas ? [describeIpKind(overseas), ...buildRiskBadges(overseas, riskV6?.ipv6Leak ?? null, riskV6?.ipv6Status, profile.ipv6Summary)] : [];
   const web = describeOverseasWeb(profile);
   const google = profile.webChecks.find((w) => w.key === "google");
   const github = profile.webChecks.find((w) => w.key === "github");
@@ -283,7 +284,7 @@ export const ExitProfilePanel: React.FC<ExitProfilePanelProps> = ({ profile, loa
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
               {showShield && shield && <Pill badge={shield} title={shield.detail} />}
               {badges.map((b) => (
-                <Pill key={b.label} badge={b} />
+                <Pill key={b.label} badge={b} title={b.title} />
               ))}
             </div>
           )}

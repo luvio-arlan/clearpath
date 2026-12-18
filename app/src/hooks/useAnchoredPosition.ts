@@ -1,14 +1,14 @@
 import { useLayoutEffect, useState } from "react";
-import { placeFloating, type FloatingPlacement } from "../lib/floating";
+import { placeFloating, placeSideFloating, type FloatingPlacement } from "../lib/floating";
 
-/** 浮层贴靠锚点：打开期间随滚动 / 缩放重算，空间不足时自动翻到上方。 */
+/** 浮层贴靠锚点：打开期间随滚动 / 缩放重算，空间不足时自动翻到上方或回退上下定位。 */
 export function useAnchoredPosition(
   anchor: HTMLElement | null,
   open: boolean,
-  opts: { minWidth?: number; maxHeight?: number; contentHeight?: number } = {},
+  opts: { minWidth?: number; maxHeight?: number; contentHeight?: number; placement?: "vertical" | "right" } = {},
 ): FloatingPlacement | null {
   const [place, setPlace] = useState<FloatingPlacement | null>(null);
-  const { minWidth = 0, maxHeight = 320, contentHeight = maxHeight } = opts;
+  const { minWidth = 0, maxHeight = 320, contentHeight = maxHeight, placement = "vertical" } = opts;
 
   useLayoutEffect(() => {
     if (!open || !anchor) return;
@@ -16,7 +16,8 @@ export function useAnchoredPosition(
     const update = () => {
       raf = 0;
       const r = anchor.getBoundingClientRect();
-      const next = placeFloating(
+      const layout = placement === "right" ? placeSideFloating : placeFloating;
+      const next = layout(
         { top: r.top, left: r.left, width: r.width, height: r.height },
         { width: window.innerWidth, height: window.innerHeight },
         { minWidth, maxHeight, contentHeight },
@@ -38,7 +39,7 @@ export function useAnchoredPosition(
       window.removeEventListener("resize", schedule);
       window.removeEventListener("scroll", schedule, true);
     };
-  }, [anchor, open, minWidth, maxHeight, contentHeight]);
+  }, [anchor, open, minWidth, maxHeight, contentHeight, placement]);
 
   return open ? place : null;
 }

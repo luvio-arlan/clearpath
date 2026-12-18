@@ -57,3 +57,17 @@ export function summarizeQuota(node: NodeConfig, clients: ClientQuota[], xui?: H
 export function clientTotalBytes(node: NodeConfig, client: ClientQuota): number {
   return client.totalBytes > 0 ? client.totalBytes : node.monthlyTotalGb * GB;
 }
+
+/** 隐藏订阅链接中较长的随机路径凭据，仅保留协议、端口与末尾 4 位，防录屏/截屏泄密。 */
+export function maskSubscriptionUrl(raw: string): string {
+  try {
+    const parsed = new URL(raw);
+    const segments = parsed.pathname.split("/").map((seg) => {
+      if (seg.length <= 8) return seg;
+      return `••••${seg.slice(-4)}`;
+    });
+    return `${parsed.origin}${segments.join("/")}`;
+  } catch {
+    return raw.length > 16 ? `${raw.slice(0, 8)}••••${raw.slice(-4)}` : raw;
+  }
+}

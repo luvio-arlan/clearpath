@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { dragBounds, moveItem, normalizeNodeName, renameNodeInList, reorderNodesByIds, resolveDropIndex } from "./nodeOrder.ts";
+import { filterNodes } from "./nodeFilter.ts";
 
 test("moveItem shifts elements cleanly and ignores out-of-range moves", () => {
   assert.deepEqual(moveItem(["a", "b", "c"], 0, 2), ["b", "c", "a"]);
@@ -58,4 +59,32 @@ test("dragBounds steps by the neighbouring row and clamps to the list edges", ()
   assert.equal(dragBounds([{ top: 10, bottom: 40 }], 0)?.stepY, 34);
   assert.equal(dragBounds(spans, 3), null);
   assert.equal(dragBounds([], 0), null);
+});
+
+test("filterNodes matches city, host IP, region code, and exit tags case-insensitively", () => {
+  const items = [
+    { id: "a", city: "Los Angeles", name: "🇺🇸 Los Angeles · Primary", host: "203.0.113.10", flag: "🇺🇸" },
+    { id: "b", city: "Tokyo", name: "🇯🇵 Tokyo · IPLC", host: "198.51.100.20", flag: "🇯🇵" },
+    { id: "c", city: "San Jose", name: "🇺🇸 San Jose", host: "198.51.100.30", flag: "🇺🇸" },
+  ];
+  const tags = { a: "AI 出口", c: "出口" };
+
+  assert.equal(filterNodes(items, "  ", tags).length, 3);
+  assert.deepEqual(
+    filterNodes(items, "198.51.100.20", tags).map((n) => n.id),
+    ["b"],
+  );
+  assert.deepEqual(
+    filterNodes(items, "jp", tags).map((n) => n.id),
+    ["b"],
+  );
+  assert.deepEqual(
+    filterNodes(items, "ai 出口", tags).map((n) => n.id),
+    ["a"],
+  );
+  assert.deepEqual(
+    filterNodes(items, "us", tags).map((n) => n.id),
+    ["a", "c"],
+  );
+  assert.equal(filterNodes(items, "nonexistent", tags).length, 0);
 });

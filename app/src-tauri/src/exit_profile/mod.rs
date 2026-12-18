@@ -8,7 +8,8 @@ use crate::ip_care::{
     fetch_ipapi, fetch_ipquery, merge_ip_intel, no_redirect_client, query_all_dnsbl,
     read_bounded_json,
 };
-use crate::local_probe::{fetch_exit_ipv4, leak_v4_client, probe_ipv6_leak};
+use crate::dns_leak::{evaluate_ipv6_probe, probe_ipv6_raw, Ipv6RawProbe};
+use crate::local_probe::{fetch_exit_ipv4, leak_v4_client};
 use crate::subscription::parser::region_label;
 use parse::{
     classify_ip_kind, compute_exit_purity, parse_direct_ipip, parse_direct_qq, parse_direct_speedtest,
@@ -93,6 +94,12 @@ pub struct ExitProfileSnapshot {
     pub web_checks: Vec<ExitWebCheck>,
     pub direct: Option<DirectExitInfo>,
     pub ipv6_leak: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ipv6_status: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_ipv6: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ipv6_summary: Option<String>,
     pub google_region: Option<String>,
     pub google_status: String,
     pub partial: bool,
@@ -350,7 +357,7 @@ struct Probe {
     github_zen: Head,
     google_subnet: Option<String>,
     direct_raw: Option<(Option<String>, String, Option<String>, u32)>,
-    ipv6_leak_raw: Option<bool>,
+    ipv6_raw: Ipv6RawProbe,
 }
 
 impl Probe {
@@ -447,13 +454,17 @@ fn assemble(p: &Probe, overseas: Option<ExitIpDetail>, ai_exit: Option<ExitIpDet
         DirectExitInfo { ip, location, isp, latency_ms: (ms > 0).then_some(ms), is_direct }
     });
 
+    let ipv6 = overseas.as_ref().map(|o| evaluate_ipv6_probe(&p.ipv6_raw, o.country_code.as_deref()));
     let error = (overseas.is_none() && direct.is_none()).then(|| "无法探测当前网络出口，请检查网络连接".to_string());
     ExitProfileSnapshot {
         checked_at: p.checked_at.clone(),
         checked_at_ms: p.checked_at_ms,
         mode: p.mode.clone(),
         active_proxy: p.active_proxy.clone(),
-        ipv6_leak: overseas.as_ref().and(p.ipv6_leak_raw),
+        ipv6_leak: ipv6.as_ref().and_then(|v| v.ipv6_leak),
+        ipv6_status: ipv6.as_ref().and_then(|v| v.ipv6_status.clone()),
+        exit_ipv6: ipv6.as_ref().and_then(|v| v.exit_ipv6.clone()),
+        ipv6_summary: ipv6.and_then(|v| v.ipv6_summary),
         overseas,
         ai_same_as_overseas: ai_exit.is_none(),
         ai_exit,
@@ -480,6 +491,9 @@ fn unavailable_snapshot(checked_at: String, checked_at_ms: i64) -> ExitProfileSn
         web_checks: Vec::new(),
         direct: None,
         ipv6_leak: None,
+        ipv6_status: None,
+        exit_ipv6: None,
+        ipv6_summary: None,
         google_region: None,
         google_status: "unavailable".into(),
         partial: false,
@@ -518,7 +532,7 @@ pub async fn probe_exit_profile(
         return unavailable_snapshot(crate::clock::rfc3339(now), crate::clock::millis(now));
     };
 
-    let (proxy_info, seed, gpt, gpt_hdr, claude, claude_api, gemini_hdr, google_jump, google_204, github_zen, google_subnet, direct_raw, ipv6_leak_raw) = tokio::join!(
+    let (proxy_info, seed, gpt, gpt_hdr, claude, claude_api, gemini_hdr, google_jump, google_204, github_zen, google_subnet, direct_raw, ipv6_raw) = tokio::join!(
         crate::mihomo::detect_active_proxy(),
         fetch_overseas_seed(),
         fetch_cf_trace(nr, "https://chatgpt.com/cdn-cgi/trace"),
@@ -531,7 +545,7 @@ pub async fn probe_exit_profile(
         timed_head(nr, "https://api.github.com/zen", "date"),
         fetch_google_subnet(nr),
         probe_direct_raw(),
-        probe_ipv6_leak(),
+        probe_ipv6_raw(),
     );
 
     let gpt = gpt.unwrap_or_default();
@@ -564,7 +578,7 @@ pub async fn probe_exit_profile(
         github_zen,
         google_subnet,
         direct_raw,
-        ipv6_leak_raw,
+        ipv6_raw,
     };
 
     let lookup = |ip: Option<&String>| ip.and_then(|ip| (!force).then(|| cached_detail(ip)).flatten());

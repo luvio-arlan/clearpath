@@ -1,14 +1,12 @@
 import type React from "react";
 import { useState } from "react";
-import { AlertTriangle, ArrowDown, ArrowUp, Check, ChevronRight, Copy, QrCode } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, ChevronRight, Share2 } from "lucide-react";
 import type { IpCareReport, NodeConfig, TelemetrySnapshot } from "../types/telemetry";
 import { TrafficChart } from "../components/charts/TrafficChart";
 import { SegmentedControl } from "../components/ui/Controls";
 import { daysUntilReset, forecastCycleUsage, formatBinaryBytes, formatBytes, formatSpeed, formatUptime } from "../lib/format";
-import { useTransientFlag } from "../hooks/useTransientFlag";
 import { useElementHeight } from "../hooks/useElementHeight";
 import { useThroughput } from "../hooks/useLiveTraffic";
-import { copyText } from "../lib/clipboard";
 import { describePanelTransport, ipCareScore } from "../lib/diagnostic";
 import { summarizeQuota } from "../lib/quota";
 
@@ -17,8 +15,7 @@ interface OverviewTabProps {
   snapshot: TelemetrySnapshot | null;
   ipCareReport?: IpCareReport | null;
   onOpenIpCare: () => void;
-  onShowQr: (title: string, url: string) => void;
-  onToast: (msg: string) => void;
+  onOpenSubDistribute: () => void;
 }
 
 type Tone = "good" | "warn" | "bad" | "idle";
@@ -90,9 +87,8 @@ const Meter: React.FC<{ label: string; pct: number; sub: string }> = ({ label, p
   );
 };
 
-export const OverviewTab: React.FC<OverviewTabProps> = ({ node, snapshot, ipCareReport, onOpenIpCare, onShowQr, onToast }) => {
+export const OverviewTab: React.FC<OverviewTabProps> = ({ node, snapshot, ipCareReport, onOpenIpCare, onOpenSubDistribute }) => {
   const [source, setSource] = useState<"local" | "vps">("local");
-  const [copied, flashCopied] = useTransientFlag(1800, node.id);
   const [chartRef, chartHeight] = useElementHeight<HTMLDivElement>(200);
 
   const isLocal = source === "local";
@@ -123,21 +119,6 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ node, snapshot, ipCare
   const ipCare = ipCareSummary(ipCareReport);
   const health = snapshot?.healthScore ?? 0;
   const loss = snapshot?.packetLossPct ?? 0;
-
-  const subUrl = snapshot?.clients[0]?.subUrl || node.subUrl;
-
-  const handleCopySub = async () => {
-    if (!subUrl) {
-      onToast("当前节点未配置订阅链接");
-      return;
-    }
-    if (!(await copyText(subUrl))) {
-      onToast("复制失败，请先点击窗口后重试");
-      return;
-    }
-    flashCopied();
-    onToast("万能订阅链接已复制到剪贴板");
-  };
 
   return (
     <div className="flex h-full min-h-[500px] flex-col gap-3.5">
@@ -249,51 +230,29 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ node, snapshot, ipCare
         </div>
       </div>
 
-      <div className="grid shrink-0 grid-cols-12 gap-3.5">
-        <div className="glass-card col-span-8 rounded-2xl px-4 py-3.5">
-          <div className="mb-3 flex items-center justify-between gap-3">
-            <span className="text-[12px] font-medium text-zinc-400">服务器</span>
+      <div className="glass-card shrink-0 rounded-2xl px-4 py-3.5">
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="shrink-0 text-[12px] font-medium text-zinc-400">服务器资源</span>
             <span className="truncate font-mono-num text-[11.5px] text-zinc-500">
               {xui ? `运行 ${formatUptime(xui.uptimeSecs)} · 负载 ${xui.loads.map((v) => v.toFixed(2)).join(" ")}` : "未接入面板"}
             </span>
           </div>
-          <div className="grid grid-cols-4 gap-4 min-[1100px]:gap-5">
-            <Meter label="CPU" pct={xui?.cpuPercent ?? 0} sub={xui?.xrayVersion ? `Xray ${xui.xrayVersion}` : "--"} />
-            <Meter label="内存" pct={memPct} sub={xui ? `${formatBinaryBytes(xui.memUsed)} / ${formatBinaryBytes(xui.memTotal)}` : "--"} />
-            <Meter label="Swap" pct={swapPct} sub={xui && xui.swapTotal > 0 ? formatBinaryBytes(xui.swapUsed) : "未启用"} />
-            <Meter label="磁盘" pct={diskPct} sub={xui ? `${formatBinaryBytes(xui.diskUsed)} / ${formatBinaryBytes(xui.diskTotal)}` : "--"} />
-          </div>
+          <button
+            type="button"
+            onClick={onOpenSubDistribute}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-medium text-sky-400 transition hover:bg-hover"
+          >
+            <Share2 className="h-3.5 w-3.5" />
+            订阅分发
+            <ChevronRight className="h-3.5 w-3.5" />
+          </button>
         </div>
-
-        <div className="glass-card col-span-4 flex flex-col justify-between rounded-2xl px-4 py-3.5">
-          <div>
-            <div className="text-[12px] font-medium text-zinc-400">订阅</div>
-            <div className="mt-1 truncate text-[12px] text-zinc-500" title={subUrl || undefined}>
-              {subUrl ? "通用订阅链接，可导入任意客户端" : "当前节点未配置订阅链接"}
-            </div>
-          </div>
-          <div className="mt-3 flex gap-2">
-            <button
-              type="button"
-              onClick={handleCopySub}
-              title="复制通用订阅链接至剪贴板"
-              className="lg-cta inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-full text-[12.5px] font-medium"
-            >
-              {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-              {copied ? "已复制" : "复制订阅"}
-            </button>
-            {subUrl && (
-              <button
-                type="button"
-                onClick={() => onShowQr(`${node.city} 订阅二维码`, subUrl)}
-                title="显示移动端扫码导入二维码"
-                aria-label="显示订阅二维码"
-                className="lg-glass-pill inline-flex h-8 w-8 items-center justify-center rounded-full text-zinc-200"
-              >
-                <QrCode className="h-4 w-4" />
-              </button>
-            )}
-          </div>
+        <div className="grid grid-cols-4 gap-5 min-[1100px]:gap-7">
+          <Meter label="CPU" pct={xui?.cpuPercent ?? 0} sub={xui?.xrayVersion ? `Xray ${xui.xrayVersion}` : "--"} />
+          <Meter label="内存" pct={memPct} sub={xui ? `${formatBinaryBytes(xui.memUsed)} / ${formatBinaryBytes(xui.memTotal)}` : "--"} />
+          <Meter label="Swap" pct={swapPct} sub={xui && xui.swapTotal > 0 ? formatBinaryBytes(xui.swapUsed) : "未启用"} />
+          <Meter label="磁盘" pct={diskPct} sub={xui ? `${formatBinaryBytes(xui.diskUsed)} / ${formatBinaryBytes(xui.diskTotal)}` : "--"} />
         </div>
       </div>
 

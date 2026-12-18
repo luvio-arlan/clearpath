@@ -23,6 +23,7 @@ import type { IpCareNodeState, IpCareReport, IpIntelKeysStatus, NodeConfig } fro
 import { GaugeRing } from "../components/GaugeRing";
 import { TimeSeriesChart, type ChartSeries } from "../components/charts/TimeSeriesChart";
 import { AiBrandIcon, AiMark } from "../components/AiBrandIcon";
+import { IpCareFindingList } from "../components/IpCareFindingList";
 import { useTransientFlag } from "../hooks/useTransientFlag";
 import { useVisibleInterval } from "../hooks/useVisibleInterval";
 import { copyText } from "../lib/clipboard";
@@ -79,15 +80,6 @@ const aiStatusMeta = (status: string) => {
   if (status === "blocked") return { label: "受限", cls: "border-rose-500/35 bg-rose-500/12 text-rose-300" };
   return { label: "未测", cls: "border-hairline bg-fill text-zinc-400" };
 };
-
-const severityCls = (sev: string) =>
-  sev === "P0"
-    ? "border-rose-500/35 bg-rose-500/12 text-rose-300"
-    : sev === "P1"
-      ? "border-amber-500/35 bg-amber-500/12 text-amber-300"
-      : sev === "P2"
-        ? "border-sky-500/30 bg-sky-500/12 text-sky-300"
-        : "border-emerald-500/30 bg-emerald-500/12 text-emerald-300";
 
 const port25BadgeMeta = (status?: string | null) => {
   if (status === "open") {
@@ -594,29 +586,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({ node, state, intelKeysStat
         </div>
 
         {abnormalFindings.length > 0 ? (
-          <div className="mb-3.5 space-y-2">
-            {abnormalFindings.map((item) => (
-              <div
-                key={`${item.code}-${item.title}`}
-                title={`${item.evidence}\n建议：${item.action}`}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline bg-well px-3.5 py-2.5 text-[12px]"
-              >
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <span
-                    className={`shrink-0 whitespace-nowrap rounded-md border px-2 py-0.5 font-mono-num text-[10.5px] font-semibold ${severityCls(item.severity)}`}
-                  >
-                    {item.severity}
-                  </span>
-                  <span className="truncate font-medium text-zinc-100" title={item.title}>
-                    {item.title}
-                  </span>
-                </div>
-                <span className="truncate text-[11.5px] text-zinc-400" title={item.action}>
-                  {item.action}
-                </span>
-              </div>
-            ))}
-          </div>
+          <IpCareFindingList findings={abnormalFindings} />
         ) : (
           <div className="mb-3.5 flex items-center gap-2 rounded-xl border border-hairline bg-fill px-3.5 py-2.5 text-[12px] text-zinc-300">
             {score === null ? <Radar className="h-4 w-4 shrink-0" /> : <CheckCircle2 className="h-4 w-4 shrink-0" />}

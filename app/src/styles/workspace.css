@@ -244,16 +244,16 @@ label:has(input.sr-only:focus-visible) {
   font-size: clamp(20px, 2.1vw, 26px);
 }
 
-[data-workspace="pro"] .traffic-title {
+:is([data-workspace="proxy"], [data-workspace="pro"]) .traffic-title {
   display: none;
 }
 
-[data-workspace="pro"] .traffic-panel {
+:is([data-workspace="proxy"], [data-workspace="pro"]) .traffic-panel {
   padding: 13px 18px;
   flex: 0 0 clamp(140px, calc(100vh - 628px), 240px);
 }
 
-[data-workspace="pro"] .rate-number {
+:is([data-workspace="proxy"], [data-workspace="pro"]) .rate-number {
   font-size: 19px;
 }
 
@@ -442,7 +442,7 @@ label:has(input.sr-only:focus-visible) {
     --line-row: 38px;
   }
 
-  [data-workspace="pro"] .traffic-panel {
+  :is([data-workspace="proxy"], [data-workspace="pro"]) .traffic-panel {
     flex-basis: 128px;
     padding: 11px 16px;
   }

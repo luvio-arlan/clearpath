@@ -171,6 +171,9 @@ export interface LocalShieldStatus {
   tcpConcurrent?: boolean | null;
   exitIpv4?: string | null;
   ipv6Leak?: boolean | null;
+  ipv6Status?: "clean" | "proxy_ipv6" | "leaked" | string | null;
+  exitIpv6?: string | null;
+  ipv6Summary?: string | null;
   matchesVpsIp?: boolean | null;
   dnsLeak?: boolean | null;
   dnsSummary?: string | null;
@@ -268,6 +271,9 @@ export interface LeakCheckResult {
   nodeId?: string | null;
   exitIpv4?: string | null;
   ipv6Leak?: boolean | null;
+  ipv6Status?: "clean" | "proxy_ipv6" | "leaked" | string | null;
+  exitIpv6?: string | null;
+  ipv6Summary?: string | null;
   matchesVpsIp?: boolean | null;
   dnsLeak?: boolean | null;
   fakeIpIntercepted?: boolean | null;
@@ -452,7 +458,7 @@ interface IpCareAiRiskItem {
   detail: string;
 }
 
-interface IpCareFinding {
+export interface IpCareFinding {
   severity: "P0" | "P1" | "P2" | "OK" | string;
   code: string;
   title: string;

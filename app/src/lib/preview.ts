@@ -667,6 +667,8 @@ export function buildPreviewExitProfile(): ExitProfileSnapshot {
       isDirect: true,
     },
     ipv6Leak: false,
+    ipv6Status: "clean",
+    ipv6Summary: "未检测到 IPv6 出站",
     googleRegion: "US",
     googleStatus: "ok",
     partial: false,

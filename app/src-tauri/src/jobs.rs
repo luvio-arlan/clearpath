@@ -439,6 +439,9 @@ pub async fn apply_leak_result(
             .map(|snap| {
                 snap.local_shield.exit_ipv4 = result.exit_ipv4.clone();
                 snap.local_shield.ipv6_leak = result.ipv6_leak;
+                snap.local_shield.ipv6_status = result.ipv6_status.clone();
+                snap.local_shield.exit_ipv6 = result.exit_ipv6.clone();
+                snap.local_shield.ipv6_summary = result.ipv6_summary.clone();
                 snap.local_shield.matches_vps_ip = result.matches_vps_ip;
                 if result.dns_leak.is_some() {
                     snap.local_shield.dns_leak = result.dns_leak;
