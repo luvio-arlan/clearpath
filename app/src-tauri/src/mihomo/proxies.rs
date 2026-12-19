@@ -133,7 +133,7 @@ fn build_group_nodes(map: &Map<String, Value>, entry: &Value, include_direct: bo
         .flatten()
         .filter_map(Value::as_str)
         .filter(|name| {
-            let builtin_blocked = matches!(*name, "REJECT" | "REJECT-DROP" | "PASS" | "COMPATIBLE");
+            let builtin_blocked = matches!(*name, "REJECT" | "REJECT-DROP" | "PASS" | "COMPATIBLE" | "DIRECT-V4");
             let direct_blocked = !include_direct && *name == "DIRECT";
             !builtin_blocked && !direct_blocked && !parser::is_info_node(name)
         })
@@ -273,9 +273,38 @@ pub async fn select(group: &str, name: &str) -> Result<ProxyCatalog, String> {
     Ok(catalog().await)
 }
 
+fn retry_zero_targets(cat: &ProxyCatalog, group: &str) -> Vec<String> {
+    let Some(g) = cat.groups.iter().find(|g| g.name == group) else {
+        return Vec::new();
+    };
+    let zeros: Vec<String> = g
+        .nodes
+        .iter()
+        .filter(|n| n.kind != "group" && n.kind != "direct" && n.delay_ms == Some(0))
+        .map(|n| n.name.clone())
+        .collect();
+    if zeros.len() <= 2 {
+        return zeros;
+    }
+    g.leaf
+        .as_ref()
+        .filter(|leaf| zeros.iter().any(|z| z == *leaf))
+        .cloned()
+        .into_iter()
+        .collect()
+}
+
 pub async fn test_group(group: &str) -> ProxyCatalog {
     let path = format!("/group/{}/delay?url={DELAY_URL}&timeout={GROUP_DELAY_TIMEOUT_MS}", encode_segment(group));
     let _ = ipc::get_typed_with_timeout::<Value>(&path, GROUP_HTTP_TIMEOUT).await;
+    let first = catalog().await;
+    let retries = retry_zero_targets(&first, group);
+    if retries.is_empty() {
+        return first;
+    }
+    for name in retries {
+        let _ = delay_of(&name).await;
+    }
     catalog().await
 }
 
@@ -348,5 +377,50 @@ mod tests {
         assert_eq!(c.nodes[1].delay_ms, None);
         assert_eq!(c.groups.len(), 2);
         assert_eq!(catalog_from(&serde_json::json!({})).group, None);
+    }
+
+    #[test]
+    fn retry_zero_targets_rechecks_isolated_burst_timeouts_and_active_leaf_only_on_bulk_outage() {
+        let node = |name: &str, kind: &str, delay_ms: Option<u32>| ProxyNode {
+            name: name.into(),
+            kind: kind.into(),
+            delay_ms,
+            flag: "🇺🇸".into(),
+            region: "美国".into(),
+        };
+        let cat = |leaf: &str, nodes: Vec<ProxyNode>| ProxyCatalog {
+            connected: true,
+            group: Some("PROXY".into()),
+            now: Some("自动选路 (v6/v4)".into()),
+            leaf: Some(leaf.into()),
+            nodes: nodes.clone(),
+            groups: vec![ProxyGroup {
+                name: "PROXY".into(),
+                kind: "Selector".into(),
+                now: Some("自动选路 (v6/v4)".into()),
+                leaf: Some(leaf.into()),
+                selectable: true,
+                nodes,
+            }],
+        };
+        let isolated = cat(
+            "LA · IPv6",
+            vec![
+                node("自动选路 (v6/v4)", "group", Some(170)),
+                node("LA · IPv6", "Vless", Some(0)),
+                node("LA · IPv4", "Vless", Some(185)),
+            ],
+        );
+        assert_eq!(retry_zero_targets(&isolated, "PROXY"), vec!["LA · IPv6"]);
+
+        let bulk = cat(
+            "LA · IPv6",
+            vec![
+                node("LA · IPv6", "Vless", Some(0)),
+                node("LA · IPv4", "Vless", Some(0)),
+                node("SJ · IPv4", "Vless", Some(0)),
+            ],
+        );
+        assert_eq!(retry_zero_targets(&bulk, "PROXY"), vec!["LA · IPv6"]);
     }
 }

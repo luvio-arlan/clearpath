@@ -3,6 +3,16 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v8.5.1 — 2026-12-19
+
+v8.5.1 修复双栈接入与 IPv6 防泄露并存时微信视频号、朋友圈等国内应用直连卡顿的问题，并消除策略组并发测速下的偶发假超时。
+
+### 修复
+- **双栈代理拨号与国内应用 `DIRECT-V4` 自动解耦**：当订阅包含 IPv6 代理节点且客户端处于 IPv6 防泄露状态（`ipv6: false` 或 `dns.ipv6: false`）时，配置合成与合并模式均自动开启顶层 `ipv6: true` 以支持拨通 IPv6 代理节点，同时自动注入 `DIRECT-V4`（`type: direct, ip-version: ipv4`）并将除 `IP-CIDR6` 外的全部直连规则（含微信、企业微信、QQ 等国内应用进程直连、企业内网分流与国内域名/IP 规则）统一改走纯 IPv4 直出，避免在系统内核防火墙封禁 IPv6 直出时因首跳 IPv6 `SYN` 丢包造成多媒体加载白等超时。
+- **合并模式剔除上游全量 UDP 443 阻断**：开启「国内直连 + 阻断 QUIC」时，合并模式自动过滤上游订阅自带的无条件 `UDP 443 -> REJECT` 规则，保留放行境内站点的精细化 QUIC 规则。
+- **策略组并发测速孤立超时单次复核**：组测速并发突发导致个别线路（或当前正在使用的线路）偶发返回单次 `0ms` 超时时，自动串行复核一次以区分瞬时突发抖动与真实离线，同时过滤列表中的内部 `DIRECT-V4` 出站。
+- **运维排障指南沉淀**：`references/linux-host-guide.md` 补充入口机至落地机 Hysteria2 QUIC `keepAlivePeriod` 闲置断流假超时、纯 IPv4 落地机 `sing-box` `ipv4_only` 解析策略及无本地 DNS 守护进程主机 `localhost` 空响应的排障基线。
+
 ## v8.5.0 — 2026-12-19
 
 ### 连接与工作区

@@ -119,7 +119,10 @@ fn direct_only_groups(groups: &[Value]) -> HashSet<String> {
                 .and_then(Value::as_sequence)
                 .and_then(|p| p.first())
                 .and_then(Value::as_str)
-                .is_some_and(|first| first.eq_ignore_ascii_case("DIRECT"))
+                .is_some_and(|first| {
+                    first.eq_ignore_ascii_case("DIRECT")
+                        || first.eq_ignore_ascii_case(super::rules::DIRECT_V4)
+                })
         })
         .filter_map(|m| map_str(m, "name").map(str::to_string))
         .collect()
@@ -192,10 +195,34 @@ fn pin_global_group(root: &mut Mapping) {
     }
 }
 
-fn build_overlay_value(cfg: &CustomConfig, plan: &BypassPlan) -> Option<Value> {
+fn build_overlay_value(cfg: &CustomConfig, plan: &BypassPlan, top_ipv6: bool) -> Option<Value> {
     let mut overlay = String::with_capacity(2048);
-    super::write_base(&mut overlay, cfg, plan);
+    super::write_base(&mut overlay, cfg, plan, top_ipv6);
     yaml_serde::from_str::<Value>(&overlay).ok()
+}
+
+fn ensure_direct_v4_proxy(root: &mut Mapping) {
+    let exists = root
+        .get(str_key("proxies"))
+        .and_then(Value::as_sequence)
+        .is_some_and(|seq| {
+            seq.iter()
+                .filter_map(Value::as_mapping)
+                .any(|m| map_str(m, "name").is_some_and(|n| n.eq_ignore_ascii_case(super::rules::DIRECT_V4)))
+        });
+    if exists {
+        return;
+    }
+    let mut direct_v4 = Mapping::new();
+    direct_v4.insert(str_key("name"), str_key(super::rules::DIRECT_V4));
+    direct_v4.insert(str_key("type"), str_key("direct"));
+    direct_v4.insert(str_key("ip-version"), str_key("ipv4"));
+    let val = Value::Mapping(direct_v4);
+    if let Some(seq) = root.get_mut(str_key("proxies")).and_then(Value::as_sequence_mut) {
+        seq.push(val);
+    } else {
+        root.insert(str_key("proxies"), Value::Sequence(vec![val]));
+    }
 }
 
 pub fn try_merge_clash_yaml(
@@ -273,9 +300,25 @@ pub fn try_merge_clash_yaml(
         }
     }
 
+    let has_v6_proxy = root
+        .get(str_key("proxies"))
+        .and_then(Value::as_sequence)
+        .is_some_and(|seq| {
+            seq.iter()
+                .filter_map(Value::as_mapping)
+                .any(|m| map_str(m, "server").is_some_and(super::server_is_ipv6))
+        });
+    let top_ipv6 = cfg.ipv6 || has_v6_proxy;
+    let client_ipv6 = cfg.ipv6 && !super::extra_disables_dns_ipv6(&cfg.extra_yaml);
+    let force_direct_v4 = top_ipv6 && !client_ipv6;
+    if force_direct_v4 {
+        ensure_direct_v4_proxy(root);
+    }
+
     let mut leading_rules: Vec<String> = Vec::new();
     let mut seen_rules: HashSet<String> = HashSet::new();
     let mut push_rule = |rules: &mut Vec<String>, rule: String| {
+        let rule = if force_direct_v4 { super::rules::rewrite_direct_v4(&rule) } else { rule };
         if seen_rules.insert(rule.to_ascii_uppercase()) {
             rules.push(rule);
         }
@@ -298,9 +341,13 @@ pub fn try_merge_clash_yaml(
         }
     }
     let guard_from = leading_rules.len();
+    let skip_raw_quic = cfg.block_quic && cfg.cn_direct;
     if let Some(existing_rules) = root.get(str_key("rules")).and_then(Value::as_sequence) {
         for r in existing_rules {
             if let Some(s) = r.as_str() {
+                if skip_raw_quic && s.trim().eq_ignore_ascii_case(super::rules::RAW_QUIC_BLOCK_RULE) {
+                    continue;
+                }
                 push_rule(&mut leading_rules, s.to_string());
             }
         }
@@ -339,7 +386,7 @@ pub fn try_merge_clash_yaml(
     pin_global_group(root);
     chain::apply_probe_value(root, cfg.mixed_port);
 
-    if let Some(overlay_val) = build_overlay_value(&cfg, &plan) {
+    if let Some(overlay_val) = build_overlay_value(&cfg, &plan, top_ipv6) {
         if let Some(over_map) = overlay_val.as_mapping() {
             for (k, v) in over_map {
                 root.insert(k.clone(), v.clone());
@@ -350,7 +397,15 @@ pub fn try_merge_clash_yaml(
     let proxy_count = root
         .get(str_key("proxies"))
         .and_then(Value::as_sequence)
-        .map_or(0, Vec::len);
+        .map_or(0, |seq| {
+            seq.iter()
+                .filter(|v| {
+                    !v.as_mapping()
+                        .and_then(|m| map_str(m, "type"))
+                        .is_some_and(|t| t.eq_ignore_ascii_case("direct") || t.eq_ignore_ascii_case("dns"))
+                })
+                .count()
+        });
 
     let serialized = yaml_serde::to_string(&doc).ok()?;
     let base = format!(
@@ -537,5 +592,34 @@ rules:
         let res = try_merge_clash_yaml(&looped, &cfg, &[]).unwrap();
         assert!(!res.yaml.contains("dialer-proxy"));
         assert!(res.issues.iter().any(|i| i.code == "CHAIN_SAME_ENTRY"));
+    }
+
+    #[test]
+    fn merge_mode_decouples_ipv6_proxy_dial_from_client_direct_v4_and_drops_blanket_quic_block() {
+        let raw = r#"
+proxies:
+  - { name: "US-v6", type: vless, server: "2001:db8::1", port: 443, uuid: u1, tls: true }
+  - { name: "US-v4", type: vless, server: 203.0.113.1, port: 443, uuid: u1, tls: true }
+proxy-groups:
+  - { name: "PROXY", type: select, proxies: ["US-v6", "US-v4"] }
+rules:
+  - IP-CIDR6,2001:db8::1/128,DIRECT,no-resolve
+  - AND,((NETWORK,UDP),(DST-PORT,443)),REJECT
+  - GEOSITE,CN,DIRECT-V4
+  - MATCH,PROXY
+"#;
+        let res = try_merge_clash_yaml(raw, &CustomConfig::default(), &[]).unwrap();
+        assert_eq!(res.proxy_count, 2);
+        let parsed: Value = yaml_serde::from_str(&res.yaml).unwrap();
+        assert_eq!(parsed["ipv6"].as_bool(), Some(true));
+        assert_eq!(parsed["dns"]["ipv6"].as_bool(), Some(false));
+        let proxies = parsed["proxies"].as_sequence().unwrap();
+        assert_eq!(proxies.iter().filter(|p| p["name"].as_str() == Some("DIRECT-V4")).count(), 1);
+        let rules: Vec<&str> = parsed["rules"].as_sequence().unwrap().iter().filter_map(Value::as_str).collect();
+        assert!(rules.iter().any(|r| r.contains("WeChat") && r.ends_with(",DIRECT-V4")));
+        assert!(rules.contains(&"GEOSITE,apple-cn,DIRECT-V4"));
+        assert!(rules.contains(&"IP-CIDR6,2001:db8::1/128,DIRECT,no-resolve"));
+        assert!(!rules.contains(&"AND,((NETWORK,UDP),(DST-PORT,443)),REJECT"));
+        assert_eq!(rules.iter().filter(|r| r.eq_ignore_ascii_case("GEOSITE,CN,DIRECT-V4")).count(), 1);
     }
 }

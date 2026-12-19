@@ -209,10 +209,14 @@ fn get_str<'a>(m: &'a Mapping, k: &str) -> Option<&'a str> {
 
 fn hop_of(v: &Value) -> Option<Hop> {
     let m = v.as_mapping()?;
+    let proto = get_str(m, "type").unwrap_or_default();
+    if proto.eq_ignore_ascii_case("direct") || proto.eq_ignore_ascii_case("dns") {
+        return None;
+    }
     Some(Hop {
         name: get_str(m, "name")?.to_string(),
         server: get_str(m, "server").unwrap_or_default().to_string(),
-        proto: get_str(m, "type").unwrap_or_default().to_string(),
+        proto: proto.to_string(),
         udp: m.get(key("udp")).and_then(Value::as_bool),
     })
 }

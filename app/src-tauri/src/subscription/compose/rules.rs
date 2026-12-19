@@ -40,13 +40,55 @@ pub(super) const CN_APP_RULES: [&str; 2] = [
     r"PROCESS-NAME-REGEX,(?i)^(Weixin|WeChat[A-Za-z]*|QQ|WXWork|wemeetapp|QQMusic|DingTalk|Feishu|Lark|cloudmusic|BaiduNetdisk)\.exe$,DIRECT",
 ];
 
-/// 只拦截境外 UDP 443：国内站点的 QUIC 本就直连，拦掉只会让客户端白等回退。
+pub(super) const DIRECT_V4: &str = "DIRECT-V4";
+pub(super) const RAW_QUIC_BLOCK_RULE: &str = "AND,((NETWORK,UDP),(DST-PORT,443)),REJECT";
+
+/// 仅拦截境外 UDP 443：国内站点的 QUIC 本就直连，拦掉只会让客户端白等回退。
 pub(super) fn quic_block_rule(cfg: &CustomConfig) -> &'static str {
     if cfg.cn_direct {
         "AND,((NETWORK,UDP),(DST-PORT,443),(NOT,((OR,((GEOSITE,CN),(GEOIP,CN,no-resolve)))))),REJECT"
     } else {
-        "AND,((NETWORK,UDP),(DST-PORT,443)),REJECT"
+        RAW_QUIC_BLOCK_RULE
     }
+}
+
+/// 当上游存在 IPv6 代理节点但客户端关闭 IPv6（防泄露 / PF 封禁 v6 直出）时，
+/// 顶层必须开 `ipv6: true` 才能拨通 IPv6 节点；此时内置 `DIRECT` 会抢拨 AAAA 撞上 PF drop 黑洞，
+/// 需将非 IPv6 字面量直连规则统一改走 `DIRECT-V4`（`type: direct, ip-version: ipv4`）。
+pub(super) fn rewrite_direct_v4(rule: &str) -> String {
+    let trimmed = rule.trim();
+    let upper = trimmed.to_ascii_uppercase();
+    if upper.starts_with("AND,") || upper.starts_with("OR,") || upper.starts_with("NOT,") {
+        if let Some((head, tail)) = trimmed.rsplit_once(',') {
+            if tail.trim().eq_ignore_ascii_case("DIRECT") {
+                return format!("{head},{DIRECT_V4}");
+            }
+        }
+        return trimmed.to_string();
+    }
+    if upper.starts_with("MATCH,") || upper.starts_with("FINAL,") {
+        if let Some((head, tail)) = trimmed.split_once(',') {
+            if tail.trim().eq_ignore_ascii_case("DIRECT") {
+                return format!("{head},{DIRECT_V4}");
+            }
+        }
+        return trimmed.to_string();
+    }
+    let mut parts: Vec<&str> = trimmed.split(',').collect();
+    if parts.len() < 3 {
+        return trimmed.to_string();
+    }
+    let kind = parts[0].trim();
+    if kind.eq_ignore_ascii_case("IP-CIDR6")
+        || (kind.eq_ignore_ascii_case("IP-CIDR") && parts[1].contains(':'))
+    {
+        return trimmed.to_string();
+    }
+    if parts[2].trim().eq_ignore_ascii_case("DIRECT") {
+        parts[2] = DIRECT_V4;
+        return parts.join(",");
+    }
+    trimmed.to_string()
 }
 
 pub(super) fn terminal_index(rules: &[String]) -> Option<usize> {
@@ -56,10 +98,16 @@ pub(super) fn terminal_index(rules: &[String]) -> Option<usize> {
     })
 }
 
-pub(super) fn build_rules(cfg: &CustomConfig, plan: &BypassPlan, fallback_target: &str) -> Vec<String> {
+pub(super) fn build_rules(
+    cfg: &CustomConfig,
+    plan: &BypassPlan,
+    fallback_target: &str,
+    force_direct_v4: bool,
+) -> Vec<String> {
     let mut rules: Vec<String> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     let mut push = |rules: &mut Vec<String>, rule: String| {
+        let rule = if force_direct_v4 { rewrite_direct_v4(&rule) } else { rule };
         if seen.insert(rule.to_ascii_uppercase()) {
             rules.push(rule);
         }
@@ -91,8 +139,13 @@ pub(super) fn build_rules(cfg: &CustomConfig, plan: &BypassPlan, fallback_target
         rules.splice(guard_from..guard_from, cn);
     }
     if user_match.is_none() {
-        rules.push(format!("MATCH,{fallback_target}"));
-        super::ai_guard::insert_guard(&mut rules, guard_from, &HashSet::new(), fallback_target);
+        let fallback = if force_direct_v4 && fallback_target.eq_ignore_ascii_case("DIRECT") {
+            DIRECT_V4
+        } else {
+            fallback_target
+        };
+        rules.push(format!("MATCH,{fallback}"));
+        super::ai_guard::insert_guard(&mut rules, guard_from, &HashSet::new(), fallback);
     }
     rules
 }
@@ -108,15 +161,15 @@ mod tests {
             ..CustomConfig::default()
         };
         let plan = BypassPlan { rules: vec!["IP-CIDR,10.0.0.0/8,DIRECT,no-resolve".into()], ..BypassPlan::default() };
-        let rules = build_rules(&cfg, &plan, "PROXY");
+        let rules = build_rules(&cfg, &plan, "PROXY", false);
         assert_eq!(rules[0], "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve");
         assert_eq!(rules.iter().filter(|r| r.eq_ignore_ascii_case("DOMAIN-SUFFIX,cn,DIRECT")).count(), 1);
         assert_eq!(rules.last().map(String::as_str), Some("MATCH,PROXY"));
 
         let user_match = CustomConfig { custom_rules: vec!["MATCH,DIRECT".into()], ..CustomConfig::default() };
-        assert_eq!(build_rules(&user_match, &BypassPlan::default(), "PROXY").iter().filter(|r| r.starts_with("MATCH,")).count(), 1);
+        assert_eq!(build_rules(&user_match, &BypassPlan::default(), "PROXY", false).iter().filter(|r| r.starts_with("MATCH,")).count(), 1);
         let cn_after_user_match = CustomConfig { custom_rules: vec!["MATCH,PROXY".into()], cn_direct: true, ..CustomConfig::default() };
-        let built = build_rules(&cn_after_user_match, &BypassPlan::default(), "PROXY");
+        let built = build_rules(&cn_after_user_match, &BypassPlan::default(), "PROXY", false);
         let geosite = built.iter().position(|r| r == "GEOSITE,CN,DIRECT");
         let terminal = built.iter().position(|r| r == "MATCH,PROXY");
         assert!(geosite.zip(terminal).is_some_and(|(g, m)| g < m), "{built:?}");
@@ -128,14 +181,25 @@ mod tests {
     #[test]
     fn cn_apps_go_direct_first_and_quic_block_spares_mainland() {
         let cfg = CustomConfig { custom_rules: vec!["PROCESS-NAME,WeChat,PROXY".into()], ..CustomConfig::default() };
-        let built = build_rules(&cfg, &BypassPlan::default(), "PROXY");
+        let built = build_rules(&cfg, &BypassPlan::default(), "PROXY", false);
         assert_eq!(&built[..2], &CN_APP_RULES.map(String::from)[..]);
         assert!(built[2].contains("(NOT,((OR,((GEOSITE,CN),(GEOIP,CN,no-resolve)))))") && built[2].ends_with(",REJECT"));
         assert!(CN_APP_RULES.iter().chain([&built[2].as_str()]).all(|r| validate_rule_line(r)));
         assert!(CN_APP_RULES.iter().all(|r| r.split(',').count() == 3), "正则里不得出现逗号");
 
-        let off = build_rules(&CustomConfig { cn_direct: false, ..CustomConfig::default() }, &BypassPlan::default(), "PROXY");
+        let off = build_rules(&CustomConfig { cn_direct: false, ..CustomConfig::default() }, &BypassPlan::default(), "PROXY", false);
         assert!(!off.iter().any(|r| r.starts_with("PROCESS-")));
         assert_eq!(off[0], "AND,((NETWORK,UDP),(DST-PORT,443)),REJECT");
+    }
+
+    #[test]
+    fn direct_v4_rewrite_converts_apps_and_cn_rules_while_preserving_ipv6_cidrs() {
+        assert_eq!(rewrite_direct_v4(CN_APP_RULES[0]), CN_APP_RULES[0].replace(",DIRECT", ",DIRECT-V4"));
+        assert_eq!(rewrite_direct_v4("GEOIP,CN,DIRECT,no-resolve"), "GEOIP,CN,DIRECT-V4,no-resolve");
+        assert_eq!(rewrite_direct_v4("IP-CIDR,10.0.0.0/8,DIRECT,no-resolve"), "IP-CIDR,10.0.0.0/8,DIRECT-V4,no-resolve");
+        assert_eq!(rewrite_direct_v4("IP-CIDR6,fc00::/7,DIRECT,no-resolve"), "IP-CIDR6,fc00::/7,DIRECT,no-resolve");
+        assert_eq!(rewrite_direct_v4("IP-CIDR6,2001:db8::1/128,DIRECT,no-resolve"), "IP-CIDR6,2001:db8::1/128,DIRECT,no-resolve");
+        assert_eq!(rewrite_direct_v4("MATCH,DIRECT"), "MATCH,DIRECT-V4");
+        assert_eq!(rewrite_direct_v4("AND,((NETWORK,TCP),(DST-PORT,80)),DIRECT"), "AND,((NETWORK,TCP),(DST-PORT,80)),DIRECT-V4");
     }
 }

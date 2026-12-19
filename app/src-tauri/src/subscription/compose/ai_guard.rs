@@ -48,10 +48,13 @@ fn first_target(rules: &[String], host: &str) -> Option<(usize, String)> {
 /// 仅当 AI 域名的首条命中落在 `from` 之后（上游订阅或内置规则）且目标等效直连时，
 /// 在 `from` 处插入代理护栏；用户自定义规则与订阅自带的 AI 分组保持原样。
 pub(crate) fn insert_guard(rules: &mut Vec<String>, from: usize, direct_groups: &HashSet<String>, proxy: &str) -> Vec<&'static str> {
-    if proxy.eq_ignore_ascii_case("DIRECT") {
+    let is_direct_name = |t: &str| {
+        t.eq_ignore_ascii_case("DIRECT") || t.eq_ignore_ascii_case(super::rules::DIRECT_V4)
+    };
+    if is_direct_name(proxy) {
         return Vec::new();
     }
-    let is_direct = |t: &str| t.eq_ignore_ascii_case("DIRECT") || direct_groups.contains(t);
+    let is_direct = |t: &str| is_direct_name(t) || direct_groups.contains(t);
     let guarded: Vec<&'static str> = AI_HOSTS
         .iter()
         .copied()
