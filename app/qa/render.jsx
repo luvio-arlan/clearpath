@@ -10,6 +10,9 @@ globalThis.fetch = async () => {
 };
 
 const { LineOverviewTab } = await import("../src/views/LineOverviewTab");
+const { CockpitApp } = await import("../src/views/CockpitApp");
+const { OverviewTab } = await import("../src/views/OverviewTab");
+const { UsersTab } = await import("../src/views/UsersTab");
 const { ExitProfilePanel } = await import("../src/components/engine/ExitProfilePanel");
 const { LinePickerContent } = await import("../src/components/engine/LinePicker");
 const { NetworkSummary } = await import("../src/components/engine/NetworkSummary");
@@ -31,6 +34,30 @@ const render = (node) => {
   return html;
 };
 if (state === "on") {
+  const noPanel = render(<OverviewTab node={DEMO_NODE} snapshot={null} />);
+  assert.ok(!/需要排查|丢包 0%|预计 0|0%|未开启/.test(noPanel.replace(/<[^>]+>/g, "")), "waiting for telemetry must not report zeros or a failure");
+  const disconnected = render(<OverviewTab node={DEMO_NODE} snapshot={{ ...snapshot, xui: { ...snapshot.xui, connected: false } }} />);
+  assert.ok(!disconnected.includes("负载"), "offline panels cannot provide live load");
+  const observed = render(<OverviewTab node={DEMO_NODE} snapshot={snapshot} />);
+  assert.ok(observed.includes("负载"), "show live metrics for connected panels");
+}
+if (state === "off") {
+  const client = snapshot.clients[0];
+  const clients = [client, { ...client, email: "missing", subUrl: null }, { ...client, email: "disabled", enable: false }];
+  const distribution = render(<UsersTab node={{ ...DEMO_NODE, mihomoSubUrl: null }} clients={clients} />);
+  assert.equal(distribution.match(/复制订阅/g)?.length, 1, "only an enabled client with its own URL can be shared");
+  assert.ok(!distribution.includes("生成中"), "do not expose a QR code until requested");
+  assert.ok(/role="radio"[^>]*disabled=""[^>]*>Clash \/ Mihomo/.test(distribution), "missing format cannot be selected");
+  const noDefault = render(<UsersTab node={{ ...DEMO_NODE, subUrl: null, mihomoSubUrl: null }} clients={clients} />);
+  assert.ok(!noDefault.includes("复制链接"), "the first client must not become the default link");
+  window.__TAURI_INTERNALS__ = {};
+  const sample = render(<UsersTab demo node={DEMO_NODE} clients={[client]} />);
+  const live = render(<UsersTab demo={false} node={DEMO_NODE} clients={[client]} />);
+  delete window.__TAURI_INTERNALS__;
+  assert.ok(!sample.includes("一键导入本机订阅") && !sample.includes("导入本机"), "desktop demo data cannot be imported");
+  assert.ok(live.includes("一键导入本机订阅") && live.includes("导入本机"), "desktop imports stay available with live data");
+}
+if (state === "on") {
   const catalog = buildPreviewCatalog();
   const lines = { catalog, groups: catalog.groups, activeGroup: catalog.groups[0] };
   const picker = render(<LinePickerContent primaryOnly lines={lines} />);
@@ -43,6 +70,9 @@ if (state === "on") {
   assert.match(picker, /role="group" aria-label="香港，3 条线路"/);
   assert.equal(picker.match(/role="option"/g)?.length, 16);
   assert.equal(picker.match(/aria-selected="true"/g)?.length, 1);
+  const directPicker = render(<LinePickerContent direct lines={lines} />);
+  assert.doesNotMatch(directPicker, /使用中|当前 东京/);
+  assert.match(directPicker, /直连/);
   const compact = render(<LinePickerContent lines={lines} />);
   assert.match(compact, /aria-label="策略组"/);
   assert.match(compact, /line-pair/);
@@ -73,13 +103,23 @@ if (state === "on") {
   assert.doesNotMatch(daily, /开启代理/);
 }
 const pro = render(<LineOverviewTab {...common} pro />);
-assert.match(pro, /出口与 AI 检测/);
+if (state === "empty") {
+  assert.equal(pro.match(/导入订阅/g)?.length, 1, "first run has one import action");
+  assert.doesNotMatch(pro, /开启代理|选择线路|出口与 AI 检测/);
+} else if (state === "off") {
+  assert.match(pro, /连接设置/);
+  assert.match(pro, /开启代理/);
+  assert.doesNotMatch(pro, /实时流量|出口与 AI 检测/);
+} else {
+  assert.match(pro, /出口与 AI 检测/);
+  assert.ok(pro.indexOf('aria-label="选择线路"') < pro.indexOf("出口与 AI 检测"));
+  assert.ok(pro.indexOf("出口与 AI 检测") < pro.indexOf('aria-label="实时流量"'));
+  assert.ok(pro.replace(/<[^>]+>/g, "").includes("TUN"), "running status identifies the active capture method without hover");
+}
 const exit = render(<ExitProfilePanel profile={buildPreviewExitProfile()} />);
 assert.match(exit, /出口与 AI 检测/);
 assert.doesNotMatch(exit, /服务可达/);
 for (const label of ["ChatGPT", "Claude", "Gemini", "GitHub", "AI 出口", "重新检测"]) assert.ok(exit.includes(label), label);
-assert.ok(pro.indexOf('aria-label="选择线路"') < pro.indexOf("出口与 AI 检测"));
-assert.ok(pro.indexOf("出口与 AI 检测") < pro.indexOf('aria-label="实时流量"') || state !== "on");
 const status = render(<NetworkSummary profile={buildPreviewExitProfile()} />);
 assert.match(status, /重新检测/);
 assert.match(render(<NetworkSummary profile={buildPreviewExitProfile()} direct />), /直连时不适用/);
@@ -147,8 +187,35 @@ const view = (pro) =>
     />,
   );
 assert.doesNotMatch(view(false), /加入监控|按协议筛选线路/);
-if (profile) assert.match(view(true), /按协议筛选线路/);
-else assert.match(view(false), /导入订阅/);
+if (profile) {
+  assert.match(view(true), /按协议筛选线路/);
+  const filtered = render(
+    <SubscriptionListPanel
+      profiles={profiles}
+      activeProfile={profile}
+      filteredNodes={[]}
+      pro
+      nodeQuery="nomatch"
+      selectedIndices={new Set([1])}
+      protoFilter="all"
+      availableProtos={[]}
+    />,
+  );
+  assert.match(filtered, /筛选外.*1/);
+  assert.match(filtered, /加入监控/);
+} else assert.match(view(false), /导入订阅/);
+if (state === "empty") {
+  const start = (search) => {
+    window.location.search = search;
+    return render(<CockpitApp />);
+  };
+  const vps = start("?workspace=vps");
+  assert.ok(vps.includes("节点总览") && !vps.includes("连接概览"), "restore the VPS workspace without a tab override");
+  assert.ok(!vps.includes("Los Angeles"), "never show a fictional host during initial loading");
+  const local = start("?workspace=vps&tab=profiles");
+  assert.ok(local.includes("我的订阅") && !local.includes("节点总览"), "deep links take precedence over the remembered workspace");
+  window.location.search = "?sub=empty";
+}
 const activity = render(<ActivityPanel />);
 assert.match(activity, /按应用/);
 assert.match(activity, /全部断开/);

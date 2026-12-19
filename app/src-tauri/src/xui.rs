@@ -223,6 +223,26 @@ fn parse_status_obj(status: &mut XuiStatus, val: &Value) {
     (status.tcp_count, status.udp_count) = (u64_at(obj, "tcpCount"), u64_at(obj, "udpCount"));
 }
 
+// 只有路径末段是订阅 ID 时才能推导专属链接，不能把主机的查询凭据带给其他客户端。
+fn client_link(base: Option<&str>, id: Option<&str>) -> Option<String> {
+    let id = id?;
+    if id.is_empty() || matches!(id, "." | "..")
+        || !id.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_~.".contains(&c))
+    {
+        return None;
+    }
+    let mut url = reqwest::Url::parse(base?).ok()?;
+    if !matches!(url.scheme(), "http" | "https") || url.query().is_some()
+        || !url.username().is_empty() || url.password().is_some()
+        || url.path() == "/" || url.path().contains("//")
+    {
+        return None;
+    }
+    url.set_fragment(None);
+    url.path_segments_mut().ok()?.pop_if_empty().pop().push(id);
+    Some(url.into())
+}
+
 fn parse_clients(
     node: &NodeConfig,
     online_res: Result<Value, String>,
@@ -239,11 +259,6 @@ fn parse_clients(
         }
     }
 
-    let sub_prefix = node
-        .sub_url
-        .as_deref()
-        .and_then(|url| url.rsplit_once('/').map(|(prefix, _)| prefix.to_string()));
-
     let parse_reset = |v: &Value, fallback: u32| {
         v.get("reset")
             .and_then(Value::as_u64)
@@ -257,7 +272,7 @@ fn parse_clients(
     if let Ok(inbounds_val) = inbounds_res {
         if let Some(arr) = inbounds_val.get("obj").and_then(|v| v.as_array()) {
             for inbound in arr {
-                let mut meta_map: HashMap<String, (Option<String>, u32)> = HashMap::new();
+                let mut meta_map: HashMap<String, (Option<String>, u32, bool)> = HashMap::new();
                 if let Some(c_arr) = inbound
                     .get("settings")
                     .and_then(Value::as_str)
@@ -265,9 +280,15 @@ fn parse_clients(
                     .and_then(|v| v.get("clients").and_then(Value::as_array).cloned())
                 {
                     for c in &c_arr {
-                        if let Some(email) = c.get("email").and_then(Value::as_str) {
+                        if let Some(email) = c.get("email").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
                             let sub_id = c.get("subId").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
-                            meta_map.insert(email.to_string(), (sub_id, parse_reset(c, node.reset_day)));
+                            let enabled = c.get("enable").and_then(Value::as_bool).unwrap_or(true);
+                            meta_map.entry(email.to_string())
+                                .and_modify(|(id, _, active)| {
+                                    if *id != sub_id { *id = None; }
+                                    *active &= enabled;
+                                })
+                                .or_insert((sub_id, parse_reset(c, node.reset_day), enabled));
                         }
                     }
                 }
@@ -276,14 +297,17 @@ fn parse_clients(
                     for stat in stats {
                         let raw_email = stat.get("email").and_then(|v| v.as_str());
                         let email = raw_email.unwrap_or("unknown").to_string();
-                        let (sub_id, reset_day) = meta_map.get(&email).cloned().unwrap_or((None, node.reset_day));
-                        let sub_url = sub_prefix.as_ref().zip(sub_id.as_ref()).map(|(p, s)| format!("{p}/{s}"));
+                        let (sub_id, reset_day, enabled) = raw_email.and_then(|e| meta_map.get(e))
+                            .cloned().unwrap_or((None, node.reset_day, true));
+                        let enable = enabled && stat.get("enable").and_then(Value::as_bool).unwrap_or(true);
+                        let sub_id = sub_id.filter(|_| enable);
+                        let sub_url = client_link(node.sub_url.as_deref(), sub_id.as_deref());
                         let stat_reset = parse_reset(stat, reset_day);
 
                         let entry = ClientQuota {
                             online: online_set.contains(&email),
                             email,
-                            enable: stat.get("enable").and_then(|v| v.as_bool()).unwrap_or(true),
+                            enable,
                             up_bytes: stat.get("up").and_then(|v| v.as_u64()).unwrap_or(0),
                             down_bytes: stat.get("down").and_then(|v| v.as_u64()).unwrap_or(0),
                             total_bytes: stat.get("total").and_then(|v| v.as_u64()).unwrap_or(0),
@@ -298,9 +322,10 @@ fn parse_clients(
                             cur.up_bytes = cur.up_bytes.max(entry.up_bytes);
                             cur.down_bytes = cur.down_bytes.max(entry.down_bytes);
                             cur.total_bytes = cur.total_bytes.max(entry.total_bytes);
-                            if cur.sub_id.is_none() && entry.sub_id.is_some() {
-                                cur.sub_id = entry.sub_id;
-                                cur.sub_url = entry.sub_url;
+                            // 配额仍按邮箱合并。只有所有入站一致时，才能确认专属地址归属。
+                            if cur.sub_id != entry.sub_id {
+                                cur.sub_id = None;
+                                cur.sub_url = None;
                             }
                             if cur.reset_day == node.reset_day && entry.reset_day != node.reset_day {
                                 cur.reset_day = entry.reset_day;
@@ -575,6 +600,43 @@ mod tests {
         assert!(!panel_is_monitored(&XuiStatus::default()));
         assert!(panel_is_monitored(&XuiStatus { panel_transport: "ssh-tunnel".into(), connected: true, ..Default::default() }));
         assert!(panel_is_monitored(&XuiStatus { panel_transport: "paused".into(), connected: false, ..Default::default() }));
+    }
+
+    #[test]
+    fn client_links_use_one_path_segment_and_never_inherit_query_credentials() {
+        let client_link = |path: &str, id: &str| {
+            let node: NodeConfig = serde_json::from_value(serde_json::json!({
+                "id":"n1","host":"example.invalid","subUrl":format!("https://example.invalid{path}")
+            })).unwrap();
+            let settings = serde_json::json!({"clients":[{"email":"test", "subId":id}]});
+            let inbounds = serde_json::json!({"obj":[{"settings":settings.to_string(),"clientStats":[{"email":"test"}]}]});
+            parse_clients(&node, Err(String::new()), Ok(inbounds)).remove(0).sub_url
+        };
+        assert!(client_link("/sub/owner/", "guest").is_some_and(|url| url.ends_with("/sub/guest")));
+        assert!(client_link("/sub/owner//", "guest").is_none());
+        assert!(client_link("/sub?key=owner", "guest").is_none());
+        assert!(client_link("/sub/owner", "../other").is_none());
+        assert!(client_link("/sub/owner", "  ").is_none());
+        assert!(client_link("/", "guest").is_none());
+    }
+
+    #[test]
+    fn disabled_or_ambiguous_clients_do_not_receive_links() {
+        let node: NodeConfig = serde_json::from_value(serde_json::json!({
+            "id":"n1","host":"example.invalid","subUrl":"https://example.invalid/sub/owner"
+        })).unwrap();
+        let inbound = |email: &str, sub_id: &str, enabled: bool| {
+            let settings = serde_json::json!({"clients":[{"email":email, "subId":sub_id, "enable":enabled}]});
+            serde_json::json!({"settings":settings.to_string(), "clientStats":[{"email":email, "enable":true}]})
+        };
+        let inbounds = serde_json::json!({"obj":[
+            inbound("disabled", "one", false),
+            inbound("shared", "a", true), inbound("shared", "b", true), inbound("shared", "a", true)
+        ]});
+        let clients = parse_clients(&node, Err(String::new()), Ok(inbounds));
+        assert_eq!(clients.len(), 2);
+        assert!(!clients[0].enable);
+        assert!(clients.iter().all(|client| client.sub_url.is_none() && client.sub_id.is_none()));
     }
 
     #[test]

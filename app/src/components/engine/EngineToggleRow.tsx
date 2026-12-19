@@ -1,7 +1,7 @@
 import type React from "react";
 import { AlertTriangle, ArrowUpCircle, Loader2, Power, Route } from "lucide-react";
 import { SegmentedControl, Switch } from "../ui/Controls";
-import { canSwitchMode, describeEngine, ENGINE_MODE_OPTIONS, normalizeMode, type EngineTone } from "../../lib/engine";
+import { canSwitchMode, describeEngine, formatUptime, ENGINE_MODE_OPTIONS, normalizeMode, type EngineTone } from "../../lib/engine";
 import { api } from "../../lib/tauri";
 import type { useEngine } from "../../hooks/useEngine";
 import { reportError } from "../../lib/report";
@@ -21,10 +21,16 @@ interface EngineToggleRowProps {
   variant?: "hero" | "compact";
 }
 
+function engineIcon(tone: EngineTone, phase: string) {
+  if (tone === "error" || (tone === "warn" && phase === "running")) return AlertTriangle;
+  if (phase === "needsUpdate") return ArrowUpCircle;
+  return tone === "ok" ? Route : Power;
+}
+
 export const EngineToggleRow: React.FC<EngineToggleRowProps> = ({ engine, verifying, onProfiles, variant = "compact" }) => {
   const hero = variant === "hero";
   const { status, pending, error, now, toggle, setMode } = engine;
-  const view = describeEngine(status, { now, error, pending, verifying });
+  const view = describeEngine(status, { now, error, pending, verifying, captureBadge: hero });
   if (engine.unavailable) {
     return (
       <section role="alert" className={`glass-card flex shrink-0 items-center gap-2 rounded-2xl px-4 ${hero ? "connection-bar" : "h-[60px]"}`}>
@@ -37,23 +43,16 @@ export const EngineToggleRow: React.FC<EngineToggleRowProps> = ({ engine, verify
     );
   }
   const tone = TONES[view.tone];
+  const connected = hero && view.tone === "ok";
+  const uptime = connected && !verifying && !view.action ? formatUptime(status.startedAtMs, now) : "";
   const label = view.checked ? "断开连接" : view.tone === "error" ? "重新连接" : "开启代理";
-  const isDirectRunning = status.phase === "running" && normalizeMode(status.mode) === "direct";
-  const isPortOnly = status.phase === "running" && !isDirectRunning && !status.tunEnabled && !status.systemProxy;
-  const Icon =
-    view.tone === "error" || (view.tone === "warn" && status.phase === "running")
-      ? AlertTriangle
-      : status.phase === "needsUpdate"
-        ? ArrowUpCircle
-        : view.tone === "ok"
-          ? Route
-          : Power;
+  const Icon = engineIcon(view.tone, status.phase);
 
   return (
     <section
       data-state={view.tone}
       className={`glass-card flex shrink-0 items-center rounded-2xl ${hero ? "connection-bar gap-4 px-5" : "h-[60px] gap-3 px-3"} ${
-        isDirectRunning || isPortOnly ? "ring-1 ring-inset ring-amber-500/40" : ""
+        view.tone === "warn" && status.phase === "running" ? "ring-1 ring-inset ring-amber-500/40" : ""
       }`}
     >
       <span
@@ -66,13 +65,21 @@ export const EngineToggleRow: React.FC<EngineToggleRowProps> = ({ engine, verify
       </span>
 
       <div className="min-w-0 flex-1" aria-live="polite">
-        <div className={`truncate font-semibold tracking-tight text-zinc-100 ${hero ? "text-[20px]" : "text-[13px]"}`}>
-          {engine.ready ? view.headline : "正在读取连接状态"}
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className={`truncate font-semibold tracking-tight text-zinc-100 ${hero ? "text-[20px]" : "text-[13px]"}`}>
+            {engine.ready ? view.headline : "正在读取连接状态"}
+          </span>
+          {connected && (
+            <span className="shrink-0 rounded-md bg-emerald-500/12 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-300">
+              {status.tunEnabled ? "TUN" : "系统代理"}
+            </span>
+          )}
         </div>
         <div className={`flex min-w-0 items-center gap-1.5 leading-tight ${hero ? "mt-1 text-[12px]" : "mt-1 text-[11.5px]"}`}>
           <span key={view.detail} title={view.hint || undefined} className={`engine-detail-enter truncate ${tone.text}`}>
             {engine.ready ? view.detail : "请稍候…"}
           </span>
+          {uptime && <span className="truncate font-mono-num text-zinc-400">· {uptime === "刚刚" ? "刚刚连接" : `已连接 ${uptime}`}</span>}
           {view.action === "profiles" && (
             <button
               type="button"

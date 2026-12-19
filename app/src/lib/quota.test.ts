@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { clientTotalBytes, maskSubscriptionUrl, summarizeQuota } from "./quota.ts";
+import { clientTotalBytes, isClientLinkCurrent, maskSubscriptionUrl, summarizeQuota } from "./quota.ts";
 import type { ClientQuota, NodeConfig } from "../types/telemetry.ts";
 
 const GB = 1e9;
@@ -34,6 +34,16 @@ function makeClient(overrides: Partial<ClientQuota>): ClientQuota {
     ...overrides,
   };
 }
+
+test("a client QR must close on revocation, rotation or a changed owner", () => {
+  const client = makeClient({ subUrl: "sample" });
+  const qr = { owner: client.email, url: "sample" };
+  assert.equal(isClientLinkCurrent([client], qr), true);
+  assert.equal(isClientLinkCurrent([], qr), false);
+  assert.equal(isClientLinkCurrent([{ ...client, enable: false }], qr), false);
+  assert.equal(isClientLinkCurrent([{ ...client, subUrl: "new" }], qr), false);
+  assert.equal(isClientLinkCurrent([{ ...client, email: "other" }], qr), false);
+});
 
 test("summarizeQuota uses single client totalBytes when explicit", () => {
   const c = makeClient({ email: "owner", upBytes: 10 * GB, downBytes: 40 * GB, totalBytes: 500 * GB, resetDay: 12 });
@@ -115,8 +125,15 @@ test("summarizeQuota prefers vnstat monthly total and prevents cross-cycle NIC o
   assert.equal(freshInstall.usedBytes, 4.2 * GB);
 });
 
-test("maskSubscriptionUrl redacts long secret path segments while preserving host and tail", () => {
-  assert.equal(maskSubscriptionUrl("http://203.0.113.88:2096/054smussegxzsc54/b18279d083034955"), "http://203.0.113.88:2096/••••sc54/••••4955");
-  assert.equal(maskSubscriptionUrl("http://203.0.113.88:2096/mihomo/b18279d083034955"), "http://203.0.113.88:2096/mihomo/••••4955");
-  assert.equal(maskSubscriptionUrl("not-a-valid-url-token-1234"), "not-a-va••••1234");
+test("maskSubscriptionUrl hides the path while preserving the service origin and long ID suffix", () => {
+  assert.equal(maskSubscriptionUrl("http://203.0.113.88:2096/054smussegxzsc54/b18279d083034955"), "http://203.0.113.88:2096/••••4955");
+  assert.equal(maskSubscriptionUrl("http://203.0.113.88:2096/mihomo/b18279d083034955"), "http://203.0.113.88:2096/••••4955");
+  assert.equal(maskSubscriptionUrl("not-a-valid-url-token-1234"), "••••");
+});
+
+test("masked links never expose short tokens, private query parameters or malformed input", () => {
+  const origin = "https://example.invalid";
+  for (const raw of [`${origin}/abc`, `${origin}/abc/?key=short#abc`, "abc", "mailto:abc"]) {
+    assert.ok(!/abc|short/.test(maskSubscriptionUrl(raw)));
+  }
 });

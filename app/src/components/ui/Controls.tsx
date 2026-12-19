@@ -26,6 +26,7 @@ interface SegmentOption<T extends string> {
   id: T;
   label: React.ReactNode;
   title?: string;
+  disabled?: boolean;
 }
 
 interface SegmentedControlProps<T extends string> {
@@ -39,6 +40,7 @@ interface SegmentedControlProps<T extends string> {
 
 export function SegmentedControl<T extends string>({ value, options, onChange, label, size = "md", disabled }: SegmentedControlProps<T>) {
   const index = options.findIndex((opt) => opt.id === value);
+  const tabStop = index >= 0 && !options[index]?.disabled ? index : options.findIndex((opt) => !opt.disabled);
   const pad = size === "sm" ? "px-2.5 py-[3px] text-[11.5px]" : "px-3.5 py-[5px] text-[12px]";
   return (
     <div role="radiogroup" aria-label={label} className="ui-seg shrink-0">
@@ -60,12 +62,17 @@ export function SegmentedControl<T extends string>({ value, options, onChange, l
             key={opt.id}
             type="button"
             role="radio"
-            disabled={disabled}
+            disabled={disabled || opt.disabled}
             aria-checked={active}
-            tabIndex={position === Math.max(0, index) ? 0 : -1}
+            tabIndex={position === tabStop ? 0 : -1}
             onKeyDown={(event) => {
               if (event.altKey || event.metaKey || event.ctrlKey) return;
-              const next = segmentIndex(event.key, position, options.length);
+              const next = segmentIndex(
+                event.key,
+                position,
+                options.length,
+                options.map((opt) => !!opt.disabled),
+              );
               if (next == null) return;
               event.preventDefault();
               event.currentTarget.parentElement?.querySelectorAll("button")[next]?.focus();
@@ -74,7 +81,7 @@ export function SegmentedControl<T extends string>({ value, options, onChange, l
             }}
             title={opt.title}
             onClick={() => onChange(opt.id)}
-            className={`relative z-10 cursor-pointer whitespace-nowrap rounded-full font-medium transition-colors ${pad} ${
+            className={`relative z-10 cursor-pointer whitespace-nowrap rounded-full font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${pad} ${
               active ? "text-zinc-100" : "text-zinc-400 hover:text-zinc-200"
             }`}
           >

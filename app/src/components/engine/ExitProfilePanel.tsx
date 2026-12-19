@@ -52,7 +52,7 @@ const CopyIp: React.FC<{ ip: string; title: string; className: string; iconCls?:
   return (
     <button
       type="button"
-      title={`${title} · 点击复制`}
+      title={`${title} · ${ip} · 点击复制`}
       onClick={() => void copyText(ip).then((ok) => ok && flash())}
       className={`group inline-flex min-w-0 items-center gap-1.5 text-left transition-opacity hover:opacity-85 ${className}`}
     >
@@ -139,14 +139,20 @@ const WebCell: React.FC<{ name: string; status: ToneBadge; title?: string }> = (
 
 const AiExitStrip: React.FC<{ exit: ExitIpDetail; pending: boolean }> = ({ exit, pending }) => {
   const purity = describePurity(exit.purityScore, exit.purityLevel);
+  const kind = describeIpKind(exit);
   return (
-    <div title={[exit.regionLabel, exit.asn, exit.org].filter(Boolean).join(" · ")} className="exit-strip flex shrink-0 items-center gap-2.5 px-3">
+    <div title={[exit.regionLabel, exit.asn, exit.org, kind.label].filter(Boolean).join(" · ")} className="exit-strip flex shrink-0 items-center gap-2.5 px-3">
       <span className="shrink-0 text-[12px] text-zinc-400">AI 出口</span>
       <RegionMark cc={exit.countryCode} flag={exit.flag} />
-      <CopyIp ip={exit.ip} title="AI 服务看到的出口 IP" className="font-mono-num text-[13.5px] font-semibold text-zinc-50" />
-      <span className="min-w-0 flex-1 truncate text-[12px] text-zinc-400">{exit.city ?? ""}</span>
-      <Pill badge={describeIpKind(exit)} />
-      <span className={`w-7 shrink-0 text-right font-mono-num text-[14px] font-semibold ${TEXT[purity.tone]} ${pending ? "animate-pulse" : ""}`}>
+      <CopyIp ip={exit.ip} title="AI 服务看到的出口 IP" className="mr-auto font-mono-num text-[13.5px] font-semibold text-zinc-50" />
+      <div className="hidden min-[1060px]:contents">
+        <span className="min-w-0 flex-1 truncate text-[12px] text-zinc-400">{exit.city ?? ""}</span>
+        <Pill badge={kind} />
+      </div>
+      <span
+        title={`纯净度 · ${purity.label}`}
+        className={`w-7 shrink-0 text-right font-mono-num text-[14px] font-semibold ${TEXT[purity.tone]} ${pending ? "animate-pulse" : ""}`}
+      >
         {exit.purityScore ?? "--"}
       </span>
     </div>

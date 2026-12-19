@@ -69,6 +69,7 @@ export function useTelemetry(options?: UseTelemetryOptions) {
   const aiRevision = useRef(0);
   const leakRevision = useRef(0);
 
+  const [nodesLoading, setNodesLoading] = useState(true);
   const [nodes, setNodes] = useState<NodeConfig[]>([]);
   const [activeNodeId, setActiveNodeId] = useState<string | null>(null);
   const [settings, setSettings] = useState<AppSettings | null>(null);
@@ -312,7 +313,10 @@ export function useTelemetry(options?: UseTelemetryOptions) {
     }
 
     void Promise.all(registrations).then(() => {
-      if (!lifecycle.signal.aborted) void hydrate(lifecycle.signal, received);
+      if (lifecycle.signal.aborted) return;
+      void hydrate(lifecycle.signal, received).finally(() => {
+        if (!lifecycle.signal.aborted) setNodesLoading(false);
+      });
     });
 
     return () => {
@@ -617,6 +621,7 @@ export function useTelemetry(options?: UseTelemetryOptions) {
   }, [theme, glassTransparency]);
 
   return {
+    nodesLoading,
     nodes,
     activeNode,
     activeNodeId,

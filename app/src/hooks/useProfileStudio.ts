@@ -13,6 +13,7 @@ import {
   isQuotaOverrideEmpty,
   parseMultilineText,
   resolveQuotaOverride,
+  toggleVisibleNodes,
 } from "../lib/subscription";
 import { useEngine } from "./useEngine";
 import { useTransientFlag } from "./useTransientFlag";
@@ -354,11 +355,7 @@ export function useProfileStudio(onToast: (msg: string) => void, pro: boolean, v
       return next;
     });
 
-  const toggleSelectAll = () => {
-    const unimported = filteredNodes.filter((n) => !n.alreadyInFleet);
-    const allSelected = unimported.length > 0 && unimported.every((n) => selectedIndices.has(n.index));
-    setSelectedIndices(allSelected ? new Set() : new Set(unimported.map((n) => n.index)));
-  };
+  const toggleSelectAll = () => setSelectedIndices((prev) => toggleVisibleNodes(prev, filteredNodes));
 
   const selectProfile = (id: string) => {
     setSelectedProfileId(id);

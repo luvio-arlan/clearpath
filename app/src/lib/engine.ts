@@ -77,6 +77,7 @@ interface DescribeOptions {
   error?: string | null;
   pending?: EngineStep | null;
   verifying?: boolean;
+  captureBadge?: boolean;
 }
 
 const MODE_COPY: Record<EngineMode, string> = {
@@ -163,7 +164,7 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
             ? "正在检测网络出口…"
             : status.updateAvailable
               ? "网络服务可同步更新"
-              : status.tunEnabled
+              : status.tunEnabled || opts.captureBadge
                 ? modeCopy
                 : `系统代理 · ${modeCopy}`,
           hint: status.updateAvailable

@@ -133,7 +133,7 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({
   return (
     <div
       className={
-        view === "overview" || view === "rules" || view === "activity"
+        view === "overview" || view === "rules" || view === "activity" || (view === "subs" && studio.profiles.length === 0)
           ? "proxy-view flex h-full min-h-[510px] flex-col gap-3"
           : "proxy-view flex flex-col gap-4"
       }

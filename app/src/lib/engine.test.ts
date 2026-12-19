@@ -77,6 +77,8 @@ test("running explains what the mode does in plain words and keeps uptime in the
 
   const sysOnly = describeEngine(status({ phase: "running", tunEnabled: false, systemProxy: true }), { now: NOW });
   assert.equal(sysOnly.detail, "系统代理 · 按规则选择直连或代理");
+  const withBadge = describeEngine(status({ phase: "running", tunEnabled: false, systemProxy: true }), { now: NOW, captureBadge: true });
+  assert.equal(withBadge.detail, "按规则选择直连或代理");
 
   const idle = describeEngine(status({ phase: "stopped" }), { now: NOW });
   assert.equal(idle.headline, "代理未开启");

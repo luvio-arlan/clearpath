@@ -247,6 +247,17 @@ export function filterProxyNodes(nodes: ParsedProxyPreview[], query: string, pro
   });
 }
 
+export function toggleVisibleNodes(selected: ReadonlySet<number>, nodes: ParsedProxyPreview[]): Set<number> {
+  const unimported = nodes.filter((n) => !n.alreadyInFleet);
+  const allSelected = unimported.length > 0 && unimported.every((n) => selected.has(n.index));
+  const next = new Set(selected);
+  for (const node of unimported) {
+    if (allSelected) next.delete(node.index);
+    else next.add(node.index);
+  }
+  return next;
+}
+
 export function parseMultilineText(text: string): string[] {
   return text
     .split(/\r?\n/)

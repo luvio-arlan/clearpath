@@ -209,6 +209,7 @@ label:has(input.sr-only:focus-visible) {
 }
 
 .connection-action {
+  border-radius: 10px;
   display: inline-flex;
   flex-shrink: 0;
   gap: 8px;
@@ -223,9 +224,9 @@ label:has(input.sr-only:focus-visible) {
 }
 
 .connection-action[data-intent="stop"] {
-  border: 0.5px solid var(--sys-hairline);
-  background: transparent;
-  color: var(--c-label-2);
+  border: 1px solid var(--platter-edge);
+  background: var(--sys-well);
+  color: var(--c-label-1);
   font-weight: 500;
   transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
 }

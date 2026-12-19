@@ -102,11 +102,18 @@ const Empty: React.FC<{ icon: React.ReactNode; title: string; hint: string }> = 
   </div>
 );
 
+function lineSubtitle(group: ProxyGroup | null, direct: boolean): string {
+  if (direct) return "直连中 · 切换线路不会启用代理";
+  if (group?.leaf) return `当前 ${stripFlag(group.leaf)}`;
+  return group?.now === "DIRECT" ? "当前 直连" : "未选择线路";
+}
+
 interface LinePickerProps {
   closing?: boolean;
   onRequestClose?: () => void;
   footer?: React.ReactNode;
   primaryOnly?: boolean;
+  direct?: boolean;
 }
 
 export const LinePicker: React.FC<LinePickerProps> = (props) => {
@@ -120,6 +127,7 @@ export const LinePickerContent: React.FC<LinePickerProps & { lines: ReturnType<t
   onRequestClose: close,
   footer,
   primaryOnly = false,
+  direct = false,
   lines,
 }) => {
   const { catalog, groups, activeGroup, selectGroup, testing, switching, error, refresh, test, select } = lines;
@@ -145,9 +153,8 @@ export const LinePickerContent: React.FC<LinePickerProps & { lines: ReturnType<t
     [select, close, groups.length],
   );
   const current = activeGroup?.now ?? null;
-  const leaf = activeGroup?.leaf ? stripFlag(activeGroup.leaf) : null;
   const ready = Boolean(catalog?.connected && activeGroup);
-  const destination = leaf ?? (current === "DIRECT" ? "直连" : "未选择");
+  const subtitle = lineSubtitle(activeGroup, direct);
   const lineCount = activeGroup?.nodes.filter((n) => n.kind !== "group" && n.kind !== "direct").length ?? 0;
 
   let body: React.ReactNode;
@@ -189,7 +196,7 @@ export const LinePickerContent: React.FC<LinePickerProps & { lines: ReturnType<t
                 key={n.name}
                 node={n}
                 current={current === n.name}
-                inUse={current !== n.name && activeGroup?.leaf === n.name}
+                inUse={!direct && current !== n.name && activeGroup?.leaf === n.name}
                 switching={switching === n.name}
                 testing={testing}
                 onPick={pick}
@@ -226,7 +233,7 @@ export const LinePickerContent: React.FC<LinePickerProps & { lines: ReturnType<t
             subtitle={
               ready && (
                 <span className="block truncate" data-tip-overflow="">
-                  当前 {destination}
+                  {subtitle}
                 </span>
               )
             }

@@ -10,7 +10,6 @@ interface NodeRailListProps {
   nodes: NodeConfig[];
   activeNode: NodeConfig;
   isDemo: boolean;
-  hostless?: boolean;
   /** 代理当前出口落在哪台 VPS：节点 id → 「出口」/「AI 出口」 */
   exitTags?: Record<string, string>;
   onSelectNode: (id: string) => void;
@@ -24,7 +23,6 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
   nodes,
   activeNode,
   isDemo,
-  hostless,
   exitTags,
   onSelectNode,
   onReorderNodes,
@@ -59,42 +57,21 @@ export const NodeRailList: React.FC<NodeRailListProps> = ({
       <div className="rail-group-head">
         <span className="flex items-center gap-1.5">
           <span>VPS 节点</span>
-          {!hostless && multi && (
-            <span className="rounded-full bg-fill px-1.5 font-mono-num text-[11px] font-medium leading-[17px] text-zinc-400">{nodes.length}</span>
-          )}
+          {multi && <span className="rounded-full bg-fill px-1.5 font-mono-num text-[11px] font-medium leading-[17px] text-zinc-400">{nodes.length}</span>}
         </span>
-        {!hostless && (
-          <button
-            type="button"
-            onClick={onRequestAdd}
-            title="接入新节点"
-            aria-label="接入新节点"
-            className="flex h-6 w-6 items-center justify-center rounded-full text-zinc-400 transition-colors hover:bg-hover hover:text-zinc-100"
-          >
-            <Plus className="h-4 w-4" />
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={onRequestAdd}
+          title="接入新节点"
+          aria-label="接入新节点"
+          className="flex h-6 w-6 items-center justify-center rounded-full text-zinc-400 transition-colors hover:bg-hover hover:text-zinc-100"
+        >
+          <Plus className="h-4 w-4" />
+        </button>
       </div>
 
       <div>
-        {hostless ? (
-          <button
-            type="button"
-            onClick={onRequestAdd}
-            className="flex h-[var(--rail-row)] w-full items-center gap-3 rounded-[10px] border border-dashed border-hairline px-3 text-[13px] text-zinc-400 transition-colors hover:bg-hover hover:text-zinc-100"
-          >
-            <Plus className="h-[17px] w-[17px] shrink-0" />
-            <span className="truncate">接入自有 VPS</span>
-          </button>
-        ) : nodes.length === 0 ? (
-          <div className="lg-nav-active rounded-[12px] px-3 py-[var(--rail-node-py)]">
-            <div className="flex items-center gap-2 text-[13px] font-medium text-zinc-100">
-              <RegionMark flag={activeNode.flag} />
-              <span className="truncate">{activeNode.city}</span>
-            </div>
-            <div className="mt-0.5 truncate pl-[34px] text-[11px] text-sky-400">演示节点</div>
-          </div>
-        ) : singleNode ? (
+        {singleNode ? (
           <div className="group relative flex items-center justify-between rounded-[12px] border border-hairline bg-well px-3 py-[var(--rail-node-py)] hover:bg-hover">
             {editingSingle ? (
               <NodeRenameEditor

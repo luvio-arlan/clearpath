@@ -58,16 +58,18 @@ export function clientTotalBytes(node: NodeConfig, client: ClientQuota): number 
   return client.totalBytes > 0 ? client.totalBytes : node.monthlyTotalGb * GB;
 }
 
-/** 隐藏订阅链接中较长的随机路径凭据，仅保留协议、端口与末尾 4 位，防录屏/截屏泄密。 */
+export function isClientLinkCurrent(clients: ClientQuota[], qr: { owner: string; url: string }): boolean {
+  return clients.some((client) => client.enable && client.email === qr.owner && client.subUrl?.trim() === qr.url);
+}
+
+/** 只展示服务来源和长 ID 的尾号。短 ID、查询、片段和无法解析的输入一律隐藏。 */
 export function maskSubscriptionUrl(raw: string): string {
   try {
     const parsed = new URL(raw);
-    const segments = parsed.pathname.split("/").map((seg) => {
-      if (seg.length <= 8) return seg;
-      return `••••${seg.slice(-4)}`;
-    });
-    return `${parsed.origin}${segments.join("/")}`;
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "••••";
+    const tail = parsed.pathname.replace(/\/+$/, "").split("/").pop() ?? "";
+    return `${parsed.origin}/••••${tail.length > 8 ? tail.slice(-4) : ""}`;
   } catch {
-    return raw.length > 16 ? `${raw.slice(0, 8)}••••${raw.slice(-4)}` : raw;
+    return "••••";
   }
 }

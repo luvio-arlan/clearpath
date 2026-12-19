@@ -98,7 +98,7 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
   const showTraffic = vps ? Boolean(vpsInfo.connected || throughput.data.length > 0) : local.online;
   const down = vps ? (vpsInfo.connected ? xui?.netDownBps : (lastVpsSample?.down ?? null)) : (throughput.tip?.down ?? local.down);
   const up = vps ? (vpsInfo.connected ? xui?.netUpBps : (lastVpsSample?.up ?? null)) : (throughput.tip?.up ?? local.up);
-  const url = vps ? snapshot?.clients[0]?.subUrl || activeNode.subUrl : null;
+  const url = vps ? activeNode.subUrl : null;
   const copy = async () => {
     if (url && (await copyText(url))) flashCopied();
     else flashFailure();
@@ -197,7 +197,7 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
 
       {picker && (
         <Suspense fallback={<div className="line-sheet absolute inset-0 grid place-items-center">正在读取线路…</div>}>
-          <LinePicker closing={picker === "closing"} onRequestClose={closePicker} />
+          <LinePicker direct={engine.status.mode === "direct"} closing={picker === "closing"} onRequestClose={closePicker} />
         </Suspense>
       )}
     </div>

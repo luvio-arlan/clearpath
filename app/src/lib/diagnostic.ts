@@ -16,12 +16,14 @@ function hideCredentials(text: string): string {
 
 function diagnosticText(lines: string[], identifiers: (string | null | undefined)[]): string {
   let text = hideCredentials(lines.join("\n")).replace(/\b(?:https?|vless):\/\/[^\s）)]+/gi, "[地址已隐藏]");
-  text = text.replace(/(?<![\da-f:])(?:[\da-f]{0,4}:){2,8}(?:\d{1,3}(?:\.\d{1,3}){3}|[\da-f]{0,4})(?![\da-f:])(?:%[\w.-]+)?/gi, (candidate) => {
+  // Safari 15 不支持后行断言。捕获并保留前面的分隔符，URL 解析负责排除时间等误匹配。
+  const ipv6 = /(^|[^\da-f:])((?:[\da-f]{0,4}:){2,8}(?:\d{1,3}(?:\.\d{1,3}){3}|[\da-f]{0,4})(?![\da-f:])(?:%[\w.-]+)?)/gi;
+  text = text.replace(ipv6, (match, prefix: string, candidate: string) => {
     try {
       new URL(`http://[${candidate.split("%", 1)[0]}]/`);
-      return "[IP 已隐藏]";
+      return prefix + "[IP 已隐藏]";
     } catch {
-      return candidate;
+      return match;
     }
   });
   for (const value of identifiers.filter((id): id is string => Boolean(id)).sort((a, b) => b.length - a.length)) {

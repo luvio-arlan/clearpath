@@ -1,6 +1,6 @@
-import brandIcon from "../../src-tauri/icons/128x128.png";
+import { FirstSubscription } from "../components/profiles/FirstSubscription";
 import type React from "react";
-import { Plus, Rss } from "lucide-react";
+import { Rss } from "lucide-react";
 import { NetworkSummary } from "../components/engine/NetworkSummary";
 import { CardHeader, RegionMark } from "../components/ui/Primitives";
 import { cleanLabel } from "../lib/display";
@@ -14,7 +14,7 @@ import { useEngine } from "../hooks/useEngine";
 import { useExitProfile } from "../hooks/useExitProfile";
 import { useCurrentLineDelay } from "../hooks/useLines";
 import { useLiveTraffic } from "../hooks/useLiveTraffic";
-import { normalizeMode } from "../lib/engine";
+import { isEngineOn, normalizeMode } from "../lib/engine";
 import { describeShieldTile } from "../lib/exitProfile";
 import { LATENCY_DOT, latencyGrade } from "../lib/latency";
 import { formatBytes, formatCheckedAt, formatSpeed } from "../lib/format";
@@ -97,16 +97,17 @@ interface LineOverviewTabProps {
   onProfiles: () => void;
 }
 
-const ConnectionPlan: React.FC<{ profile?: SubscriptionProfile; engine: ReturnType<typeof useEngine> }> = ({ profile, engine }) => {
+const ConnectionPlan: React.FC<{ profile: SubscriptionProfile; engine: ReturnType<typeof useEngine> }> = ({ profile, engine }) => {
   const { status } = engine;
-  const capture = status.tunEnabled ? "虚拟网卡" : status.systemProxy ? "系统代理" : `仅端口 ${status.mixedPort}`;
+  const capture = status.tunEnabled ? "TUN 虚拟网卡" : status.systemProxy ? "系统代理" : "仅代理端口";
   const details = [
     ["接入方式", capture],
-    ["配置来源", profile?.hasUrl ? "订阅链接" : "本地配置"],
-    ["上次更新", formatCheckedAt(profile?.updatedAt)?.relative ?? "—"],
+    ["本机端口", String(status.mixedPort)],
+    ["配置来源", profile.hasUrl ? "订阅链接" : "本地配置"],
+    ["上次更新", formatCheckedAt(profile.updatedAt)?.relative ?? "—"],
   ];
   return (
-    <section className="glass-card flex min-h-0 flex-col gap-4 rounded-2xl p-5">
+    <section className="glass-card flex min-h-0 flex-1 flex-col gap-4 rounded-2xl p-5">
       <CardHeader title="连接设置" />
       <dl className="divide-y divide-hairline">
         {details.map(([label, text]) => (
@@ -116,7 +117,8 @@ const ConnectionPlan: React.FC<{ profile?: SubscriptionProfile; engine: ReturnTy
           </div>
         ))}
       </dl>
-      {profile?.lastError && (
+      <p className="mt-auto border-t border-hairline pt-4 text-[12px] leading-relaxed text-zinc-400">连接后可查看出口、实时网速与线路延迟。</p>
+      {profile.lastError && (
         <div role="status" className="truncate text-[12px] text-amber-300" title={profile.lastError}>
           上次更新失败，仍使用本地副本
         </div>
@@ -171,26 +173,14 @@ export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({ pro, loading, 
   const busy = isProbing || exitProfile.loading;
   const handleRefresh = exitProfile.refresh;
 
-  if (loading && !profile && !live && !showLive)
+  if (loading && !profile && !showLive && !engine.unavailable)
     return (
       <div role="status" className="page-loading">
         正在读取订阅…
       </div>
     );
-  if (!profile && !live && !showLive && !engine.pending && !engine.status.profileId && !pro && engine.ready) {
-    return (
-      <section className="glass-card flex flex-1 flex-col items-center justify-center gap-5 rounded-2xl p-6 text-center">
-        <img src={brandIcon} alt="" width={64} height={64} />
-        <div className="flex flex-col gap-2">
-          <h2 className="text-[24px] font-semibold tracking-tight">导入第一份订阅</h2>
-          <p className="text-[13px] text-zinc-400">使用你的订阅链接、配置文本或本地文件。</p>
-        </div>
-        <button type="button" onClick={onImport} className="lg-cta inline-flex h-12 items-center gap-2 rounded-xl px-6 text-[14px] font-medium">
-          <Plus size={16} />
-          导入订阅
-        </button>
-      </section>
-    );
+  if (!profile && !showLive && !engine.pending && engine.ready && !isEngineOn(engine.status.phase) && engine.status.phase !== "installing") {
+    return <FirstSubscription onImport={onImport} />;
   }
 
   const details = { profile: exitProfile.profile, loading: busy, error: exitProfile.error, onRefresh: handleRefresh };
@@ -199,7 +189,7 @@ export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({ pro, loading, 
       <ProfilePreview profile={profile} />
     ) : (
       <section className="glass-card line-panel flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl p-4">
-        <LinePicker primaryOnly={!pro} footer={pro && live ? <SubscriptionFooter live={live} /> : null} />
+        <LinePicker direct={isDirect} primaryOnly={!pro} footer={pro && live ? <SubscriptionFooter live={live} /> : null} />
       </section>
     );
   const traffic = showLive ? <TrafficCard shield={shield} isDirect={isDirect} /> : null;
@@ -209,14 +199,21 @@ export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({ pro, loading, 
       <div className="dashboard-grid grid min-h-0 flex-1 grid-cols-2 grid-rows-1">
         {lines}
         <div className="dashboard-stack flex min-h-0 min-w-0 flex-col">
-          {pro ? (
-            <section className="glass-card exit-panel flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl">
-              <ExitProfilePanel {...details} shield={shieldBadge} />
-            </section>
+          {!showLive && profile ? (
+            <ConnectionPlan profile={profile} engine={engine} />
+          ) : pro ? (
+            <>
+              <section className="glass-card exit-panel flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl">
+                <ExitProfilePanel {...details} shield={shieldBadge} />
+              </section>
+              {traffic}
+            </>
           ) : (
-            traffic
+            <>
+              {traffic}
+              <NetworkSummary {...details} direct={isDirect} />
+            </>
           )}
-          {pro ? traffic : showLive ? <NetworkSummary {...details} direct={isDirect} /> : <ConnectionPlan profile={profile} engine={engine} />}
         </div>
       </div>
     </div>

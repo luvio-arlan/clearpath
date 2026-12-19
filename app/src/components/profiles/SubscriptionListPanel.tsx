@@ -1,9 +1,10 @@
 import type React from "react";
-import { Check, FileCode2, FileText, Layers, Loader2, Play, Plus, RefreshCw, Rss, Search, SlidersHorizontal, Trash2 } from "lucide-react";
+import { Check, FileCode2, FileText, Loader2, Play, Plus, RefreshCw, Rss, Search, SlidersHorizontal, Trash2 } from "lucide-react";
 import type { ParsedProxyPreview, SubscriptionProfile } from "../../types/subscription";
 import { formatBytes, formatCheckedAt } from "../../lib/format";
 import { stripFlag } from "../../lib/lines";
 import { billingModeTag, formatAutoRefresh, formatSubscriptionFormat, isQuotaOverrideEmpty, summarizeUserInfo } from "../../lib/subscription";
+import { FirstSubscription } from "./FirstSubscription";
 import { Select } from "../ui/Select";
 import { CardHeader, IconButton, PillButton, RegionMark, StatusDot } from "../ui/Primitives";
 import { cleanLabel, flagToCc } from "../../lib/display";
@@ -36,6 +37,45 @@ interface SubscriptionListPanelProps {
   onToggleSelectAll: () => void;
   onBatchImportNodes: () => void;
 }
+
+const BatchActions: React.FC<
+  Pick<SubscriptionListPanelProps, "filteredNodes" | "selectedIndices" | "importingNodes" | "onToggleSelectAll" | "onBatchImportNodes">
+> = ({ filteredNodes, selectedIndices, importingNodes, onToggleSelectAll, onBatchImportNodes }) => {
+  const available = filteredNodes.filter((n) => !n.alreadyInFleet);
+  const visibleSelected = available.filter((n) => selectedIndices.has(n.index)).length;
+  const hidden = selectedIndices.size - visibleSelected;
+  if (!available.length && !selectedIndices.size) {
+    return filteredNodes.length > 0 ? (
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] text-zinc-400">
+        <Check className="h-3.5 w-3.5 text-[var(--sys-accent)]" strokeWidth={2.6} />
+        已全部纳入监控
+      </span>
+    ) : null;
+  }
+  return (
+    <>
+      {hidden > 0 && (
+        <span role="status" className="mr-1 text-[12px] text-zinc-400">
+          含筛选外 {hidden} 条
+        </span>
+      )}
+      {available.length > 0 && (
+        <PillButton disabled={importingNodes} onClick={onToggleSelectAll}>
+          {visibleSelected === available.length ? "取消当前全选" : `全选未监控 · ${available.length}`}
+        </PillButton>
+      )}
+      <button
+        type="button"
+        onClick={onBatchImportNodes}
+        disabled={selectedIndices.size === 0 || importingNodes}
+        className="lg-cta inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[12px] font-medium disabled:opacity-40"
+      >
+        {importingNodes ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
+        {importingNodes ? "加入中…" : `加入监控${selectedIndices.size > 0 ? ` · ${selectedIndices.size}` : ""}`}
+      </button>
+    </>
+  );
+};
 
 export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
   loading,
@@ -74,26 +114,8 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
     );
   }
 
-  if (profiles.length === 0) {
-    return (
-      <div className="glass-card flex flex-col items-center justify-center rounded-2xl px-6 py-14 text-center">
-        <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-500/12 text-emerald-400">
-          <Layers className="h-5 w-5" />
-        </span>
-        <h3 className="mt-3.5 text-[15px] font-semibold text-zinc-100">导入你的第一个订阅</h3>
-        <p className="mt-1 max-w-sm text-[12px] leading-relaxed text-zinc-400">支持 Clash、Sing-box、Surge 与 V2Ray 链接或本地文件，全部仅存于本机。</p>
-        <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
-          <button type="button" onClick={onOpenImport} className="lg-cta inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[12.5px] font-medium">
-            <Plus className="h-4 w-4" />
-            导入订阅
-          </button>
-        </div>
-      </div>
-    );
-  }
+  if (profiles.length === 0) return <FirstSubscription onImport={onOpenImport} />;
 
-  const unimportedNodes = filteredNodes.filter((n) => !n.alreadyInFleet);
-  const allUnimportedSelected = unimportedNodes.length > 0 && unimportedNodes.every((n) => selectedIndices.has(n.index));
   const showSearch = (activeProfile?.nodes.length ?? 0) > 6 || Boolean(nodeQuery.trim());
   const showProtoFilter = pro && availableProtos.length > 1;
   const gridCols = profiles.length === 1 ? "grid-cols-1" : "grid-cols-1 min-[1060px]:grid-cols-2";
@@ -257,24 +279,14 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
               </span>
             }
             accessory={
-              !pro || filteredNodes.length === 0 ? null : unimportedNodes.length === 0 ? (
-                <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] text-zinc-400">
-                  <Check className="h-3.5 w-3.5 text-[var(--sys-accent)]" strokeWidth={2.6} />
-                  已全部纳入监控
-                </span>
-              ) : (
-                <>
-                  <PillButton onClick={onToggleSelectAll}>{allUnimportedSelected ? "取消全选" : `全选未监控 · ${unimportedNodes.length}`}</PillButton>
-                  <button
-                    type="button"
-                    onClick={onBatchImportNodes}
-                    disabled={selectedIndices.size === 0 || importingNodes}
-                    className="lg-cta inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[12px] font-medium disabled:opacity-40"
-                  >
-                    {importingNodes ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
-                    {importingNodes ? "加入中…" : `加入监控${selectedIndices.size > 0 ? ` · ${selectedIndices.size}` : ""}`}
-                  </button>
-                </>
+              pro && (
+                <BatchActions
+                  filteredNodes={filteredNodes}
+                  selectedIndices={selectedIndices}
+                  importingNodes={importingNodes}
+                  onToggleSelectAll={onToggleSelectAll}
+                  onBatchImportNodes={onBatchImportNodes}
+                />
               )
             }
           />
@@ -336,7 +348,7 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
                           checked ? "bg-[var(--sys-accent)] text-[var(--sys-accent-ink)]" : "shadow-[inset_0_0_0_1.5px_var(--c-label-5)]"
                         }`}
                       >
-                        <input type="checkbox" checked={checked} onChange={() => onToggleNode(node.index)} className="sr-only" />
+                        <input type="checkbox" disabled={importingNodes} checked={checked} onChange={() => onToggleNode(node.index)} className="sr-only" />
                         {checked && <Check className="h-3 w-3" strokeWidth={3} />}
                       </span>
                     )}

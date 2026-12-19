@@ -24,7 +24,6 @@ import { useEngineStatus } from "../hooks/useEngine";
 import { useScrollFade } from "../hooks/useScrollFade";
 import { normalizeMode } from "../lib/engine";
 import { StatusBadge } from "../components/StatusBadge";
-import { QrModal } from "../components/QrModal";
 import { ConfirmModal, useAnimatedPresence } from "../components/AnimatedModal";
 import { UpdateBanner } from "../components/UpdateBanner";
 import { WindowControls } from "../components/WindowControls";
@@ -58,25 +57,24 @@ const WifiDoctorTab = lazy(() => loadWifiDoctorTab().then((m) => ({ default: m.W
 const SettingsTab = lazy(() => loadSettingsTab().then((m) => ({ default: m.SettingsTab })));
 const ProxyTab = lazy(() => loadProxyTab().then((m) => ({ default: m.ProxyTab })));
 const OverviewTab = lazy(() => loadOverviewTab().then((m) => ({ default: m.OverviewTab })));
-function startPage(): NavKey {
-  const key = new URLSearchParams(window.location.search).get("tab");
-  return isPage(key) && key !== "compose" ? key : "proxy";
-}
 
-function startMode(): WorkspaceMode {
+function startLocation(): { page: NavKey; workspace: WorkspaceMode } {
   const params = new URLSearchParams(window.location.search);
+  const key = params.get("tab");
+  let preference = params.get("workspace");
   try {
-    return workspaceFor(startPage(), params.get("workspace") ?? localStorage.getItem(MODE_KEY));
-  } catch {
-    return workspaceFor(startPage(), null);
+    preference ??= localStorage.getItem(MODE_KEY);
+  } catch (err) {
+    reportError("workspace.read-mode")(err);
   }
+  const page = isPage(key) && key !== "compose" ? key : preference === "vps" ? "overview" : "proxy";
+  return { page, workspace: workspaceFor(page, preference) };
 }
 
 export const CockpitApp: React.FC = () => {
-  const [nav, setPage] = useState<NavKey>(startPage);
-  const [workspace, setWorkspace] = useState<WorkspaceMode>(startMode);
+  const [{ page, workspace }, setLocation] = useState(startLocation);
   const vpsWorkspace = workspace === "vps";
-  const proxyView = proxyPage(nav);
+  const proxyView = proxyPage(page);
   const dirtyDraft = useRef(false);
   const [leaveFor, setLeaveFor] = useState<{ page: NavKey; mode?: WorkspaceMode } | null>(null);
   const recordDraft = useCallback((dirty: boolean) => {
@@ -87,17 +85,15 @@ export const CockpitApp: React.FC = () => {
       setLeaveFor({ page: key });
       return;
     }
-    setWorkspace((prev) => workspaceFor(key, prev));
-    setPage(key);
+    setLocation((prev) => ({ page: key, workspace: workspaceFor(key, prev.workspace) }));
   }, []);
   const switchMode = (mode: WorkspaceMode) => {
-    const nextPage = switchWorkspace(mode, nav);
-    if (discardsProxyDraft(dirtyDraft.current, nextPage) && nextPage !== nav) {
+    const nextPage = switchWorkspace(mode, page);
+    if (discardsProxyDraft(dirtyDraft.current, nextPage) && nextPage !== page) {
       setLeaveFor({ page: nextPage, mode });
       return;
     }
-    setWorkspace(mode);
-    setPage(nextPage);
+    setLocation({ workspace: mode, page: nextPage });
     try {
       localStorage.setItem(MODE_KEY, mode);
     } catch (err) {
@@ -111,7 +107,6 @@ export const CockpitApp: React.FC = () => {
     setAddModalOpenRaw(open);
   }, []);
   const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null);
-  const [qrState, setQrState] = useState<{ title: string; url: string } | null>(null);
   const [pendingDeleteNode, setPendingDeleteNode] = useState<{ id: string; name: string } | null>(null);
   const [cachedToast, setCachedToast] = useState<string>("");
 
@@ -132,6 +127,7 @@ export const CockpitApp: React.FC = () => {
 
   const {
     nodes,
+    nodesLoading,
     activeNode,
     isDemo,
     platformInfo,
@@ -190,7 +186,8 @@ export const CockpitApp: React.FC = () => {
   }, [toast]);
 
   const live = snapshot?.subscription ?? null;
-  const hostless = nodes.length === 0 && Boolean(live);
+  const hostless = nodes.length === 0;
+  const nav = hostless && HOST_ONLY.has(page) ? "overview" : page;
   const exit = useExitSnapshot();
   const exitIp = exit?.overseas?.ip ?? null;
   const aiIp = exit?.aiExit?.ip ?? null;
@@ -211,18 +208,16 @@ export const CockpitApp: React.FC = () => {
     followedIp.current = exitIp;
     if (hit.id !== activeNode.id) selectNode(hit.id);
   }, [vpsWorkspace, exitIp, nodes, activeNode.id, selectNode]);
-  const vpsItems = hostless || nodes.length === 0 ? [] : VPS_NAV;
+  const vpsItems = hostless ? VPS_NAV.filter((item) => item.id === "overview") : VPS_NAV;
   const engine = useEngineStatus();
   const engineOn = engine.phase === "running";
   const isDirectMode = engineOn && normalizeMode(engine.mode) === "direct";
+  const proxyWarning = isDirectMode || (!engine.tunEnabled && !engine.systemProxy) || !!engine.lastError;
   const pageTitle = ALL_ITEMS.find((i) => i.id === nav)?.label ?? "导出配置";
   // biome-ignore lint/correctness/useExhaustiveDependencies: 切换页面或工作区时滚回顶部
   useLayoutEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
   }, [nav, workspace, scrollRef]);
-  useEffect(() => {
-    if (hostless && HOST_ONLY.has(nav) && nav !== "overview") setPage("overview");
-  }, [nav, hostless]);
 
   const deepLink = useDeepLinkImport();
   useEffect(() => {
@@ -285,8 +280,8 @@ export const CockpitApp: React.FC = () => {
         )}
         {item.id === "proxy" && engineOn && (
           <span
-            title={isDirectMode ? "直连中 · 不经代理" : "代理运行中"}
-            className={`h-2 w-2 shrink-0 rounded-full ${isDirectMode ? "bg-amber-400" : "bg-emerald-400"}`}
+            title={engine.lastError ? "请检查系统代理" : isDirectMode ? "直连中 · 不经代理" : proxyWarning ? "仅代理端口" : "代理运行中"}
+            className={`h-2 w-2 shrink-0 rounded-full ${proxyWarning ? "bg-amber-400" : "bg-emerald-400"}`}
           />
         )}
         {showUpdateDot && <span title={`发现新版本 v${updater.releaseInfo?.latestVersion ?? ""}`} className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" />}
@@ -329,28 +324,27 @@ export const CockpitApp: React.FC = () => {
               </>
             ) : (
               <>
-                <div className="rail-group">
-                  <Suspense fallback={null}>
-                    <NodeRailList
-                      nodes={nodes}
-                      activeNode={activeNode}
-                      isDemo={isDemo}
-                      hostless={hostless}
-                      exitTags={exitTags}
-                      onSelectNode={selectNode}
-                      onReorderNodes={reorderNodes}
-                      onRenameNode={renameNode}
-                      onRequestAdd={() => setAddModalOpen(true)}
-                      onRequestDelete={setPendingDeleteNode}
-                    />
-                  </Suspense>
-                </div>
-                {vpsItems.length > 0 && (
+                {!hostless && (
                   <div className="rail-group">
-                    <h2>主机运维</h2>
-                    {vpsItems.map(renderNavItem)}
+                    <Suspense fallback={null}>
+                      <NodeRailList
+                        nodes={nodes}
+                        activeNode={activeNode}
+                        isDemo={isDemo}
+                        exitTags={exitTags}
+                        onSelectNode={selectNode}
+                        onReorderNodes={reorderNodes}
+                        onRenameNode={renameNode}
+                        onRequestAdd={() => setAddModalOpen(true)}
+                        onRequestDelete={setPendingDeleteNode}
+                      />
+                    </Suspense>
                   </div>
                 )}
+                <div className="rail-group">
+                  <h2>主机运维</h2>
+                  {vpsItems.map(renderNavItem)}
+                </div>
               </>
             )}
           </div>
@@ -382,14 +376,12 @@ export const CockpitApp: React.FC = () => {
           <div className="pointer-events-none flex min-w-0 items-center gap-3">
             <h1 className="shrink-0 whitespace-nowrap text-[20px] font-semibold tracking-[-0.02em] text-zinc-100">{pageTitle}</h1>
             {!isTauriRuntime() && !HOST_ONLY.has(nav) && <span className="text-[12px] text-zinc-500">演示数据</span>}
-            {HOST_ONLY.has(nav) && (
+            {HOST_ONLY.has(nav) && !hostless && (
               <>
                 <span className="min-w-0 truncate text-[13px] text-zinc-500">{cleanLabel(activeNode.name)}</span>
                 <StatusBadge
-                  status={snapshot?.healthStatus ?? "demo"}
-                  label={
-                    isDemo ? "演示数据" : snapshot?.healthStatus === "optimal" ? "链路极佳" : snapshot?.healthStatus === "degraded" ? "轻微波动" : "需要关注"
-                  }
+                  status={isDemo || !isTauriRuntime() ? "demo" : (snapshot?.healthStatus ?? "idle")}
+                  label={isDemo || !isTauriRuntime() ? "演示数据" : !snapshot ? "读取中" : undefined}
                 />
               </>
             )}
@@ -437,10 +429,16 @@ export const CockpitApp: React.FC = () => {
                 onPendingImportTaken={deepLink.clear}
               />
             )}
-            {nav === "overview" && (hostless || nodes.length === 0) && (
-              <WelcomeCard onImport={() => setNav("profiles")} onAddHost={() => setAddModalOpen(true)} />
-            )}
-            {nav === "overview" && !hostless && nodes.length > 0 && (
+            {nav === "overview" &&
+              hostless &&
+              (nodesLoading ? (
+                <div role="status" className="page-loading">
+                  正在读取主机…
+                </div>
+              ) : (
+                <WelcomeCard onImport={() => setNav("profiles")} onAddHost={() => setAddModalOpen(true)} />
+              ))}
+            {nav === "overview" && !hostless && (
               <OverviewTab
                 node={activeNode}
                 snapshot={snapshot}
@@ -481,9 +479,9 @@ export const CockpitApp: React.FC = () => {
             {nav === "users" && (
               <UsersTab
                 key={activeNode.id}
+                demo={isDemo}
                 node={activeNode}
                 clients={snapshot?.clients ?? []}
-                onShowQr={(title, url) => setQrState({ title, url })}
                 onOpenProfiles={() => setNav("profiles")}
                 onToast={showToast}
               />
@@ -590,8 +588,6 @@ export const CockpitApp: React.FC = () => {
         }}
         onClose={() => setLeaveFor(null)}
       />
-
-      <QrModal title={qrState?.title ?? ""} url={qrState?.url ?? null} onClose={() => setQrState(null)} />
 
       <ConfirmModal
         open={Boolean(pendingDeleteNode)}

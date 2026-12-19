@@ -47,6 +47,14 @@ interface AnimatedModalProps {
   children: React.ReactNode;
 }
 
+function cycleDialogFocus(e: KeyboardEvent, items: HTMLElement[], panel: HTMLElement) {
+  const index = items.indexOf(document.activeElement instanceof HTMLElement ? document.activeElement : panel);
+  if (index === -1 || (e.shiftKey ? index === 0 : index === items.length - 1)) {
+    e.preventDefault();
+    (items[e.shiftKey ? items.length - 1 : 0] ?? panel).focus();
+  }
+}
+
 export const AnimatedModal: React.FC<AnimatedModalProps> = ({
   open,
   onClose,
@@ -71,21 +79,17 @@ export const AnimatedModal: React.FC<AnimatedModalProps> = ({
       Array.from(panel.querySelectorAll<HTMLElement>("button, a[href], input, select, textarea, [tabindex]")).filter(
         (el) => !el.matches(":disabled") && el.tabIndex >= 0 && el.getClientRects().length > 0,
       );
-    (focusable()[0] ?? panel).focus();
+    const items = focusable();
+    (items.find((el) => el.hasAttribute("data-initial-focus")) ?? items[0] ?? panel).focus();
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
       if (e.key === "Escape") {
         if (document.querySelector('.float-motion[data-state="open"]')) return;
         e.preventDefault();
         e.stopImmediatePropagation();
         closeRef.current();
       }
-      if (e.key !== "Tab") return;
-      const items = focusable();
-      const index = items.indexOf(document.activeElement instanceof HTMLElement ? document.activeElement : panel);
-      if (index === -1 || (e.shiftKey ? index === 0 : index === items.length - 1)) {
-        e.preventDefault();
-        (items[e.shiftKey ? items.length - 1 : 0] ?? panel).focus();
-      }
+      if (e.key === "Tab") cycleDialogFocus(e, focusable(), panel);
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => {

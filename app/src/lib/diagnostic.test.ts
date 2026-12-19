@@ -283,6 +283,11 @@ test("AI diagnostic exports redact IPv6 literals, headers, query keys and PEM bo
   assert.doesNotMatch(prompt, /PRIVATE_|2001:|fe80:|192\.0\.2/);
 });
 
+test("adjacent IPv6 addresses retain the separators and time in diagnostic exports", () => {
+  const prompt = buildAiRepairPrompt(SAMPLE_NODE, null, null, null, null, ["[warn] 09:06:31 [2001:db8::a],::1,fe80::1%en0"]);
+  assert.ok(prompt.includes("09:06:31 [[IP 已隐藏]],[IP 已隐藏],[IP 已隐藏]"));
+});
+
 test("buildAiRepairPrompt includes sanitized stability outage summary and strips secrets/IPs", () => {
   const stability = {
     nodeId: SAMPLE_NODE.id,

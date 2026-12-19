@@ -18,9 +18,22 @@ import {
   QUOTA_GB,
   resolveQuotaOverride,
   summarizeUserInfo,
+  toggleVisibleNodes,
 } from "./subscription.ts";
 
 describe("subscription helpers", () => {
+  it("selects and deselects only visible unmonitored nodes without losing other selections", () => {
+    const nodes = present(buildPreviewSubscriptions()[0]).nodes;
+    const visible = filterProxyNodes(nodes, "", "trojan");
+    const original = new Set([2]);
+    const added = toggleVisibleNodes(original, visible);
+    assert.deepEqual(added, new Set([1, 2]));
+    assert.deepEqual(original, new Set([2]));
+    assert.deepEqual(toggleVisibleNodes(added, visible), new Set([2]));
+    assert.deepEqual(toggleVisibleNodes(added, []), added);
+    assert.deepEqual(toggleVisibleNodes(original, nodes), new Set([1, 2]));
+  });
+
   it("describes the auto-refresh cadence only for remote subscriptions", () => {
     assert.equal(formatAutoRefresh({ hasUrl: false, updateIntervalHours: 6 }), null);
     assert.equal(formatAutoRefresh({ hasUrl: true, updateIntervalHours: null }), "每 1 天自动更新");
