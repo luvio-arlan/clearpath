@@ -56,7 +56,7 @@ ssh <host> 'sudo sh -s' < scripts/vps-dns-harden.sh   # 3/3 可达才保留，�
 4. **自定义配置与主流订阅自由导入**：
    - 支持用户自由导入与管理自有 **Clash（Mihomo）**、**Sing-box**、**V2Ray/Xray**、**Surge** 等主流格式的订阅链接（URL）或本地配置文件，并协助完成客户端接入、格式转换与本地语法校验。
    - 支持按需自定义覆写与规则编排：并发与探活参数参考 [clash-verge-merge.yaml](./references/clash-verge-merge.yaml)，DNS 配置参考 [clash-verge-dns.yaml](./references/clash-verge-dns.yaml)，分流规则参考 [mihomo-rules.yaml](./references/mihomo-rules.yaml)（Fake-IP 模式下所有 `GEOIP` 规则必须携带 `,no-resolve`）。
-   - **自建 3x-ui 订阅**：出厂配齐 `subTitle`、`remarkTemplate`、流量配额与月重置、`subClashRules`（`cockpit-handoff` 同步带 `monthlyTotalGb`）；改服务端 Xray 版本前先核对 Reality 抗量子握手两端对齐；服务端分流须在入口机规则里补齐第三方验证域，且客户端禁开自动 Fallback 防跨 ASN 横跳风控。清单、验收命令与改库前备份见 [linux-host-guide.md §5–§7](./references/linux-host-guide.md#7-订阅反代元数据完备与客户端验收双-ua-必测)，改完跑 Clearpath 主机体检。
+   - **自建 3x-ui 订阅**：出厂配齐 `subTitle`、`remarkTemplate`、流量配额与月重置、`subClashRules`（`cockpit-handoff` 同步带 `monthlyTotalGb`）；改服务端 Xray 版本前先核对 Reality 抗量子握手两端对齐；服务端分流须在入口机规则里补齐第三方验证域，且客户端禁开自动 Fallback 防跨 ASN 横跳风控；具备公网 IPv6 且需移动 IPv6 回程提速时，在入口机运行 [vps-sub-dualstack.sh](./scripts/vps-sub-dualstack.sh) 自动下发双栈节点、`DIRECT-V4` 与 `v6/v4` 自动选路（服务端保持 `ForceIPv4` 锁出站）。清单、验收命令与改库前备份见 [linux-host-guide.md §5–§7](./references/linux-host-guide.md#7-订阅反代元数据完备与客户端验收双-ua-必测)，改完跑 Clearpath 主机体检。
 
 ## Stage 4 · 本机 Wi-Fi 与路由器
 
