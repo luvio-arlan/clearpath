@@ -135,7 +135,7 @@ CITY_ABBR = (
 )
 
 YAML_MARKER_RE = re.compile(r"(?m)^proxies\s*:")
-TEST_URL = "http://www.gstatic.com/generate_204"
+TEST_URL = "http://cp.cloudflare.com/generate_204"
 AUTO_GROUP_NAME = "自动选路 (v6/v4)"
 
 
@@ -340,8 +340,8 @@ def transform_clash_yaml(text: str, ipv6) -> str:
                 f"{grp_indent}- name: {AUTO_GROUP_NAME}\n",
                 f"{fi}type: url-test\n",
                 f"{fi}url: {TEST_URL}\n",
-                f"{fi}interval: 120\n",
-                f"{fi}tolerance: 25\n",
+                f"{fi}interval: 60\n",
+                f"{fi}tolerance: 8\n",
                 f"{fi}proxies:\n",
                 f"{mi}- {v6_names[0]}\n",
                 f"{mi}- {v4_names[0]}\n",
