@@ -33,6 +33,7 @@ pub struct Sanitized {
     pub tun_enabled: bool,
     pub mode: String,
     pub fake_ip: Value,
+    pub has_providers: bool,
 }
 
 fn fake_ip_signature(root: &Mapping) -> Value {
@@ -55,7 +56,8 @@ pub fn inspect_applied(raw: &str) -> Sanitized {
     let tun_enabled = tun.as_mapping().and_then(|m| key(m, "enable")).and_then(Value::as_bool).unwrap_or(false);
     let mode = key(&root, "mode").and_then(Value::as_str).unwrap_or("rule").to_ascii_lowercase();
     let fake_ip = fake_ip_signature(&root);
-    Sanitized { yaml: raw.to_string(), tun, tun_enabled, mode, fake_ip }
+    let has_providers = PROVIDER_SECTIONS.iter().any(|s| key(&root, s).is_some());
+    Sanitized { yaml: raw.to_string(), tun, tun_enabled, mode, fake_ip, has_providers }
 }
 
 fn key<'a>(m: &'a Mapping, k: &str) -> Option<&'a Value> {
@@ -173,6 +175,30 @@ fn check_listeners(root: &Mapping) -> Result<(), String> {
     Ok(())
 }
 
+fn check_fake_ip_range(root: &Mapping) -> Result<(), String> {
+    let Some(Value::Mapping(dns)) = key(root, "dns") else { return Ok(()) };
+    if !key(dns, "enhanced-mode").and_then(Value::as_str).is_some_and(|m| m.eq_ignore_ascii_case("fake-ip")) {
+        return Ok(());
+    }
+    let Some(raw) = key(dns, "fake-ip-range").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(());
+    };
+    let Some((addr, prefix)) = raw.split_once('/') else {
+        return Err(format!("dns.fake-ip-range 格式无效：{raw}"));
+    };
+    let Ok(_) = addr.parse::<std::net::Ipv4Addr>() else {
+        return Err(format!("dns.fake-ip-range 须为合法 IPv4 网段：{raw}"));
+    };
+    let Ok(len) = prefix.parse::<u8>() else {
+        return Err(format!("dns.fake-ip-range 前缀长度无效：{raw}"));
+    };
+    // Mihomo TUN 固定占用网段前 4 个地址（/30，含 .3 广播地址），Fake-IP 池从 +4 开始分配，前缀须 <= 29。
+    if len > 29 {
+        return Err(format!("dns.fake-ip-range 前缀 /{len} 过小（需 <= /29 以避开 TUN /30 保留段）"));
+    }
+    Ok(())
+}
+
 pub fn sanitize(raw: &str, controller: &Controller) -> Result<Sanitized, String> {
     let parsed: Value = yaml_serde::from_str(raw).map_err(|e| format!("配置不是有效的 YAML：{e}"))?;
     let Value::Mapping(mut root) = parsed else {
@@ -188,6 +214,7 @@ pub fn sanitize(raw: &str, controller: &Controller) -> Result<Sanitized, String>
     }
     check_listeners(&root)?;
     check_providers(&root)?;
+    check_fake_ip_range(&root)?;
     walk_mapping_file_keys(&root, "$")?;
 
     if let Some(Value::Mapping(tun)) = root.get_mut(Value::String("tun".into())) {
@@ -208,8 +235,9 @@ pub fn sanitize(raw: &str, controller: &Controller) -> Result<Sanitized, String>
         .unwrap_or(false);
     let mode = key(&root, "mode").and_then(Value::as_str).unwrap_or("rule").to_ascii_lowercase();
     let fake_ip = fake_ip_signature(&root);
+    let has_providers = PROVIDER_SECTIONS.iter().any(|s| key(&root, s).is_some());
     let yaml = yaml_serde::to_string(&Value::Mapping(root)).map_err(|e| e.to_string())?;
-    Ok(Sanitized { yaml, tun, tun_enabled, mode, fake_ip })
+    Ok(Sanitized { yaml, tun, tun_enabled, mode, fake_ip, has_providers })
 }
 
 #[cfg(test)]
@@ -253,6 +281,8 @@ mod tests {
         assert!(reject("rule-providers:\n  r: {type: file, behavior: domain}\n").contains("缺少 path"));
         assert!(reject("proxies:\n  - {name: s, type: ssh, server: h, port: 22, private-key: /var/root/.ssh/id_ed25519}\n").contains("private-key"));
         assert!(reject("proxies:\n  - {name: t, type: tuic, ca: 'C:\\\\certs\\\\ca.pem'}\n").contains(".ca"));
+        assert!(reject("dns:\n  enhanced-mode: fake-ip\n  fake-ip-range: 198.18.0.1/30\n").contains("<= /29"));
+        assert!(reject("dns:\n  enhanced-mode: fake-ip\n  fake-ip-range: not-a-cidr\n").contains("fake-ip-range"));
         assert!(reject("- just\n- a list\n").contains("映射"));
     }
 

@@ -72,3 +72,11 @@ pub fn net_snapshot() -> PathBuf {
 pub fn autostart_flag() -> PathBuf {
     state_dir().join("autostart")
 }
+
+pub fn check_dir() -> PathBuf {
+    state_dir().join("check")
+}
+
+pub fn core_digest_file() -> PathBuf {
+    state_dir().join("core.sha256")
+}

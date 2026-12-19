@@ -3,6 +3,19 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v9.0.1 — 2026-12-20
+
+v9.0.1 聚焦 AI 全生态规则扩展、非 Cloudflare 站点出口探测准确度以及特权内核 Fake-IP 与预检隔离架构升级。
+
+### 新增与改进
+- **Meta Muse 与 Accounts Center 全生态 AI 护栏**：`AI_SESSION_HOSTS`、`AI_MANAGED_EXTRA_HOSTS` 与 `geosite:meta` 识别同步覆盖 `muse.ai`、`meta.ai`、`metaaiusercontent.com`、`auth.meta.com` 与 `accountscenter.meta.com`，并在前后端之间增加 `frontend_ai_suffixes_cover_backend_ai_session_hosts` 不变量门禁防止清单漂移。
+- **规则走向非 Cloudflare AI 域名出口准确还原**：修复「规则走向 · 真实出口」在查询自建边缘网络的 Google / AI 域名（如 `muse.ai`、`meta.ai`、`gemini.google.com`）时因目标无 `/cdn-cgi/trace` 而误回退至普通机房出口探针的盲区，改为优先走 Google ECS 或同节点 AI 探针并同步前端画像复用名单。
+
+### 修复与内核加固
+- **特权预检隔离与 `fake-ip-range` 网段边界校验**：`clearpath-helper` 的 `mihomo -t` 预检改用独立 `check/` 目录（硬链规则库），消除热重载校验与运行中内核争抢 `cache.db` BoltDB 独占锁的 1 秒阻塞；在配置工作台与特权消毒边界同步校验 `dns.fake-ip-range` 前缀必须 `<= /29`，杜绝与 TUN `/30` 保留段（含 `.3` 广播地址）冲突。
+- **跨版本内核升级 Fake-IP 缓存自愈**：内置内核二进制变更后首次启动时，特权服务在接管系统 DNS 之前自动执行一次 Fake-IP 与 DNS 缓存清理（保留 `store-selected` 已选节点），根治跨版本升级残留陈旧或越界假地址导致的单域名连接超时。
+- **运维指南补充**：`references/linux-host-guide.md` 补充社交合流型 AI 全系对齐落地与入口机 Xray `fakedns`（`198.18.0.0/15`）兼容各端陈旧假地址的工程基线。
+
 ## v9.0.0 — 2026-12-19
 
 v9.0.0 是一次围绕「内核连续性、访问速度与 AI 全生态适配」的里程碑正式版升级：内置 Mihomo 升级至 `v1.19.35` 并同步最新规则库，全面重构特权服务热重载、Fake-IP 映射保持、流量感知看门狗与 DNS 引导链路，新增托管模式 `🤖 AI 服务` 独立策略组与合并模式 OAuth / 验证域同出口防漂移，并完成全仓历史配置与文档的精简收口。

@@ -212,10 +212,10 @@ impl Actor {
             return Ok(());
         }
         sys::ensure_private_dir(&paths::state_dir()).map_err(|e| e.to_string())?;
-        stage_geodata();
+        stage_geodata(&paths::state_dir(), false);
         sys::write_private(&paths::staged_config_file(), clean.yaml.as_bytes()).map_err(|e| e.to_string())?;
         sys::verify_core(&paths::core_bin())?;
-        check_config(&paths::staged_config_file()).await?;
+        check_config(&paths::staged_config_file(), clean.has_providers).await?;
         std::fs::rename(paths::staged_config_file(), paths::config_file()).map_err(|e| e.to_string())?;
         let _ = sys::write_private(&paths::autostart_flag(), b"1");
         self.set(|s| s.tun = clean.tun_enabled);
@@ -276,6 +276,7 @@ impl Actor {
         self.running = Some(running);
         match ready {
             Ok(()) => {
+                flush_stale_fake_ip_on_upgrade(&self.controller).await;
                 if self.status.borrow().tun {
                     netrestore::takeover_dns().await;
                 }
@@ -422,10 +423,16 @@ fn core_command() -> tokio::process::Command {
     cmd
 }
 
-async fn check_config(path: &std::path::Path) -> Result<(), String> {
+async fn check_config(path: &std::path::Path, has_providers: bool) -> Result<(), String> {
+    let dir = if !has_providers && sys::ensure_private_dir(&paths::check_dir()).is_ok() {
+        stage_geodata(&paths::check_dir(), true);
+        paths::check_dir()
+    } else {
+        paths::state_dir()
+    };
     let out = tokio::time::timeout(
         CHECK_TIMEOUT,
-        core_command().arg("-t").arg("-d").arg(paths::state_dir()).arg("-f").arg(path).output(),
+        core_command().arg("-t").arg("-d").arg(&dir).arg("-f").arg(path).output(),
     )
     .await
     .map_err(|_| "内核校验配置超时".to_string())?
@@ -514,19 +521,32 @@ async fn wait_ready(ctl: &Controller, done: &mut oneshot::Receiver<()>) -> Resul
     Err("内核在 8 秒内未就绪".into())
 }
 
-fn stage_geodata() {
+fn stage_geodata(dst_dir: &std::path::Path, prefer_link: bool) {
     let src_dir = paths::install_dir();
-    let dst_dir = paths::state_dir();
     for name in paths::GEODATA_FILES {
         let dst = dst_dir.join(name);
         if dst.metadata().is_ok_and(|m| m.len() > 1024) {
             continue;
         }
         let src = src_dir.join(name);
-        if src.is_file() {
+        if src.is_file() && (!prefer_link || std::fs::hard_link(&src, &dst).is_err()) {
             let _ = std::fs::copy(&src, &dst);
         }
     }
+}
+
+/// 内核二进制变更后首启（含跨版本升级）自动清一次 Fake-IP 缓存并保留 store-selected，防止历史 cache.db 残留越界假地址。
+async fn flush_stale_fake_ip_on_upgrade(ctl: &Controller) {
+    if sys::CORE_SHA256.is_empty() {
+        return;
+    }
+    let marker = paths::core_digest_file();
+    if std::fs::read_to_string(&marker).is_ok_and(|s| s.trim().eq_ignore_ascii_case(sys::CORE_SHA256)) {
+        return;
+    }
+    let _ = http(ctl, "POST", "/cache/fakeip/flush", None).await;
+    let _ = http(ctl, "POST", "/cache/dns/flush", None).await;
+    let _ = sys::write_private(&marker, sys::CORE_SHA256.as_bytes());
 }
 
 fn read_file_tail(path: &std::path::Path, max_bytes: usize) -> String {

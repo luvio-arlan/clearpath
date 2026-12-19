@@ -117,6 +117,21 @@ pub fn validate_custom_config(cfg: &CustomConfig, proxy_count: usize) -> Vec<Con
             });
         }
     }
+    if let Ok(extra_val) = yaml_serde::from_str::<yaml_serde::Value>(cfg.extra_yaml.trim()) {
+        if let Some(raw) = extra_val.get("dns").and_then(|d| d.get("fake-ip-range")).and_then(|v| v.as_str()) {
+            let valid = raw.trim().split_once('/').is_some_and(|(ip, len)| {
+                ip.parse::<std::net::Ipv4Addr>().is_ok() && len.parse::<u8>().is_ok_and(|n| n <= 29)
+            });
+            if !valid {
+                issues.push(ConfigValidationIssue {
+                    severity: "error".into(),
+                    code: "INVALID_FAKE_IP_RANGE".into(),
+                    line: None,
+                    message: format!("附加 YAML 中 dns.fake-ip-range 无效或前缀大于 /29：{raw}"),
+                });
+            }
+        }
+    }
 
     if proxy_count == 0 {
         issues.push(ConfigValidationIssue {
