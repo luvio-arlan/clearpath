@@ -11,6 +11,7 @@ use super::parser::InternalProxy;
 use rules::validate_rule_line;
 use std::collections::HashSet;
 
+pub use ai_guard::{is_ai_session_host, AI_SESSION_HOSTS};
 pub use chain::{probe_candidates, probe_port, PROBE_GROUP, PROBE_LISTENER, RELAY_POOL};
 pub use dns::valid_dns_entry;
 pub use tun::default_mtu;

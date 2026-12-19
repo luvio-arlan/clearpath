@@ -362,3 +362,17 @@ fn legacy_mainland_doh_defaults_migrate_but_user_choices_stay() {
     assert_eq!(legacy(&["https://dns.alidns.com/dns-query", "https://doh.pub/dns-query"]), CustomConfig::default().direct_dns);
     assert_eq!(legacy(&["https://doh.pub/dns-query"]), vec!["https://doh.pub/dns-query".to_string()]);
 }
+
+/// 后端 `AI_SESSION_HOSTS` 新增 AI / OAuth 域名时，前端 `ruleExits.ts` 必须同步覆盖，否则「规则走向」会误复用普通机房出口而非 `aiExit`。
+#[test]
+fn frontend_ai_suffixes_cover_backend_ai_session_hosts() {
+    use native_isp_cockpit_lib::subscription::compose::AI_SESSION_HOSTS;
+    let ts = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../src/lib/ruleExits.ts")).unwrap();
+    let block = &ts[ts.find("const AI_SUFFIXES = [").unwrap()..];
+    let block = &block[..block.find("];").unwrap()];
+    let suffixes: Vec<&str> = block.split('"').skip(1).step_by(2).collect();
+    for host in AI_SESSION_HOSTS {
+        let covered = suffixes.iter().any(|s| *host == *s || host.strip_suffix(s).is_some_and(|h| h.ends_with('.')));
+        assert!(covered, "app/src/lib/ruleExits.ts AI_SUFFIXES 缺少 {host}，会导致规则走向真实出口误显示普通出海 IP");
+    }
+}

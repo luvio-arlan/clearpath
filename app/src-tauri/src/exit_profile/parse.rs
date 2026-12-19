@@ -168,6 +168,29 @@ pub(crate) fn resolve_google_exit(subnet: Option<&str>, known: &[Option<&str>]) 
         .or_else(|| Some(cidr.to_string()))
 }
 
+const GOOGLE_PROBE_SUFFIXES: &[&str] = &[
+    "google.com",
+    "googleapis.com",
+    "googleapis.cn",
+    "google",
+    "ai.google.dev",
+    "deepmind.com",
+    "gstatic.com",
+    "googleusercontent.com",
+    "ggpht.com",
+    "youtube.com",
+    "youtu.be",
+    "ytimg.com",
+    "googlevideo.com",
+];
+
+pub(crate) fn is_google_probe_host(raw: &str) -> bool {
+    let h = raw.trim().trim_end_matches('.').to_ascii_lowercase();
+    GOOGLE_PROBE_SUFFIXES
+        .iter()
+        .any(|s| h == *s || h.strip_suffix(s).is_some_and(|head| head.ends_with('.')))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -236,5 +259,7 @@ mod tests {
         assert_eq!(resolve_google_exit(cidr.as_deref(), &[None]).as_deref(), Some("192.220.61.0/24"));
         assert_eq!(resolve_google_exit(None, &[Some("1.1.1.1")]), None);
         assert_eq!(parse_google_client_subnet(&json!({ "Answer": [{ "data": "8.8.8.8" }] })), None);
+        assert!(is_google_probe_host("gemini.google.com") && is_google_probe_host("labs.google"));
+        assert!(!is_google_probe_host("notgoogle.com") && !is_google_probe_host("muse.ai"));
     }
 }

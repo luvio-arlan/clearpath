@@ -103,8 +103,12 @@ test("route trace reuses split AI exit IP for AI hosts instead of general relay 
   const p = profile({ activeProxy: "San Jose" });
   assert.equal(isAiHost("Claude.ai"), true);
   assert.equal(isAiHost("api.openai.com"), true);
+  assert.equal(isAiHost("muse.ai"), true);
+  assert.equal(isAiHost("www.meta.ai"), true);
+  assert.equal(isAiHost("auth.meta.com"), true);
   assert.equal(isAiHost("github.com"), false);
   assert.equal(reuseExitForHost("claude.ai", "San Jose", p)?.ip, "198.51.100.24");
+  assert.equal(reuseExitForHost("muse.ai", "San Jose", p)?.ip, "198.51.100.24");
   assert.equal(reuseExitForHost("github.com", "San Jose", p)?.ip, "203.0.113.88");
   assert.equal(reuseExitForHost("claude.ai", "San Jose", profile({ activeProxy: "San Jose", aiExit: null }))?.ip, "203.0.113.88");
   assert.equal(reuseExitForHost("claude.ai", "Other", p), null);

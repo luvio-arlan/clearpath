@@ -12,8 +12,8 @@ use crate::dns_leak::{evaluate_ipv6_probe, probe_ipv6_raw, Ipv6RawProbe};
 use crate::local_probe::{fetch_exit_ipv4, leak_v4_client};
 use crate::subscription::parser::region_label;
 use parse::{
-    classify_ip_kind, compute_exit_purity, parse_direct_ipip, parse_direct_qq, parse_direct_speedtest,
-    parse_google_client_subnet, resolve_google_exit, split_ipinfo_org,
+    classify_ip_kind, compute_exit_purity, is_google_probe_host, parse_direct_ipip, parse_direct_qq,
+    parse_direct_speedtest, parse_google_client_subnet, resolve_google_exit, split_ipinfo_org,
 };
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
@@ -155,18 +155,35 @@ pub async fn probe_exit_via(client: &Client) -> Option<ExitIpDetail> {
     Some(enrich_ip(&seed.ip, seed.ipquery, &seed.fallback).await)
 }
 
-/// 经指定出站客户端直探目标域名自身的 `/cdn-cgi/trace`：服务端存在按域名二次分流（如线路机→落地机）时可还原真实落地出口。
+async fn cf_trace_ip(client: &Client, url: &str) -> Option<String> {
+    tokio::time::timeout(Duration::from_secs(5), fetch_cf_trace(client, url))
+        .await
+        .ok()??
+        .ip
+        .filter(|ip| ip.parse::<Ipv4Addr>().is_ok())
+}
+
+/// 直探目标自身 `/cdn-cgi/trace`；未托管于 Cloudflare 的 Google / AI 域名回退 Google ECS 或同节点 AI 探针，避免误回退普通出海出口。
 pub async fn probe_host_exit_via(client: &Client, host: &str) -> Option<ExitIpDetail> {
     let target = if host.contains(':') { format!("[{host}]") } else { host.to_string() };
-    let url = format!("https://{target}/cdn-cgi/trace");
-    let trace = tokio::time::timeout(Duration::from_secs(5), fetch_cf_trace(client, &url))
-        .await
-        .ok()??;
-    let ip = trace.ip.filter(|ip| ip.parse::<Ipv4Addr>().is_ok())?;
-    if let Some(hit) = cached_detail(&ip) {
-        return Some(hit);
+    let ip = match cf_trace_ip(client, &format!("https://{target}/cdn-cgi/trace")).await {
+        Some(ip) => ip,
+        None if is_google_probe_host(host) => {
+            let (sub, ai, seed) = tokio::join!(fetch_google_subnet(client), cf_trace_ip(client, "https://claude.ai/cdn-cgi/trace"), fetch_seed_via(client));
+            resolve_google_exit(sub.as_deref(), &[ai.as_deref(), seed.as_ref().map(|s| s.ip.as_str())])
+                .filter(|ip| ip.parse::<Ipv4Addr>().is_ok())
+                .or(ai)?
+        }
+        None if crate::subscription::compose::is_ai_session_host(host) => match cf_trace_ip(client, "https://claude.ai/cdn-cgi/trace").await {
+            Some(ip) => ip,
+            None => cf_trace_ip(client, "https://chatgpt.com/cdn-cgi/trace").await?,
+        },
+        None => return None,
+    };
+    match cached_detail(&ip) {
+        Some(hit) => Some(hit),
+        None => Some(enrich_ip(&ip, None, &Fallback::default()).await),
     }
-    Some(enrich_ip(&ip, None, &Fallback::default()).await)
 }
 
 async fn fetch_seed_via(client: &Client) -> Option<OverseasSeed> {

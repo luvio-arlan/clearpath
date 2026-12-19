@@ -3,7 +3,7 @@ use std::collections::HashSet;
 /// AI 核心会话、API、IDE Agent 与登录/实名验证域名：
 /// 1) 绝不允许被上游规则送往直连（暴露本机真实 IP 触发封号/锁区）；
 /// 2) 当订阅定义了独立 AI 策略组时，未显式分组的附属/OAuth/KYC 域名自动对齐到同一 AI 出口，防止会话内跨国/跨 ASN 漂移。
-pub(crate) const AI_SESSION_HOSTS: &[&str] = &[
+pub const AI_SESSION_HOSTS: &[&str] = &[
     // OpenAI / Codex / Sora
     "chatgpt.com",
     "openai.com",
@@ -99,6 +99,11 @@ const OPENAI_ECOSYSTEM: &[&str] = &["chatgpt.com", "openai.com", "oaistatic.com"
 
 fn suffix_match(host: &str, suffix: &str) -> bool {
     host == suffix || host.strip_suffix(suffix).is_some_and(|head| head.ends_with('.'))
+}
+
+pub fn is_ai_session_host(raw: &str) -> bool {
+    let host = raw.trim().trim_end_matches('.').to_ascii_lowercase();
+    AI_SESSION_HOSTS.iter().any(|s| suffix_match(&host, s))
 }
 
 fn is_verification_only_host(host: &str) -> bool {
