@@ -31,6 +31,7 @@
       },
       {
         "label": "popover",
+        "create": false,
         "title": "Clearpath HUD",
         "url": "index.html?view=popover",
         "width": 408,

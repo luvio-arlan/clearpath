@@ -60,7 +60,7 @@ Clearpath 是 Tauri v2 桌面应用：React 前端运行在系统 WebView 里，
 - **本机与 VPS 数据不串**：代理页只展示本机视角（1Hz `cockpit://live-traffic` + `get_live_traffic_history`，延迟取当前出站线路），不得读取按 VPS 节点存储的 `snapshot.history` / `rttMs`；`useEngine`、`useLines`、`useExitProfile`、`useLiveTraffic` 为模块级共享缓存，勿在组件内另起探测。
 - **复用既有原语与最小 diff**：优先复用既有组件与工具（`Controls.tsx`、`Select.tsx`、`Primitives.tsx`、`RegionMark.tsx`、`charts/TimeSeriesChart`、`lib/display.ts`、`lib/floating.ts`、`ssh::run_output_bounded`、`storage::SaveGate`），实现文件注释占比保持精简（仅留防踩坑约束）。
 - **界面与音效**：遵循 [桌面端设计规范](./design/workspace.md)；界面零 emoji，由 `lib/display.ts` 剥离并换 `RegionMark`；可点击控件自动由 `lib/sound.ts` 发声，静音区加 `data-sound="off"`。
-- **平台暗坑**：特权 helper 更新只比对 `helper/fingerprint.rs` 指纹（源码 + 内核 sha），不比版本号；macOS 托盘浮窗必须在 `platform/window.rs` 中先转非激活 `NSPanel` 再挂液态玻璃（否则 `set_class` 会冲掉 KVO 子类导致切主题闪退），刘海屏菜单栏挤压排查用 `log show --predicate 'process == "MenuBarAgent"'`。
+- **平台暗坑**：特权 helper 更新只比对 `helper/fingerprint.rs` 指纹（源码 + 内核 sha），不比版本号；macOS 托盘浮窗（`tauri.conf.json` 中 `"create": false`）必须在 `platform/window.rs` 中于 `setContentView:` 挂入 `WKWebView` 与液态玻璃之前先转非激活 `NSPanel`（且保持与 `TaoWindow` 等大的 ivar 布局），否则 WebKit 会先触发 `NSKVONotifying_TaoWindow` 导致改类被跳过、全屏空间不显示，或强行 `set_class` 冲掉 KVO 导致切主题闪退；刘海屏菜单栏挤压排查用 `log show --predicate 'process == "MenuBarAgent"'`。
 
 ## 常见改动入口
 
