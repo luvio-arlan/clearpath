@@ -3,6 +3,13 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v8.0.2 — 2026-12-19
+
+v8.0.2 修复 macOS 在全屏浏览器等应用空间内点击顶栏图标时浮窗不显示的问题，并包含 v8.0.1 的全部界面与隧道稳定性改进。
+
+### 修复
+- **macOS 顶栏浮窗跨空间与全屏浮显**：将托盘浮窗改为在挂入 `WKWebView` 之前完成非激活 `NSPanel` 转换，补齐 `CanJoinAllApplications` 与 `NSPopUpMenuWindowLevel` 层级，并在交互弹出时直接置前浮显而不激活整个应用；在全屏浏览器或其他应用内点击顶部菜单栏图标时浮窗不再落回桌面隐藏，也不抢占焦点或挤压刘海屏顶栏图标。
+
 ## v8.0.1 — 2026-12-18
 
 v8.0.1 打磨双工作区侧栏排版、VPS 切换弹窗细节、实时吞吐曲线流畅度以及 SSH 面板隧道稳定性。
