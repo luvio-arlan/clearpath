@@ -1,7 +1,9 @@
 #!/bin/sh
-# Idempotent installer for transparent dual-stack subscription proxy (:2096 -> 127.0.0.1:2097).
-# Auto-detects host global IPv6, clones IPv6 nodes (Clash YAML + Base64 VLESS), injects DIRECT-V4
-# (prevents Mihomo DIRECT IPv6 dials from hitting host PF IPv6 blocks), and defaults PROXY to v6/v4 url-test.
+# Idempotent installer for transparent subscription proxy (:2096 -> 127.0.0.1:2097).
+# Compacts verbose node names (city abbreviations, strips redundant protocol suffixes) on all hosts.
+# On dual-stack hosts (global IPv6 detected), also clones IPv6 nodes (Clash YAML + Base64 VLESS),
+# injects DIRECT-V4 (prevents Mihomo DIRECT IPv6 dials from hitting host PF IPv6 blocks), and
+# defaults PROXY to a v6/v4 url-test group.
 set -eu
 
 LISTEN_HOST="${LISTEN_HOST:-0.0.0.0}"
@@ -21,7 +23,7 @@ trap 'rm -f "$TMP_PY" "$TMP_UNIT"' EXIT
 
 cat >"$TMP_PY" <<'PYEOF'
 #!/usr/bin/env python3
-"""Transparent subscription proxy injecting dns + sniffer + IPv6 dual-stack nodes + DIRECT-V4."""
+"""Transparent subscription proxy injecting dns + sniffer + compact naming + IPv6 dual-stack nodes + DIRECT-V4."""
 import base64
 import http.server
 import os
@@ -36,10 +38,10 @@ UPSTREAM = os.environ.get("SUB_PROXY_UPSTREAM", "http://127.0.0.1:2097")
 LISTEN_HOST = os.environ.get("SUB_PROXY_LISTEN_HOST", "0.0.0.0")
 LISTEN_PORT = int(os.environ.get("SUB_PROXY_LISTEN_PORT", "2096"))
 
-INJECT_HEADER = """tcp-concurrent: true
+INJECT_HEADER_TMPL = """tcp-concurrent: true
 keep-alive-idle: 15
 keep-alive-interval: 15
-ipv6: true
+ipv6: {top_ipv6}
 unified-delay: true
 dns:
   enable: true
@@ -116,6 +118,22 @@ STRIP_TOP_KEYS = {
     "global-client-fingerprint",
 }
 
+CITY_ABBR = (
+    ("Los Angeles", "LA"),
+    ("San Jose", "SJ"),
+    ("Silicon Valley", "SV"),
+    ("Hong Kong", "HK"),
+    ("Singapore", "SG"),
+    ("New York", "NY"),
+    ("Frankfurt", "FRA"),
+    ("Seattle", "SEA"),
+    ("London", "LON"),
+    ("Tokyo", "TYO"),
+    ("Osaka", "OSA"),
+    ("Seoul", "ICN"),
+    ("Taipei", "TPE"),
+)
+
 YAML_MARKER_RE = re.compile(r"(?m)^proxies\s*:")
 TEST_URL = "http://www.gstatic.com/generate_204"
 AUTO_GROUP_NAME = "自动选路 (v6/v4)"
@@ -146,17 +164,43 @@ def is_clash_yaml(text: str) -> bool:
     return bool(YAML_MARKER_RE.search(text))
 
 
+def compact_base_name(name: str) -> str:
+    s = name
+    for full, abbr in CITY_ABBR:
+        s = re.sub(rf"\b{re.escape(full)}\b", abbr, s)
+    s = s.replace("纯直出备用", "直出").replace("直出备用", "直出")
+    s = re.sub(r"\s*·\s*(?:Reality|VLESS|Hysteria2|Hy2)\b", "", s, flags=re.I)
+    s = re.sub(r"\s+Pro\b", "", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return s
+
+
+def make_v4_name(name: str) -> str:
+    base = compact_base_name(name)
+    return base if re.search(r"\bIPv[46]\b", base) else f"{base} IPv4"
+
+
 def make_v6_name(name: str) -> str:
-    if "IPv6" in name:
-        return name
-    if "· Reality" in name:
-        return name.replace("· Reality", "· IPv6 · Reality", 1)
-    return f"{name} · IPv6"
+    base = compact_base_name(name)
+    base = re.sub(r"\s*\bIPv[46]\b", "", base).strip()
+    return f"{base} IPv6"
 
 
-def inject_ipv6_clash_nodes(text: str, ipv6: str) -> str:
-    if not ipv6 or ipv6 in text:
-        return text
+def compact_profile_title(val: str) -> str:
+    raw = val.strip()
+    if raw.lower().startswith("base64:"):
+        b64 = raw.split(":", 1)[1].strip()
+        try:
+            padded = b64 + "=" * (-len(b64) % 4)
+            decoded = base64.b64decode(padded, validate=True).decode("utf-8")
+            compacted = compact_base_name(decoded)
+            return "base64:" + base64.b64encode(compacted.encode("utf-8")).decode("ascii")
+        except Exception:
+            return val
+    return compact_base_name(raw)
+
+
+def transform_clash_yaml(text: str, ipv6) -> str:
     lines = text.splitlines(keepends=True)
 
     sec_starts = {}
@@ -185,38 +229,52 @@ def inject_ipv6_clash_nodes(text: str, ipv6: str) -> str:
     if not blocks:
         return text
 
-    v4_names, v6_names, v6_blocks = [], [], []
+    dual_stack = bool(ipv6) and (ipv6 not in text)
+    v4_names, v6_names, renamed_blocks, v6_blocks = [], [], [], []
+    name_map = {}
+
     for b in blocks:
         m_name = re.search(r"(?m)^(\s*(?:-\s+)?)name:\s*(.+?)\s*$", b)
         m_srv = re.search(r"(?m)^(\s*(?:-\s+)?)server:\s*(.+?)\s*$", b)
         if not m_name or not m_srv:
+            renamed_blocks.append(b)
             continue
         raw_name = m_name.group(2).strip().strip('"').strip("'")
         raw_srv = m_srv.group(2).strip().strip('"').strip("'")
         if ":" in raw_srv:
+            renamed_blocks.append(b)
             continue
-        new_name = make_v6_name(raw_name)
-        b6 = re.sub(r"(?m)^(\s*(?:-\s+)?)name:\s*.+$", lambda m: f"{m.group(1)}name: {new_name}", b, count=1)
 
-        def _sub_srv(m):
-            prefix = m.group(1)
-            indent = " " * len(prefix)
-            return f'{prefix}server: "{ipv6}"\n{indent}ip-version: ipv6'
+        target_v4_name = make_v4_name(raw_name) if dual_stack else compact_base_name(raw_name)
+        name_map[raw_name] = target_v4_name
+        b4 = re.sub(r"(?m)^(\s*(?:-\s+)?)name:\s*.+$", lambda m: f"{m.group(1)}name: {target_v4_name}", b, count=1)
+        if not b4.endswith("\n"):
+            b4 += "\n"
+        v4_names.append(target_v4_name)
+        renamed_blocks.append(b4)
 
-        b6 = re.sub(r"(?m)^(\s*(?:-\s+)?)server:\s*.+$", _sub_srv, b6, count=1)
-        if not b6.endswith("\n"):
-            b6 += "\n"
-        v4_names.append(raw_name)
-        v6_names.append(new_name)
-        v6_blocks.append(b6)
+        if dual_stack:
+            v6_name = make_v6_name(raw_name)
+            b6 = re.sub(r"(?m)^(\s*(?:-\s+)?)name:\s*.+$", lambda m: f"{m.group(1)}name: {v6_name}", b, count=1)
 
-    if not v6_blocks:
+            def _sub_srv(m):
+                prefix = m.group(1)
+                indent = " " * len(prefix)
+                return f'{prefix}server: "{ipv6}"\n{indent}ip-version: ipv6'
+
+            b6 = re.sub(r"(?m)^(\s*(?:-\s+)?)server:\s*.+$", _sub_srv, b6, count=1)
+            if not b6.endswith("\n"):
+                b6 += "\n"
+            v6_names.append(v6_name)
+            v6_blocks.append(b6)
+
+    if not v4_names:
         return text
 
     edits = []
 
-    # 1. rules: prepend IP-CIDR6,<ipv6>/128,DIRECT,no-resolve & route domestic/private DIRECT via DIRECT-V4
-    if "rules" in sec_starts:
+    # 1. rules: on dual-stack hosts, prepend IP-CIDR6 & route domestic/private DIRECT via DIRECT-V4
+    if dual_stack and "rules" in sec_starts:
         r_start, r_end = section_range("rules")
         rule_indent = ""
         r_lines = []
@@ -229,7 +287,7 @@ def inject_ipv6_clash_nodes(text: str, ipv6: str) -> str:
         v6_rule = f"{rule_indent}- IP-CIDR6,{ipv6}/128,DIRECT,no-resolve\n"
         edits.append((r_start + 1, r_end, [v6_rule] + r_lines))
 
-    # 2. proxy-groups: prepend AUTO_GROUP_NAME as default + append v6 nodes & url-test group
+    # 2. proxy-groups: update renamed members; on dual-stack hosts, order [Auto, v6, v4, ...] + url-test
     if "proxy-groups" in sec_starts:
         g_start, g_end = section_range("proxy-groups")
         g_lines = list(lines[g_start + 1 : g_end])
@@ -237,7 +295,8 @@ def inject_ipv6_clash_nodes(text: str, ipv6: str) -> str:
         item_indent = "      "
         in_first_group = False
         in_members = False
-        member_insert_idx = None
+        first_member_idx = None
+        member_end_idx = None
         for idx, ln in enumerate(g_lines):
             stripped = ln.strip()
             if not stripped or stripped.startswith("#"):
@@ -253,44 +312,58 @@ def inject_ipv6_clash_nodes(text: str, ipv6: str) -> str:
                 in_members = True
             elif in_members:
                 if ln.lstrip().startswith("- "):
+                    if first_member_idx is None:
+                        first_member_idx = idx
                     item_indent = ln[:lead]
-                    member_insert_idx = idx + 1
+                    member_end_idx = idx + 1
                 else:
                     break
 
-        if member_insert_idx is not None:
-            first_member_idx = member_insert_idx
-            for k in range(member_insert_idx - 1, -1, -1):
-                if g_lines[k].lstrip().startswith("- "):
-                    first_member_idx = k
-                else:
-                    break
-            extra_v6 = [f"{item_indent}- {n}\n" for n in v6_names]
-            g_lines[member_insert_idx:member_insert_idx] = extra_v6
-            g_lines.insert(first_member_idx, f"{item_indent}- {AUTO_GROUP_NAME}\n")
+        if first_member_idx is not None and member_end_idx is not None:
+            if dual_stack and v6_names:
+                ordered = [AUTO_GROUP_NAME]
+                for v6n, v4n in zip(v6_names, v4_names):
+                    ordered.extend([v6n, v4n])
+                g_lines[first_member_idx:member_end_idx] = [f"{item_indent}- {n}\n" for n in ordered]
+            else:
+                updated = []
+                for ln in g_lines[first_member_idx:member_end_idx]:
+                    raw = ln.lstrip()[2:].strip().strip('"').strip("'")
+                    mapped = name_map.get(raw, raw)
+                    updated.append(f"{item_indent}- {mapped}\n")
+                g_lines[first_member_idx:member_end_idx] = updated
 
-        fi = grp_indent + "  "
-        mi = fi + "  "
-        auto_group = [
-            f"{grp_indent}- name: {AUTO_GROUP_NAME}\n",
-            f"{fi}type: url-test\n",
-            f"{fi}url: {TEST_URL}\n",
-            f"{fi}interval: 120\n",
-            f"{fi}tolerance: 25\n",
-            f"{fi}proxies:\n",
-            f"{mi}- {v6_names[0]}\n",
-            f"{mi}- {v4_names[0]}\n",
-        ]
-        g_lines.extend(auto_group)
+        if dual_stack and v6_names:
+            fi = grp_indent + "  "
+            mi = fi + "  "
+            auto_group = [
+                f"{grp_indent}- name: {AUTO_GROUP_NAME}\n",
+                f"{fi}type: url-test\n",
+                f"{fi}url: {TEST_URL}\n",
+                f"{fi}interval: 120\n",
+                f"{fi}tolerance: 25\n",
+                f"{fi}proxies:\n",
+                f"{mi}- {v6_names[0]}\n",
+                f"{mi}- {v4_names[0]}\n",
+            ]
+            g_lines.extend(auto_group)
         edits.append((g_start + 1, g_end, g_lines))
 
-    # 3. proxies: append cloned v6 blocks + DIRECT-V4 matching existing list indentation
+    # 3. proxies: replace with renamed (+ interleaved v6 + DIRECT-V4 on dual-stack hosts)
     first_line = blocks[0].splitlines()[0]
     p_indent = first_line[: len(first_line) - len(first_line.lstrip())]
     f_indent = p_indent + "  "
-    if "name: DIRECT-V4" not in text:
-        v6_blocks.append(f"{p_indent}- name: DIRECT-V4\n{f_indent}type: direct\n{f_indent}ip-version: ipv4\n")
-    edits.append((p_end, p_end, v6_blocks))
+    all_blocks = []
+    if dual_stack and v6_blocks:
+        for b6, b4 in zip(v6_blocks, renamed_blocks):
+            all_blocks.extend([b6, b4])
+        if len(renamed_blocks) > len(v6_blocks):
+            all_blocks.extend(renamed_blocks[len(v6_blocks) :])
+        if "name: DIRECT-V4" not in text:
+            all_blocks.append(f"{p_indent}- name: DIRECT-V4\n{f_indent}type: direct\n{f_indent}ip-version: ipv4\n")
+    else:
+        all_blocks = renamed_blocks
+    edits.append((p_start + 1, p_end, all_blocks))
 
     edits.sort(key=lambda x: x[0], reverse=True)
     for start, end, repl in edits:
@@ -299,9 +372,7 @@ def inject_ipv6_clash_nodes(text: str, ipv6: str) -> str:
     return "".join(lines)
 
 
-def inject_ipv6_vless_links(raw: bytes, ipv6: str) -> bytes:
-    if not ipv6:
-        return raw
+def transform_vless_links(raw: bytes, ipv6) -> bytes:
     try:
         text = raw.decode("ascii").strip()
         padded = text + "=" * (-len(text) % 4)
@@ -311,25 +382,33 @@ def inject_ipv6_vless_links(raw: bytes, ipv6: str) -> bytes:
     src_lines = [l.strip() for l in decoded.splitlines() if l.strip()]
     if not src_lines or not any(l.startswith("vless://") for l in src_lines):
         return raw
-    if f"[{ipv6}]" in decoded:
-        return raw
 
-    out_lines = list(src_lines)
+    dual_stack = bool(ipv6) and (f"[{ipv6}]" not in decoded)
+    out_lines = []
     for l in src_lines:
         if not l.startswith("vless://"):
+            out_lines.append(l)
             continue
         parsed = urllib.parse.urlsplit(l)
-        if not parsed.hostname or ":" in parsed.hostname:
-            continue
-        userinfo = parsed.username or ""
-        if parsed.password:
-            userinfo += f":{parsed.password}"
-        netloc = f"{userinfo}@[{ipv6}]" if userinfo else f"[{ipv6}]"
-        if parsed.port:
-            netloc += f":{parsed.port}"
         frag = urllib.parse.unquote(parsed.fragment)
-        new_frag = urllib.parse.quote(make_v6_name(frag) if frag else "IPv6")
-        out_lines.append(urllib.parse.urlunsplit((parsed.scheme, netloc, parsed.path, parsed.query, new_frag)))
+        if not parsed.hostname or ":" in parsed.hostname:
+            out_lines.append(l)
+            continue
+
+        if dual_stack:
+            userinfo = parsed.username or ""
+            if parsed.password:
+                userinfo += f":{parsed.password}"
+            netloc_v6 = f"{userinfo}@[{ipv6}]" if userinfo else f"[{ipv6}]"
+            if parsed.port:
+                netloc_v6 += f":{parsed.port}"
+            f6 = urllib.parse.quote(make_v6_name(frag) if frag else "IPv6")
+            f4 = urllib.parse.quote(make_v4_name(frag) if frag else "IPv4")
+            out_lines.append(urllib.parse.urlunsplit((parsed.scheme, netloc_v6, parsed.path, parsed.query, f6)))
+            out_lines.append(urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, parsed.query, f4)))
+        else:
+            fc = urllib.parse.quote(compact_base_name(frag)) if frag else ""
+            out_lines.append(urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, parsed.query, fc)))
 
     return base64.b64encode(("\n".join(out_lines) + "\n").encode("utf-8"))
 
@@ -391,10 +470,11 @@ def inject_dns_sniffer(text: str) -> str:
             out.append(line)
     body = "".join(out)
     try:
-        body = inject_ipv6_clash_nodes(body, GLOBAL_IPV6)
+        body = transform_clash_yaml(body, GLOBAL_IPV6)
     except Exception:
         pass
-    return INJECT_HEADER + inject_group_test_url(body)
+    header = INJECT_HEADER_TMPL.format(top_ipv6="true" if GLOBAL_IPV6 else "false")
+    return header + inject_group_test_url(body)
 
 
 class ProxyHandler(http.server.BaseHTTPRequestHandler):
@@ -437,7 +517,7 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 if is_clash_yaml(text):
                     raw = inject_dns_sniffer(text).encode("utf-8")
                 else:
-                    raw = inject_ipv6_vless_links(raw, GLOBAL_IPV6)
+                    raw = transform_vless_links(raw, GLOBAL_IPV6)
             except UnicodeDecodeError:
                 pass
 
@@ -446,6 +526,8 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             kl = k.lower()
             if kl in ("content-length", "transfer-encoding", "connection"):
                 continue
+            if kl == "profile-title":
+                v = compact_profile_title(v)
             self.send_header(k, v)
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Connection", "close")
@@ -480,7 +562,7 @@ TMP_PY=""
 
 cat >"$TMP_UNIT" <<UNITEOF
 [Unit]
-Description=Transparent subscription proxy (:${LISTEN_PORT} -> ${UPSTREAM}) injecting dns, sniffer, and IPv6 dual-stack nodes
+Description=Transparent subscription proxy (:${LISTEN_PORT} -> ${UPSTREAM}) injecting dns, sniffer, compact names, and IPv6 dual-stack nodes
 After=network-online.target x-ui.service
 Wants=network-online.target
 
