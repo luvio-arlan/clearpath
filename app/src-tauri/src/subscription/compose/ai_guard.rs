@@ -30,6 +30,12 @@ pub(crate) const AI_SESSION_HOSTS: &[&str] = &[
     "deepmind.com",
     "deepmind.google",
     "alkalimakersuite-pa.clients6.google.com",
+    // Meta Muse / Meta AI + Accounts Center
+    "muse.ai",
+    "meta.ai",
+    "metaaiusercontent.com",
+    "auth.meta.com",
+    "accountscenter.meta.com",
     // AI Coding IDEs & Model Platforms
     "cursor.com",
     "cursor.sh",
@@ -78,6 +84,8 @@ pub(crate) const AI_MANAGED_EXTRA_HOSTS: &[&str] = &[
     "opal.google.com",
     "deepmind.google",
     "alkalimakersuite-pa.clients6.google.com",
+    "auth.meta.com",
+    "accountscenter.meta.com",
     "cursor-cdn.com",
     "cursorapi.com",
     "copilot-proxy.githubusercontent.com",
@@ -97,6 +105,8 @@ fn is_verification_only_host(host: &str) -> bool {
     matches!(
         host,
         "anthropic.auth0.com"
+            | "auth.meta.com"
+            | "accountscenter.meta.com"
             | "withpersona.com"
             | "arkoselabs.com"
             | "challenges.cloudflare.com"
@@ -107,6 +117,13 @@ fn is_verification_only_host(host: &str) -> bool {
 
 fn geosite_covers(site: &str, host: &str) -> bool {
     let site = site.to_ascii_lowercase();
+    let meta = host == "muse.ai"
+        || host == "meta.ai"
+        || host == "metaaiusercontent.com"
+        || host.ends_with(".meta.com");
+    if site == "meta" && meta {
+        return true;
+    }
     if is_verification_only_host(host) {
         return false;
     }
@@ -263,8 +280,14 @@ mod tests {
         assert!(unified.contains(&"DOMAIN-SUFFIX,anthropic.auth0.com,🤖 AI".to_string()));
         assert!(unified.contains(&"DOMAIN-SUFFIX,withpersona.com,🤖 AI".to_string()));
         assert!(unified.contains(&"DOMAIN-SUFFIX,gemini.google.com,🤖 AI".to_string()));
+        assert!(unified.contains(&"DOMAIN-SUFFIX,muse.ai,🤖 AI".to_string()));
+        assert!(unified.contains(&"DOMAIN-SUFFIX,auth.meta.com,🤖 AI".to_string()));
         assert!(unified.contains(&"DOMAIN-SUFFIX,cursor.com,🤖 AI".to_string()));
         assert!(!unified.contains(&"DOMAIN-SUFFIX,challenges.cloudflare.com,🤖 AI".to_string()));
+
+        let mut meta_full = rules(&["GEOSITE,category-ai-!cn,🤖 AI", "GEOSITE,meta,🤖 AI", "MATCH,HK-Fast"]);
+        assert!(insert_guard(&mut meta_full, 0, &HashSet::new(), "HK-Fast").is_empty());
+        assert!(!meta_full.contains(&"DOMAIN-SUFFIX,auth.meta.com,🤖 AI".to_string()));
 
         let mut safe = rules(&["GEOSITE,CN,DIRECT", "MATCH,Proxy"]);
         assert!(insert_guard(&mut safe, 0, &HashSet::new(), "Proxy").is_empty());
