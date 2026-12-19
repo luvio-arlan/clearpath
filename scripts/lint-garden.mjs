@@ -331,7 +331,7 @@ export function checkToolchainPinned(workflows) {
 
 const TODO_MARKER = /\b(?:TODO|FIXME|XXX|HACK)\b/;
 
-/** 发布线上不留 TODO / FIXME：要么现在做，要么写进 docs/ARCHITECTURE.md 待办迁移或 docs/DECISIONS.md 并说明理由。 */
+/** 发布线上不留 TODO / FIXME：要么现在做，要么写进 docs/ARCHITECTURE.md（待办迁移 / 工程决定）并说明理由。 */
 export function checkNoTodoMarkers(sources) {
   const failures = [];
   for (const { rel, text } of sources) {
@@ -340,7 +340,7 @@ export function checkNoTodoMarkers(sources) {
         failures.push(
           `[NO_TODO_MARKERS] ${rel}:${idx + 1}: ${line.trim().slice(0, 80)}\n` +
             `  Why: Release builds must not ship known-unfinished work hidden in comments.\n` +
-            `  Fix: Finish it, or record it in docs/ARCHITECTURE.md (待办迁移) or docs/DECISIONS.md with the reason and remove the marker.`,
+            `  Fix: Finish it, or record it in docs/ARCHITECTURE.md (待办迁移 / 工程决定) with the reason and remove the marker.`,
         );
       }
     });

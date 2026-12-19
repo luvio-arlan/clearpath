@@ -16,7 +16,7 @@ description: >-
 | 新机验收 / 入口落地解耦 / 先归因再升级 | [Stage 0](#stage-0--本机归因与主机基线) | [linux-host-guide.md](./references/linux-host-guide.md) |
 | 内核 TCP 调优、可达 DNS、Swap | [Stage 1](#stage-1--内核调优与可达-dns) | [sysctl-bbr-tuning.conf](./references/sysctl-bbr-tuning.conf) |
 | 1C1G 瘦身与安全加固 | [Stage 2](#stage-2--轻量主机加固) | [linux-host-guide.md](./references/linux-host-guide.md#二1c1g-调优与排障踩坑) |
-| 看板接入 / 自定义配置与主流订阅导入 / 诊断包 | [Stage 3](#stage-3--看板接入自定义配置与诊断包) | [cockpit-handoff.sh](./scripts/cockpit-handoff.sh) · [clash-verge-merge.yaml](./references/clash-verge-merge.yaml) · [clash-verge-dns.yaml](./references/clash-verge-dns.yaml) · [mihomo-rules.yaml](./references/mihomo-rules.yaml) |
+| 看板接入 / 自定义配置与主流订阅导入 / 诊断包 | [Stage 3](#stage-3--看板接入自定义配置与诊断包) | [cockpit-handoff.sh](./scripts/cockpit-handoff.sh) · [compose/](./app/src-tauri/src/subscription/compose/mod.rs) |
 | 服务端漏分流（验证域双出口）、订阅反代下发 `localhost`、TLS/Reality 握手失败、3x-ui 面板 `403` 失联、双栈 VPS 报 `IPv6 泄露` | [Stage 3](#stage-3--看板接入自定义配置与诊断包) | [linux-host-guide.md](./references/linux-host-guide.md#7-订阅反代元数据完备与客户端验收双-ua-必测) |
 | Wi-Fi 慢、抖动、路由器调优 | [Stage 4](#stage-4--本机-wi-fi-与路由器) | [wifi-router-guide.md](./references/wifi-router-guide.md) |
 | IP 信誉 / DNSBL / 地域一致性 | [Stage 5](#stage-5--ip-信誉只读巡检) | Clearpath「IP 养护」 |
@@ -55,7 +55,7 @@ ssh <host> 'sudo sh -s' < scripts/vps-dns-harden.sh   # 3/3 可达才保留，�
 3. 收到脱敏诊断包时按归因分流：Wi-Fi 回落 2.4GHz / 网关抖动 `>= 5ms` → Stage 4；`qdisc` 非 `fq`、`tcp_fastopen != 0`、DNS 不可达或 `rotate` → Stage 1/2；公网丢包或 IP 信誉异常 → `mtr` 双向核验 + Stage 5。
 4. **自定义配置与主流订阅自由导入**：
    - 支持用户自由导入与管理自有 **Clash（Mihomo）**、**Sing-box**、**V2Ray/Xray**、**Surge** 等主流格式的订阅链接（URL）或本地配置文件，并协助完成客户端接入、格式转换与本地语法校验。
-   - 支持按需自定义覆写与规则编排：并发与探活参数参考 [clash-verge-merge.yaml](./references/clash-verge-merge.yaml)，DNS 配置参考 [clash-verge-dns.yaml](./references/clash-verge-dns.yaml)，分流规则参考 [mihomo-rules.yaml](./references/mihomo-rules.yaml)（Fake-IP 模式下所有 `GEOIP` 规则必须携带 `,no-resolve`）。
+   - 内置合成引擎（`app/src-tauri/src/subscription/compose/`）原生生成并发与保活参数、DoH 引导 `hosts`（隔离系统 `/etc/hosts` 污染）、Fake-IP 白名单、AI 独立策略组与 OAuth/验证域同出口护栏及国内应用直连规则（Fake-IP 模式下所有 `GEOIP` 规则自动校验 `,no-resolve`）。
    - **自建 3x-ui 订阅**：出厂配齐 `subTitle`、`remarkTemplate`、流量配额与月重置、`subClashRules`（`cockpit-handoff` 同步带 `monthlyTotalGb`）；改服务端 Xray 版本前先核对 Reality 抗量子握手两端对齐；服务端分流须在入口机规则里补齐第三方验证域，且客户端禁开自动 Fallback 防跨 ASN 横跳风控；具备公网 IPv6 且需移动 IPv6 回程提速时，在入口机运行 [vps-sub-dualstack.sh](./scripts/vps-sub-dualstack.sh) 自动下发双栈节点、`DIRECT-V4` 与 `v6/v4` 自动选路（服务端保持 `ForceIPv4` 锁出站）。清单、验收命令与改库前备份见 [linux-host-guide.md §5–§7](./references/linux-host-guide.md#7-订阅反代元数据完备与客户端验收双-ua-必测)，改完跑 Clearpath 主机体检。
 
 ## Stage 4 · 本机 Wi-Fi 与路由器

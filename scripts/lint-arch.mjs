@@ -410,20 +410,10 @@ for (const doc of [
     });
 }
 
-const mihomoRulesPath = path.join(ROOT, "references/mihomo-rules.yaml");
-if (fs.existsSync(mihomoRulesPath)) {
-  fs.readFileSync(mihomoRulesPath, "utf8")
-    .split("\n")
-    .forEach((line, idx) => {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith("#")) return;
-      if (/^GEOIP,/i.test(trimmed) && !/,no-resolve$/i.test(trimmed)) {
-        failures.push(
-          `[NO_GEOIP_WITHOUT_NO_RESOLVE] references/mihomo-rules.yaml:${idx + 1}: '${trimmed}' is missing ',no-resolve'.\n` +
-            `  Fix: Append ',no-resolve' to the GEOIP rule.`,
-        );
-      }
-    });
+const lockVer = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts/engine-lock.json"), "utf8"))?.mihomo?.version;
+const notices = fs.readFileSync(path.join(ROOT, "THIRD_PARTY_NOTICES.md"), "utf8");
+if (lockVer && (!notices.includes(`Version: ${lockVer}`) || !notices.includes(`/tree/${lockVer}`))) {
+  failures.push(`[NOTICE_VERSION_PARITY] THIRD_PARTY_NOTICES.md must match scripts/engine-lock.json mihomo.version (${lockVer}).`);
 }
 
 const pkgJson = fs.readFileSync(path.join(ROOT, "app/package.json"), "utf8");

@@ -3,6 +3,24 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v9.0.0 — 2026-12-19
+
+v9.0.0 是一次围绕「内核连续性、访问速度与 AI 全生态适配」的里程碑正式版升级：内置 Mihomo 升级至 `v1.19.35` 并同步最新规则库，全面重构特权服务热重载、Fake-IP 映射保持、流量感知看门狗与 DNS 引导链路，新增托管模式 `🤖 AI 服务` 独立策略组与合并模式 OAuth / 验证域同出口防漂移，并完成全仓历史配置与文档的精简收口。
+
+### 内核稳定性与访问速度
+- **内置内核与规则库升级**：随包 Mihomo 升级至 `v1.19.35`（修复重置连接在途 DNS 悬挂、TUN 源端口碰撞 UDP 自环、Hysteria2 分片重组、XHTTP 过期连接复用、ShadowTLS v2 抗量子握手及嗅探空连接缓存等问题），同步更新 `GeoIP` / `GeoSite` 数据库，并为 macOS `launchd` 特权守护进程提升文件描述符上限至 `65536`。
+- **幂等无损热重载与 Fake-IP 连续保持**：应用启动同步、订阅后台刷新与规则微调时，若最终配置未变则零中断跳过重载；配置变更热重载默认保留活跃长连接与 Fake-IP 映射表（仅在出站模式或 Fake-IP 规则变更时按需清理），彻底消除热重载或切线后浏览器与桌面应用因缓存假地址失效导致的瞬时断流黑洞。
+- **按策略组精准切换与直连会话保护**：在策略组内切换节点时仅断开流经该策略组的连接并刷新 DNS 缓存，国内直连应用（即时通讯、音视频会议、内网 SSH）与其他独立策略组会话保持不断流；全面识别 `DIRECT-V4` 为直连出站，修正双栈防泄露下的活跃节点识别、直连连接计数与路由追踪归属。
+- **流量感知看门狗与 TUN DNS 巡检自愈**：看门狗在检测到实时吞吐或本机物理网络离线时不误断会话，连续 3 次探活失败才仅清理卡死代理连接，且在线路恢复后不再二次断连、休眠唤醒不重复触发；TUN 模式下每轮健康巡检自动核验并恢复系统 DNS 接管，防止网卡切换或扩展坞接入后 DNS 漏出。
+- **零引导延迟 DoH 与探活去双跳**：内置 DNS 预置主流 DoH 引导 `hosts` 并开启 `use-system-hosts: false` 隔离本机 `/etc/hosts` 历史污染，扩充 NTP、STUN、Captive Portal 与局域网 Fake-IP 白名单；全局延迟探活与生成策略组统一改用单跳 HTTP 204 端点 `http://cp.cloudflare.com/generate_204`，消除命中二次落地规则导致的假超时与虚高延迟，并强制 `disable-keep-alive: false` 保障长耗时流式响应不断线。
+
+### AI 全生态深度适配
+- **托管模式独立 `🤖 AI 服务` 策略组**：精简合成模式自动生成 `🤖 AI 服务` 策略组并纳入全套主流 AI 平台、API 与编程 Agent 规则（`geosite:category-ai-!cn` 及附属生态域）；配置链式落地时默认锁定洁净落地链路，混合多地区订阅时自动优先选择支持地区的单节点（避免落入受限地区或跨 ASN 自动横跳），纯自有主机订阅默认跟随主选择。
+- **合并模式 AI 会话同出口对齐与防抖加固**：覆盖 OpenAI / Codex / Sora、Anthropic / Claude、Google Gemini / AI Studio / NotebookLM、Cursor、GitHub Copilot、Windsurf、OpenRouter、Perplexity、xAI / Grok、HuggingFace 等全套域名及 `anthropic.auth0.com`、`withpersona.com`、`arkoselabs.com` 等登录与身份核验域；当上游订阅设有独立 AI 策略组时自动将漏入兜底规则的同会话验证域对齐至同一 AI 出口，同时自动修正上游 `url-test` / `fallback` 组的 `gstatic` 测速地址并补齐默认 `tolerance: 50` 防抖容差。
+
+### 工程与文档收口
+- 清理早期外部客户端遗留配置模板（`references/clash-verge-*.yaml`、`references/mihomo-rules.yaml`）、根目录冗余锁文件与过期基线快照；将跨端功能对等矩阵、工程决定（ADR）与图标母版说明统一融合收口至 `docs/ARCHITECTURE.md` 与 `docs/design/workspace.md`，新增 `NOTICE_VERSION_PARITY` 门禁确保第三方许可声明与锁定内核版本严格一致。
+
 ## v8.5.1 — 2026-12-19
 
 v8.5.1 修复双栈接入与 IPv6 防泄露并存时微信视频号、朋友圈等国内应用直连卡顿的问题，并消除策略组并发测速下的偶发假超时。

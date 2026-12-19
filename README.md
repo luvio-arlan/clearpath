@@ -22,10 +22,10 @@
 
 | 能力域 | 做什么 |
 | :--- | :--- |
-| **订阅与线路** | 导入用户自有 Clash / Mihomo、Sing-box、V2Ray / Xray、Surge、静态 `IP:端口:账密` 与 `clash://` / `clearpath://` / `mihomo://` 链接；识别 `Profile-Title`、流量配额与到期时间；GeoIP / GeoSite 每日更新；线路延迟取近期多次实测的中位数，未测与超时分别显示 |
-| **规则、连接与日志** | 输入网址即由内核真实路由并实测出口 IP、地区与纯净度；实时连接按应用汇总、搜索、逐条或确认后全部断开；内核日志按需拉取并脱敏 |
-| **链式落地与断流自愈** | 跨订阅中转 + 静态 IP 落地，校验中转 UDP 并自动择优；线路看门狗连续失败即清理死连接，唤醒与重载自动热生效 |
-| **出口与防泄露** | AI 服务出口 IP 与纯净度逐项回显；DNS / IPv6 防泄露开关与实测；Fake-IP 白名单（域名写 `fake-ip-filter`，IP / 网段自动写 TUN 绕过） |
+| **订阅与线路** | 导入用户自有 Clash / Mihomo、Sing-box、V2Ray / Xray、Surge、静态 `IP:端口:账密` 与 `clash://` / `clearpath://` / `mihomo://` 链接；托管模式自动生成 `🤖 AI 服务` 独立策略组，合并模式自动对齐 AI 登录/验证域出口并修正探活防抖；GeoIP / GeoSite 每日更新；线路延迟取近期多次实测的中位数 |
+| **规则、连接与日志** | 输入网址即由内核真实路由并实测出口 IP、地区与纯净度；切换策略组仅按组精准断连并保留 Fake-IP 映射；实时连接按应用汇总、搜索、逐条或确认后全部断开；内核日志按需拉取并脱敏 |
+| **链式落地与无损自愈** | 跨订阅中转 + 静态 IP 落地，校验中转 UDP 并自动择优；配置幂等无损热重载、TUN 系统 DNS 巡检自愈；流量感知看门狗在活跃吞吐与本机断网时不误杀会话，恢复时不二次断流 |
+| **出口与防泄露** | AI 服务出口 IP 与纯净度逐项回显；内置 DoH 引导 `hosts` 与本机 `/etc/hosts` 污染隔离；DNS / IPv6 防泄露开关与双探针实测；Fake-IP 白名单（域名写 `fake-ip-filter`，IP / 网段自动写 TUN 绕过） |
 | **AI Agent 接入（MCP）** | 30 项网络工具（换线、规则、白名单、防泄露、路由追踪、连接、Wi-Fi、主机体检），一键写入 Claude Code、Codex CLI、Cursor 等 10 款客户端，或复制通用 stdio 配置 |
 | **本机 Wi-Fi 与网络栈** | 物理网卡直连 RTT 与抖动、串行射频体检、RPM 负载延迟、PMTU 黑洞检测，一键安全调优（不触碰 TUN / DNS） |
 | **自有 Linux 主机** | 零 Agent SSH 内核 / 防火墙 / 路由体检、三网回程、DNSBL 与多源 GeoIP 巡检、休眠感知防误报 |
@@ -102,15 +102,13 @@ ssh <host> 'sudo sh -s' < scripts/vps-watchdog-harden.sh   # 假死自愈 + 防�
 | 文档 | 内容 |
 | :--- | :--- |
 | [AGENTS.md](./AGENTS.md) | 开发入口命令与不可越过的边界（`CLAUDE.md` 为软链接） |
-| [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) | 模块图、依赖规则、防踩坑、待办迁移、常见改动入口 |
-| [docs/DECISIONS.md](./docs/DECISIONS.md) | 仍然生效的工程决定（ADR） |
+| [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) | 模块图、依赖规则、内核无损连续性、macOS / Windows 功能对等、待办迁移与工程决定（ADR） |
 | [docs/RELEASE.md](./docs/RELEASE.md) | 签名、发版流水线与回滚 |
-| [docs/PARITY.md](./docs/PARITY.md) | macOS / Windows 功能对等与已知差距 |
 | [docs/policy.md](./docs/policy.md) | 合规与凭据边界 |
-| [docs/design/workspace.md](./docs/design/workspace.md) | 桌面端设计规范 |
+| [docs/design/workspace.md](./docs/design/workspace.md) | 桌面端设计规范与图标母版说明 |
 | [llms.txt](./llms.txt) | 按任务定位源码与测试 |
 | [SKILL.md](./SKILL.md) | AI 运维手册：主机基线、内核调优、加固、看板接入、Wi-Fi、IP 信誉 |
-| [references/](./references/) | [Linux 主机](./references/linux-host-guide.md)、[Wi-Fi 与路由器](./references/wifi-router-guide.md)调优笔记与 Mihomo 参考模板 |
+| [references/](./references/) | [Linux 主机](./references/linux-host-guide.md)、[Wi-Fi 与路由器](./references/wifi-router-guide.md)调优笔记与 [BBR/FQ 基线配置](./references/sysctl-bbr-tuning.conf) |
 | [CHANGELOG.md](./CHANGELOG.md) | 版本记录 |
 | [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) | 随包 Mihomo（GPL-3.0）许可与源码声明 |
 
