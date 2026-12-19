@@ -3,10 +3,12 @@ use crate::state::CockpitState;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-const HEALTHY_EVERY: Duration = Duration::from_secs(20);
+const HEALTHY_EVERY: Duration = Duration::from_secs(25);
 const SUSPECT_EVERY: Duration = Duration::from_secs(5);
-const STALL_AFTER: u32 = 2;
+const STALL_AFTER: u32 = 3;
 const FLUSH_COOLDOWN: Duration = Duration::from_secs(90);
+const RESUME_GRACE_MS: i64 = 45_000;
+const LIVE_TRAFFIC_ACTIVE_BPS: u64 = 4_096;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -14,8 +16,8 @@ pub enum Action {
     Flush(&'static str),
 }
 
-/// 连续探测失败判定卡顿；卡顿与恢复各断一次旧连接——经卡死隧道建立的 TCP 不会自己报错，
-/// 只能等系统保活（macOS 约 2 分钟）才释放，表现为「断流后一直转圈」。
+/// 连续多次探活失败（且当前无实时吞吐、本机物理上联可达）才判定隧道卡死并仅清理代理连接；
+/// 线路恢复时不再二次断连，避免刚重连成功的长连接（如 AI 流式会话）被再次切断。
 #[derive(Debug, Default)]
 pub struct Watch {
     route: Option<(u64, String)>,
@@ -25,25 +27,22 @@ pub struct Watch {
 }
 
 impl Watch {
-    fn observe_route(&mut self, epoch: u64, leaf: String, ok: bool, now: Instant) -> Action {
+    fn observe_route(&mut self, epoch: u64, leaf: String, ok: bool, now: Instant) -> (Action, bool) {
         if self.route.as_ref().is_none_or(|(e, l)| *e != epoch || l != &leaf) {
             self.fails = 0;
             self.stalled = false;
             self.route = Some((epoch, leaf));
         }
-        self.observe(ok, now)
+        let was_stalled = self.stalled;
+        let action = self.observe(ok, now);
+        (action, was_stalled && ok)
     }
 
     pub fn observe(&mut self, ok: bool, now: Instant) -> Action {
         if ok {
             self.fails = 0;
-            // 恢复时必断：卡顿期间建立的连接多半已挂死，不受冷却限制（每次卡顿至多一次）。
-            return if std::mem::take(&mut self.stalled) {
-                self.last_flush = Some(now);
-                Action::Flush("线路恢复")
-            } else {
-                Action::Keep
-            };
+            self.stalled = false;
+            return Action::Keep;
         }
         self.fails = self.fails.saturating_add(1);
         if self.fails != STALL_AFTER {
@@ -82,10 +81,18 @@ impl Watch {
     }
 }
 
+fn has_active_traffic() -> bool {
+    crate::mihomo::latest_live_traffic()
+        .is_some_and(|s| s.down_bps >= LIVE_TRAFFIC_ACTIVE_BPS || s.up_bps >= LIVE_TRAFFIC_ACTIVE_BPS)
+}
+
 async fn probe_leaf() -> Option<(String, bool)> {
     let leaf = crate::mihomo::proxies::catalog().await.leaf?;
-    if leaf.eq_ignore_ascii_case("DIRECT") || leaf.eq_ignore_ascii_case("REJECT") {
+    if crate::mihomo::is_direct_outbound(&leaf) || leaf.eq_ignore_ascii_case("REJECT") {
         return None;
+    }
+    if has_active_traffic() {
+        return Some((leaf, true));
     }
     let ok = crate::mihomo::proxies::delay_of(&leaf).await.is_some();
     Some((leaf, ok))
@@ -118,11 +125,11 @@ pub fn spawn(state: Arc<CockpitState>) {
                 watch = Watch::default();
                 continue;
             }
-            if !slept && crate::platform::power::in_resume_grace(now_wall, 20_000) {
+            if !slept && crate::platform::power::in_resume_grace(now_wall, RESUME_GRACE_MS) {
                 continue;
             }
             let action = if slept {
-                if crate::platform::power::in_resume_grace(now_wall, 15_000) {
+                if crate::platform::power::in_resume_grace(now_wall, RESUME_GRACE_MS) {
                     watch.ack_external_resume(Instant::now());
                     Action::Keep
                 } else {
@@ -131,7 +138,11 @@ pub fn spawn(state: Arc<CockpitState>) {
             } else {
                 match probe_leaf().await {
                     Some((leaf, ok)) if epoch == state.engine.net_epoch() => {
-                        watch.observe_route(epoch, leaf, ok, Instant::now())
+                        let (act, recovered) = watch.observe_route(epoch, leaf, ok, Instant::now());
+                        if recovered {
+                            crate::subscription::live::invalidate_delay_cache();
+                        }
+                        act
                     }
                     _ => {
                         watch = Watch::default();
@@ -140,21 +151,27 @@ pub fn spawn(state: Arc<CockpitState>) {
                 }
             };
             if let Action::Flush(reason) = action {
+                if !slept && crate::platform::uplink::local_uplink_reachable().await == Some(false) {
+                    watch = Watch::default();
+                    continue;
+                }
                 let route_changed = if !slept {
                     let current = crate::mihomo::proxies::catalog().await.leaf;
                     current.as_ref() != watch.route.as_ref().map(|(_, leaf)| leaf)
                 } else {
                     false
                 };
-                if route_changed || state.engine.net_epoch() != epoch || crate::platform::power::wake_epoch() != cur_epoch
+                if route_changed
+                    || state.engine.net_epoch() != epoch
+                    || crate::platform::power::wake_epoch() != cur_epoch
                     || crate::platform::power::is_system_asleep()
                 {
                     watch = Watch::default();
                     continue;
                 }
-                crate::mihomo::reset_connections().await;
+                crate::mihomo::reset_proxy_connections().await;
                 crate::subscription::live::invalidate_delay_cache();
-                crate::storage::log::record("info", &format!("{reason}：已断开旧连接，应用将立即重连"));
+                crate::storage::log::record("info", &format!("{reason}：已清理卡死代理连接，直连与 Fake-IP 保持不变"));
             }
         }
     });
@@ -168,40 +185,47 @@ mod tests {
     fn failures_do_not_cross_manual_or_automatic_route_changes() {
         let now = Instant::now();
         let mut w = Watch::default();
-        assert_eq!(w.observe_route(1, "a".into(), false, now), Action::Keep);
-        assert_eq!(w.observe_route(1, "b".into(), false, now), Action::Keep);
-        assert_eq!(w.observe_route(2, "b".into(), false, now), Action::Keep);
-        assert_eq!(w.observe_route(2, "b".into(), false, now), Action::Flush("线路卡顿"));
-        assert_eq!(w.observe_route(3, "b".into(), true, now), Action::Keep);
+        assert_eq!(w.observe_route(1, "a".into(), false, now), (Action::Keep, false));
+        assert_eq!(w.observe_route(1, "b".into(), false, now), (Action::Keep, false));
+        assert_eq!(w.observe_route(2, "b".into(), false, now), (Action::Keep, false));
+        assert_eq!(w.observe_route(2, "b".into(), false, now), (Action::Keep, false));
+        assert_eq!(w.observe_route(2, "b".into(), false, now), (Action::Flush("线路卡顿"), false));
+        assert_eq!(w.observe_route(2, "b".into(), true, now), (Action::Keep, true));
+        assert_eq!(w.observe_route(3, "b".into(), true, now), (Action::Keep, false));
     }
 
     #[test]
-    fn flushes_once_on_stall_and_once_on_recovery_with_cooldown() {
+    fn flushes_once_after_three_failures_and_never_double_kills_on_recovery() {
         let t0 = Instant::now();
         let mut w = Watch::default();
         assert_eq!(w.observe(true, t0), Action::Keep);
         assert_eq!(w.observe(false, t0), Action::Keep);
         assert_eq!(w.next_delay(), SUSPECT_EVERY);
+        assert_eq!(w.observe(false, t0), Action::Keep);
         assert_eq!(w.observe(false, t0), Action::Flush("线路卡顿"));
         assert_eq!(w.observe(false, t0), Action::Keep, "持续失败不反复断连");
         let later = t0 + FLUSH_COOLDOWN;
-        assert_eq!(w.observe(true, later), Action::Flush("线路恢复"));
+        assert_eq!(w.observe(true, later), Action::Keep, "恢复时不断开已重连的新会话");
         assert_eq!(w.next_delay(), HEALTHY_EVERY);
 
         let mut blip = Watch::default();
         assert_eq!(blip.observe(false, t0), Action::Keep);
-        assert_eq!(blip.observe(true, t0), Action::Keep, "单次失败不算卡顿");
+        assert_eq!(blip.observe(false, t0), Action::Keep);
+        assert_eq!(blip.observe(true, t0), Action::Keep, "两次瞬时抖动不算卡死");
 
         let mut quick = Watch::default();
         quick.observe(false, t0);
+        quick.observe(false, t0);
         assert_eq!(quick.observe(false, t0), Action::Flush("线路卡顿"));
-        assert_eq!(quick.observe(true, t0 + Duration::from_secs(10)), Action::Flush("线路恢复"), "恢复总要清掉挂死连接");
+        assert_eq!(quick.observe(true, t0 + Duration::from_secs(10)), Action::Keep);
         quick.observe(false, t0 + Duration::from_secs(20));
-        assert_eq!(quick.observe(false, t0 + Duration::from_secs(25)), Action::Keep, "冷却期内不重复因卡顿断连");
-        assert_eq!(quick.resumed(t0 + Duration::from_secs(26)), Action::Flush("系统唤醒"));
-        quick.ack_external_resume(t0 + Duration::from_secs(30));
+        quick.observe(false, t0 + Duration::from_secs(25));
+        assert_eq!(quick.observe(false, t0 + Duration::from_secs(30)), Action::Keep, "冷却期内不重复因卡顿断连");
+        assert_eq!(quick.resumed(t0 + Duration::from_secs(31)), Action::Flush("系统唤醒"));
+        quick.ack_external_resume(t0 + Duration::from_secs(35));
         assert_eq!(quick.next_delay(), HEALTHY_EVERY);
-        assert_eq!(quick.observe(false, t0 + Duration::from_secs(40)), Action::Keep);
-        assert_eq!(quick.observe(false, t0 + Duration::from_secs(45)), Action::Keep, "外部唤醒后进入冷却期");
+        quick.observe(false, t0 + Duration::from_secs(40));
+        quick.observe(false, t0 + Duration::from_secs(45));
+        assert_eq!(quick.observe(false, t0 + Duration::from_secs(50)), Action::Keep, "外部唤醒后进入冷却期");
     }
 }

@@ -16,8 +16,42 @@ pub use dns::valid_dns_entry;
 pub use tun::default_mtu;
 
 pub const SELECT_GROUP: &str = "🚀 节点选择";
+pub const AI_GROUP: &str = "🤖 AI 服务";
 pub const AUTO_GROUP: &str = "⚡ 自动测速";
 pub const FALLBACK_GROUP: &str = "♻️ 故障转移";
+pub const PROBE_URL: &str = "http://cp.cloudflare.com/generate_204";
+
+fn is_ai_blocked_region(name: &str) -> bool {
+    let (flag, _) = super::parser::infer_flag_and_city(name, "");
+    matches!(flag.as_str(), "🇭🇰" | "🇲🇴" | "🇨🇳" | "🇷🇺" | "🇧🇾" | "🇮🇷" | "🇰🇵")
+}
+
+fn write_ai_group(out: &mut String, chained: &[(String, String)], deduped: &[(String, String)]) {
+    out.push_str(&format!("  - name: {}\n    type: select\n    proxies:\n", yaml_str(AI_GROUP)));
+    let (supported, blocked): (Vec<&str>, Vec<&str>) = deduped
+        .iter()
+        .map(|(n, _)| n.as_str())
+        .partition(|n| !is_ai_blocked_region(n));
+    // 含链式落地时优先锁落地；混合港/俄与美日新订阅时默认定在首个可用地区单节点防跨 ASN 横跳；全洁净订阅默认跟随主选择。
+    let pin_supported_first = chained.is_empty() && !blocked.is_empty() && !supported.is_empty();
+    for (name, _) in chained {
+        out.push_str(&format!("      - {}\n", yaml_str(name)));
+    }
+    if pin_supported_first {
+        for name in &supported {
+            out.push_str(&format!("      - {}\n", yaml_str(name)));
+        }
+        out.push_str(&format!("      - {}\n", yaml_str(SELECT_GROUP)));
+        for name in &blocked {
+            out.push_str(&format!("      - {}\n", yaml_str(name)));
+        }
+    } else {
+        out.push_str(&format!("      - {}\n", yaml_str(SELECT_GROUP)));
+        for name in supported.iter().chain(blocked.iter()) {
+            out.push_str(&format!("      - {}\n", yaml_str(name)));
+        }
+    }
+}
 
 pub(super) fn yaml_str(s: &str) -> String {
     serde_json::to_string(s).unwrap_or_else(|_| "\"\"".to_string())
@@ -306,6 +340,7 @@ pub(super) fn write_base(
     out.push_str(&format!("ipv6: {top_ipv6}\n"));
     out.push_str(&format!("tcp-concurrent: {}\n", cfg.tcp_concurrent));
     out.push_str("unified-delay: true\n");
+    out.push_str("disable-keep-alive: false\n");
     out.push_str(&format!("keep-alive-idle: {}\n", cfg.keep_alive_idle));
     out.push_str(&format!("keep-alive-interval: {}\n", cfg.keep_alive_interval));
     out.push_str(&format!("find-process-mode: {}\n", cfg.find_process_mode));
@@ -313,7 +348,7 @@ pub(super) fn write_base(
     out.push_str("geo-auto-update: true\ngeo-update-interval: 24\n");
     tun::write_tun(out, cfg, plan);
     if cfg.sniffer_enable {
-        out.push_str("\nsniffer:\n  enable: true\n  force-dns-mapping: true\n  parse-pure-ip: true\n  override-destination: false\n  sniff:\n    HTTP:\n      ports: [80, 8080-8880]\n      override-destination: true\n    TLS:\n      ports: [443, 8443]\n    QUIC:\n      ports: [443, 8443]\n  skip-domain:\n    - Mijia Cloud\n    - +.push.apple.com\n");
+        out.push_str("\nsniffer:\n  enable: true\n  force-dns-mapping: true\n  parse-pure-ip: true\n  override-destination: false\n  sniff:\n    HTTP:\n      ports: [80, 8080-8880]\n      override-destination: true\n    TLS:\n      ports: [443, 8443]\n    QUIC:\n      ports: [443, 8443]\n  skip-domain:\n    - Mijia Cloud\n    - dlg.io.mi.com\n    - +.push.apple.com\n    - +.oray.com\n    - +.sunlogin.net\n");
     }
     dns::write_dns(out, cfg, plan);
 }
@@ -374,9 +409,11 @@ pub fn compose_clash_yaml(
             out.push_str(&format!("      - {}\n", yaml_str(name)));
         }
 
+        write_ai_group(&mut out, &chained, &deduped);
+
         out.push_str(&format!("  - name: {}\n", yaml_str(AUTO_GROUP)));
         out.push_str("    type: url-test\n");
-        out.push_str("    url: http://www.gstatic.com/generate_204\n");
+        out.push_str(&format!("    url: {PROBE_URL}\n"));
         out.push_str("    interval: 300\n");
         out.push_str("    tolerance: 50\n");
         out.push_str("    proxies:\n");
@@ -386,7 +423,7 @@ pub fn compose_clash_yaml(
 
         out.push_str(&format!("  - name: {}\n", yaml_str(FALLBACK_GROUP)));
         out.push_str("    type: fallback\n");
-        out.push_str("    url: http://www.gstatic.com/generate_204\n");
+        out.push_str(&format!("    url: {PROBE_URL}\n"));
         out.push_str("    interval: 300\n");
         out.push_str("    proxies:\n");
         for name in &auto_members {
@@ -395,7 +432,11 @@ pub fn compose_clash_yaml(
         chain::write_pool_group(&mut out, &relay_pool);
         let probe: Vec<&str> = deduped.iter().chain(&chained).map(|(n, _)| n.as_str()).collect();
         chain::write_probe(&mut out, &mut listeners, &probe, cfg.mixed_port);
-        out.push_str(&format!("  - name: GLOBAL\n    type: select\n    proxies:\n      - {}\n", yaml_str(SELECT_GROUP)));
+        out.push_str(&format!(
+            "  - name: GLOBAL\n    type: select\n    proxies:\n      - {}\n      - {}\n",
+            yaml_str(SELECT_GROUP),
+            yaml_str(AI_GROUP)
+        ));
     } else if force_direct_v4 {
         out.push_str("\nproxies:\n  - {name: \"DIRECT-V4\", type: direct, ip-version: ipv4}\n");
     }
@@ -405,6 +446,7 @@ pub fn compose_clash_yaml(
         &cfg,
         &plan,
         if deduped.is_empty() { "DIRECT" } else { SELECT_GROUP },
+        (!deduped.is_empty()).then_some(AI_GROUP),
         force_direct_v4,
     );
     out.push_str("\nrules:\n");
@@ -479,7 +521,9 @@ mod tests {
         assert!(res.yaml.contains("GEOIP,CN,DIRECT,no-resolve"));
         assert!(res.yaml.contains("AND,((NETWORK,UDP),(DST-PORT,443),(NOT,((OR,((GEOSITE,CN),(GEOIP,CN,no-resolve)))))),REJECT"));
         assert!(res.yaml.contains("unified-delay: true\n"));
-        assert!(res.yaml.contains("url: http://www.gstatic.com/generate_204\n"));
+        assert!(res.yaml.contains("disable-keep-alive: false\n"));
+        assert!(res.yaml.contains(&format!("url: {PROBE_URL}\n")));
+        assert!(res.yaml.contains("GEOSITE,category-ai-!cn,🤖 AI 服务"));
         assert!(res.yaml.contains("  - name: GLOBAL\n    type: select\n    proxies:\n      - \"🚀 节点选择\"\n"));
     }
 
@@ -592,5 +636,13 @@ mod tests {
         assert!(rules.iter().any(|r| r.contains("WeChat") && r.ends_with(",DIRECT-V4")));
         assert!(rules.contains(&"GEOSITE,CN,DIRECT-V4"));
         assert!(rules.contains(&"IP-CIDR6,fc00::/7,DIRECT,no-resolve"));
+
+        let mixed = parse_subscription_content(
+            "proxies:\n  - {name: \"🇭🇰 HK-01\", type: vless, server: 203.0.113.10, port: 443, uuid: u1}\n  - {name: \"🇺🇸 US-01\", type: vless, server: 203.0.113.11, port: 443, uuid: u2}\n",
+        )
+        .unwrap();
+        let mixed_doc: yaml_serde::Value = yaml_serde::from_str(&compose_clash_yaml(&CustomConfig::default(), &mixed.proxies, &[]).yaml).unwrap();
+        let ai_group = mixed_doc["proxy-groups"].as_sequence().unwrap().iter().find(|g| g["name"].as_str() == Some(AI_GROUP)).unwrap();
+        assert_eq!(ai_group["proxies"][0].as_str(), Some("🇺🇸 US-01"));
     }
 }

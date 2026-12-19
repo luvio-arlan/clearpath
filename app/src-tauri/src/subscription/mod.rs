@@ -234,7 +234,10 @@ pub mod commands {
             let result = crate::engine::commands::reload_if_running(app, state).await;
             if let Some(warning) = refresh::record_activation_result(&mut meta, &result) {
                 record_error(meta.clone(), &warning).await;
-                storage::log::record("warn", &warning);
+                match &result {
+                    Err(detail) => storage::log::record("warn", &format!("{warning} ({detail})")),
+                    Ok(_) => storage::log::record("warn", &warning),
+                }
             }
         }
         state.poll_wake.notify_one();

@@ -125,6 +125,18 @@ pub async fn close_all() -> Result<(), String> {
     ipc::send_json(hyper::Method::DELETE, "/connections", bytes::Bytes::new()).await.map(|_| ())
 }
 
+pub async fn close_matching(pred: impl Fn(&LiveConnection) -> bool) -> Result<usize, String> {
+    let snap = list().await?;
+    let ids: Vec<String> = snap.connections.into_iter().filter(|c| pred(c)).map(|c| c.id).collect();
+    let mut closed = 0usize;
+    for id in &ids {
+        if close(id).await.is_ok() {
+            closed += 1;
+        }
+    }
+    Ok(closed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

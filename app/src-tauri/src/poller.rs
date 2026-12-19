@@ -585,8 +585,8 @@ async fn on_system_resume(app: &AppHandle, state: &Arc<CockpitState>, sleep_star
     crate::subscription::live::invalidate_delay_cache();
     let engine_snap = state.engine.snapshot().await;
     if engine_snap.phase == crate::engine::models::EnginePhase::Running && engine_snap.mode != "direct" {
-        mihomo::reset_connections().await;
-        storage::log::record("info", "系统唤醒：已断开旧连接，应用将立即重连");
+        mihomo::reset_proxy_connections().await;
+        storage::log::record("info", "系统唤醒：已清理休眠前代理连接，直连与 Fake-IP 保持不变");
     }
     state.engine.bump_net_epoch();
     *state.latest_exit_profile.write().await = None;

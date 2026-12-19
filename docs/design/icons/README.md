@@ -1,7 +1,0 @@
-# 澄径图标母版
-
-![澄径图标](../../../app/src-tauri/icons/128x128@2x.png)
-
-- `clearpath-master.png`：1024×1024 应用图标母版（透明底圆角矩形，供 `tauri icon` 重新生成各端图标）。
-- `menubar-master.png`：macOS 单色菜单栏模板母版（供 `tauri icon -p 44` 生成 `tray-icon.png`）。
-- 桌面端、前端和文档共用 `app/src-tauri/icons/128x128@2x.png`。

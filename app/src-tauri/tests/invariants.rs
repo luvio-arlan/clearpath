@@ -331,13 +331,18 @@ fn composed_geosite_tags_exist_in_bundled_geodata() {
         Err(err) if bundle.is_none() && err.kind() == std::io::ErrorKind::NotFound => return,
         Err(err) => panic!("cannot read packaged geosite.dat: {err}"),
     };
-    let yaml = compose_for_profile(&CustomConfig::default(), None, None, &[], &[]).yaml;
+    let parsed = native_isp_cockpit_lib::subscription::parser::parse_subscription_content(
+        "proxies:\n  - {name: US, type: vless, server: 203.0.113.1, port: 443, uuid: u1, tls: true}\n",
+    )
+    .unwrap();
+    let yaml = compose_for_profile(&CustomConfig::default(), None, None, &parsed.proxies, &[]).yaml;
     let tags: Vec<String> = yaml
         .split("GEOSITE,")
         .skip(1)
         .map(|rest| rest.split([',', ')']).next().unwrap().split('@').next().unwrap().to_ascii_uppercase())
         .collect();
     assert!(tags.iter().any(|t| t == "APPLE-CN"), "{yaml}");
+    assert!(tags.iter().any(|t| t == "CATEGORY-AI-!CN"), "{yaml}");
     // DNS nameserver-policy also references geosite:cn,private.
     for tag in tags.into_iter().chain(["PRIVATE".to_string()]) {
         let mut needle = vec![0x0a, u8::try_from(tag.len()).unwrap()];

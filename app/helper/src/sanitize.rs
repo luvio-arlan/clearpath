@@ -26,11 +26,36 @@ pub struct Controller {
     pub secret: String,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Sanitized {
     pub yaml: String,
     pub tun: Value,
     pub tun_enabled: bool,
+    pub mode: String,
+    pub fake_ip: Value,
+}
+
+fn fake_ip_signature(root: &Mapping) -> Value {
+    let Some(Value::Mapping(dns)) = key(root, "dns") else {
+        return Value::Null;
+    };
+    Value::Sequence(
+        ["enable", "enhanced-mode", "fake-ip-range", "fake-ip-filter-mode", "fake-ip-filter"]
+            .into_iter()
+            .map(|k| key(dns, k).cloned().unwrap_or(Value::Null))
+            .collect(),
+    )
+}
+
+pub fn inspect_applied(raw: &str) -> Sanitized {
+    let Ok(Value::Mapping(root)) = yaml_serde::from_str::<Value>(raw) else {
+        return Sanitized::default();
+    };
+    let tun = key(&root, "tun").cloned().unwrap_or(Value::Null);
+    let tun_enabled = tun.as_mapping().and_then(|m| key(m, "enable")).and_then(Value::as_bool).unwrap_or(false);
+    let mode = key(&root, "mode").and_then(Value::as_str).unwrap_or("rule").to_ascii_lowercase();
+    let fake_ip = fake_ip_signature(&root);
+    Sanitized { yaml: raw.to_string(), tun, tun_enabled, mode, fake_ip }
 }
 
 fn key<'a>(m: &'a Mapping, k: &str) -> Option<&'a Value> {
@@ -181,8 +206,10 @@ pub fn sanitize(raw: &str, controller: &Controller) -> Result<Sanitized, String>
         .and_then(|m| key(m, "enable"))
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    let mode = key(&root, "mode").and_then(Value::as_str).unwrap_or("rule").to_ascii_lowercase();
+    let fake_ip = fake_ip_signature(&root);
     let yaml = yaml_serde::to_string(&Value::Mapping(root)).map_err(|e| e.to_string())?;
-    Ok(Sanitized { yaml, tun, tun_enabled })
+    Ok(Sanitized { yaml, tun, tun_enabled, mode, fake_ip })
 }
 
 #[cfg(test)]

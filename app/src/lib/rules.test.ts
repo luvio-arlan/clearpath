@@ -14,6 +14,7 @@ import {
   parseYamlRules,
   QUICK_RULES,
   ruleTypeLabel,
+  targetLabel,
   targetTone,
   toggleQuickRule,
 } from "./rules.ts";
@@ -43,6 +44,11 @@ test("parseRuleLine handles MATCH, logic rules and comments", () => {
 
 test("target tone and filtering", () => {
   assert.equal(targetTone("DIRECT"), "direct");
+  assert.equal(targetTone("DIRECT-V4"), "direct");
+  assert.equal(
+    targetLabel("DIRECT-V4", (s) => s),
+    "直连",
+  );
   assert.equal(targetTone("🎯 全球直连"), "direct");
   assert.equal(targetTone("REJECT"), "reject");
   assert.equal(targetTone("🚀 节点选择"), "proxy");

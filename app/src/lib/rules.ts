@@ -147,7 +147,7 @@ export function targetTone(target: string): TargetTone {
 
 export function targetLabel(target: string, clean: (s: string) => string): string {
   const upper = target.toUpperCase();
-  if (upper === "DIRECT") return "直连";
+  if (upper === "DIRECT" || upper === "DIRECT-V4") return "直连";
   if (upper === "REJECT" || upper === "REJECT-DROP") return "拦截";
   return clean(target) || target;
 }

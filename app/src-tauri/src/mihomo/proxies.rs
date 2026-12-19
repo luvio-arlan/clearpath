@@ -5,7 +5,7 @@ use serde_json::{Map, Value};
 use std::collections::HashSet;
 use std::time::Duration;
 
-const DELAY_URL: &str = "http%3A%2F%2Fwww.gstatic.com%2Fgenerate_204";
+const DELAY_URL: &str = "http%3A%2F%2Fcp.cloudflare.com%2Fgenerate_204";
 const GROUP_DELAY_TIMEOUT_MS: u32 = 5000;
 const SINGLE_DELAY_TIMEOUT_MS: u32 = 5000;
 const GROUP_HTTP_TIMEOUT: Duration = Duration::from_secs(12);
@@ -269,7 +269,7 @@ pub async fn select(group: &str, name: &str) -> Result<ProxyCatalog, String> {
     }
     let body = serde_json::json!({ "name": name }).to_string();
     ipc::send_json(hyper::Method::PUT, &format!("/proxies/{}", encode_segment(group)), bytes::Bytes::from(body)).await?;
-    super::flush_connections_and_caches().await;
+    super::reset_group_connections(group).await;
     Ok(catalog().await)
 }
 

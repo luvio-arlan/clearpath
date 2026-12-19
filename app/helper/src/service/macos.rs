@@ -26,6 +26,10 @@ pub fn plist() -> String {
   <array><string>{}</string><string>run</string></array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
+  <key>SoftResourceLimits</key>
+  <dict><key>NumberOfFiles</key><integer>65536</integer></dict>
+  <key>HardResourceLimits</key>
+  <dict><key>NumberOfFiles</key><integer>65536</integer></dict>
   <key>StandardErrorPath</key><string>{}</string>
 </dict>
 </plist>

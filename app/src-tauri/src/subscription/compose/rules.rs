@@ -102,6 +102,7 @@ pub(super) fn build_rules(
     cfg: &CustomConfig,
     plan: &BypassPlan,
     fallback_target: &str,
+    ai_target: Option<&str>,
     force_direct_v4: bool,
 ) -> Vec<String> {
     let mut rules: Vec<String> = Vec::new();
@@ -115,13 +116,13 @@ pub(super) fn build_rules(
     for rule in &plan.rules {
         push(&mut rules, rule.clone());
     }
+    if cfg.block_quic {
+        push(&mut rules, quic_block_rule(cfg).to_string());
+    }
     if cfg.cn_direct {
         for rule in CN_APP_RULES {
             push(&mut rules, rule.to_string());
         }
-    }
-    if cfg.block_quic {
-        push(&mut rules, quic_block_rule(cfg).to_string());
     }
     for custom in &cfg.custom_rules {
         let trimmed = custom.trim();
@@ -131,12 +132,21 @@ pub(super) fn build_rules(
     }
     let user_match = terminal_index(&rules);
     let guard_from = user_match.unwrap_or(rules.len());
+    if let Some(ai_group) = ai_target {
+        let mut ai_rules = Vec::with_capacity(2 + super::ai_guard::AI_MANAGED_EXTRA_HOSTS.len());
+        push(&mut ai_rules, format!("GEOSITE,category-ai-!cn,{ai_group}"));
+        for host in super::ai_guard::AI_MANAGED_EXTRA_HOSTS {
+            push(&mut ai_rules, format!("DOMAIN-SUFFIX,{host},{ai_group}"));
+        }
+        rules.splice(guard_from..guard_from, ai_rules);
+    }
+    let cn_at = terminal_index(&rules).unwrap_or(rules.len());
     if cfg.cn_direct {
         let mut cn = Vec::new();
         for rule in CN_DIRECT_RULES {
             push(&mut cn, rule.to_string());
         }
-        rules.splice(guard_from..guard_from, cn);
+        rules.splice(cn_at..cn_at, cn);
     }
     if user_match.is_none() {
         let fallback = if force_direct_v4 && fallback_target.eq_ignore_ascii_case("DIRECT") {
@@ -161,17 +171,19 @@ mod tests {
             ..CustomConfig::default()
         };
         let plan = BypassPlan { rules: vec!["IP-CIDR,10.0.0.0/8,DIRECT,no-resolve".into()], ..BypassPlan::default() };
-        let rules = build_rules(&cfg, &plan, "PROXY", false);
+        let rules = build_rules(&cfg, &plan, "PROXY", None, false);
         assert_eq!(rules[0], "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve");
         assert_eq!(rules.iter().filter(|r| r.eq_ignore_ascii_case("DOMAIN-SUFFIX,cn,DIRECT")).count(), 1);
         assert_eq!(rules.last().map(String::as_str), Some("MATCH,PROXY"));
 
         let user_match = CustomConfig { custom_rules: vec!["MATCH,DIRECT".into()], ..CustomConfig::default() };
-        assert_eq!(build_rules(&user_match, &BypassPlan::default(), "PROXY", false).iter().filter(|r| r.starts_with("MATCH,")).count(), 1);
+        assert_eq!(build_rules(&user_match, &BypassPlan::default(), "PROXY", None, false).iter().filter(|r| r.starts_with("MATCH,")).count(), 1);
         let cn_after_user_match = CustomConfig { custom_rules: vec!["MATCH,PROXY".into()], cn_direct: true, ..CustomConfig::default() };
-        let built = build_rules(&cn_after_user_match, &BypassPlan::default(), "PROXY", false);
+        let built = build_rules(&cn_after_user_match, &BypassPlan::default(), "PROXY", Some("🤖 AI 服务"), false);
+        let ai_pos = built.iter().position(|r| r == "GEOSITE,category-ai-!cn,🤖 AI 服务");
         let geosite = built.iter().position(|r| r == "GEOSITE,CN,DIRECT");
         let terminal = built.iter().position(|r| r == "MATCH,PROXY");
+        assert!(ai_pos.zip(geosite).is_some_and(|(a, g)| a < g), "{built:?}");
         assert!(geosite.zip(terminal).is_some_and(|(g, m)| g < m), "{built:?}");
         assert_eq!(built.last().map(String::as_str), Some("MATCH,PROXY"));
         assert!(validate_rule_line("AND,((NETWORK,UDP),(DST-PORT,443)),REJECT"));
@@ -179,15 +191,15 @@ mod tests {
     }
 
     #[test]
-    fn cn_apps_go_direct_first_and_quic_block_spares_mainland() {
+    fn quic_fast_reject_precedes_process_lookup_and_cn_apps_go_direct() {
         let cfg = CustomConfig { custom_rules: vec!["PROCESS-NAME,WeChat,PROXY".into()], ..CustomConfig::default() };
-        let built = build_rules(&cfg, &BypassPlan::default(), "PROXY", false);
-        assert_eq!(&built[..2], &CN_APP_RULES.map(String::from)[..]);
-        assert!(built[2].contains("(NOT,((OR,((GEOSITE,CN),(GEOIP,CN,no-resolve)))))") && built[2].ends_with(",REJECT"));
-        assert!(CN_APP_RULES.iter().chain([&built[2].as_str()]).all(|r| validate_rule_line(r)));
+        let built = build_rules(&cfg, &BypassPlan::default(), "PROXY", None, false);
+        assert!(built[0].contains("(NOT,((OR,((GEOSITE,CN),(GEOIP,CN,no-resolve)))))") && built[0].ends_with(",REJECT"));
+        assert_eq!(&built[1..3], &CN_APP_RULES.map(String::from)[..]);
+        assert!(CN_APP_RULES.iter().chain([&built[0].as_str()]).all(|r| validate_rule_line(r)));
         assert!(CN_APP_RULES.iter().all(|r| r.split(',').count() == 3), "正则里不得出现逗号");
 
-        let off = build_rules(&CustomConfig { cn_direct: false, ..CustomConfig::default() }, &BypassPlan::default(), "PROXY", false);
+        let off = build_rules(&CustomConfig { cn_direct: false, ..CustomConfig::default() }, &BypassPlan::default(), "PROXY", None, false);
         assert!(!off.iter().any(|r| r.starts_with("PROCESS-")));
         assert_eq!(off[0], "AND,((NETWORK,UDP),(DST-PORT,443)),REJECT");
     }

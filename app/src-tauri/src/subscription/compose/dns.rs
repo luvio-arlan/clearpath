@@ -3,27 +3,50 @@ use super::super::models::CustomConfig;
 use super::yaml_str;
 use std::collections::HashSet;
 
-const FAKE_IP_FILTERS: [&str; 16] = [
+const FAKE_IP_FILTERS: [&str; 32] = [
     "*.lan",
     "*.local",
     "*.localdomain",
     "*.home.arpa",
     "*.arpa",
+    "geosite:private",
     "time.*.com",
+    "time.*.gov",
+    "time.*.apple.com",
     "ntp.*.com",
+    "ntp.*.org",
+    "+.pool.ntp.org",
     "+.market.xiaomi.com",
     "localhost.ptlogin2.qq.com",
     "localhost.sec.qq.com",
     "*.msftncsi.com",
+    "www.msftncsi.com",
+    "dns.msftncsi.com",
     "*.msftconnecttest.com",
+    "www.msftconnecttest.com",
+    "captive.apple.com",
+    "stun.*.*",
+    "stun.*.*.*",
     "+.stun.*.*",
     "+.stun.*.*.*",
+    "+.stun.*.*.*.*",
     "+.push.apple.com",
     "*.mcdn.bilivideo.cn",
+    "+.tailscale.com",
+    "controlplane.tailscale.com",
+    "router.asus.com",
+    "tplogin.cn",
 ];
 
 const BOOTSTRAP_DNS: [&str; 4] =
     ["https://223.5.5.5/dns-query", "https://1.12.12.12/dns-query", "223.5.5.5", "119.29.29.29"];
+
+const DOH_BOOTSTRAP_HOSTS: [(&str, [&str; 2]); 4] = [
+    ("cloudflare-dns.com", ["1.1.1.1", "1.0.0.1"]),
+    ("dns.google", ["8.8.8.8", "8.8.4.4"]),
+    ("dns.alidns.com", ["223.5.5.5", "223.6.6.6"]),
+    ("doh.pub", ["1.12.12.12", "120.53.53.53"]),
+];
 
 pub fn valid_dns_entry(entry: &str) -> bool {
     let s = entry.trim();
@@ -78,6 +101,8 @@ pub(super) fn write_dns(out: &mut String, cfg: &CustomConfig, plan: &BypassPlan)
     }
     out.push_str("  cache-algorithm: arc\n");
     out.push_str("  prefer-h3: false\n");
+    out.push_str("  use-hosts: true\n");
+    out.push_str("  use-system-hosts: false\n");
     let is_direct = cfg.mode == "direct";
     out.push_str(&format!("  respect-rules: {}\n", !is_direct));
     // 引导解析器用 IP 直连 DoH（443）兜底：企业 / 校园网常封锁所有公共 DNS 的 53 端口。
@@ -100,6 +125,10 @@ pub(super) fn write_dns(out: &mut String, cfg: &CustomConfig, plan: &BypassPlan)
     out.push_str("    'geosite:cn,private':\n");
     push_list(out, "      ", &cfg.direct_dns);
     out.push_str("  fallback: []\n");
+    out.push_str("\nhosts:\n");
+    for (host, ips) in DOH_BOOTSTRAP_HOSTS {
+        out.push_str(&format!("  {}: [{}, {}]\n", yaml_str(host), ips[0], ips[1]));
+    }
 }
 
 #[cfg(test)]
@@ -117,10 +146,13 @@ mod tests {
     }
 
     #[test]
-    fn cn_direct_keeps_mainland_domains_out_of_fake_ip() {
+    fn cn_direct_keeps_mainland_domains_out_of_fake_ip_and_preseeds_doh_hosts() {
         let mut on = String::new();
         write_dns(&mut on, &CustomConfig::default(), &BypassPlan::default());
         assert!(on.contains("    - \"geosite:cn\"\n"), "{on}");
+        assert!(on.contains("  use-hosts: true\n  use-system-hosts: false\n"), "{on}");
+        assert!(on.contains("  \"cloudflare-dns.com\": [1.1.1.1, 1.0.0.1]\n"), "{on}");
+        assert!(on.contains("  \"dns.google\": [8.8.8.8, 8.8.4.4]\n"), "{on}");
         let mut off = String::new();
         write_dns(&mut off, &CustomConfig { cn_direct: false, ..CustomConfig::default() }, &BypassPlan::default());
         assert!(!off.contains("\"geosite:cn\""), "{off}");

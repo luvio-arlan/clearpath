@@ -178,7 +178,7 @@ pub(super) fn write_pool_group(out: &mut String, members: &[String]) {
     if members.is_empty() {
         return;
     }
-    out.push_str(&format!("  - name: {}\n    type: url-test\n    url: http://www.gstatic.com/generate_204\n    interval: 300\n    tolerance: 80\n    proxies:\n", yaml_str(RELAY_POOL)));
+    out.push_str(&format!("  - name: {}\n    type: url-test\n    url: {}\n    interval: 300\n    tolerance: 80\n    proxies:\n", yaml_str(RELAY_POOL), super::PROBE_URL));
     for m in members {
         out.push_str(&format!("      - {}\n", yaml_str(m)));
     }
@@ -238,7 +238,7 @@ fn group(name: &str, kind: &str, proxies: Vec<Value>, providers: Vec<Value>) -> 
     g.insert(key("name"), key(name));
     g.insert(key("type"), key(kind));
     if kind == "url-test" {
-        g.insert(key("url"), key("http://www.gstatic.com/generate_204"));
+        g.insert(key("url"), key(super::PROBE_URL));
         g.insert(key("interval"), Value::Number(300.into()));
         g.insert(key("tolerance"), Value::Number(80.into()));
     }

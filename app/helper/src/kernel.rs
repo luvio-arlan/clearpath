@@ -1,7 +1,6 @@
 use crate::protocol::{CorePhase, CoreStatus};
-use crate::sanitize::{sanitize, Controller};
+use crate::sanitize::{inspect_applied, sanitize, Controller, Sanitized};
 use crate::{netrestore, paths, sys};
-use yaml_serde::Value;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -69,7 +68,7 @@ struct Actor {
     controller: Controller,
     running: Option<Running>,
     gen: u64,
-    applied_tun: Option<Value>,
+    applied: Option<Sanitized>,
     snapshot: Option<netrestore::Snapshot>,
     restarts: u32,
     restart_at: Option<tokio::time::Instant>,
@@ -89,7 +88,7 @@ pub fn spawn(controller: Controller) -> CoreHandle {
         controller,
         running: None,
         gen: 0,
-        applied_tun: None,
+        applied: None,
         snapshot: None,
         restarts: 0,
         restart_at: None,
@@ -181,10 +180,9 @@ impl Actor {
                 return;
             }
             let raw = std::fs::read_to_string(paths::config_file()).unwrap_or_default();
-            let tun = config_tun_enabled(&raw);
-            self.applied_tun = yaml_serde::from_str::<Value>(&raw)
-                .ok()
-                .and_then(|v| v.as_mapping().and_then(|m| m.get(Value::String("tun".into())).cloned()));
+            let prev = inspect_applied(&raw);
+            let tun = prev.tun_enabled;
+            self.applied = Some(prev);
             self.set(|s| s.tun = tun);
             self.begin_session().await;
             if let Err(e) = self.respawn_now().await {
@@ -195,6 +193,24 @@ impl Actor {
 
     async fn start(&mut self, raw: String) -> Result<(), String> {
         let clean = sanitize(&raw, &self.controller)?;
+        let (phase, prev_tun_enabled) = {
+            let s = self.status.borrow();
+            (s.phase, s.tun)
+        };
+        if self.running.is_some()
+            && phase == CorePhase::Running
+            && self.applied.as_ref().is_some_and(|a| a.yaml == clean.yaml)
+        {
+            let _ = sys::write_private(&paths::autostart_flag(), b"1");
+            if clean.tun_enabled {
+                netrestore::takeover_dns().await;
+            }
+            self.set(|s| {
+                s.tun = clean.tun_enabled;
+                s.last_error = None;
+            });
+            return Ok(());
+        }
         sys::ensure_private_dir(&paths::state_dir()).map_err(|e| e.to_string())?;
         stage_geodata();
         sys::write_private(&paths::staged_config_file(), clean.yaml.as_bytes()).map_err(|e| e.to_string())?;
@@ -202,30 +218,38 @@ impl Actor {
         check_config(&paths::staged_config_file()).await?;
         std::fs::rename(paths::staged_config_file(), paths::config_file()).map_err(|e| e.to_string())?;
         let _ = sys::write_private(&paths::autostart_flag(), b"1");
-        let (phase, prev_tun_enabled) = {
-            let s = self.status.borrow();
-            (s.phase, s.tun)
-        };
         self.set(|s| s.tun = clean.tun_enabled);
-        let same_tun = self.applied_tun.as_ref() == Some(&clean.tun);
-        if self.running.is_some() && phase == CorePhase::Running && same_tun && reload(&self.controller).await.is_ok() {
-            if clean.tun_enabled {
-                netrestore::flush_resolver().await;
+        let same_tun = self.applied.as_ref().is_some_and(|a| a.tun == clean.tun);
+        let mode_changed = self.applied.as_ref().is_none_or(|a| a.mode != clean.mode);
+        let fake_ip_changed = self.applied.as_ref().is_none_or(|a| a.fake_ip != clean.fake_ip);
+        if self.running.is_some()
+            && phase == CorePhase::Running
+            && same_tun
+            && reload(&self.controller, mode_changed || fake_ip_changed, fake_ip_changed).await.is_ok()
+        {
+            let tun_enabled = clean.tun_enabled;
+            self.applied = Some(clean);
+            if tun_enabled {
+                netrestore::takeover_dns().await;
+                if mode_changed || fake_ip_changed {
+                    netrestore::flush_resolver().await;
+                }
             }
             self.set(|s| s.last_error = None);
             return Ok(());
         }
+        let tun_enabled = clean.tun_enabled;
         self.stop_core().await;
-        self.applied_tun = Some(clean.tun);
+        self.applied = Some(clean);
         self.begin_session().await;
         self.restarts = 0;
         self.health_fails = 0;
         self.restart_at = None;
         let res = self.respawn_now().await;
-        if res.is_ok() && !clean.tun_enabled && prev_tun_enabled {
+        if res.is_ok() && !tun_enabled && prev_tun_enabled {
             netrestore::restore(self.snapshot.as_ref()).await;
         }
-        if res.is_ok() && (clean.tun_enabled || prev_tun_enabled) {
+        if res.is_ok() && (tun_enabled || prev_tun_enabled) {
             netrestore::flush_resolver().await;
         }
         if res.is_err() {
@@ -284,6 +308,9 @@ impl Actor {
         }
         if matches!(http(&self.controller, "GET", "/version", None).await, Ok((200, _))) {
             self.health_fails = 0;
+            if self.status.borrow().tun {
+                netrestore::takeover_dns().await;
+            }
             return;
         }
         self.health_fails = self.health_fails.saturating_add(1);
@@ -368,7 +395,7 @@ impl Actor {
         self.stop_core().await;
         netrestore::restore(self.snapshot.as_ref()).await;
         self.snapshot = None;
-        self.applied_tun = None;
+        self.applied = None;
         netrestore::discard();
         let _ = std::fs::remove_file(paths::autostart_flag());
         self.set(|s| {
@@ -378,13 +405,6 @@ impl Actor {
             s.restarts = 0;
         });
     }
-}
-
-fn config_tun_enabled(yaml: &str) -> bool {
-    yaml_serde::from_str::<Value>(yaml)
-        .ok()
-        .and_then(|v| v.get("tun")?.get("enable")?.as_bool())
-        .unwrap_or(false)
 }
 
 fn core_command() -> tokio::process::Command {
@@ -499,7 +519,7 @@ fn stage_geodata() {
     let dst_dir = paths::state_dir();
     for name in paths::GEODATA_FILES {
         let dst = dst_dir.join(name);
-        if dst.exists() {
+        if dst.metadata().is_ok_and(|m| m.len() > 1024) {
             continue;
         }
         let src = src_dir.join(name);
@@ -524,15 +544,17 @@ fn read_file_tail(path: &std::path::Path, max_bytes: usize) -> String {
     String::from_utf8_lossy(&buf).into_owned()
 }
 
-async fn reload(ctl: &Controller) -> Result<(), String> {
+async fn reload(ctl: &Controller, drop_conns: bool, flush_fake_ip: bool) -> Result<(), String> {
     let body = serde_json::json!({ "path": paths::config_file() }).to_string();
     match http(ctl, "PUT", "/configs?force=true", Some(&body)).await? {
         (204 | 200, _) => {
-            let _ = http(ctl, "DELETE", "/connections", None).await;
-            let _ = tokio::join!(
-                http(ctl, "POST", "/cache/fakeip/flush", None),
-                http(ctl, "POST", "/cache/dns/flush", None),
-            );
+            if drop_conns {
+                let _ = http(ctl, "DELETE", "/connections", None).await;
+            }
+            if flush_fake_ip {
+                let _ = http(ctl, "POST", "/cache/fakeip/flush", None).await;
+            }
+            let _ = http(ctl, "POST", "/cache/dns/flush", None).await;
             Ok(())
         }
         (code, text) => Err(format!("热加载失败 HTTP {code}: {}", sys::tail(&text, 200))),
@@ -569,11 +591,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn autostart_reads_tun_flag_from_applied_config() {
-        assert!(config_tun_enabled("tun:\n  enable: true\n  stack: mixed\n"));
-        assert!(!config_tun_enabled("tun:\n  enable: false\n"));
-        assert!(!config_tun_enabled("mixed-port: 7897\n"));
-        assert!(!config_tun_enabled(""));
+    fn autostart_reads_tun_mode_and_fake_ip_from_applied_config() {
+        let on = inspect_applied("mode: Global\ntun:\n  enable: true\n  stack: mixed\ndns:\n  enable: true\n  enhanced-mode: fake-ip\n");
+        assert!(on.tun_enabled && on.mode == "global" && on.fake_ip != yaml_serde::Value::Null);
+        assert!(!inspect_applied("tun:\n  enable: false\n").tun_enabled);
+        assert!(!inspect_applied("mixed-port: 7897\n").tun_enabled);
+        assert!(!inspect_applied("").tun_enabled);
     }
 
     #[test]

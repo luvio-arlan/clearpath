@@ -162,6 +162,34 @@ fn pick_primary_group(groups: &[Value]) -> Option<String> {
         .map(str::to_string)
 }
 
+fn normalize_upstream_groups(root: &mut Mapping) {
+    let Some(groups) = root.get_mut(str_key("proxy-groups")).and_then(Value::as_sequence_mut) else {
+        return;
+    };
+    for m in groups.iter_mut().filter_map(Value::as_mapping_mut) {
+        let kind = map_str(m, "type").unwrap_or_default().to_ascii_lowercase();
+        if !matches!(kind.as_str(), "url-test" | "fallback" | "load-balance") {
+            continue;
+        }
+        let needs_direct_probe = match map_str(m, "url") {
+            None => true,
+            Some(u) => {
+                let lower = u.trim().to_ascii_lowercase();
+                lower.is_empty() || lower.contains("gstatic.com/generate_204")
+            }
+        };
+        if needs_direct_probe {
+            m.insert(str_key("url"), str_key(super::PROBE_URL));
+        }
+        if kind == "url-test" {
+            let tol = m.get(str_key("tolerance")).and_then(Value::as_u64).unwrap_or(0);
+            if tol == 0 {
+                m.insert(str_key("tolerance"), Value::Number(50.into()));
+            }
+        }
+    }
+}
+
 fn pin_global_group(root: &mut Mapping) {
     let target = root
         .get(str_key("proxy-groups"))
@@ -326,13 +354,13 @@ pub fn try_merge_clash_yaml(
     for r in &plan.rules {
         push_rule(&mut leading_rules, r.clone());
     }
+    if cfg.block_quic {
+        push_rule(&mut leading_rules, super::rules::quic_block_rule(&cfg).to_string());
+    }
     if cfg.cn_direct {
         for rule in super::rules::CN_APP_RULES {
             push_rule(&mut leading_rules, rule.to_string());
         }
-    }
-    if cfg.block_quic {
-        push_rule(&mut leading_rules, super::rules::quic_block_rule(&cfg).to_string());
     }
     for custom in &cfg.custom_rules {
         let trimmed = custom.trim();
@@ -383,12 +411,19 @@ pub fn try_merge_clash_yaml(
         Value::Sequence(leading_rules.into_iter().map(Value::String).collect()),
     );
 
+    normalize_upstream_groups(root);
     pin_global_group(root);
     chain::apply_probe_value(root, cfg.mixed_port);
 
     if let Some(overlay_val) = build_overlay_value(&cfg, &plan, top_ipv6) {
         if let Some(over_map) = overlay_val.as_mapping() {
             for (k, v) in over_map {
+                if k.as_str() == Some("hosts") {
+                    if let Some(existing) = root.get_mut(k).filter(|e| e.is_mapping()) {
+                        deep_merge(existing, v.clone());
+                        continue;
+                    }
+                }
                 root.insert(k.clone(), v.clone());
             }
         }
@@ -601,7 +636,11 @@ proxies:
   - { name: "US-v6", type: vless, server: "2001:db8::1", port: 443, uuid: u1, tls: true }
   - { name: "US-v4", type: vless, server: 203.0.113.1, port: 443, uuid: u1, tls: true }
 proxy-groups:
-  - { name: "PROXY", type: select, proxies: ["US-v6", "US-v4"] }
+  - { name: "Auto", type: url-test, url: "https://www.gstatic.com/generate_204", proxies: ["US-v6", "US-v4"] }
+  - { name: "Dual", type: url-test, tolerance: 8, proxies: ["US-v6", "US-v4"] }
+  - { name: "PROXY", type: select, proxies: ["Auto", "Dual", "US-v6", "US-v4"] }
+hosts:
+  oa.corp.internal: 10.20.1.9
 rules:
   - IP-CIDR6,2001:db8::1/128,DIRECT,no-resolve
   - AND,((NETWORK,UDP),(DST-PORT,443)),REJECT
@@ -613,6 +652,13 @@ rules:
         let parsed: Value = yaml_serde::from_str(&res.yaml).unwrap();
         assert_eq!(parsed["ipv6"].as_bool(), Some(true));
         assert_eq!(parsed["dns"]["ipv6"].as_bool(), Some(false));
+        assert_eq!(parsed["hosts"]["oa.corp.internal"].as_str(), Some("10.20.1.9"));
+        assert!(parsed["hosts"]["cloudflare-dns.com"].is_sequence());
+        let groups = parsed["proxy-groups"].as_sequence().unwrap();
+        assert_eq!(groups[0]["url"].as_str(), Some(super::super::PROBE_URL));
+        assert_eq!(groups[0]["tolerance"].as_u64(), Some(50));
+        assert_eq!(groups[1]["url"].as_str(), Some(super::super::PROBE_URL));
+        assert_eq!(groups[1]["tolerance"].as_u64(), Some(8));
         let proxies = parsed["proxies"].as_sequence().unwrap();
         assert_eq!(proxies.iter().filter(|p| p["name"].as_str() == Some("DIRECT-V4")).count(), 1);
         let rules: Vec<&str> = parsed["rules"].as_sequence().unwrap().iter().filter_map(Value::as_str).collect();

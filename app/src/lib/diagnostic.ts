@@ -21,7 +21,7 @@ function diagnosticText(lines: string[], identifiers: (string | null | undefined
   text = text.replace(ipv6, (match, prefix: string, candidate: string) => {
     try {
       new URL(`http://[${candidate.split("%", 1)[0]}]/`);
-      return prefix + "[IP 已隐藏]";
+      return `${prefix}[IP 已隐藏]`;
     } catch {
       return match;
     }

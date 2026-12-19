@@ -60,8 +60,10 @@ fn same_port(v: &Value, port: u16) -> bool {
 }
 
 fn outcome_of(leaf: &str) -> &'static str {
+    if super::is_direct_outbound(leaf) {
+        return "direct";
+    }
     match leaf.to_ascii_uppercase().as_str() {
-        "DIRECT" => "direct",
         "REJECT" | "REJECT-DROP" => "reject",
         _ => "proxy",
     }
@@ -258,6 +260,7 @@ mod tests {
         assert_eq!((t.outcome.as_str(), t.rule.as_str(), t.rule_payload.as_str()), ("direct", "GeoSite", "cn"));
         assert!(same_port(&serde_json::json!(443), 443) && !same_port(&serde_json::json!("x"), 443));
         assert_eq!(outcome_of("REJECT-DROP"), "reject");
+        assert_eq!(outcome_of("DIRECT-V4"), "direct");
         assert_eq!(outcome_of("⛓ HK → US"), "proxy");
         let probe = RouteTrace { host: VERIFY_HOST.into(), outcome: "direct".into(), rule: String::new(), rule_payload: String::new(), chains: vec!["DIRECT".into(), PROBE_GROUP.into()] };
         assert!(via_probe_group(&probe) && !via_probe_group(&t));

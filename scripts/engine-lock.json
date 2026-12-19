@@ -1,31 +1,31 @@
 {
   "geodata": {
     "source": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat",
-    "version": "7861fb5f47989d7d3b438d78cd139c5e28fd3a7b",
+    "version": "3fb74e1cd36cfcd3aa11a01ba60a6533899a20c8",
     "sha256": {
-      "geoip.metadb": "90cf2cee77ab8202d4315491f9f85d7f8c6a1861907bf21ba9799d27df6010ba",
-      "geosite.dat": "abd006f37ee36c8fb3c3ea0b6ca1c5770a641798c1e38775cf5886942ed43d7f"
+      "geoip.metadb": "24600e5565bc2d5f3cb49c112e42d35c51c5e8db06b58c1335a9ab4dbeeff8ea",
+      "geosite.dat": "a2649047390a543369f7b48e473a18ee0074fb034e15f1a3fecb2d593988016a"
     }
   },
   "mihomo": {
-    "version": "v1.19.34",
+    "version": "v1.19.35",
     "source": "https://github.com/MetaCubeX/mihomo",
     "license": {
-      "url": "https://raw.githubusercontent.com/MetaCubeX/mihomo/v1.19.34/LICENSE",
+      "url": "https://raw.githubusercontent.com/MetaCubeX/mihomo/v1.19.35/LICENSE",
       "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
     },
     "targets": {
       "aarch64-apple-darwin": {
-        "asset": "mihomo-darwin-arm64-v1.19.34.gz",
-        "sha256": "1a7a20eca63fbbaec90137717465bfde488d0db2a3a79b8fadebf9b2545b6e4c"
+        "asset": "mihomo-darwin-arm64-v1.19.35.gz",
+        "sha256": "82964a173f0c8741e22cf361dd9b78da1e8840c02ec0a1af6b5aa849a684aed7"
       },
       "x86_64-apple-darwin": {
-        "asset": "mihomo-darwin-amd64-v1-v1.19.34.gz",
-        "sha256": "84af3a9ffd4699e02f14b89859c58b4fc380f6a2135037c6e88e6822347ae657"
+        "asset": "mihomo-darwin-amd64-v1-v1.19.35.gz",
+        "sha256": "567882f7d0d037947046a572c5c89e647f9e1fb4d66274f6ecb3d31e880acc4d"
       },
       "x86_64-pc-windows-msvc": {
-        "asset": "mihomo-windows-amd64-v1-v1.19.34.zip",
-        "sha256": "703e325bfeee582f874b06d054eaae55ab7c194645d1835411685aafa85da5ea"
+        "asset": "mihomo-windows-amd64-v1-v1.19.35.zip",
+        "sha256": "41c6bb95874d4975a4438e7afbebbb148cfc3167bf81d421a7243ceb9a338962"
       }
     }
   }

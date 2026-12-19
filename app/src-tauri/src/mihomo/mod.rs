@@ -263,9 +263,14 @@ pub async fn probe_local_shield(force_slow: bool, with_connections: bool) -> Loc
     shield
 }
 
+pub(crate) fn is_direct_outbound(name: &str) -> bool {
+    let t = name.trim();
+    t.eq_ignore_ascii_case("DIRECT") || t.eq_ignore_ascii_case("DIRECT-V4")
+}
+
 fn split_direct_proxy<'a>(outbounds: impl Iterator<Item = Option<&'a String>>) -> (usize, usize) {
     outbounds.fold((0, 0), |(direct, proxy), out| match out {
-        Some(o) if o.eq_ignore_ascii_case("DIRECT") => (direct + 1, proxy),
+        Some(o) if is_direct_outbound(o) => (direct + 1, proxy),
         Some(o) if o.get(..6).is_some_and(|s| s.eq_ignore_ascii_case("REJECT")) => (direct, proxy),
         _ => (direct, proxy + 1),
     })
@@ -279,9 +284,10 @@ pub struct ActiveProxyInfo {
 }
 
 fn is_non_proxy_outbound(name: &str) -> bool {
-    ["", "DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE"]
-        .iter()
-        .any(|s| name.trim().eq_ignore_ascii_case(s))
+    is_direct_outbound(name)
+        || ["", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE"]
+            .iter()
+            .any(|s| name.trim().eq_ignore_ascii_case(s))
 }
 
 fn is_group_type(kind: &str) -> bool {
@@ -394,7 +400,7 @@ pub async fn detect_active_proxy() -> ActiveProxyInfo {
 pub async fn reload_config_path(path: &std::path::Path) -> Result<&'static str, String> {
     let body = serde_json::json!({ "path": path.to_string_lossy() }).to_string();
     let source = ipc::send_json(hyper::Method::PUT, "/configs?force=true", bytes::Bytes::from(body)).await?;
-    flush_connections_and_caches().await;
+    let _ = ipc::send_json(hyper::Method::POST, "/cache/dns/flush", bytes::Bytes::new()).await;
     invalidate_slow_shield();
     Ok(source)
 }
@@ -405,12 +411,21 @@ pub async fn reset_connections() {
     let _ = ipc::send_json(hyper::Method::POST, "/cache/dns/flush", bytes::Bytes::new()).await;
 }
 
-pub async fn flush_connections_and_caches() {
-    let _ = ipc::send_json(hyper::Method::DELETE, "/connections", bytes::Bytes::new()).await;
-    let _ = tokio::join!(
-        ipc::send_json(hyper::Method::POST, "/cache/fakeip/flush", bytes::Bytes::new()),
-        ipc::send_json(hyper::Method::POST, "/cache/dns/flush", bytes::Bytes::new()),
-    );
+/// 仅断开非直连（代理）连接并刷新 DNS 缓存，保护微信/会议/内网 SSH 等直连会话与 Fake-IP 映射不断流。
+pub async fn reset_proxy_connections() {
+    if connections::close_matching(|c| !c.chains.first().is_some_and(|o| is_direct_outbound(o)))
+        .await
+        .is_err()
+    {
+        let _ = ipc::send_json(hyper::Method::DELETE, "/connections", bytes::Bytes::new()).await;
+    }
+    let _ = ipc::send_json(hyper::Method::POST, "/cache/dns/flush", bytes::Bytes::new()).await;
+}
+
+/// 仅断开经过指定策略组的连接并刷新 DNS 缓存，保留其他策略组、直连会话与 Fake-IP 映射。
+pub async fn reset_group_connections(group: &str) {
+    let _ = connections::close_matching(|c| c.chains.iter().any(|g| g == group)).await;
+    let _ = ipc::send_json(hyper::Method::POST, "/cache/dns/flush", bytes::Bytes::new()).await;
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -453,7 +468,7 @@ pub async fn set_mode(mode: &str) -> Result<&'static str, String> {
     if mode.eq_ignore_ascii_case("global") {
         proxies::sync_global_to_primary().await;
     }
-    flush_connections_and_caches().await;
+    reset_connections().await;
     invalidate_slow_shield();
     Ok(source)
 }
@@ -469,12 +484,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reject_outbounds_are_neither_direct_nor_proxied() {
-        let chains = ["DIRECT", "🇺🇸 US-1", "REJECT", "reject-drop", "direct"].map(String::from);
+    fn reject_outbounds_are_neither_direct_nor_proxied_and_direct_v4_counts_as_direct() {
+        let chains = ["DIRECT", "DIRECT-V4", "🇺🇸 US-1", "REJECT", "reject-drop", "direct"].map(String::from);
         assert_eq!(
             split_direct_proxy(chains.iter().map(Some).chain([None])),
-            (2, 2)
+            (3, 2)
         );
+        let conns = vec![
+            MihomoConnEntry { chains: vec!["DIRECT-V4".into()] },
+            MihomoConnEntry { chains: vec!["DIRECT-V4".into()] },
+            MihomoConnEntry { chains: vec!["🇺🇸 US-v6".into(), "PROXY".into()] },
+        ];
+        assert_eq!(resolve_active_proxy_name(None, &conns).as_deref(), Some("🇺🇸 US-v6"));
     }
 
     #[test]
