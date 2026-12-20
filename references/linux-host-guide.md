@@ -44,6 +44,10 @@ mtr -n -r -c 10 <SERVER_IP>   # 早晚各测一次；服务端亦应对电/联/�
 
 ### 1. 内核与 DNS
 
+- **用短传输验证 MSS**。启用 `tcp_mtu_probing=2` 时，先记录 `tcp_base_mss` 和 `ss -ti` 中的实际 MSS。在定时回滚保护下，可临时试验 `1200`。固定线路、文件大小和压缩设置，每轮新建连接，串行测至少三次，按接收端读完数据的耗时比较中位吞吐。同时检查超时、重传增量和小 MTU 网络可达性。若差异落在自然波动内，恢复原值。SSH 经转发时，服务端 RTT 只代表它看到的那段连接。
+- **看计数器增量**。用 `nstat -az` 对照同一时段的 `TcpRetransSegs`、`TcpOutSegs`、`UdpRcvbufErrors` 和 `TcpExtTCPMemoryPressures`。累计错误可能来自已退出的进程，结合 `ss -uanm` 的队列和丢包核实后再调整缓冲上限。
+
+
 | 坑 | 根因 | 解法 |
 | :--- | :--- | :--- |
 | 写了 `99-vps-tuning.conf`，`tcp_fastopen` / `nf_conntrack_tcp_loose` / 缓冲上限仍被覆盖 | 镜像预置字典序更晚的 `999-*.conf` 或 `zz-*.conf`（如云商预设 `zz-*-tcp.conf`）静默覆盖（常见破坏项：`tcp_fastopen=3`、`nf_conntrack_tcp_loose=0`、`tcp_reordering=300`、1C1G 下 `64MB` 缓冲、`tcp_synack_retries=2`、`tcp_no_metrics_save=0`） | 整文件备份并移除/禁用冲突的 `999-*.conf` / `zz-*.conf`，用 [`sysctl-bbr-tuning.conf`](./sysctl-bbr-tuning.conf) 覆盖 `99-vps-tuning.conf` 后执行 `sysctl --system` 并逐项复核运行值 |
@@ -69,7 +73,17 @@ mtr -n -r -c 10 <SERVER_IP>   # 早晚各测一次；服务端亦应对电/联/�
   ufw allow <SSH_PORT>/tcp && ufw default deny incoming && ufw default allow outgoing
   ufw --force enable && ufw reload && ufw status numbered
   ```
-- **SSH 加固**：另开终端验证公钥登录后，写入 `/etc/ssh/sshd_config.d/00-clearpath-hardening.conf`（`PasswordAuthentication no`、`PermitRootLogin prohibit-password`），`sshd -t && systemctl reload ssh`；Fail2ban 守护实际端口（`backend = systemd`、`bantime = 1h`、`maxretry = 5`）。
+- **限制落地机来源**。按协议逐条比对业务端口的实际放行来源和入口机的出口地址。分别检查 IPv4、IPv6、云防火墙与主机规则，确认面板没有意外暴露。入口换址时先加新地址，验证转发成功再删旧地址。
+- **SSH 加固**。保留现有会话，另开一个禁用连接复用和密码回退的公钥会话。备份主配置和要修改的片段，安排定时恢复原配置并重载 SSH。确认无需密码登录后，设置 `PasswordAuthentication no`、`KbdInteractiveAuthentication no` 和 `PermitRootLogin prohibit-password`。Fail2ban 的 sshd jail 应覆盖实际管理端口。
+- **检查生效值**。OpenSSH 多数选项采用首先读到的值。若主文件在 `Include` 前已设置同名选项，即使片段以 `00-` 开头也可能无效。用以下命令检查当前来源匹配的 root 策略。另有 `Match Host` 或多个管理来源时，逐个代入实际主机名和连接条件复核。
+
+  ```bash
+  read -r peer _ local_ip local_port <<< "$SSH_CONNECTION"
+  sshd -t && sshd -T -C "user=root,addr=$peer,host=$peer,laddr=$local_ip,lport=$local_port" |
+    grep -E '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin|pubkeyauthentication) '
+  ```
+
+  确认配置符合预期后重载 SSH，再从独立公钥会话验证登录和管理隧道，成功后才取消定时恢复。体检中无法读取的认证项不计分，满分也需检查未核验项。
 
 ### 4. 后台 `Online` 但全端口超时（假死）
 

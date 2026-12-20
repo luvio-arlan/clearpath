@@ -21,6 +21,17 @@ echo "RMEM_MAX=$(sysctl -n net.core.rmem_max 2>/dev/null)"
 echo "WMEM_MAX=$(sysctl -n net.core.wmem_max 2>/dev/null)"
 echo "XUI=$(systemctl is-active x-ui 2>/dev/null)"
 echo "UFW=$(ufw status 2>/dev/null | head -n 1)"
+# Inspect effective root policy for this connection, including Match rules.
+set -- $SSH_CONNECTION
+auth=
+if [ "$#" -eq 4 ]; then
+  auth=$(sshd -T -C "user=root,host=$1,addr=$1,laddr=$3,lport=$4" 2>/dev/null) || auth=
+fi
+printf '%s\n' "$auth" | awk '
+  $1=="passwordauthentication" {p=$2}
+  $1=="kbdinteractiveauthentication" || $1=="challengeresponseauthentication" {k=$2}
+  $1=="permitrootlogin" {r=$2}
+  END {print "SSH_AUTH=" p "," k "," r}'
 echo "SWAP=$(swapon --show --noheadings 2>/dev/null | wc -l)"
 F2B=$(fail2ban-client status sshd 2>/dev/null)
 echo "F2B_CUR=$(printf '%s\n' "$F2B" | awk -F: '/Currently banned/ {gsub(/ /,"",$2); print $2}')"
@@ -209,6 +220,27 @@ fn reality_pq_health(kv: &HashMap<String, String>) -> (Option<bool>, String) {
     (Some(true), format!("Xray {raw} · 订阅未开启 MLKEM"))
 }
 
+fn ssh_auth_health(raw: &str) -> (Option<bool>, String) {
+    let mut risks = Vec::new();
+    let mut complete = true;
+    for (i, value) in raw.split(',').enumerate() {
+        match (i, value) {
+            (0, "yes") => risks.push("允许密码认证"),
+            (1, "yes") => risks.push("允许键盘交互认证"),
+            (2, "yes") => risks.push("未限制 root 登录方式"),
+            (0..=2, "no") | (2, "without-password" | "prohibit-password" | "forced-commands-only") => {}
+            _ => complete = false,
+        }
+    }
+    if !risks.is_empty() {
+        (Some(false), risks.join(" · "))
+    } else if complete && raw.split(',').count() == 3 {
+        (Some(true), "已限制 root 登录并关闭密码与键盘交互认证".into())
+    } else {
+        (None, "无法核验 sshd 生效配置".into())
+    }
+}
+
 fn build_items(kv: &HashMap<String, String>) -> Vec<AuditItem> {
     let get = |k: &str| kv.get(k).cloned().unwrap_or_default();
     let qdisc = get("QDISC");
@@ -223,6 +255,7 @@ fn build_items(kv: &HashMap<String, String>) -> Vec<AuditItem> {
         "0" => (Some(false), "未配置"),
         _ => (None, "无法核验"),
     };
+    let (auth_ok, auth_actual) = ssh_auth_health(&get("SSH_AUTH"));
     let (dns_ok, dns_actual) = dns_health(kv);
     let (initcwnd_ok, initcwnd_actual) = initcwnd_health(&get("INITCWND"));
     let (ct_loose_ok, ct_loose_actual) = conntrack_loose_health(&get("CT_LOOSE"));
@@ -332,6 +365,14 @@ fn build_items(kv: &HashMap<String, String>) -> Vec<AuditItem> {
             "critical",
         ),
         item(
+            "ssh_auth",
+            "SSH 认证策略（当前来源的 root 会话）",
+            auth_ok,
+            auth_actual,
+            "关闭密码和键盘交互认证，限制 root 登录",
+            "critical",
+        ),
+        item(
             "dns",
             "DNS 上游可达性 (防握手 2s 卡顿)",
             dns_ok,
@@ -415,6 +456,7 @@ pub async fn run_ssh_audit(node: &NodeConfig, client_pq: (usize, usize)) -> Audi
             "WMEM_MAX",
             "XUI",
             "UFW",
+            "SSH_AUTH",
             "SWAP",
             "F2B_CUR",
             "F2B_TOT",
@@ -510,6 +552,7 @@ mod tests {
             ("WMEM_MAX", "16777216"),
             ("XUI", "active"),
             ("UFW", "Status: active"),
+            ("SSH_AUTH", "no,no,without-password"),
             ("SWAP", "1"),
             ("F2B_CUR", "0"),
             ("F2B_TOT", "12"),
@@ -520,7 +563,7 @@ mod tests {
             ("CLIENT_PQ_ON", "2"),
             ("CLIENT_PQ_OFF", "0"),
         ]));
-        assert_eq!(items.len(), 16);
+        assert_eq!(items.len(), 17);
         assert!(items.iter().all(|i| i.passed == Some(true)), "{items:?}");
         assert_eq!(items[0].actual, "fq (已持久化)");
         assert_eq!(items.last().unwrap().key, "bt_block");
@@ -571,6 +614,19 @@ mod tests {
     }
 
     #[test]
+    fn effective_ssh_policy_distinguishes_risks_from_missing_data() {
+        for raw in ["no,no,no", "no,no,prohibit-password", "no,no,forced-commands-only"] {
+            assert_eq!(ssh_auth_health(raw).0, Some(true));
+        }
+        for raw in ["yes,no,yes", "no,yes,no", "no,no,yes", "yes,,"] {
+            assert_eq!(ssh_auth_health(raw).0, Some(false));
+        }
+        for raw in ["", ",,", "no,no", "no,no,unknown"] {
+            assert_eq!(ssh_auth_health(raw).0, None);
+        }
+    }
+
+    #[test]
     fn unknown_dns_and_bt_are_excluded_from_the_score() {
         let items = build_items(&kv(&[("DNS_BAD", "unknown"), ("BT_BLOCK", "unknown"), ("CC", "bbr")]));
         assert_eq!(
@@ -579,7 +635,7 @@ mod tests {
                 .filter(|i| i.passed.is_none())
                 .map(|i| i.key.as_str())
                 .collect::<Vec<_>>(),
-            ["conntrack_loose", "tcp_reordering", "socket_buf", "reality_pq", "dns", "bt_block"]
+            ["conntrack_loose", "tcp_reordering", "socket_buf", "reality_pq", "ssh_auth", "dns", "bt_block"]
         );
         assert_eq!(audit_score(&items), 20);
     }
