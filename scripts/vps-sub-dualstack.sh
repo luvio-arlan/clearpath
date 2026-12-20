@@ -479,6 +479,7 @@ def inject_dns_sniffer(text: str) -> str:
 
 class ProxyHandler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    timeout = 15
 
     def log_message(self, format, *args):
         pass
@@ -545,6 +546,7 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
 class ThreadedServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     allow_reuse_address = True
     daemon_threads = True
+    request_queue_size = 64
 
 
 if __name__ == "__main__":
@@ -575,6 +577,11 @@ ExecStart=/usr/bin/python3 ${TARGET}
 Restart=always
 RestartSec=2
 MemoryMax=64M
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 
 [Install]
 WantedBy=multi-user.target

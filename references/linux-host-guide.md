@@ -58,11 +58,15 @@ mtr -n -r -c 10 <SERVER_IP>   # 早晚各测一次；服务端亦应对电/联/�
 | 重启后主网卡不再是 `fq` | 网卡早于 `sysctl` 初始化 | [`vps-fq-persist.sh`](../scripts/vps-fq-persist.sh)：热切 + `vps-fq-qdisc.service` 开机复位（按 `dev` 关键字解析网卡，不内联 `awk $5`） |
 | 解析随机白等 1–2 秒 | `resolv.conf` 混入被屏蔽的上游且启用 `rotate` | [`vps-dns-harden.sh`](../scripts/vps-dns-harden.sh)：3/3 探测通过才保留（最多 3 个），**永不写 `rotate`**，全失败不改动 |
 | `127.0.0.53` 报 `SERVFAIL`，直连 `1.1.1.1` 却正常 | Netplan 预置了机房不可达的上游（如 `1.0.0.1` UDP/53 超时），`systemd-resolved` 降级至 TCP 后卡死 | 先逐个 `dig` 实测上游，仅将全通节点写入 Netplan（`chmod 600`）与 `/etc/systemd/resolved.conf.d/*.conf`（`DNS=` / `FallbackDNS=` / `DNSSEC=no`），`netplan apply && systemctl restart systemd-resolved` |
+| 写了 `-net.netfilter.nf_conntrack_max = 131072`，运行值仍停在 `5632` / `8192` 且桶数过小 | 开机跑 `sysctl --system` 时 `nf_conntrack` 模块尚未加载，`-` 前缀静默吞掉报错；等 UFW 触发加载后内核按小内存默认值初始化，且 `nf_conntrack_tcp_timeout_established` 默认 `5` 天堆积僵尸表项 | 在 `/etc/modules-load.d/99-vps-tuning.conf` 预加载 `tcp_bbr` 与 `nf_conntrack`，在 `/etc/modprobe.d/nf_conntrack.conf` 配 `hashsize = max / 4`（1GB 档 `131072 / 32768`，700MB 档 `65536 / 16384`），并将 `nf_conntrack_tcp_timeout_established` 压到 `3600` |
+| 1GB 机 `nstat` 出现 `TcpExtTCPMemoryPressures > 0`、`PruneCalled` 增长，或 Ubuntu 镜像 `/proc/net/softnet_stat` 第三列 `time_squeeze` 飙升 | 默认 `tcp_mem` 上限偏紧（约 83MB），高并发转发触发提前缩窗；Ubuntu 镜像默认 `net.core.netdev_budget_usecs = 2000`（Debian 为 `8000`），单核 KVM 软中断频繁被截断 | 1GB 档适度抬高 `tcp_mem = 16384 24576 32768`（700MB 档 `12288 16384 24576`），并显式设 `net.core.netdev_budget_usecs = 8000`；非路由 VPS 同步关闭 `send_redirects` 与 `accept_source_route`，`rp_filter = 2`，`dmesg_restrict = 1` |
+| `3xui.log` 每 2 秒刷屏 `xray metrics unavailable`；`vps-sub-dns-proxy` 出现 `TcpExtListenOverflows` | ① `xrayTemplateConfig` 中 `metrics` 为 `null` 但面板持续轮询；② Python `TCPServer` 默认 `request_queue_size = 5` 且无读超时，易被扫描打满 `Send-Q` | ① 在模板补齐 `"metrics": {"listen": "127.0.0.1:11111", "tag": "metrics_out"}`；② 使用更新后的 [`vps-sub-dualstack.sh`](../scripts/vps-sub-dualstack.sh)（`request_queue_size = 64`、`timeout = 15` 与 systemd 沙箱加固） |
+| 「入口 → 落地」`la-hy2` 使用 `force-brutal` 时出现 `UdpRcvbufErrors` 或上传突发卡顿 | 部分双 ISP 落地机存在**不对称限速**（例如上传 `200+ Mbps`、下载被硬限在 `45 Mbps`）；若入口机盲目设 `brutalUp: "100 mbps"`，`入口 -> 落地` 方向会直接撞上落地机 RX 限速器引发严重尾丢包 | 开通后用多源 CDN（Cloudflare / CacheFly / Hetzner 等）**双向实测**落地机真实上下行；`force-brutal` 的 `brutalUp` 与落地机 `down_mbps` 必须略低于实测 RX 上限（如 `45 Mbps` 限速配 `40 mbps`），同时注意纯 IPv4 落地机 `sing-box` 日志偶现 `brunhild.challenges.cloudflare.com: empty result`（仅 AAAA 记录的 Turnstile 探针）属预期行为 |
 
 ### 2. 瘦身与稳定性
 
 - **`apt` 占锁与 `grub-pc` 缺盘符**：统一 `apt-get -o DPkg::Lock::Timeout=180 …`，切勿 `kill -9 dpkg`。若新镜像（如部分 `Debian 13`）升级 `grub-pc` 时因 debconf 缺少引导盘符中断，先用 `lsblk -no PKNAME "$(findmnt -no SOURCE /)"` 查真实根磁盘（如 `vda` / `sda`），再 `dpkg-reconfigure grub-pc` 选中对应 `/dev/<DISK>` 后执行 `dpkg --configure -a`。
-- **磁盘 / 内存吃紧**：不用 Snap 就卸载 `snapd`；`/etc/systemd/journald.conf.d/limit.conf` 写 `SystemMaxUse=200M` 后重启 `systemd-journald`；`<= 1GB`（含 `768MB` 档位）开机必配 `1GB` Swap 或 `512MB` `zram`（`vm.swappiness = 10`）；装 `vnstat` 做零开销月度流量统计。
+- **磁盘 / 内存吃紧**：不用 Snap 就卸载 `snapd`；`/etc/systemd/journald.conf.d/limit.conf` 写 `SystemMaxUse=200M` 后重启 `systemd-journald`；`<= 1GB`（含 `768MB` 档位）开机必配 `1GB` Swap 或 `512MB` `zram`（`vm.swappiness = 10`）；装 `vnstat` 做零开销月度流量统计。单盘 KVM 可停用空载的 `multipathd`、无邮件需求的 `exim4`（Debian LSB 服务需 `systemctl stop exim4 && update-rc.d exim4 disable && systemctl mask exim4`）及含错误键（如 `net.ipv4.default_qdisc`）的云镜像 `tuned` 覆盖；纯落地机若 `x-ui` 零入站，关闭 `subEnable=false` 收口无用的 `:2096` 监听。
 - **SQLite WAL 备份**：不要直接 `cp` 主库，用 `sqlite3 app.db ".backup '/root/backup/app.db'"`；回滚前先停服务并删除 `-wal` / `-shm`。
 
 ### 3. 防火墙与 SSH
@@ -73,7 +77,8 @@ mtr -n -r -c 10 <SERVER_IP>   # 早晚各测一次；服务端亦应对电/联/�
   ufw allow <SSH_PORT>/tcp && ufw default deny incoming && ufw default allow outgoing
   ufw --force enable && ufw reload && ufw status numbered
   ```
-- **限制落地机来源**。按协议逐条比对业务端口的实际放行来源和入口机的出口地址。分别检查 IPv4、IPv6、云防火墙与主机规则，确认面板没有意外暴露。入口换址时先加新地址，验证转发成功再删旧地址。
+- **限制落地机来源与纵深防御**。按协议逐条比对业务端口的实际放行来源和入口机的出口地址，分别检查 IPv4、IPv6、云防火墙与主机规则。**验证端口封闭时勿在开启 TUN 的本机直接跑 `nc -z`**（TUN 会本地代接 SYN 造成全端口 `OPEN` 假阳性），须绑定物理网卡（如 macOS `en0`）或从外部主机实测。落地机 `sing-box` 除 `ip_is_private: true -> reject` 与 `bittorrent -> reject` 外，建议追加 `network: "tcp", port: [25] -> reject` 及保留网段 `ip_cidr: ["0.0.0.0/8", "100.64.0.0/10", "224.0.0.0/4", "240.0.0.0/4"] -> reject` 做纵深防御。入口换址时先加新地址，验证转发成功再删旧地址。
+- **清理陈旧 SSH 覆盖片段与 Fail2ban 递增封禁**。云镜像常遗留 `00-permit-root-password-auth.conf`、`00-*-cloud.conf` 或 `50-cloud-init.conf`（含 `PermitRootLogin yes` / `PasswordAuthentication yes`），不要仅靠字典序 `00-` 压制——核验生效值后应备份并移除陈旧片段，同时保持 `ClientAliveInterval`（如 `60`）清理僵尸会话。Fail2ban 建议追加 `/etc/fail2ban/jail.d/99-clearpath-increment.local` 开启递增封禁（`ignoreip = 127.0.0.1/8 ::1`、`bantime.increment = true`、`bantime.factor = 2`、`bantime.maxtime = 1w`）。
 - **SSH 加固**。保留现有会话，另开一个禁用连接复用和密码回退的公钥会话。备份主配置和要修改的片段，安排定时恢复原配置并重载 SSH。确认无需密码登录后，设置 `PasswordAuthentication no`、`KbdInteractiveAuthentication no` 和 `PermitRootLogin prohibit-password`。Fail2ban 的 sshd jail 应覆盖实际管理端口。
 - **检查生效值**。OpenSSH 多数选项采用首先读到的值。若主文件在 `Include` 前已设置同名选项，即使片段以 `00-` 开头也可能无效。用以下命令检查当前来源匹配的 root 策略。另有 `Match Host` 或多个管理来源时，逐个代入实际主机名和连接条件复核。
 
