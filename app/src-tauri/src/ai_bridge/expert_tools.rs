@@ -412,7 +412,9 @@ pub(crate) async fn dispatch(app: &AppHandle, name: &str, args: &Value) -> Resul
             match action.as_str() {
                 "audit" => to_value(commands::run_ssh_audit_cmd(node_id, app.clone(), state()).await?),
                 "ip_care" => to_value(commands::run_ip_care_cmd(node_id, app.clone(), state()).await?),
-                "carriers" => to_value(commands::probe_carrier_quality_cmd(app.clone(), state()).await?),
+                "carriers" => to_value(
+                    crate::jobs::poll_carriers_for_node(app, &state(), node_id.as_deref(), false).await?,
+                ),
                 _ => Err("action 仅支持 audit、ip_care、carriers".into()),
             }
         }

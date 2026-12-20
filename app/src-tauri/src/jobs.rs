@@ -25,30 +25,60 @@ pub async fn poll_carriers_once(
     state: &CockpitState,
     skip_if_busy: bool,
 ) -> Option<CarrierQualitySnapshot> {
+    poll_carriers_for_node(app, state, None, skip_if_busy)
+        .await
+        .ok()
+        .flatten()
+}
+
+fn resolve_carrier_target(
+    nodes: &[crate::models::NodeConfig],
+    active_id: Option<&str>,
+    requested_id: Option<&str>,
+) -> Result<Option<crate::models::NodeConfig>, String> {
+    if let Some(req_id) = requested_id {
+        let found = nodes
+            .iter()
+            .find(|n| n.id == req_id)
+            .cloned()
+            .ok_or_else(|| format!("未找到节点：{req_id}"))?;
+        return Ok(Some(found));
+    }
+    Ok(match active_id {
+        Some(id) => nodes.iter().find(|n| n.id == id).cloned(),
+        None => nodes.first().cloned(),
+    })
+}
+
+pub async fn poll_carriers_for_node(
+    app: &AppHandle,
+    state: &CockpitState,
+    node_id: Option<&str>,
+    skip_if_busy: bool,
+) -> Result<Option<CarrierQualitySnapshot>, String> {
     let _guard = if skip_if_busy {
         match state.carrier_lock.try_lock() {
             Ok(g) => g,
-            Err(_) => return state.latest_carrier_quality.read().await.clone(),
+            Err(_) => return Ok(state.latest_carrier_quality.read().await.clone()),
         }
     } else {
         state.carrier_lock.lock().await
     };
 
     let settings = state.settings.read().await.clone();
-    let active_node = {
+    let target_node = {
         let nodes = state.nodes.read().await;
         let active_id = state.active_node_id.read().await;
-        match active_id.as_deref() {
-            Some(id) => nodes.iter().find(|n| n.id == id).cloned(),
-            None => nodes.first().cloned(),
-        }
+        resolve_carrier_target(&nodes, active_id.as_deref(), node_id)?
     };
 
-    let snapshot = if settings.demo_mode || active_node.is_none() {
+    let snapshot = if (settings.demo_mode && node_id.is_none()) || target_node.is_none() {
         let tick = *state.demo_tick.read().await;
         carrier_probe::build_demo_carrier_quality(tick)
     } else {
-        let node = active_node?;
+        let Some(node) = target_node else {
+            return Ok(None);
+        };
         let probed = carrier_probe::probe_node_carriers(&node).await;
         let now_ms = crate::clock::now_ms();
         match probed {
@@ -97,15 +127,16 @@ pub async fn poll_carriers_once(
             !demo_now && active.as_deref() == Some(snapshot.node_id.as_str())
         }
     };
-    if !still_target {
-        return state.latest_carrier_quality.read().await.clone();
-    }
-    {
+    if still_target {
         let mut latest = state.latest_carrier_quality.write().await;
         *latest = Some(snapshot.clone());
+        state::emit_to_visible_windows(app, "cockpit://carrier-quality-updated", &snapshot);
+        return Ok(Some(snapshot));
     }
-    state::emit_to_visible_windows(app, "cockpit://carrier-quality-updated", &snapshot);
-    Some(snapshot)
+    if node_id.is_some() {
+        return Ok(Some(snapshot));
+    }
+    Ok(state.latest_carrier_quality.read().await.clone())
 }
 
 pub async fn run_audit_once(
@@ -584,5 +615,26 @@ mod tests {
             now
         ));
         assert!(!leak_result_fresh(None, Some("n1"), now));
+    }
+
+    #[test]
+    fn resolve_carrier_target_prefers_explicit_node_and_rejects_missing() {
+        let mk = |id: &str| -> crate::models::NodeConfig {
+            serde_json::from_value(serde_json::json!({ "id": id, "host": "192.0.2.1" })).unwrap()
+        };
+        let nodes = [mk("n1"), mk("n2")];
+        assert_eq!(
+            resolve_carrier_target(&nodes, Some("n1"), Some("n2")).unwrap().map(|n| n.id),
+            Some("n2".into())
+        );
+        assert_eq!(
+            resolve_carrier_target(&nodes, Some("n1"), None).unwrap().map(|n| n.id),
+            Some("n1".into())
+        );
+        assert_eq!(
+            resolve_carrier_target(&nodes, None, None).unwrap().map(|n| n.id),
+            Some("n1".into())
+        );
+        assert!(resolve_carrier_target(&nodes, Some("n1"), Some("missing")).is_err());
     }
 }
