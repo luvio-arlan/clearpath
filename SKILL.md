@@ -1,8 +1,8 @@
 ---
 name: clearpath
 description: >-
-  澄径 Clearpath——开源 Linux 主机网络调优、客户端自定义配置与本机诊断 Agent Skill：云主机网络基线评估与 TCP BBR/FQ 内核调优、1C1G 轻量主机加固与跨地域链路排障、用户自定义配置与 Clash/Mihomo 等主流订阅自由导入及规则覆写、本机 Wi-Fi 串行射频诊断与路由器 5GHz 调优、公网 IP 信誉只读巡检，以及 Clearpath 桌面观测看板本地接入。
-  在以下场景主动激活：评估或调优 Linux 云主机网络（FQ+BBR / DNS / Swap）；排查跨地域延迟、丢包与配置漂移；加固轻量主机（UFW / Fail2ban / SSH 公钥）；自定义客户端配置或导入 Clash/Mihomo/Sing-box/V2Ray 等主流订阅；接入 Clearpath 看板；本机 Wi-Fi 诊断与路由器调优；公网 IP 信誉 / DNSBL / 地域一致性只读巡检。
+  澄径 Clearpath——开源 Linux 主机网络调优、客户端自定义配置与本机诊断 Agent Skill：云主机网络基线评估与按内存分级 TCP BBR/FQ 内核调优、主机瘦身与安全加固、入口/落地解耦排障、用户自定义配置与 Clash/Mihomo 等主流订阅自由导入及规则覆写、本机 Wi-Fi 串行射频诊断与路由器 5GHz 调优、公网 IP 信誉只读巡检，以及 Clearpath 桌面观测看板本地接入。
+  在以下场景主动激活：评估或调优 Linux 云主机网络（FQ+BBR / Conntrack / DNS / Swap）；排查跨地域延迟、丢包与配置漂移；加固轻量主机（UFW / Fail2ban / SSH 生效策略 / 自动安全更新）；自定义客户端配置或导入 Clash/Mihomo/Sing-box/V2Ray 等主流订阅；接入 Clearpath 看板；本机 Wi-Fi 诊断与路由器调优；公网 IP 信誉 / DNSBL / 地域一致性只读巡检。
 ---
 
 # 澄径 Clearpath · 运维手册
@@ -13,57 +13,56 @@ description: >-
 
 | 用户意图 | 阶段 | 权威参考 |
 | :--- | :--- | :--- |
-| 新机验收 / 入口落地解耦 / 先归因再升级 | [Stage 0](#stage-0--本机归因与主机基线) | [linux-host-guide.md](./references/linux-host-guide.md) |
-| 内核 TCP 调优、可达 DNS、Swap | [Stage 1](#stage-1--内核调优与可达-dns) | [sysctl-bbr-tuning.conf](./references/sysctl-bbr-tuning.conf) |
-| 1C1G 瘦身与安全加固 | [Stage 2](#stage-2--轻量主机加固) | [linux-host-guide.md](./references/linux-host-guide.md#二1c1g-调优与排障踩坑) |
-| 看板接入 / 自定义配置与主流订阅导入 / 诊断包 | [Stage 3](#stage-3--看板接入自定义配置与诊断包) | [cockpit-handoff.sh](./scripts/cockpit-handoff.sh) · [compose/](./app/src-tauri/src/subscription/compose/mod.rs) |
-| 服务端漏分流（验证域双出口）、订阅反代下发 `localhost`、TLS/Reality 握手失败、3x-ui 面板 `403` 失联、双栈 VPS 报 `IPv6 泄露` | [Stage 3](#stage-3--看板接入自定义配置与诊断包) | [linux-host-guide.md](./references/linux-host-guide.md#7-订阅反代元数据完备与客户端验收双-ua-必测) |
-| Wi-Fi 慢、抖动、路由器调优 | [Stage 4](#stage-4--本机-wi-fi-与路由器) | [wifi-router-guide.md](./references/wifi-router-guide.md) |
+| 新机验收 / 入口落地解耦 / 先归因再换机 | [Stage 0](#stage-0--本机归因与主机基线) | [linux-host-guide.md §一](./references/linux-host-guide.md#一基线验收与架构解耦) |
+| 内核 BBR/FQ 调优、Conntrack 持久化、可达 DNS、Swap | [Stage 1](#stage-1--内核调优与可达-dns) | [vps-kernel-tune.sh](./scripts/vps-kernel-tune.sh) · [sysctl-bbr-tuning.conf](./references/sysctl-bbr-tuning.conf) |
+| 主机瘦身、看门狗自愈、UFW / SSH / Fail2ban / 自动安全更新 | [Stage 2](#stage-2--瘦身自愈与安全加固) | [linux-host-guide.md §三](./references/linux-host-guide.md#三系统瘦身自愈与安全加固) |
+| 看板接入、订阅导入、服务端分流、ForceIPv4、Hysteria2 限速、双栈防泄露 | [Stage 3](#stage-3--看板接入入口落地与双栈规范) | [linux-host-guide.md §四](./references/linux-host-guide.md#四入口--落地与双栈接入规范) · [compose/](./app/src-tauri/src/subscription/compose/mod.rs) |
+| Wi-Fi 慢、抖动、Bufferbloat、路由器 5GHz 调优 | [Stage 4](#stage-4--本机-wi-fi-与路由器) | [wifi-router-guide.md](./references/wifi-router-guide.md) |
 | IP 信誉 / DNSBL / 地域一致性 | [Stage 5](#stage-5--ip-信誉只读巡检) | Clearpath「IP 养护」 |
 
 ## Stage 0 · 本机归因与主机基线
 
 1. 若存在 `~/.config/clearpath/`，先只读 `audit_reports.json`、`carrier_history.json`、`history.json` 量化远端基线、丢包与真实 RTT。
-2. 先排除本机 Wi-Fi 与配置漂移，再判断公网链路瓶颈；开通新机先查退款/流量红线并只读验 IP 原生归属与 DNSBL，再做绕开 TUN 的物理网卡全串行同口径验收；风控敏感域建议「优化入口 + 同城洁净落地」解耦并手动切异构热备（见 [linux-host-guide.md](./references/linux-host-guide.md)）。基线：`Debian 12` / `Ubuntu 24.04`、独立 IPv4、`>= 1GB` 内存、`>= 10GB` SSD。
+2. 先排除本机 Wi-Fi 与配置漂移，再判断公网瓶颈；新机先核对退款/流量条款并只读验 IP 原生归属与 DNSBL，再用物理网卡串行双向测速（确认落地机是否存在不对称限速）。风控敏感域采用「优化入口 + 同城洁净落地」解耦并手动切异构热备（见 [linux-host-guide.md §一](./references/linux-host-guide.md#一基线验收与架构解耦)）。
 
 ## Stage 1 · 内核调优与可达 DNS
 
 `apt-get` 统一加 `-o DPkg::Lock::Timeout=180`，**切勿 `kill -9 dpkg`**。
 
 ```bash
-ssh <host> 'sudo tee /etc/sysctl.d/99-vps-tuning.conf >/dev/null && sudo sysctl --system' < references/sysctl-bbr-tuning.conf
-ssh <host> 'sudo sh -s' < scripts/vps-fq-persist.sh   # fq 热切 + vps-fq-qdisc.service 持久化
-ssh <host> 'sudo sh -s' < scripts/vps-dns-harden.sh   # 3/3 可达才保留，禁用 rotate，全失败不改动
+ssh <host> 'sudo sh -s' < scripts/vps-kernel-tune.sh       # 按内存分级(<=850MB/1GB/>=2GB) + 预加载模块 + 覆写自检
+ssh <host> 'sudo sh -s' < scripts/vps-fq-persist.sh        # fq 热切 + vps-fq-qdisc.service 持久化
+ssh <host> 'sudo sh -s' < scripts/vps-dns-harden.sh        # 3/3 可达才保留，禁用 rotate，全失败不改动
+ssh <host> 'sudo sh -s' < scripts/vps-watchdog-harden.sh   # 假死自愈 + 5 分钟断网巡检（6h 冷却）
 ```
 
-- **复核防覆盖**：`ip -4 route show default`（排查镜像 `if-up.d` 强写 `initcwnd 10000`）与 `sysctl net.ipv4.tcp_fastopen net.ipv4.tcp_ecn net.ipv4.tcp_congestion_control net.core.default_qdisc net.netfilter.nf_conntrack_tcp_loose net.ipv4.tcp_reordering net.ipv4.tcp_mtu_probing net.core.rmem_max`；若被 `999-*.conf` / `zz-*.conf` 静默覆盖，备份移除冲突文件后 `sysctl --system && ip tcp_metrics flush` 复核。
-- **关键基线**：1GB 内存 `256KB / 16MB` 缓冲；`tcp_fastopen=0`、`tcp_ecn=0` 防 SYN 黑洞；`nf_conntrack_tcp_loose=1` 防 UFW 误杀 `INVALID` 业务包；`tcp_reordering=3`、`tcp_mtu_probing=2`、`tcp_no_metrics_save=1`、`tcp_keepalive_time=120`。
-- **Swap**：`<= 1GB` 内存（含 `768MB` 档位）或 `swapon --show` 为空时必配 `1GB` `/swapfile` 或 `512MB` `zstd` `zram`。
+- **防重启回退必查**：按 `vps-kernel-tune.sh` 输出复查 `999-*.conf` / `zz-*.conf` 覆写，以及 `/etc/network/if-up.d/` **和** `/etc/networkd-dispatcher/routable.d/` 中的 `initcwnd 10000` 钩子；清理后执行 `sysctl --system && ip tcp_metrics flush`，并在重启后复验。
+- **Swap**：`<= 1GB`（含 `768MB`）或 `swapon --show` 为空时必配 `1GB` `/swapfile` 或 `512MB` `zstd` `zram`。
 
-## Stage 2 · 轻量主机加固
+## Stage 2 · 瘦身、自愈与安全加固
 
-细节见 [linux-host-guide.md](./references/linux-host-guide.md#二1c1g-调优与排障踩坑)。
+细节见 [linux-host-guide.md §三](./references/linux-host-guide.md#三系统瘦身自愈与安全加固)。
 
-1. **瘦身与自愈**：按需卸载 `snapd`；`journald` 限 `SystemMaxUse=200M`；装 `vnstat`；部署 [vps-watchdog-harden.sh](./scripts/vps-watchdog-harden.sh)。
-2. **防火墙与 UFW（严禁远程 `ufw reset`）**：改 SSH 或业务端口前先确认云商控制台外层安全组/防火墙已放行目标端口；机内先放行 `<SSH_PORT>/tcp` 与业务端口，再 `default deny incoming` → `--force enable` → `status numbered` 复核。
-3. **SSH 与 Fail2ban**：另开会话验证公钥登录后再关密码登录（`PasswordAuthentication no`、`PermitRootLogin prohibit-password`，`sshd -t && systemctl reload ssh`）；Fail2ban 守护实际 SSH 端口。
+1. **瘦身与自动安全更新**：按需停用 `snapd`、`multipathd`、`exim4`（LSB 需 `stop + update-rc.d disable + mask`）及错误 `tuned` 覆盖；`journald` 限 `SystemMaxUse=200M`；装 `vnstat`；启用仅安全补丁且 `Automatic-Reboot "false"` 的 `unattended-upgrades`。
+2. **防火墙与落地隔离（严禁远程 `ufw reset`）**：先放行云商外层安全组再改端口；机内先放行 `<SSH_PORT>/tcp` 与业务端口，封禁出站 `25/tcp`，再 `default deny incoming` → `--force enable`。落地机业务端口仅对入口 IP 放行，测端口封闭须绕开本机 TUN 绑定物理网卡。
+3. **SSH 与 Fail2ban**：独立公钥会话验通后关密码与键盘交互认证，备份移除镜像遗留的 `PermitRootLogin yes` / `PasswordAuthentication yes` 片段，用 `sshd -T -C` 核验连接态生效值；Fail2ban 守护实际 SSH 端口并启用递增封禁（`bantime.increment = true`、`maxtime = 1w`）。
 
-## Stage 3 · 看板接入、自定义配置与诊断包
+## Stage 3 · 看板接入、入口落地与双栈规范
 
-1. 从 [Releases](https://github.com/luvio-arlan/clearpath/releases/latest) 安装，或 `pnpm --dir app install && pnpm --dir app tauri build`。
-2. 为监控生成独立 Ed25519 密钥（`~/.ssh/id_ed25519_clearpath`），用 `cockpit-handoff` 脚本向 `~/.local/share/clearpath/inbox/` 原子投递清单（对接 `3x-ui >= 3.12` 时须先签发 `apiToken` 并验 `Bearer` 返回 `200` 再一并投递，防 `/login` CSRF `403` 误报面板失联）；看板约 1 秒内认领，以 `0600` 写入后覆零删除临时文件。
-3. 收到脱敏诊断包时按归因分流：Wi-Fi 回落 2.4GHz / 网关抖动 `>= 5ms` → Stage 4；`qdisc` 非 `fq`、`tcp_fastopen != 0`、DNS 不可达或 `rotate` → Stage 1/2；公网丢包或 IP 信誉异常 → `mtr` 双向核验 + Stage 5。
-4. **自定义配置与主流订阅自由导入**：
-   - 支持用户自由导入与管理自有 **Clash（Mihomo）**、**Sing-box**、**V2Ray/Xray**、**Surge** 等主流格式的订阅链接（URL）或本地配置文件，并协助完成客户端接入、格式转换与本地语法校验。
-   - 内置合成引擎（`app/src-tauri/src/subscription/compose/`）原生生成并发与保活参数、DoH 引导 `hosts`（隔离系统 `/etc/hosts` 污染）、Fake-IP 白名单、AI 独立策略组与 OAuth/验证域同出口护栏及国内应用直连规则（Fake-IP 模式下所有 `GEOIP` 规则自动校验 `,no-resolve`）。
-   - **自建 3x-ui 订阅**：出厂配齐 `subTitle`、`remarkTemplate`、流量配额与月重置、`subClashRules`（`cockpit-handoff` 同步带 `monthlyTotalGb`）；改服务端 Xray 版本前先核对 Reality 抗量子握手两端对齐；服务端分流须在入口机规则里补齐第三方验证域，且客户端禁开自动 Fallback 防跨 ASN 横跳风控；具备公网 IPv6 且需移动 IPv6 回程提速时，在入口机运行 [vps-sub-dualstack.sh](./scripts/vps-sub-dualstack.sh) 自动下发双栈节点、`DIRECT-V4` 与 `v6/v4` 自动选路（服务端保持 `ForceIPv4` 锁出站）。清单、验收命令与改库前备份见 [linux-host-guide.md §5–§7](./references/linux-host-guide.md#7-订阅反代元数据完备与客户端验收双-ua-必测)，改完跑 Clearpath 主机体检。
+细节与验收清单见 [linux-host-guide.md §四](./references/linux-host-guide.md#四入口--落地与双栈接入规范)。
+
+1. 安装 Clearpath（[Releases](https://github.com/luvio-arlan/clearpath/releases/latest) 或源码构建），用独立 Ed25519 密钥与 [cockpit-handoff.sh](./scripts/cockpit-handoff.sh) 原子接入（`3x-ui >= 3.12` 必带经 `200` 实测的 Bearer `apiToken`）。
+2. 收到脱敏诊断包按归因分流：Wi-Fi 回落 / 网关抖动 `>= 5ms` → Stage 4；`qdisc` / `initcwnd` / `conntrack` / DNS 异常 → Stage 1–2；公网丢包或 IP 异常 → 双向 `mtr` + Stage 5。
+3. **自定义配置与入口/落地要点**：
+   - 自由管理用户自有 Clash（Mihomo）/ Sing-box / V2Ray / Xray / Surge 订阅；Clearpath 合成引擎自动处理 DoH 引导 `hosts`、Fake-IP 白名单、AI 独立策略组、验证域对齐与 `DIRECT-V4` 防泄露。
+   - 入口机 Xray 保持 `streamSettings.sockopt.domainStrategy: "ForceIPv4"`、`fakedns`、`metrics`、与路由不冲突的 `dns.servers`、全热备一致的验证域/社交合流规则，以及与客户端对齐的 Reality MLKEM；入口→落地 `la-hy2` 按双向实测校准 `brutalUp/Down` 并配保活；纯 IPv4 落地机 `sing-box` 锁 `ipv4_only` 并封私网/保留网段/25 端口；透明订阅反代用 [vps-sub-dualstack.sh](./scripts/vps-sub-dualstack.sh)（队列 `64`、超时 `15s`、systemd 沙箱），上线双 UA 必测。
 
 ## Stage 4 · 本机 Wi-Fi 与路由器
 
 - **铁律**：全程串行测速；有虚拟网卡（TUN）时**不关 TUN、不改路由 / WAN / IPv6 / 系统 DNS、不重启路由器或光猫**，只调无线物理层与网卡优先级。
-- **闭环**：串行体检（[mac-wifi-diag.sh](./scripts/mac-wifi-diag.sh) 或看板）→ 输出 P0（2.4GHz 回落 / SNR < 20dB / 网关高抖动）、P1（同频干扰 / 频宽未释放 / RPM < 300）、P2（网卡优先级）→ 调整信道与频宽 → 切 DFS 等 60–90 秒 CAC 并核验仍在 5GHz → 静待 10–15 秒串行复测并给出前后对比。
+- **闭环**：串行体检（[mac-wifi-diag.sh](./scripts/mac-wifi-diag.sh) 或看板）→ 输出 P0（2.4GHz 回落 / SNR < 20dB / 网关高抖动）、P1（同频干扰 / 频宽未释放 / RPM < 300）、P2（网卡优先级）→ 调信道与频宽 → 切 DFS 等 60–90 秒 CAC 并核验仍在 5GHz → 静待 10–15 秒串行复测并对比前后数据。
 
 ## Stage 5 · IP 信誉只读巡检
 
-- **严禁**部署定时脚本高频请求外部站点；由看板每日低频只读巡检多源 GeoIP（警惕跨区广播段与「静态住宅」污标）与 5 个 DoH DNSBL（过滤 `127.255.255.*` 策略码）及出站 25 端口。
-- 维护要点：封堵非必要出站 25 端口；最小暴露、不做无授权扫描或压测；确认无异常流量后再通过官方入口申诉历史误报或过期 GeoIP。
+- **严禁**部署定时脚本高频请求外部站点；由看板每日低频只读巡检多源 GeoIP、5 源 DoH DNSBL 及出站 25 端口。
+- 维护要点：封堵非必要出站 25 端口；最小暴露、不做无授权扫描或压测；确认无异常流量后再走官方入口申诉误报或过期 GeoIP。

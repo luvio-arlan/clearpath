@@ -89,11 +89,13 @@ pnpm check
 ### 调优自有 Linux 主机（幂等）
 
 ```bash
-ssh <host> 'sudo tee /etc/sysctl.d/99-vps-tuning.conf >/dev/null && sudo sysctl --system' < references/sysctl-bbr-tuning.conf
+ssh <host> 'sudo sh -s' < scripts/vps-kernel-tune.sh       # 按内存分级调优 BBR / tcp_mem / conntrack 并自检覆写
 ssh <host> 'sudo sh -s' < scripts/vps-fq-persist.sh        # fq 队列开机持久化
 ssh <host> 'sudo sh -s' < scripts/vps-dns-harden.sh        # 仅保留可达 DNS，禁用 rotate
 ssh <host> 'sudo sh -s' < scripts/vps-watchdog-harden.sh   # 假死自愈 + 防循环冷却
 ```
+
+完整运维、安全加固与入口/落地排障见 [references/linux-host-guide.md](./references/linux-host-guide.md)（1GB 静态基线配置见 [references/sysctl-bbr-tuning.conf](./references/sysctl-bbr-tuning.conf)）。
 
 ## 文档
 

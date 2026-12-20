@@ -48,7 +48,7 @@ if [ -n "$GW" ] && ping -c 3 -W 2 "$GW" >/dev/null 2>&1; then
   rm -f "$FAIL_FILE"
   exit 0
 fi
-if ping -c 2 -W 2 1.1.1.1 >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1 || curl --noproxy '*' --max-time 5 -s -o /dev/null http://1.1.1.1/; then
+if ping -c 2 -W 2 1.1.1.1 >/dev/null 2>&1 || { command -v curl >/dev/null 2>&1 && curl --noproxy '*' --max-time 5 -s -o /dev/null http://1.1.1.1/; }; then
   rm -f "$FAIL_FILE"
   exit 0
 fi

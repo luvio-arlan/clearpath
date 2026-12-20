@@ -67,5 +67,10 @@ if [[ "$QUICK" -eq 0 ]]; then
 fi
 
 echo ""
-echo "[4/4] 上下行吞吐与负载延迟 (networkQuality -v)"
-networkQuality -v
+if [[ -n "$WIFI_DEVICE" ]]; then
+  echo "[4/4] 上下行吞吐与负载延迟 (networkQuality -I $WIFI_DEVICE -v)"
+  networkQuality -I "$WIFI_DEVICE" -v
+else
+  echo "[4/4] 上下行吞吐与负载延迟 (networkQuality -v)"
+  networkQuality -v
+fi

@@ -26,7 +26,7 @@ WIFI_DEV=$(networksetup -listallhardwareports | awk '/Wi-Fi|AirPort/{getline; pr
 networkQuality -I "$WIFI_DEV" -v
 ```
 
-- 空载正常但 RPM < 400、满载延迟飙升到秒级，即为上行 Bufferbloat（处理见 [第二部分](#二路由器-5ghz-调优)）。
+- 空载正常但满载延迟飙升到秒级、`RPM < 300` 即为严重上行 Bufferbloat（`300–400` 偏紧，处理见 [第二部分](#二路由器-5ghz-调优)）。
 - 切 DFS 后掉回 2.4GHz：`networksetup -setairportpower "$WIFI_DEV" off && sleep 2 && networksetup -setairportpower "$WIFI_DEV" on`，静待 10–15 秒再测。
 - 一键串行体检：[`scripts/mac-wifi-diag.sh`](../scripts/mac-wifi-diag.sh)。
 
