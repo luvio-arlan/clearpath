@@ -46,6 +46,7 @@ if (state === "off") {
   const clients = [client, { ...client, email: "missing", subUrl: null }, { ...client, email: "disabled", enable: false }];
   const distribution = render(<UsersTab node={{ ...DEMO_NODE, mihomoSubUrl: null }} clients={clients} />);
   assert.equal(distribution.match(/复制订阅/g)?.length, 1, "only an enabled client with its own URL can be shared");
+  assert.ok(distribution.includes('aria-haspopup="dialog"') && !distribution.includes("VLESS"), "QR opens in a dialog without protocol metadata");
   assert.ok(!distribution.includes("生成中"), "do not expose a QR code until requested");
   assert.ok(/role="radio"[^>]*disabled=""[^>]*>Clash \/ Mihomo/.test(distribution), "missing format cannot be selected");
   const noDefault = render(<UsersTab node={{ ...DEMO_NODE, subUrl: null, mihomoSubUrl: null }} clients={clients} />);
@@ -54,8 +55,8 @@ if (state === "off") {
   const sample = render(<UsersTab demo node={DEMO_NODE} clients={[client]} />);
   const live = render(<UsersTab demo={false} node={DEMO_NODE} clients={[client]} />);
   delete window.__TAURI_INTERNALS__;
-  assert.ok(!sample.includes("一键导入本机订阅") && !sample.includes("导入本机"), "desktop demo data cannot be imported");
-  assert.ok(live.includes("一键导入本机订阅") && live.includes("导入本机"), "desktop imports stay available with live data");
+  assert.ok(!sample.includes("导入本机"), "desktop demo data cannot be imported");
+  assert.ok(live.match(/导入本机/g)?.length === 2, "desktop imports stay available with live data");
 }
 if (state === "on") {
   const catalog = buildPreviewCatalog();

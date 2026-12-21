@@ -1,10 +1,9 @@
 import type React from "react";
-import { useEffect, useLayoutEffect, useState } from "react";
-import { Check, ChevronRight, Copy, Download, Eye, EyeOff, Loader2, QrCode, Share2, LockKeyhole, Smartphone, Users } from "lucide-react";
+import { useLayoutEffect, useState } from "react";
+import { Check, ChevronRight, Copy, Download, Eye, EyeOff, Loader2, QrCode, Share2, LockKeyhole, Users } from "lucide-react";
 import type { ClientQuota, NodeConfig } from "../types/telemetry";
 import { SegmentedControl } from "../components/ui/Controls";
 import { QrModal } from "../components/QrModal";
-import { RegionMark } from "../components/ui/RegionMark";
 import { daysUntilReset, forecastCycleUsage, formatBytes } from "../lib/format";
 import { copyText } from "../lib/clipboard";
 import { cleanLabel } from "../lib/display";
@@ -24,58 +23,15 @@ type SubFormat = "universal" | "mihomo";
 
 const FORMAT_META: Record<SubFormat, { label: string; title: string; clientsHint: string }> = {
   universal: {
-    label: "万能订阅",
+    label: "自动识别",
     title: "按客户端 UA 自动识别下发 Clash YAML 或 Base64",
-    clientsHint: "根据客户端自动选择订阅格式。",
+    clientsHint: "根据客户端自动匹配格式",
   },
   mihomo: {
     label: "Clash / Mihomo",
     title: "使用主机配置的 Mihomo 订阅地址",
-    clientsHint: "适用于 Clearpath 和其他支持 Mihomo 配置的客户端。",
+    clientsHint: "适用于 Clearpath 等 Mihomo 客户端",
   },
-};
-
-const InlineQr: React.FC<{ url: string; label: string; onExpand: () => void }> = ({ url, label, onExpand }) => {
-  const [qr, setQr] = useState<{ url: string; dataUrl: string | null } | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    import("qrcode")
-      .then(({ default: QRCode }) => QRCode.toDataURL(url, { width: 180, margin: 1, color: { dark: "#0b0d14", light: "#ffffff" } }))
-      .then((dataUrl) => {
-        if (active) setQr({ url, dataUrl });
-      })
-      .catch(() => {
-        if (active) setQr({ url, dataUrl: null });
-      });
-    return () => {
-      active = false;
-    };
-  }, [url]);
-
-  const ready = qr?.url === url ? qr : null;
-  return (
-    <button
-      type="button"
-      onClick={onExpand}
-      title="点击放大二维码"
-      className="group flex flex-col items-center gap-2.5 rounded-2xl border border-hairline bg-well p-4 transition hover:bg-hover"
-    >
-      <div className="flex h-[144px] w-[144px] items-center justify-center rounded-xl bg-white p-2 shadow-sm transition-transform duration-200 group-hover:scale-[1.02]">
-        {ready?.dataUrl ? (
-          <img src={ready.dataUrl} alt={`${label}二维码`} className="h-full w-full rounded" />
-        ) : (
-          <span role="status" className="text-[12px] text-zinc-600">
-            {ready ? "生成失败" : "生成中…"}
-          </span>
-        )}
-      </div>
-      <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-zinc-300">
-        <Smartphone className="h-3.5 w-3.5 text-emerald-400" />
-        扫码导入 · {label}
-      </span>
-    </button>
-  );
 };
 
 interface ClientQuotaCardProps {
@@ -139,34 +95,35 @@ const ClientQuotaCard: React.FC<ClientQuotaCardProps> = ({ node, nodeLabel, clie
       </div>
 
       {subUrl ? (
-        <div className="mt-4 flex flex-wrap gap-2 border-t border-hairline pt-3.5">
-          <button
-            type="button"
-            onClick={() => onCopy(subUrl, `${client.email} 专属订阅`)}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-hairline bg-fill py-2 text-[12px] font-medium text-zinc-100 transition hover:bg-hover"
-          >
-            <Copy className="h-3.5 w-3.5 text-sky-400" />
-            复制订阅
-          </button>
-          <button
-            type="button"
-            onClick={() => onShowQr(`${client.email} · 扫码导入`, subUrl)}
-            className="flex items-center justify-center gap-1.5 rounded-xl border border-hairline bg-fill px-3.5 py-2 text-[12px] font-medium text-zinc-200 transition hover:bg-hover"
-          >
-            <QrCode className="h-3.5 w-3.5 text-emerald-400" />
-            扫码
-          </button>
+        <div className="mt-4 flex flex-wrap gap-2.5 border-t border-hairline pt-3.5">
           {onImport && (
             <button
               type="button"
               disabled={importing}
               onClick={() => onImport(subUrl, label)}
-              className="flex items-center justify-center gap-1.5 rounded-xl border border-hairline bg-fill px-3.5 py-2 text-[12px] font-medium text-zinc-200 transition hover:bg-hover disabled:opacity-60"
+              className="lg-glass-pill inline-flex h-9 min-w-[96px] items-center justify-center gap-1.5 rounded-full px-4 text-[12.5px] font-medium text-zinc-200 transition hover:bg-hover disabled:opacity-60"
             >
               <Download className="h-3.5 w-3.5 text-zinc-300" />
               导入本机
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => onCopy(subUrl, `${client.email} 专属订阅`)}
+            className="lg-glass-pill inline-flex h-9 min-w-[96px] items-center justify-center gap-1.5 rounded-full px-4 text-[12.5px] font-medium text-zinc-100 transition hover:bg-hover"
+          >
+            <Copy className="h-3.5 w-3.5" />
+            复制订阅
+          </button>
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => onShowQr(`${client.email} · 扫码导入`, subUrl)}
+            className="lg-glass-pill inline-flex h-9 min-w-[96px] items-center justify-center gap-1.5 rounded-full px-4 text-[12.5px] font-medium text-zinc-200 transition hover:bg-hover"
+          >
+            <QrCode className="h-3.5 w-3.5" />
+            扫码导入
+          </button>
         </div>
       ) : (
         <p className="mt-4 border-t border-hairline pt-3.5 text-[12px] text-zinc-400">
@@ -182,15 +139,13 @@ interface DistributeBodyProps {
   activeUrl: string;
   formatOptions: Array<{ id: SubFormat; label: string; title: string; disabled: boolean }>;
   revealUrl: boolean;
-  revealQr: boolean;
-  onToggleQr: () => void;
   importing: boolean;
   copied: boolean;
   onFormatChange: (fmt: SubFormat) => void;
   onToggleReveal: () => void;
   onImport?: () => void;
   onCopy: () => void;
-  onExpandQr: () => void;
+  onShowQr: () => void;
 }
 
 const DistributeBody: React.FC<DistributeBodyProps> = ({
@@ -198,86 +153,70 @@ const DistributeBody: React.FC<DistributeBodyProps> = ({
   activeUrl,
   formatOptions,
   revealUrl,
-  revealQr,
-  onToggleQr,
   importing,
   copied,
   onFormatChange,
   onToggleReveal,
   onImport,
   onCopy,
-  onExpandQr,
+  onShowQr,
 }) => (
-  <div className="mt-4 grid grid-cols-1 gap-4 border-t border-hairline pt-4 min-[860px]:grid-cols-12 min-[860px]:items-center">
-    <div className="flex min-w-0 flex-col gap-3.5 min-[860px]:col-span-8">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="w-[240px]">
-          <SegmentedControl label="订阅格式" value={activeFormat} options={formatOptions} onChange={onFormatChange} />
-        </div>
-        <span className="inline-flex items-center gap-1.5 text-[12px] text-zinc-400">
-          <LockKeyhole className="h-3.5 w-3.5" />
-          {revealUrl || revealQr ? "请勿分享屏幕" : "已隐藏凭据"}
-        </span>
+  <div className="flex min-w-0 flex-col gap-4">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="w-[240px]">
+        <SegmentedControl label="订阅格式" value={activeFormat} options={formatOptions} onChange={onFormatChange} />
       </div>
-
-      <div className="flex items-center gap-2 rounded-xl border border-hairline bg-well px-3.5 py-2.5">
-        <code className="max-h-24 min-w-0 flex-1 select-text overflow-y-auto break-all font-mono-num text-[12.5px] text-zinc-200">
-          {revealUrl ? activeUrl : maskSubscriptionUrl(activeUrl)}
-        </code>
-        <button
-          type="button"
-          onClick={onToggleReveal}
-          aria-label={revealUrl ? "隐藏完整链接" : "显示完整链接"}
-          title={revealUrl ? "隐藏完整链接" : "显示完整链接"}
-          className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-hover hover:text-zinc-100"
-        >
-          {revealUrl ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-        </button>
-      </div>
-
-      <p className="text-[12.5px] leading-relaxed text-zinc-400">{FORMAT_META[activeFormat].clientsHint}</p>
-
-      <div className="flex flex-wrap items-center gap-2.5">
-        {onImport && (
-          <button
-            type="button"
-            disabled={importing}
-            onClick={onImport}
-            className="lg-cta inline-flex h-9 items-center justify-center gap-2 rounded-full px-4 text-[13px] font-medium disabled:opacity-60"
-          >
-            {importing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-            {importing ? "正在导入…" : "一键导入本机订阅"}
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={onCopy}
-          className="lg-glass-pill inline-flex h-9 items-center justify-center gap-1.5 rounded-full px-4 text-[12.5px] font-medium text-zinc-100"
-        >
-          {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
-          {copied ? "已复制" : "复制链接"}
-        </button>
-      </div>
+      <span className="text-[12px] text-zinc-400">{FORMAT_META[activeFormat].clientsHint}</span>
     </div>
 
-    <div className="flex flex-col items-center justify-center gap-1 min-[860px]:col-span-4">
-      {revealQr ? (
-        <>
-          <InlineQr url={activeUrl} label={FORMAT_META[activeFormat].label} onExpand={onExpandQr} />
-          <button type="button" className="rounded-lg px-3 py-1 text-[12px] text-zinc-300 hover:bg-hover" onClick={onToggleQr}>
-            隐藏二维码
-          </button>
-        </>
-      ) : (
+    <div className="flex items-center gap-2 rounded-xl border border-hairline bg-well px-3.5 py-2.5">
+      <code className="min-w-0 flex-1 select-text overflow-x-auto whitespace-nowrap font-mono-num text-[12.5px] text-zinc-200">
+        {revealUrl ? activeUrl : maskSubscriptionUrl(activeUrl)}
+      </code>
+      <button
+        type="button"
+        onClick={onToggleReveal}
+        aria-label={revealUrl ? "隐藏完整链接" : "显示完整链接"}
+        title={revealUrl ? "隐藏完整链接" : "显示完整链接"}
+        className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-hover hover:text-zinc-100"
+      >
+        {revealUrl ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+      </button>
+    </div>
+
+    <div className="flex flex-wrap items-center gap-2.5">
+      {onImport && (
         <button
           type="button"
-          onClick={onToggleQr}
-          className="flex h-[178px] w-[178px] flex-col items-center justify-center gap-3 rounded-2xl border border-hairline bg-well text-[13px] font-medium text-zinc-200 transition hover:bg-hover"
+          disabled={importing}
+          onClick={onImport}
+          className="lg-cta inline-flex h-9 min-w-[96px] items-center justify-center gap-1.5 rounded-full px-4 text-[12.5px] font-medium disabled:opacity-60"
         >
-          <QrCode size={30} strokeWidth={1.6} />
-          显示二维码
+          {importing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+          {importing ? "正在导入…" : "导入本机"}
         </button>
       )}
+      <button
+        type="button"
+        onClick={onCopy}
+        className={`${onImport ? "lg-glass-pill" : "lg-cta"} inline-flex h-9 min-w-[96px] items-center justify-center gap-1.5 rounded-full px-4 text-[12.5px] font-medium text-zinc-100`}
+      >
+        {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+        {copied ? "已复制" : "复制链接"}
+      </button>
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        onClick={onShowQr}
+        className="lg-glass-pill inline-flex h-9 min-w-[96px] items-center justify-center gap-1.5 rounded-full px-4 text-[12.5px] font-medium text-zinc-100"
+      >
+        <QrCode className="h-3.5 w-3.5" />
+        扫码导入
+      </button>
+      <span className="ml-auto inline-flex items-center gap-1.5 text-[12px] text-zinc-400">
+        <LockKeyhole className="h-3.5 w-3.5" />
+        {revealUrl ? "请勿分享屏幕" : "已隐藏凭据"}
+      </span>
     </div>
   </div>
 );
@@ -288,7 +227,7 @@ export const UsersTab: React.FC<UsersTabProps> = ({ demo, node, clients, onOpenP
   const universalUrl = node.subUrl?.trim() || null;
   const mihomoUrl = node.mihomoSubUrl?.trim() || null;
   const [format, setFormat] = useState<SubFormat>(() => (universalUrl ? "universal" : "mihomo"));
-  const [reveal, setReveal] = useState<"url" | "qr" | null>(null);
+  const [reveal, setReveal] = useState(false);
   const [qr, setQr] = useState<{ title: string; url: string; owner?: string } | null>(null);
   const [importing, setImporting] = useState(false);
   const [importedOnce, setImportedOnce] = useState(false);
@@ -304,7 +243,7 @@ export const UsersTab: React.FC<UsersTabProps> = ({ demo, node, clients, onOpenP
   // biome-ignore lint/correctness/useExhaustiveDependencies: 即使地址相同，切换格式也要重新隐藏
   useLayoutEffect(() => {
     const hide = () => {
-      setReveal(null);
+      setReveal(false);
       setQr(null);
     };
     hide();
@@ -347,21 +286,13 @@ export const UsersTab: React.FC<UsersTabProps> = ({ demo, node, clients, onOpenP
     <div className="flex flex-col gap-4">
       <QrModal title={qr?.title ?? ""} url={qr?.url ?? null} onClose={() => setQr(null)} />
       <section className="glass-card rounded-2xl p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <RegionMark flag={node.flag} size="md" />
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 text-[14px] font-semibold text-zinc-100">
-                <span className="truncate">{nodeLabel}</span>
-                <span className="rounded-md bg-fill px-2 py-0.5 font-mono-num text-[11px] font-medium text-zinc-400">VLESS · :{node.vlessPort}</span>
-              </div>
-              <div className="mt-0.5 truncate text-[12px] text-zinc-400">
-                {node.realityTarget ? `Reality SNI ${node.realityTarget} · ` : ""}月配额 {node.monthlyTotalGb} GB · 每月 {resetDay} 日重置（剩余{" "}
-                {daysUntilReset(resetDay)} 天）
-              </div>
-            </div>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-4">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <span className="text-[14px] font-semibold text-zinc-100">月配额 {node.monthlyTotalGb > 0 ? `${node.monthlyTotalGb} GB` : "未知"}</span>
+            <span className="text-[12px] text-zinc-400">
+              每月 {resetDay} 日重置 · 还剩 {daysUntilReset(resetDay)} 天
+            </span>
           </div>
-
           {importedOnce && (
             <button
               type="button"
@@ -379,16 +310,17 @@ export const UsersTab: React.FC<UsersTabProps> = ({ demo, node, clients, onOpenP
             activeFormat={activeFormat}
             activeUrl={activeUrl}
             formatOptions={formatOptions}
-            revealUrl={reveal === "url"}
-            revealQr={reveal === "qr"}
-            onToggleQr={() => setReveal((v) => (v === "qr" ? null : "qr"))}
+            revealUrl={reveal}
             importing={importing}
             copied={copiedMain}
             onFormatChange={setFormat}
-            onToggleReveal={() => setReveal((v) => (v === "url" ? null : "url"))}
+            onToggleReveal={() => setReveal((v) => !v)}
             onImport={canImport ? () => void handleImportLocal(activeUrl, nodeLabel) : undefined}
             onCopy={() => void handleCopy(activeUrl, `${FORMAT_META[activeFormat].label}链接`, true)}
-            onExpandQr={() => setQr({ title: `${nodeLabel} · ${FORMAT_META[activeFormat].label}`, url: activeUrl })}
+            onShowQr={() => {
+              setReveal(false);
+              setQr({ title: `扫码导入 · ${FORMAT_META[activeFormat].label}`, url: activeUrl });
+            }}
           />
         ) : (
           <div className="mt-4 flex items-center gap-3 rounded-xl border border-dashed border-hairline bg-well px-4 py-5 text-[13px] text-zinc-400">
@@ -399,10 +331,10 @@ export const UsersTab: React.FC<UsersTabProps> = ({ demo, node, clients, onOpenP
       </section>
 
       <section className="flex flex-col gap-3">
-        <div className="flex items-center justify-between px-1">
+        <div className="flex items-center justify-between px-5">
           <div className="flex items-center gap-2 text-[14px] font-semibold text-zinc-100">
             <Users className="h-4 w-4 text-sky-400" />
-            面板客户端与配额分发
+            客户端配额
           </div>
           <span className="font-mono-num text-[12px] text-zinc-400">{clients.length} 个客户端</span>
         </div>

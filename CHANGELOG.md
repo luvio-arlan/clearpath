@@ -3,6 +3,17 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v9.0.2 — 2026-12-21
+
+### 界面与交互
+- **订阅分发**。点击「扫码导入」直接打开大尺寸二维码，页面保持原位。按 Esc 关闭后，焦点回到扫码按钮。窗口失焦时自动隐藏链接和二维码。
+- **订阅信息**。将「万能订阅」改为「自动识别」，精简重复的主机和协议参数，统一主机与客户端的导入、复制和扫码按钮布局。
+- **IP 养护雷达**。纯净分和说明移入圆环，检测时间、地址与探测来源按列对齐，突出风险状态。
+
+### 主机运维
+- SSH 体检核验实际生效的认证策略。修复多主机环境下 MCP 运营商线路诊断未按指定节点执行的问题。
+- 更新主机调优指南，补充分内存规格的内核配置脚本和链路验收方法。
+
 ## v9.0.1 — 2026-12-20
 
 v9.0.1 聚焦 AI 全生态规则扩展、非 Cloudflare 站点出口探测准确度以及特权内核 Fake-IP 与预检隔离架构升级。

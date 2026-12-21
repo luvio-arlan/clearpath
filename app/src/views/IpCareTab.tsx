@@ -225,43 +225,31 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({ node, state, intelKeysStat
 
   return (
     <div className="space-y-3.5">
-      <div className="glass-card flex flex-wrap items-center justify-between gap-4 rounded-2xl p-5">
-        <div className="flex min-w-0 items-center gap-4">
-          <GaugeRing value={score} label="IP 纯净分" size={84} invertColor />
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-[15.5px] font-semibold tracking-tight text-zinc-100">IP 养护雷达</h3>
-              <span
-                className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${riskBadge.cls}`}
-              >
-                {riskBadge.label}
-              </span>
-              <span className="shrink-0 whitespace-nowrap rounded-full border border-hairline bg-well px-2.5 py-0.5 font-mono-num text-[11px] text-zinc-300">
-                {targetIp}
-              </span>
+      <div className="glass-card flex items-center justify-between gap-4 rounded-2xl p-5">
+        <div className="flex min-w-0 flex-1 items-center gap-4">
+          <GaugeRing value={score} label="IP 纯净分" size={84} labelInside invertColor />
+          <div className="grid min-w-0 grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-5 gap-y-2 text-[12px] text-zinc-400">
+            <div className="flex items-center gap-2">
+              <h3 className="text-[15px] font-semibold tracking-tight text-zinc-100">IP 养护雷达</h3>
+              <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${riskBadge.cls}`}>{riskBadge.label}</span>
             </div>
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              {checkedTime ? (
-                <span
-                  title={`检测时间：${checkedTime.full}`}
-                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-hairline bg-well px-2.5 py-0.5 font-mono-num text-[11px] text-zinc-300"
-                >
-                  <Clock className="h-3 w-3 text-zinc-400" />
-                  {checkedTime.label} · {checkedTime.relative}
-                </span>
-              ) : (
-                <span className="text-[12px] text-zinc-400">公网属性 · Google 地区判定 · 5 大黑名单 · AI 服务可用性</span>
-              )}
-              {report && (
-                <span
-                  title={`探测模式：${report.probeMode}`}
-                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-sky-500/25 bg-sky-500/10 px-2.5 py-0.5 text-[11px] text-sky-300"
-                >
-                  <Radar className="h-3 w-3" />
-                  {probeModeLabel(report.probeMode)}
-                </span>
-              )}
-            </div>
+            <span className="truncate font-mono-num text-zinc-200" title={targetIp}>
+              {targetIp}
+            </span>
+            {checkedTime ? (
+              <span title={`检测时间：${checkedTime.full}`} className="inline-flex items-center gap-1.5 whitespace-nowrap tabular-nums">
+                <Clock className="h-3.5 w-3.5" />
+                {checkedTime.label} · {checkedTime.relative}
+              </span>
+            ) : (
+              <span>暂无检测时间</span>
+            )}
+            {report && (
+              <span title={`探测模式：${report.probeMode}`} className="inline-flex min-w-0 items-center gap-1.5">
+                <Radar className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{probeModeLabel(report.probeMode)}</span>
+              </span>
+            )}
           </div>
         </div>
 
@@ -269,7 +257,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({ node, state, intelKeysStat
           <button
             type="button"
             onClick={() => copyWithFeedback(buildIpCarePrompt(node, report), "已复制脱敏 IP 养护诊断包，可直接发给 AI", flashCopiedPrompt)}
-            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-hairline bg-fill px-3.5 py-2 text-[12px] font-medium text-zinc-200 transition hover:bg-hover"
+            className="inline-flex h-9 min-w-[106px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-hairline bg-fill px-3.5 text-[12px] font-medium text-zinc-200 transition hover:bg-hover"
           >
             {copiedPrompt ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <AiMark className="text-sky-400" />}
             {copiedPrompt ? "已复制" : "复制诊断包"}
@@ -278,7 +266,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({ node, state, intelKeysStat
             type="button"
             onClick={onRunCheck}
             disabled={isRunning}
-            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl lg-cta px-4 py-2 text-[12px] font-medium transition disabled:opacity-50"
+            className="inline-flex h-9 min-w-[96px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl lg-cta px-4 text-[12px] font-medium transition disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isRunning ? "animate-spin" : ""}`} />
             {isRunning ? "体检中..." : report ? "再次体检" : "开始体检"}

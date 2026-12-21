@@ -6,9 +6,10 @@ interface GaugeRingProps {
   sublabel?: string;
   size?: number;
   invertColor?: boolean;
+  labelInside?: boolean;
 }
 
-export const GaugeRing: React.FC<GaugeRingProps> = ({ value, label, sublabel, size = 86, invertColor = false }) => {
+export const GaugeRing: React.FC<GaugeRingProps> = ({ value, label, sublabel, size = 86, invertColor = false, labelInside = false }) => {
   const clamped = Math.max(0, Math.min(100, value !== null && Number.isFinite(value) ? value : 0));
   const stroke = size <= 74 ? 5.5 : 6.5;
   const radius = (size - stroke) / 2;
@@ -53,12 +54,15 @@ export const GaugeRing: React.FC<GaugeRingProps> = ({ value, label, sublabel, si
             {value === null ? "—" : Math.round(clamped)}
             <span className="text-[10px] font-normal text-zinc-400">{invertColor || value === null ? "" : "%"}</span>
           </span>
+          {labelInside && <span className="text-[11px] leading-tight text-zinc-400">{label}</span>}
         </div>
       </div>
-      <div className="text-center leading-tight">
-        <div className="text-[11.5px] font-medium text-zinc-200">{label}</div>
-        {sublabel && <div className="mt-0.5 font-mono-num text-[10px] text-zinc-500">{sublabel}</div>}
-      </div>
+      {(!labelInside || sublabel) && (
+        <div className="text-center leading-tight">
+          {!labelInside && <div className="text-[11.5px] font-medium text-zinc-200">{label}</div>}
+          {sublabel && <div className="mt-0.5 font-mono-num text-[10px] text-zinc-500">{sublabel}</div>}
+        </div>
+      )}
     </div>
   );
 };
