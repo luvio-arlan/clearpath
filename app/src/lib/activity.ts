@@ -21,12 +21,13 @@ export function connTone(chains: readonly string[]): ConnTone {
 
 /** 内核只给累计字节：按 id 对比上一拍得出每条连接的实时速率。 */
 export function withSpeeds(prev: readonly ConnRow[], next: readonly LiveConnection[], dtMs: number): ConnRow[] {
-  const before = new Map(prev.map((r) => [r.id, r]));
+  const before = new Map<string, ConnRow>();
+  if (dtMs > 0) for (const row of prev) before.set(row.id, row);
   const secs = dtMs > 0 ? dtMs / 1000 : 0;
   return next.map((c) => {
     const p = before.get(c.id);
-    const rate = (now: number, then: number | undefined) => (p && secs > 0 && then !== undefined ? Math.max(0, (now - then) / secs) : 0);
-    return { ...c, downBps: rate(c.download, p?.download), upBps: rate(c.upload, p?.upload) };
+    if (!p || p.startMs !== c.startMs) return { ...c, downBps: 0, upBps: 0 };
+    return { ...c, downBps: Math.max(0, (c.download - p.download) / secs), upBps: Math.max(0, (c.upload - p.upload) / secs) };
   });
 }
 
@@ -49,10 +50,13 @@ export function ruleText(c: Pick<LiveConnection, "rule" | "rulePayload">): strin
 
 export function filterConnections(rows: readonly ConnRow[], query: string, tone: ConnTone | null): ConnRow[] {
   const q = query.trim().toLowerCase();
+  const matches = (field: string) => field.toLowerCase().includes(q);
   return rows.filter((r) => {
     if (tone && connTone(r.chains) !== tone) return false;
     if (!q) return true;
-    return [r.host, r.port, r.process, r.rule, r.rulePayload, r.inbound, ...r.chains].some((f) => f.toLowerCase().includes(q));
+    return (
+      matches(r.host) || matches(r.port) || matches(r.process) || matches(r.rule) || matches(r.rulePayload) || matches(r.inbound) || r.chains.some(matches)
+    );
   });
 }
 

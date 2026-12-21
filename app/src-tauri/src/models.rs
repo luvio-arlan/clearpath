@@ -228,6 +228,17 @@ pub struct LocalShieldStatus {
     pub dns_summary: Option<String>,
 }
 
+impl LocalShieldStatus {
+    pub(crate) fn apply_exit(&mut self, result: &LeakCheckResult) {
+        self.exit_ipv4.clone_from(&result.exit_ipv4);
+        self.ipv6_leak = result.ipv6_leak;
+        self.ipv6_status.clone_from(&result.ipv6_status);
+        self.exit_ipv6.clone_from(&result.exit_ipv6);
+        self.ipv6_summary.clone_from(&result.ipv6_summary);
+        self.matches_vps_ip = result.matches_vps_ip;
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AuditItem {

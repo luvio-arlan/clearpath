@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
+import { useVisibleInterval } from "./useVisibleInterval";
 import { requestGate } from "../lib/requestGate";
 import { playCue } from "../lib/sound";
 import { engineToggleSteps, isEngineOn, normalizeMode, type EngineStep } from "../lib/engine";
@@ -164,12 +165,11 @@ export function useEngine(onEngaged?: () => void) {
   useEffect(() => {
     if (running && !status.lastError) setError(null);
   }, [running, status.lastError]);
+  const showUptime = running && Boolean(onEngaged);
   useEffect(() => {
-    if (!running || !engagedRef.current) return;
-    setNow(Date.now());
-    const id = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(id);
-  }, [running]);
+    if (showUptime) setNow(Date.now());
+  }, [showUptime]);
+  useVisibleInterval(() => setNow(Date.now()), showUptime ? 30_000 : null);
 
   const runSteps = useCallback(
     async (steps: EngineStep[], engage: boolean, profileId?: string | null): Promise<boolean> => {

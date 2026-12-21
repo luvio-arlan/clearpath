@@ -1,7 +1,18 @@
 # Changelog
 
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
-matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
+matching the release version (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
+
+## v9.0.4 — 2026-12-21
+
+### 稳定性
+- 修复主机轮询后 IPv6 检测状态、出口地址和说明消失的问题。
+- 切换查询域名时立即作废旧请求，避免继续探测上一个域名的出口。
+- 系统时间回拨后重新判断缓存有效期，避免沿用时间异常的防泄露检测结果或推迟主机巡检。
+
+### 性能
+- 隐藏窗口时暂停连接、日志和运行时长等界面定时器，恢复后只补一次错过的刷新。
+- 减少大量连接测速与搜索时的临时分配，修复连接 ID 复用时可能出现的速率跳变。
 
 ## v9.0.3 — 2026-12-21
 

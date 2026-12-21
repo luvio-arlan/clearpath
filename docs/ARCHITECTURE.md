@@ -75,6 +75,7 @@ Clearpath 是 Tauri v2 桌面应用：React 前端运行在系统 WebView 里，
 ## 防踩坑约束与常见改动入口
 
 - **本机与 VPS 数据不串**：代理页只展示本机视角（1Hz `cockpit://live-traffic` + `get_live_traffic_history`，延迟取当前出站线路），不得读取按 VPS 节点存储的 `snapshot.history` / `rttMs`；`useEngine`、`useLines`、`useExitProfile`、`useLiveTraffic` 为模块级共享缓存。
+- **轮询与缓存**：可见窗口轮询用 `useVisibleInterval`，恢复时至多补一次。后端用 `clock::is_fresh` 排除未来时间戳和已过期的记录。主机轮询、订阅快照和即时检测统一用 `LocalShieldStatus::apply_exit` 更新出口字段，DNS 结果单独处理。
 - **复用既有原语与最小 diff**：优先复用既有组件与工具（`Controls.tsx`、`Select.tsx`、`Primitives.tsx`、`RegionMark.tsx`、`charts/TimeSeriesChart`、`lib/display.ts`、`lib/floating.ts`、`ssh::run_output_bounded`、`storage::SaveGate`）；界面零 emoji（`lib/display.ts` 剥离换 `RegionMark`），静音区加 `data-sound="off"`。
 - **macOS 浮窗暗坑**：托盘浮窗（`tauri.conf.json` 中 `"create": false`）必须在 `platform/window.rs` 中于挂入 `WKWebView` 前先转非激活 `NSPanel`（保持与 `TaoWindow` 等大 ivar 布局），否则 WebKit KVO 会跳过改类或导致切主题闪退。
 
@@ -85,7 +86,7 @@ Clearpath 是 Tauri v2 桌面应用：React 前端运行在系统 WebView 里，
 | 内核默认值 / 一键安心 | Rust `CustomConfig::default` 与前端 `DEFAULT_CUSTOM_CONFIG` 同步修改（`tests/invariants.rs` 校验） |
 | 持久化结构变更 | `storage/schema.rs` 递增 `SCHEMA_VERSION` 并追加 `MIGRATIONS` + 迁移单测 |
 | 运维脚本与文档 | 幂等脚本放 `scripts/vps-*.sh`；调优笔记放 `references/`；`SKILL.md` 只做意图路由 |
-| 发版 | 先写 `CHANGELOG.md` 的 `## vX.Y.Z` 段 → `pnpm release X.Y.Z`；详见 [RELEASE.md](./RELEASE.md) |
+| 发版 | 干净的 `main` 上执行 `pnpm release patch`，自定义说明与回滚见 [RELEASE.md](./RELEASE.md) |
 
 ## 工程决定
 
@@ -99,4 +100,4 @@ Clearpath 是 Tauri v2 桌面应用：React 前端运行在系统 WebView 里，
 - <a id="adr-0006"></a>**ADR-0006 · 版本号以 `app/package.json` 为唯一来源**：发版脚本同步 `tauri.conf.json`、`Cargo.toml` 与 `Cargo.lock`，`VERSION_PARITY` 门禁阻断漂移。
 - <a id="adr-0008"></a>**ADR-0008 · 冒烟启动卡运行时预算**：`--smoke` 模式重定向临时数据目录，连续三次启动取中位数校验首屏耗时、常驻内存与空闲 CPU（对照 `app/budget.json`）。
 - <a id="adr-0009"></a>**ADR-0009 · `AGENTS.md` 只做入口**：根目录仅保留一份 `<= 30` 行的 `AGENTS.md`（`CLAUDE.md` 软链），可机械化规则一律编入 `lint-arch`。
-- <a id="adr-0010"></a>**ADR-0010 · 根目录 `package.json` 仅做脚本转发**：零根依赖、无根锁文件，统一转发 `pnpm dev / check / release` 至 `app/` 与 `scripts/`。
+- <a id="adr-0010"></a>**ADR-0010 · 根目录 `package.json` 仅做脚本转发**：应用依赖和锁文件在 `app/`，根目录不提交 pnpm 自动生成的工具链锁文件，统一转发 `pnpm dev / check / release` 至 `app/` 与 `scripts/`。

@@ -23,10 +23,11 @@
 | 能力域 | 做什么 |
 | :--- | :--- |
 | **订阅与线路** | 导入用户自有 Clash / Mihomo、Sing-box、V2Ray / Xray、Surge、静态 `IP:端口:账密` 与 `clash://` / `clearpath://` / `mihomo://` 链接；托管模式自动生成 `🤖 AI 服务` 独立策略组，合并模式自动对齐 AI 登录/验证域出口并修正探活防抖；GeoIP / GeoSite 每日更新；线路延迟取近期多次实测的中位数 |
+| **流量校准与订阅分发** | 对照原始用量，预览单向、双向或自动学习的校准结果。专属链接不可用时，可检查入站启用状态、同名客户端的订阅 ID 和主机通用地址 |
 | **规则、连接与日志** | 输入网址即由内核真实路由并实测出口 IP、地区与纯净度；切换策略组仅按组精准断连并保留 Fake-IP 映射；实时连接按应用汇总、搜索、逐条或确认后全部断开；内核日志按需拉取并脱敏 |
 | **链式落地与无损自愈** | 跨订阅中转 + 静态 IP 落地，校验中转 UDP 并自动择优；配置幂等无损热重载、TUN 系统 DNS 巡检自愈；流量感知看门狗在活跃吞吐与本机断网时不误杀会话，恢复时不二次断流 |
 | **出口与防泄露** | AI 服务出口 IP 与纯净度逐项回显；内置 DoH 引导 `hosts` 与本机 `/etc/hosts` 污染隔离；DNS / IPv6 防泄露开关与双探针实测；Fake-IP 白名单（域名写 `fake-ip-filter`，IP / 网段自动写 TUN 绕过） |
-| **AI Agent 接入（MCP）** | 30 项网络工具（换线、规则、白名单、防泄露、路由追踪、连接、Wi-Fi、主机体检），一键写入 Claude Code、Codex CLI、Cursor 等 10 款客户端，或复制通用 stdio 配置 |
+| **AI Agent 接入（MCP）** | 网络工具（换线、规则、白名单、防泄露、路由追踪、连接、Wi-Fi、主机体检），一键写入 Claude Code、Codex CLI、Cursor 等客户端，或复制通用 stdio 配置 |
 | **本机 Wi-Fi 与网络栈** | 物理网卡直连 RTT 与抖动、串行射频体检、RPM 负载延迟、PMTU 黑洞检测，一键安全调优（不触碰 TUN / DNS） |
 | **自有 Linux 主机** | 零 Agent SSH 内核 / 防火墙 / 路由体检、三网回程、DNSBL 与多源 GeoIP 巡检、休眠感知防误报 |
 | **原生体验** | 非激活托盘浮窗、全局快捷键、WebDAV 加密备份、简洁白 / 曜石黑双主题、Ed25519 验签自动更新 |
@@ -54,7 +55,7 @@ flowchart LR
 - **零 Agent**：远端主机不装守护进程，体检与遥测全走 SSH，面板只走 `-L` 加密隧道。
 - **本机优先、零遥测**：敏感配置只存本机私有文件；仅在你主动备份时向指定 WebDAV 目录上传加密快照。
 - **不撒谎**：未实测就写「未实测」，断流就留空，休眠用虚线标注。
-- **规矩写成门禁**：架构守卫、Biome、knip、`clippy -D warnings`、前后端测试与体积 / 启动预算，macOS 与 Windows 跑同一条 `pnpm check`。
+- **质量检查**：提交前检查代码、测试和前端包体积。发布流水线另测安装包大小、首屏耗时、常驻内存和空闲 CPU。
 
 细节见 [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)。
 
@@ -75,12 +76,12 @@ flowchart LR
 
 ```bash
 git clone https://github.com/luvio-arlan/clearpath.git && cd clearpath
-pnpm --dir app install
+pnpm --dir app install --frozen-lockfile
 node scripts/prepare-engine.mjs --dev   # 拉取锁定版本 Mihomo 内核并校验 SHA-256
 pnpm dev                                # 桌面端；pnpm dev:web 为浏览器预览
 ```
 
-提交前跑唯一门禁：
+开发时用 `pnpm check:fast` 快检。Rust 网络测试需要在本机回环地址监听临时端口。Windows 交叉检查与性能基准见[开发入口](./AGENTS.md)。提交前运行：
 
 ```bash
 pnpm check

@@ -1,26 +1,31 @@
 import { useEffect, useRef } from "react";
 
-/** 窗口隐藏（收进状态栏）时暂停轮询，重新可见时若错过节拍立即补一次，避免后台空转 IPC。 */
+/** 隐藏时撤销定时器。恢复后只补一次错过的轮询，并从该次重新计时。 */
 export function useVisibleInterval(fn: () => void, ms: number | null) {
   const fnRef = useRef(fn);
   fnRef.current = fn;
   useEffect(() => {
     if (ms == null) return;
     let last = Date.now();
+    let timer: number | undefined;
     const tick = () => {
-      if (document.visibilityState === "hidden") return;
+      if (document.hidden) return;
       last = Date.now();
+      timer = window.setTimeout(tick, ms);
       fnRef.current();
     };
-    const id = window.setInterval(tick, ms);
-    const onVisible = () => {
+    const schedule = () => {
+      window.clearTimeout(timer);
+      if (document.hidden) return;
       const elapsed = Date.now() - last;
-      if (document.visibilityState === "visible" && (elapsed < 0 || elapsed >= ms)) tick();
+      if (elapsed < 0 || elapsed >= ms) tick();
+      else timer = window.setTimeout(tick, ms - elapsed);
     };
-    document.addEventListener("visibilitychange", onVisible);
+    schedule();
+    document.addEventListener("visibilitychange", schedule);
     return () => {
-      window.clearInterval(id);
-      document.removeEventListener("visibilitychange", onVisible);
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", schedule);
     };
   }, [ms]);
 }

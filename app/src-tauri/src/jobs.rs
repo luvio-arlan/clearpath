@@ -432,7 +432,7 @@ pub(crate) fn leak_result_fresh(
         return false;
     }
     crate::clock::parse(&r.checked_at)
-        .is_some_and(|dt| now_ms.saturating_sub(crate::clock::millis(dt)) < LEAK_FRESH_MS)
+        .is_some_and(|dt| crate::clock::is_fresh(now_ms, crate::clock::millis(dt), LEAK_FRESH_MS))
 }
 
 pub async fn apply_leak_result(
@@ -468,12 +468,7 @@ pub async fn apply_leak_result(
             .as_mut()
             .filter(|s| s.node_id == expected_snap_node && state.engine.net_epoch() == epoch)
             .map(|snap| {
-                snap.local_shield.exit_ipv4 = result.exit_ipv4.clone();
-                snap.local_shield.ipv6_leak = result.ipv6_leak;
-                snap.local_shield.ipv6_status = result.ipv6_status.clone();
-                snap.local_shield.exit_ipv6 = result.exit_ipv6.clone();
-                snap.local_shield.ipv6_summary = result.ipv6_summary.clone();
-                snap.local_shield.matches_vps_ip = result.matches_vps_ip;
+                snap.local_shield.apply_exit(&result);
                 if result.dns_leak.is_some() {
                     snap.local_shield.dns_leak = result.dns_leak;
                     snap.local_shield.dns_summary = result.dns_summary.clone();
@@ -573,13 +568,36 @@ pub fn spawn_auto_leak_check_if_needed(app: AppHandle, state: Arc<CockpitState>,
 
 pub(crate) fn ip_care_due(state: Option<&IpCareNodeState>, now: i64) -> bool {
     state.and_then(|s| s.latest.as_ref()).is_none_or(|r| {
-        now.saturating_sub(r.checked_at_ms) >= IP_CARE_DAILY_INTERVAL_MS
+        !crate::clock::is_fresh(now, r.checked_at_ms, IP_CARE_DAILY_INTERVAL_MS)
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exit_updates_replace_all_ipv6_details_without_changing_dns() {
+        let mut shield = crate::models::LocalShieldStatus {
+            dns_leak: Some(false),
+            ..Default::default()
+        };
+        let result = LeakCheckResult {
+            ipv6_leak: Some(false),
+            ipv6_status: Some("proxy_ipv6".into()),
+            exit_ipv6: Some("2001:db8::1".into()),
+            ipv6_summary: Some("observed".into()),
+            ..Default::default()
+        };
+        shield.apply_exit(&result);
+        assert_eq!(shield.ipv6_leak, Some(false));
+        assert_eq!(shield.ipv6_status, result.ipv6_status);
+        assert_eq!(shield.exit_ipv6, result.exit_ipv6);
+        assert_eq!(shield.ipv6_summary, result.ipv6_summary);
+        shield.apply_exit(&LeakCheckResult::default());
+        assert!(shield.ipv6_status.is_none() && shield.exit_ipv6.is_none() && shield.ipv6_summary.is_none());
+        assert_eq!(shield.dns_leak, Some(false));
+    }
 
     #[test]
     fn daily_patrol_does_not_repeat_failed_first_check() {
@@ -592,6 +610,7 @@ mod tests {
             ..Default::default()
         };
         assert!(ip_care_due(None, 1000));
+        assert!(ip_care_due(Some(&checked), 999));
         assert!(!ip_care_due(Some(&checked), 6000));
         assert!(ip_care_due(Some(&checked), 1000 + IP_CARE_DAILY_INTERVAL_MS));
     }
@@ -604,8 +623,9 @@ mod tests {
             Some("203.0.113.10".into()),
             Some(false),
             Some(true),
-            crate::clock::now_rfc3339(),
+            crate::clock::rfc3339(crate::clock::from_ms(now).unwrap()),
         );
+        assert!(!leak_result_fresh(Some(&fresh), Some("n1"), now - 1));
         assert!(leak_result_fresh(Some(&fresh), Some("n1"), now));
         assert!(!leak_result_fresh(Some(&fresh), Some("n2"), now));
         assert!(!leak_result_fresh(Some(&fresh), Some("n1"), now + LEAK_FRESH_MS + 1));

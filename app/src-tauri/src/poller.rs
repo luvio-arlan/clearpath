@@ -115,7 +115,7 @@ pub async fn activate_node_state(app: &AppHandle, state: &Arc<CockpitState>, nod
     panel_tunnel::set_active(if demo { None } else { node_id.as_deref() }).await;
 
     let carrier_stale = cached_carrier.as_ref().is_none_or(|c| {
-        crate::clock::now_ms() - c.updated_at > CARRIER_FRESH_MS
+        !crate::clock::is_fresh(crate::clock::now_ms(), c.updated_at, CARRIER_FRESH_MS)
     });
     if carrier_stale && (demo || active_meta) {
         let bg_app = app.clone();
@@ -143,14 +143,12 @@ pub fn spawn_forced_poll(app: &AppHandle, state: &Arc<CockpitState>) {
 
 pub async fn recent_snapshot(state: &CockpitState, max_age_ms: i64) -> Option<TelemetrySnapshot> {
     let demo = state.settings.read().await.demo_mode;
-    let active = state.active_node_id.read().await.clone();
-    let snap = state.latest_snapshot.read().await.clone()?;
-    let expected = match active {
-        Some(id) if !demo => id,
-        _ => demo::DEMO_NODE_ID.to_string(),
-    };
-    let fresh = crate::clock::now_ms() - snap.timestamp < max_age_ms;
-    (fresh && snap.node_id == expected).then_some(snap)
+    let active = state.active_node_id.read().await;
+    let expected = active.as_deref().filter(|_| !demo).unwrap_or(demo::DEMO_NODE_ID);
+    let latest = state.latest_snapshot.read().await;
+    let snap = latest.as_ref()?;
+    (snap.node_id == expected && crate::clock::is_fresh(crate::clock::now_ms(), snap.timestamp, max_age_ms))
+        .then(|| snap.clone())
 }
 
 pub async fn process_inbox(app: &AppHandle, state: &Arc<CockpitState>) -> bool {
@@ -244,9 +242,7 @@ pub async fn poll_once(
 
         if let Some(leak) = state.latest_leak.read().await.clone() {
             if leak.node_id.as_deref() == Some(node.id.as_str()) {
-                shield.exit_ipv4 = leak.exit_ipv4;
-                shield.ipv6_leak = leak.ipv6_leak;
-                shield.matches_vps_ip = leak.matches_vps_ip;
+                shield.apply_exit(&leak);
                 shield.dns_leak = leak.dns_leak;
                 shield.dns_summary = leak.dns_summary;
             }

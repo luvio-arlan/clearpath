@@ -534,7 +534,7 @@ pub fn snapshot_reusable(snap: &ExitProfileSnapshot, now_ms: i64, leaf: Option<&
     snap.error.is_none()
         && !snap.partial
         && !snapshot_incomplete(snap)
-        && (0..SNAPSHOT_TTL_MS).contains(&(now_ms - snap.checked_at_ms))
+        && crate::clock::is_fresh(now_ms, snap.checked_at_ms, SNAPSHOT_TTL_MS)
         && leaf.is_none_or(|l| snap.active_proxy.as_deref() == Some(l))
 }
 

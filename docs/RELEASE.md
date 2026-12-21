@@ -17,17 +17,17 @@
 在 `main` 上，工作区干净时一条命令完成：
 
 ```bash
-pnpm release 9.0.0      # 或 patch / minor / major
+pnpm release patch      # 也可指定 minor、major 或明确的新版本号
 ```
 
 脚本依次执行：
 1. 校验工作区干净（`git status --porcelain` 为空），否则退出。
 2. 同步 `app/package.json`、`app/src-tauri/tauri.conf.json`、`app/src-tauri/Cargo.toml` 和 `Cargo.lock` 里工作区成员的版本号。
-3. `CHANGELOG.md` 已有 `## vX.Y.Z` 段就沿用；没有就按上个 tag 以来的 Conventional Commits 生成，分「新增 / 修复 / 性能 / 工程」四组。想写面向用户的说明，先手写该段再运行。
-4. 跑完整门禁 `node scripts/check.mjs`（与 CI 相同）。赶时间可加 `--fast` 只跑快速门禁，流水线发布前仍会等 `main` 的完整 CI。
+3. `CHANGELOG.md` 已有 `## vX.Y.Z` 段就沿用；没有就按上个 tag 以来的 Conventional Commits 生成，分「新增 / 修复 / 性能 / 工程」四组。如需自定义说明，先写好对应新版本段并提交，再运行发版命令。
+4. 跑完整门禁 `node scripts/check.mjs`（与 CI 相同）。`--fast` 只执行本地快检，发布仍需完整 CI 通过。
 5. 提交 `chore(release): vX.Y.Z` 并推送 `main`，再 `gh workflow run release-app.yml --ref main` 触发发布。不在本地打 tag：tag 由流水线在转正时创建，失败的构建不会留下 tag（[ADR-0002](./ARCHITECTURE.md#adr-0002)）。
 
-其他参数：`--dry-run` 只改版本号与 CHANGELOG；`--no-publish` 只推送不触发；`--trailer "K: V"` 追加提交尾注。进度用 `gh run watch` 查看。
+其他参数：`--dry-run` 会写入本地版本号与 CHANGELOG，不提交、不推送；`--no-publish` 只推送不触发；`--trailer "K: V"` 追加提交尾注。进度用 `gh run watch` 查看。
 
 从 `main` 触发而不是推 tag，是因为 GitHub 的 Actions 缓存按 ref 隔离，tag 触发的构建读不到上次的 Rust 缓存；从 `main` 触发时第二次起复用依赖编译产物。推送 `vX.Y.Z` 标签仍可触发，只是每次从零编译。
 

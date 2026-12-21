@@ -136,11 +136,7 @@ pub async fn build_snapshot(
         .clone()
         .filter(|l| l.node_id.is_none())
     {
-        shield.exit_ipv4 = leak.exit_ipv4;
-        shield.ipv6_leak = leak.ipv6_leak;
-        shield.ipv6_status = leak.ipv6_status;
-        shield.exit_ipv6 = leak.exit_ipv6;
-        shield.ipv6_summary = leak.ipv6_summary;
+        shield.apply_exit(&leak);
         shield.dns_leak = leak.dns_leak;
         shield.dns_summary = leak.dns_summary;
     }

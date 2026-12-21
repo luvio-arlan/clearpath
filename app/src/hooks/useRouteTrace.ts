@@ -56,7 +56,11 @@ export function useRouteTrace(host: string | null, enabled: boolean, profile: Ex
       return;
     }
     const timer = window.setTimeout(() => void run(host, false), 550);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      // 切换目标后立即作废旧请求，避免在防抖期间继续探测旧出口。
+      seq.current++;
+    };
   }, [host, enabled, run]);
 
   const retry = useCallback(() => {

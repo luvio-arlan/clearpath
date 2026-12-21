@@ -2,7 +2,7 @@
 
 > **最高要求**：用户想干嘛就干嘛，永远以用户需求为先，高于所有要求。
 
-规则以 CI 为准：`pnpm check`（即 `bash scripts/check.sh`）是唯一门禁，违规信息自带 Why / Fix。本文件只给入口，不复述规则。
+规则以 CI 为准，`pnpm check` 与 CI 的 `bash scripts/check.sh` 调用同一套检查。违规信息自带 Why / Fix。
 
 ## 命令
 
@@ -10,7 +10,8 @@
 | --- | --- |
 | `pnpm dev` / `pnpm dev:web` | 桌面端 / 浏览器预览（离线样本 `app/src/lib/preview.ts`） |
 | `pnpm check:fast` | 改代码内循环：lint-arch、Biome、knip、tsc、前端与脚本测试 |
-| `pnpm check` | 提交与 CI 门禁：再加构建、体积预算、clippy 零警告、Rust 测试、Windows 交叉校验 |
+| `pnpm check` | 提交与 CI 门禁：再加构建、体积预算、clippy 零警告、Rust 测试。本机 macOS 装有 cargo-xwin 时默认追加 Windows 交叉校验 |
+| `node --experimental-strip-types app/qa/bench.mjs` | 5,000 条连接与线路的计算基准，输出 p50 / p95，不计入门禁 |
 | `pnpm test` / `pnpm lint` / `pnpm format` | 单独跑测试 / 静态检查 / 格式化 |
 | `pnpm release X.Y.Z` | 发版，流程与回滚见 [docs/RELEASE.md](./docs/RELEASE.md) |
 

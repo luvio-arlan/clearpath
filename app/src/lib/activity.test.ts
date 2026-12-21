@@ -47,6 +47,18 @@ test("speeds come from per-id byte deltas and new connections start at zero", ()
   );
 });
 
+test("reused connection ids and nonpositive intervals start with zero rates", () => {
+  const prev = withSpeeds([], [conn({ startMs: 1 })], 0);
+  for (const [startMs, elapsed] of [
+    [2, 1000],
+    [1, 0],
+    [1, -1],
+  ] as const) {
+    const [row] = withSpeeds(prev, [conn({ startMs, download: 100, upload: 50 })], elapsed);
+    assert.deepEqual([row?.downBps, row?.upBps], [0, 0]);
+  }
+});
+
 test("tone, route path and rule text read like the rest of the proxy page", () => {
   assert.equal(connTone(["DIRECT"]), "direct");
   assert.equal(connTone(["REJECT-DROP"]), "reject");

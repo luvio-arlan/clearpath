@@ -8,6 +8,11 @@ pub fn now_ms() -> i64 {
     millis(OffsetDateTime::now_utc())
 }
 
+/// Wall-clock timestamps can move backwards after a clock correction or restore.
+pub fn is_fresh(now: i64, timestamp: i64, ttl_ms: i64) -> bool {
+    (0..ttl_ms).contains(&now.saturating_sub(timestamp))
+}
+
 pub fn parse(s: &str) -> Option<OffsetDateTime> {
     OffsetDateTime::parse(s, &Rfc3339).ok()
 }
@@ -31,6 +36,16 @@ pub fn now_rfc3339() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn freshness_excludes_future_expired_and_overflowing_timestamps() {
+        assert!(is_fresh(100, 100, 5));
+        assert!(is_fresh(100, 96, 5));
+        assert!(!is_fresh(100, 95, 5));
+        assert!(!is_fresh(100, 101, 5));
+        assert!(!is_fresh(i64::MAX, i64::MIN, 5));
+        assert!(!is_fresh(100, 100, 0));
+    }
 
     #[test]
     fn timestamps_preserve_offsets_precision_and_negative_epoch_rounding() {

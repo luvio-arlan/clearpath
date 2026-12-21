@@ -6,15 +6,16 @@
 - [AGENTS.md](AGENTS.md) 给出入口命令与边界；[架构](docs/ARCHITECTURE.md) 含防踩坑与常见改动入口，[合规与凭据边界](docs/policy.md) 必读。
 - [README.md](README.md) 说明安装、合规、功能和备份迁移。
 - [SKILL.md](SKILL.md) 用于用户明确请求的运维任务。开发和测试无需运行远端脚本。
-- [检查入口](app/package.json) 快检用 `bash scripts/check.sh --fast`，提交前用 `bash scripts/check.sh`。无 Bash 时用 `node scripts/check.mjs`，参数相同。
+- [工作区命令](package.json) 通过 [检查入口](scripts/check.mjs) 调用 [应用脚本](app/package.json)。快检用 `pnpm check:fast`，提交前用 `pnpm check`。
 
 ## 按任务找代码
 - IPC 从 [前端调用](app/src/lib/tauri.ts) 查 [命令注册](app/src-tauri/src/lib.rs) 和 [实现](app/src-tauri/src/commands.rs)。新增命令与安全/防回归约束均由 [架构契约](scripts/lint-arch.mjs) 和 [花园门禁](scripts/lint-garden.mjs) 机械化检查。
 - 托盘浮窗从 [浮窗视图](app/src/views/PopoverHud.tsx) 查 [交互状态](app/src/hooks/usePopoverMotion.ts)、[托盘调度](app/src-tauri/src/tray/mod.rs)、[窗口配置](app/src-tauri/src/platform/window.rs) 与 [外部点击收起](app/src-tauri/src/platform/popover_dismiss.rs)。
 - 连接状态从 [共享缓存](app/src/hooks/useEngine.ts) 查 [状态合并](app/src-tauri/src/engine/models.rs)、[启停与切换](app/src-tauri/src/engine/commands.rs)、[系统代理](app/src-tauri/src/platform/sys_proxy.rs) 与 [特权服务](app/helper/src/main.rs)。
 - 订阅从 [编辑器](app/src/hooks/useProfileStudio.ts) 查 [并发保存](app/src-tauri/src/subscription/config_save.rs)、[配置合成](app/src-tauri/src/subscription/compose/mod.rs) 与 [默认值测试](app/src-tauri/tests/invariants.rs)。
+- 流量校准查[校准界面](app/src/components/profiles/SubscriptionQuotaModal.tsx)和[用量模型](app/src-tauri/src/subscription/models.rs)，专属链接诊断查[面板解析](app/src-tauri/src/xui.rs)。
 - 备份从 [加密与传输](app/src-tauri/src/webdav.rs) 查 [校验](app/src-tauri/src/storage/backup.rs)、[恢复事务](app/src-tauri/src/storage/restore.rs) 与 [隔离测试](app/src-tauri/src/storage/backup_tests.rs)。
-- 观测数据分开跟踪 [本机流量](app/src/hooks/useLiveTraffic.ts) 和 [主机轮询](app/src-tauri/src/poller.rs)。界面调试使用 [离线样本](app/src/lib/preview.ts) 和 [渲染测试](app/qa/render.jsx)，纯计算基准跑 `node --experimental-strip-types` [app/qa/bench.mjs](app/qa/bench.mjs)。
+- 观测数据分开跟踪 [本机流量](app/src/hooks/useLiveTraffic.ts) 和 [主机轮询](app/src-tauri/src/poller.rs)。界面调试使用 [离线样本](app/src/lib/preview.ts) 和 [渲染测试](app/qa/render.jsx)，性能对照用[计算基准](app/qa/bench.mjs)。
 - MCP 从 [标准输入输出入口](app/src-tauri/src/ai_bridge/mcp.rs) 查 [工具分发](app/src-tauri/src/ai_bridge/tools.rs) 与 [网络工具](app/src-tauri/src/ai_bridge/expert_tools.rs)。
 - 界面先读 [设计规范](docs/design/workspace.md)，复用 [控件](app/src/components/ui/Controls.tsx) 和 [显示格式](app/src/lib/display.ts)。
 - 发版查 [流程](docs/RELEASE.md)、[一键脚本](scripts/release.mjs)、[依赖审计](scripts/check-advisories.sh)、[包内容校验](scripts/verify-bundle.mjs) 与 [更新签名](scripts/release-manifest.mjs)。版本以 [应用清单](app/package.json) 为准。
