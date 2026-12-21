@@ -58,7 +58,8 @@ export function useProfileStudio(onToast: (msg: string) => void, pro: boolean, v
   const dirty = useMemo(() => JSON.stringify(config) !== JSON.stringify(savedConfig), [config, savedConfig]);
   const editing = useRef(false);
   editing.current = dirty || savingConfig;
-  const activeProfile = useMemo(() => profiles.find((p) => p.id === selectedProfileId) ?? profiles[0] ?? null, [profiles, selectedProfileId]);
+  const runningId = engine.status.phase === "running" ? engine.status.profileId : null;
+  const activeProfile = profiles.find((p) => p.id === selectedProfileId) ?? profiles.find((p) => p.id === runningId) ?? profiles[0] ?? null;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: 切换订阅或专业模式时重置勾选与协议筛选
   useEffect(() => {
@@ -108,7 +109,7 @@ export function useProfileStudio(onToast: (msg: string) => void, pro: boolean, v
           setSavedConfig(cfg);
         }
         const firstId = subs[0]?.id ?? "";
-        setSelectedProfileId((prev) => (prev && subs.some((p) => p.id === prev) ? prev : firstId || null));
+        setSelectedProfileId((prev) => (prev && subs.some((p) => p.id === prev) ? prev : null));
         setComposeProfileId((prev) => (prev && subs.some((p) => p.id === prev) ? prev : firstId));
       } catch {
         if (read.current()) {
@@ -207,7 +208,7 @@ export function useProfileStudio(onToast: (msg: string) => void, pro: boolean, v
       const rest = isTauriRuntime() ? await api.deleteSubscription(profile.id) : profiles.filter((p) => p.id !== profile.id);
       reads.current.invalidate();
       setProfiles(rest);
-      if (selectedProfileId === profile.id) setSelectedProfileId(rest[0]?.id ?? null);
+      if (selectedProfileId === profile.id) setSelectedProfileId(null);
       if (composeProfileId === profile.id) setComposeProfileId(rest[0]?.id ?? "");
       setSelectedIndices(new Set());
       onToast(`已删除订阅「${profile.name}」`);
@@ -266,8 +267,10 @@ export function useProfileStudio(onToast: (msg: string) => void, pro: boolean, v
   const handleActivateProfile = async (profile: SubscriptionProfile) => {
     setActivatingId(profile.id);
     try {
-      if (await engine.startProfile(profile.id)) onToast(`已启用订阅「${profile.name}」`);
-      else onToast(engine.error || engine.status.lastError || "未能启用订阅，请检查网络服务和配置");
+      if (await engine.startProfile(profile.id)) {
+        setSelectedProfileId(null);
+        onToast(`已启用订阅「${profile.name}」`);
+      } else onToast(engine.error || engine.status.lastError || "未能启用订阅，请检查网络服务和配置");
     } finally {
       setActivatingId(null);
     }

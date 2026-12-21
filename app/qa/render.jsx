@@ -63,6 +63,8 @@ if (state === "on") {
   const lines = { catalog, groups: catalog.groups, activeGroup: catalog.groups[0] };
   const picker = render(<LinePickerContent primaryOnly lines={lines} />);
   assert.match(picker, /14 条/);
+  assert.doesNotMatch(picker, /data-short-list/);
+  assert.match(render(<LinePickerContent lines={{ ...lines, activeGroup: catalog.groups[1] }} />), /data-short-list/);
   assert.match(picker, /当前 东京 03 \| IPLC/);
   assert.doesNotMatch(picker, /正在使用|aria-label="策略组"/);
   assert.match(picker, /line-pair/);
@@ -190,6 +192,20 @@ const view = (pro) =>
 assert.doesNotMatch(view(false), /加入监控|按协议筛选线路/);
 if (profile) {
   assert.match(view(true), /按协议筛选线路/);
+  const browsing = render(
+    <SubscriptionListPanel
+      profiles={[profile, { ...profile, id: "running", name: "当前订阅" }]}
+      engineRunning
+      activeEngineProfileId="running"
+      activeProfile={profile}
+      filteredNodes={[]}
+      nodeQuery=""
+      availableProtos={[]}
+      selectedIndices={new Set()}
+    />,
+  );
+  assert.match(browsing, /查看 当前订阅 的线路.*使用中.*aria-pressed="true"/);
+  assert.equal(browsing.match(/ring-inset/g)?.length, 1);
   const filtered = render(
     <SubscriptionListPanel
       profiles={profiles}

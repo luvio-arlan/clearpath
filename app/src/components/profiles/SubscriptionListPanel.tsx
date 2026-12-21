@@ -118,14 +118,16 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
 
   const showSearch = (activeProfile?.nodes.length ?? 0) > 6 || Boolean(nodeQuery.trim());
   const showProtoFilter = pro && availableProtos.length > 1;
+  const running = engineRunning ? profiles.find((p) => p.id === activeEngineProfileId) : null;
+  const ordered = running ? [running, ...profiles.filter((p) => p !== running)] : profiles;
   const gridCols = profiles.length === 1 ? "grid-cols-1" : "grid-cols-1 min-[1060px]:grid-cols-2";
 
   return (
     <div className="flex flex-col gap-4">
       <div className={`grid gap-[var(--stack-gap)] ${gridCols}`}>
-        {profiles.map((profile) => {
+        {ordered.map((profile) => {
           const selected = activeProfile?.id === profile.id;
-          const isActiveInEngine = activeEngineProfileId === profile.id && engineRunning;
+          const isActiveInEngine = profile === running;
           const isActivating = activatingId === profile.id;
           const info = summarizeUserInfo(profile.userInfo);
           const updated = formatCheckedAt(profile.updatedAt);
@@ -151,7 +153,7 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
             <div
               key={profile.id}
               className={`glass-card glass-card-hover relative flex min-w-0 flex-col gap-4 rounded-2xl p-5 transition ${
-                profiles.length > 1 && selected ? "ring-1 ring-inset ring-[var(--sys-accent)]" : ""
+                isActiveInEngine ? "ring-1 ring-inset ring-emerald-500/30" : ""
               }`}
             >
               {profiles.length > 1 && (
@@ -191,10 +193,7 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
                   {!isActiveInEngine && (
                     <button
                       type="button"
-                      onClick={() => {
-                        onSelectProfile(profile.id);
-                        onActivateProfile(profile);
-                      }}
+                      onClick={() => onActivateProfile(profile)}
                       disabled={activatingId !== null}
                       title="启用这份订阅并连接"
                       className="lg-cta inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full pl-2.5 pr-3 text-[12px] font-medium disabled:opacity-50"
@@ -273,9 +272,14 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
         <section className="glass-card flex flex-col gap-4 rounded-2xl p-5">
           <CardHeader
             title={
-              <span className="flex items-center gap-2">
-                订阅线路
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="shrink-0">订阅线路</span>
                 <span className="font-mono-num text-[12px] font-normal text-zinc-500">{activeProfile.nodes.length}</span>
+                {profiles.length > 1 && (
+                  <span className="truncate text-[12px] font-normal text-zinc-400" title={cleanLabel(activeProfile.name)}>
+                    {cleanLabel(activeProfile.name)}
+                  </span>
+                )}
               </span>
             }
             accessory={

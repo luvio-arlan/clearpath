@@ -180,6 +180,34 @@ label:has(input.sr-only:focus-visible) {
   gap: var(--stack-gap);
 }
 
+/* 短列表把空余高度留给流量图，切换策略组时保留图表实例。 */
+.dashboard-grid:has(.line-picker[data-short-list]):has(.exit-panel):has(.traffic-panel) {
+  grid-template-rows: minmax(0, 1fr) clamp(136px, calc(50vh - 174px), 276px);
+
+  & > .dashboard-stack {
+    display: contents;
+  }
+
+  & .exit-panel {
+    grid-area: 1 / 2 / 3 / 3;
+    gap: clamp(12px, 2.4vh, 24px);
+  }
+
+  & .exit-content {
+    gap: clamp(14px, 2.8vh, 28px);
+  }
+
+  & .traffic-panel {
+    grid-area: 2 / 1;
+  }
+
+  @media (min-height: 720px) {
+    & .traffic-title {
+      display: flex;
+    }
+  }
+}
+
 .connection-bar {
   height: var(--connection-height);
   padding-inline: 22px;

@@ -213,6 +213,7 @@ export const LinePickerContent: React.FC<LinePickerProps & { lines: ReturnType<t
     <div
       role={close ? "dialog" : "region"}
       aria-label="选择线路"
+      data-short-list={ready && activeGroup && activeGroup.nodes.length <= 4 && !query.trim() ? "" : undefined}
       data-state={closing ? "closing" : "open"}
       className={`line-picker flex min-h-0 flex-col ${close ? "line-sheet absolute inset-0 z-30" : "h-full"}`}
     >
