@@ -139,19 +139,8 @@ pub struct XuiStatus {
     pub host_monthly_bytes: Option<u64>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ClientQuota {
-    pub email: String,
-    pub enable: bool,
-    pub up_bytes: u64,
-    pub down_bytes: u64,
-    pub total_bytes: u64,
-    pub reset_day: u32,
-    pub online: bool,
-    pub sub_id: Option<String>,
-    pub sub_url: Option<String>,
-}
+mod client;
+pub use client::{ClientQuota, LinkChecks};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -139,6 +139,7 @@ pub async fn build_demo_snapshot(
         total_bytes: 2000 * 1024 * 1024 * 1024,
         reset_day: 25,
         online: true,
+        link_checks: Default::default(),
         sub_id: Some("demo7a9f2c8e1b4d".to_string()),
         sub_url: Some("http://203.0.113.88:2096/sub/demo7a9f2c8e1b4d".to_string()),
     }];

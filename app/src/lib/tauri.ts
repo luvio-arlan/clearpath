@@ -80,7 +80,7 @@ export const api = {
   getHistory24h: (nodeId?: string): Promise<HistoryBucket[]> => invoke("get_history_24h", { nodeId: nodeId ?? null }),
   getStabilityReport: (nodeId?: string, range: StabilityRange = "24h"): Promise<StabilityReport> =>
     invoke("get_stability_report", { nodeId: nodeId ?? null, range }),
-  triggerRefresh: (): Promise<TelemetrySnapshot | null> => invoke("trigger_refresh"),
+  triggerRefresh: (forceClients = false): Promise<TelemetrySnapshot | null> => invoke("trigger_refresh", { forceClients }),
   probeAiEndpoints: (): Promise<AiProbeResult[]> => invoke("probe_ai_endpoints_cmd"),
   probeCarrierQuality: (): Promise<CarrierQualitySnapshot | null> => invoke("probe_carrier_quality_cmd"),
   runLeakCheck: (): Promise<LeakCheckResult> => invoke("run_leak_check_cmd"),

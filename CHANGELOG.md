@@ -3,6 +3,16 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the pushed tag (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v9.0.3 — 2026-12-21
+
+### 流量校准
+- 并排查看订阅原始用量与校准结果。切换单向、双向或自动学习时，实时预览用量、配额占比和到期日。
+- 输入无效时显示原因并暂停保存。可一键恢复订阅默认值。
+
+### 订阅分发
+- 专属链接不可用时，分项显示入站启用状态、订阅 ID 一致性和主机通用地址格式。可重新检测，也可在本机更新主机通用订阅地址。
+- 核对同名客户端时，纳入已配置但没有流量统计的入站。归属不明或面板读取失败时暂停分发专属链接，保留缓存用量供参考。
+
 ## v9.0.2 — 2026-12-21
 
 ### 界面与交互

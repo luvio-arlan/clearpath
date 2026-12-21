@@ -75,14 +75,19 @@ fn get_or_create_client(node_id: &str, cache_key: &str) -> Result<Client, String
 }
 
 fn last_known_clients(node_id: &str) -> Vec<ClientQuota> {
-    CLIENTS_CACHE
-        .get()
-        .and_then(|m| {
-            m.lock()
-                .ok()
-                .and_then(|g| g.get(node_id).map(|(_, v)| v).cloned())
-        })
-        .unwrap_or_default()
+    // 失效状态写回缓存，防止下一次快速轮询重新分发旧链接。
+    let Some(mut cache) = CLIENTS_CACHE.get().and_then(|m| m.lock().ok()) else {
+        return Vec::new();
+    };
+    let Some((_, clients)) = cache.get_mut(node_id) else {
+        return Vec::new();
+    };
+    for client in clients.iter_mut() {
+        client.link_checks.stale = true;
+        client.sub_url = None;
+        client.sub_id = None;
+    }
+    clients.clone()
 }
 
 fn is_session_warm(cache_key: &str) -> bool {
@@ -190,9 +195,12 @@ fn validate_envelope(body: &Value, status: bool) -> Result<(), String> {
     }
 }
 
+fn u64_at(v: &Value, k: &str) -> u64 {
+    v.get(k).and_then(Value::as_u64).unwrap_or(0)
+}
+
 fn parse_status_obj(status: &mut XuiStatus, val: &Value) {
     let Some(obj) = val.get("obj") else { return };
-    let u64_at = |v: &Value, k: &str| v.get(k).and_then(Value::as_u64).unwrap_or(0);
     status.connected = true;
     status.cpu_percent = obj.get("cpu").and_then(Value::as_f64).unwrap_or(0.0);
     if let Some(m) = obj.get("mem") {
@@ -223,126 +231,8 @@ fn parse_status_obj(status: &mut XuiStatus, val: &Value) {
     (status.tcp_count, status.udp_count) = (u64_at(obj, "tcpCount"), u64_at(obj, "udpCount"));
 }
 
-// 只有路径末段是订阅 ID 时才能推导专属链接，不能把主机的查询凭据带给其他客户端。
-fn client_link(base: Option<&str>, id: Option<&str>) -> Option<String> {
-    let id = id?;
-    if id.is_empty() || matches!(id, "." | "..")
-        || !id.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_~.".contains(&c))
-    {
-        return None;
-    }
-    let mut url = reqwest::Url::parse(base?).ok()?;
-    if !matches!(url.scheme(), "http" | "https") || url.query().is_some()
-        || !url.username().is_empty() || url.password().is_some()
-        || url.path() == "/" || url.path().contains("//")
-    {
-        return None;
-    }
-    url.set_fragment(None);
-    url.path_segments_mut().ok()?.pop_if_empty().pop().push(id);
-    Some(url.into())
-}
-
-fn parse_clients(
-    node: &NodeConfig,
-    online_res: Result<Value, String>,
-    inbounds_res: Result<Value, String>,
-) -> Vec<ClientQuota> {
-    let mut online_set: HashSet<String> = HashSet::new();
-    if let Ok(online_val) = online_res {
-        if let Some(arr) = online_val.get("obj").and_then(|v| v.as_array()) {
-            for email in arr {
-                if let Some(s) = email.as_str() {
-                    online_set.insert(s.to_string());
-                }
-            }
-        }
-    }
-
-    let parse_reset = |v: &Value, fallback: u32| {
-        v.get("reset")
-            .and_then(Value::as_u64)
-            .and_then(|n| u32::try_from(n).ok())
-            .filter(|&d| d > 0)
-            .unwrap_or(fallback)
-    };
-
-    let mut clients: Vec<ClientQuota> = Vec::new();
-    let mut seen_email: HashMap<String, usize> = HashMap::new();
-    if let Ok(inbounds_val) = inbounds_res {
-        if let Some(arr) = inbounds_val.get("obj").and_then(|v| v.as_array()) {
-            for inbound in arr {
-                let mut meta_map: HashMap<String, (Option<String>, u32, bool)> = HashMap::new();
-                if let Some(c_arr) = inbound
-                    .get("settings")
-                    .and_then(Value::as_str)
-                    .and_then(|s| serde_json::from_str::<Value>(s).ok())
-                    .and_then(|v| v.get("clients").and_then(Value::as_array).cloned())
-                {
-                    for c in &c_arr {
-                        if let Some(email) = c.get("email").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
-                            let sub_id = c.get("subId").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
-                            let enabled = c.get("enable").and_then(Value::as_bool).unwrap_or(true);
-                            meta_map.entry(email.to_string())
-                                .and_modify(|(id, _, active)| {
-                                    if *id != sub_id { *id = None; }
-                                    *active &= enabled;
-                                })
-                                .or_insert((sub_id, parse_reset(c, node.reset_day), enabled));
-                        }
-                    }
-                }
-
-                if let Some(stats) = inbound.get("clientStats").and_then(|v| v.as_array()) {
-                    for stat in stats {
-                        let raw_email = stat.get("email").and_then(|v| v.as_str());
-                        let email = raw_email.unwrap_or("unknown").to_string();
-                        let (sub_id, reset_day, enabled) = raw_email.and_then(|e| meta_map.get(e))
-                            .cloned().unwrap_or((None, node.reset_day, true));
-                        let enable = enabled && stat.get("enable").and_then(Value::as_bool).unwrap_or(true);
-                        let sub_id = sub_id.filter(|_| enable);
-                        let sub_url = client_link(node.sub_url.as_deref(), sub_id.as_deref());
-                        let stat_reset = parse_reset(stat, reset_day);
-
-                        let entry = ClientQuota {
-                            online: online_set.contains(&email),
-                            email,
-                            enable,
-                            up_bytes: stat.get("up").and_then(|v| v.as_u64()).unwrap_or(0),
-                            down_bytes: stat.get("down").and_then(|v| v.as_u64()).unwrap_or(0),
-                            total_bytes: stat.get("total").and_then(|v| v.as_u64()).unwrap_or(0),
-                            reset_day: stat_reset,
-                            sub_id,
-                            sub_url,
-                        };
-                        if let Some(&idx) = raw_email.filter(|s| !s.is_empty()).and_then(|e| seen_email.get(e)) {
-                            let cur = &mut clients[idx];
-                            cur.online |= entry.online;
-                            cur.enable |= entry.enable;
-                            cur.up_bytes = cur.up_bytes.max(entry.up_bytes);
-                            cur.down_bytes = cur.down_bytes.max(entry.down_bytes);
-                            cur.total_bytes = cur.total_bytes.max(entry.total_bytes);
-                            // 配额仍按邮箱合并。只有所有入站一致时，才能确认专属地址归属。
-                            if cur.sub_id != entry.sub_id {
-                                cur.sub_id = None;
-                                cur.sub_url = None;
-                            }
-                            if cur.reset_day == node.reset_day && entry.reset_day != node.reset_day {
-                                cur.reset_day = entry.reset_day;
-                            }
-                        } else {
-                            if let Some(k) = raw_email.filter(|s| !s.is_empty()) {
-                                seen_email.insert(k.to_string(), clients.len());
-                            }
-                            clients.push(entry);
-                        }
-                    }
-                }
-            }
-        }
-    }
-    clients
-}
+mod clients;
+use clients::parse_clients;
 
 pub async fn fetch_xui_telemetry(
     node: &NodeConfig,
@@ -521,7 +411,7 @@ pub async fn fetch_xui_telemetry(
             Ok(val) => parse_status_obj(&mut status, &val),
             Err(e) => {
                 status.error = Some(e);
-                let clients = cached_clients.unwrap_or_else(|| last_known_clients(&node.id));
+                let clients = last_known_clients(&node.id);
                 return (status, clients, false);
             }
         }
@@ -637,6 +527,45 @@ mod tests {
         assert_eq!(clients.len(), 2);
         assert!(!clients[0].enable);
         assert!(clients.iter().all(|client| client.sub_url.is_none() && client.sub_id.is_none()));
+    }
+
+    #[test]
+    fn link_checks_include_inbounds_without_stats_and_do_not_expose_ids() {
+        let node: NodeConfig = serde_json::from_value(serde_json::json!({
+            "id":"n1","host":"example.invalid","subUrl":"https://example.invalid/sub/owner"
+        })).unwrap();
+        let data = serde_json::json!({"obj":[
+            {"settings":{"clients":[{"email":"Shared","subId":"example-one"}]},
+             "clientStats":[{"email":"Shared","up":10}]},
+            {"enable":false,"settings":{"clients":[{"email":"Shared","subId":"example-two"}]}},
+            {"settings":{"clients":[{"email":"Shared"},{"email":"Shared","subId":"../bad"}]}},
+            {"clientStats":[{"email":"Shared","up":8}]}
+        ]});
+        let client = parse_clients(&node, Err(String::new()), Ok(data)).remove(0);
+        assert!(client.enable && client.sub_url.is_none() && client.sub_id.is_none());
+        assert_eq!(client.up_bytes, 10);
+        let checks = &client.link_checks;
+        assert_eq!((checks.inbounds, checks.disabled, checks.distinct), (3, 1, 3));
+        assert_eq!((checks.missing, checks.invalid, checks.unmatched), (1, 1, 1));
+        assert!(checks.base_valid);
+        assert!(!serde_json::to_string(checks).unwrap().contains("example"));
+    }
+
+    #[test]
+    fn failed_refresh_revokes_links_until_new_inbounds_arrive() {
+        let id = "stale-client-test";
+        let client: ClientQuota = serde_json::from_value(serde_json::json!({
+            "email":"Shared", "enable":true, "online":false, "resetDay":1,
+            "upBytes":17, "downBytes":0, "totalBytes":0,
+            "subUrl":"https://example.invalid/sub/sample", "subId":"sample"
+        })).unwrap();
+        let cache = CLIENTS_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+        cache.lock().unwrap().insert(id.into(), (Instant::now(), vec![client]));
+        let fallback = last_known_clients(id);
+        assert_eq!(fallback[0].up_bytes, 17);
+        let (_, stored) = cache.lock().unwrap().remove(id).unwrap();
+        assert!(stored[0].link_checks.stale);
+        assert!(stored[0].sub_url.is_none() && stored[0].sub_id.is_none());
     }
 
     #[test]

@@ -1,10 +1,10 @@
 import type React from "react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { RotateCcw, X } from "lucide-react";
-import type { SubscriptionProfile, UpdateSubscriptionQuotaRequest } from "../../types/subscription";
+import type { SubscriptionProfile, SubscriptionUserInfo, UpdateSubscriptionQuotaRequest } from "../../types/subscription";
 import { cleanLabel } from "../../lib/display";
 import { formatBytes } from "../../lib/format";
-import { describeQuota, expireLabel } from "../../lib/lines";
+import { describeQuota } from "../../lib/lines";
 import {
   applyQuotaOverridePreview,
   dateInputToExpireTs,
@@ -26,9 +26,9 @@ interface SubscriptionQuotaModalProps {
 }
 
 const BILLING_MODES = [
-  { id: "1", label: "单向 1×", title: "按订阅原始上报流量统计" },
-  { id: "2", label: "双向 2×", title: "适用于入站+出站双向计费的 VPS，新增流量按 2 倍折算" },
-  { id: "auto", label: "自动", title: "对照 VPS 面板校准两次后，按实际系数折算（含双向计费与协议开销）" },
+  { id: "1", label: "单向计费 1×", title: "按订阅原始上报流量统计" },
+  { id: "2", label: "双向计费 2×", title: "按双向流量计费" },
+  { id: "auto", label: "自动学习", title: "按两次校准的增量学习系数" },
 ] as const;
 
 type BillingMode = (typeof BILLING_MODES)[number]["id"];
@@ -42,11 +42,41 @@ interface QuotaForm {
 }
 
 function modeHint(mode: BillingMode, prevRatio: number | null, nextRatio: number | null): string {
-  if (mode === "1") return "按订阅响应头原始增量 1 倍统计";
-  if (mode === "2") return "后续新增流量按 2 倍叠加（匹配 VPS 入站 + 出站双向计费）";
-  if (nextRatio == null) return "暂按 2× 估算；用量涨过 1 GB 后再对照 VPS 面板校准一次，即可学到实际系数";
-  const fresh = nextRatio !== prevRatio ? "（本次校准学得）" : "";
-  return `新增流量按 ${formatRatio(nextRatio)} 折算${fresh}，每次对照面板校准都会更新系数`;
+  if (mode === "1") return "新增用量按订阅上报值计算。";
+  if (mode === "2") return "新增用量按上报值的 2 倍计算，适用于双向计费。";
+  if (nextRatio == null) return "暂按 2× 估算。填写面板用量，原始用量增加 1 GB 后再校准一次。";
+  return `${nextRatio !== prevRatio ? "本次学得" : "当前系数"} ${formatRatio(nextRatio)}，再次校准时自动更新。`;
+}
+
+function Usage({ info, adjusted = false, invalid = false }: { info?: SubscriptionUserInfo | null; adjusted?: boolean; invalid?: boolean }) {
+  const q = describeQuota(info, Date.now());
+  const used = info ? Math.max(0, info.upload) + Math.max(0, info.download) : null;
+  const expiry = expireTsToDateInput(info?.expire);
+  const label = adjusted ? "校准后" : "订阅原始";
+  const over = q && q.used > q.total;
+  return (
+    <div className="min-w-0 flex-1">
+      <div className="flex items-center justify-between text-[12px] text-zinc-400">
+        <span>{label}</span>
+        <span className={over ? "text-amber-300" : "font-mono-num"}>{over ? "已超额" : q ? `${q.pct.toFixed(1)}%` : ""}</span>
+      </div>
+      <div className="my-1 flex items-baseline gap-1.5 whitespace-nowrap font-mono-num">
+        <strong className={`text-[20px] font-semibold ${adjusted ? "text-zinc-100" : "text-zinc-300"}`}>
+          {used == null ? (invalid ? "待修正" : "未提供") : formatBytes(used)}
+        </strong>
+        {q && <span className="text-[12px] text-zinc-400">/ {formatBytes(q.total)}</span>}
+      </div>
+      <div className="h-1.5 overflow-hidden rounded-full bg-track">
+        {q && (
+          <div
+            className={`h-full rounded-full transition-all ${over ? "bg-amber-500" : adjusted ? "bg-zinc-100" : "bg-zinc-500"}`}
+            style={{ width: `${q.pct}%` }}
+          />
+        )}
+      </div>
+      <div className="mt-2 text-[12px] text-zinc-400">{invalid ? "请检查输入" : expiry ? `${expiry} 到期` : "未提供到期日"}</div>
+    </div>
+  );
 }
 
 function formRequest(profileId: string, f: QuotaForm): UpdateSubscriptionQuotaRequest {
@@ -90,27 +120,17 @@ export const SubscriptionQuotaModal: React.FC<SubscriptionQuotaModalProps> = ({ 
     if (!sending.current) onClose();
   };
 
-  const buildRequest = (target: SubscriptionProfile) => formRequest(target.id, { mode, usedGb, usedTouched, totalGb, expireDate });
-
   const draft = useMemo(() => {
     if (!profile) return null;
     try {
       const req = formRequest(profile.id, { mode, usedGb, usedTouched, totalGb, expireDate });
       const nextOv = resolveQuotaOverride(profile.quotaOverride, rawInfo, req);
-      const eff = applyQuotaOverridePreview(rawInfo, nextOv);
-      const q = describeQuota(eff, Date.now());
-      let text = "无配额信息";
-      if (q) {
-        text = `${formatBytes(q.used)} / ${formatBytes(q.total)} · ${expireLabel(q.expireDays)}`;
-      } else if (eff?.expire) {
-        text = expireLabel(Math.ceil(((eff.expire > 1e12 ? eff.expire : eff.expire * 1000) - Date.now()) / 86_400_000));
-      }
-      return { text, nextOv };
-    } catch {
-      return null;
+      const info = applyQuotaOverridePreview(rawInfo, nextOv);
+      return { req, nextOv, info, error: null };
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : String(err) };
     }
   }, [profile, rawInfo, mode, usedGb, usedTouched, totalGb, expireDate]);
-  const preview = draft?.text ?? null;
   const prevRatio = profile?.quotaOverride?.learnedRatioMilli ?? null;
   const nextRatio = draft?.nextOv?.learnedRatioMilli ?? null;
 
@@ -132,12 +152,7 @@ export const SubscriptionQuotaModal: React.FC<SubscriptionQuotaModalProps> = ({ 
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!profile) return;
-    try {
-      void runSave(buildRequest(profile));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
+    if (draft?.req) void runSave(draft.req);
   };
 
   const resetAll = () => {
@@ -152,23 +167,30 @@ export const SubscriptionQuotaModal: React.FC<SubscriptionQuotaModalProps> = ({ 
     });
   };
 
-  const rawUsedBytes = rawInfo ? Math.max(0, rawInfo.upload) + Math.max(0, rawInfo.download) : null;
-  const rawExpireDate = expireTsToDateInput(rawInfo?.expire);
-
   return (
-    <AnimatedModal open={Boolean(profile)} onClose={close} aria-label="流量与到期校准" panelClassName="max-w-md">
+    <AnimatedModal open={Boolean(profile)} onClose={close} aria-label="流量与到期校准" panelClassName="max-w-[544px]">
       <form onSubmit={submit} className="flex flex-col gap-4">
         <header className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
-            <h2 className="text-[17px] font-semibold text-zinc-100">流量与到期校准</h2>
-            {profile && <p className="mt-0.5 truncate text-[12px] text-zinc-500">{cleanLabel(profile.name)}</p>}
+            <h2 className="text-[20px] font-semibold text-zinc-100">流量与到期校准</h2>
+            {profile && (
+              <p title={cleanLabel(profile.name)} className="mt-0.5 truncate text-[12px] text-zinc-500">
+                {cleanLabel(profile.name)}
+              </p>
+            )}
           </div>
           <IconButton label="关闭" disabled={submitting} onClick={close} icon={<X size={16} />} />
         </header>
 
+        <div aria-live="polite" className="flex gap-5 rounded-2xl border border-hairline bg-well px-4 py-3">
+          <Usage info={rawInfo} />
+          <div className="w-px bg-hairline" />
+          <Usage adjusted info={draft?.info} invalid={Boolean(draft?.error)} />
+        </div>
+
         <fieldset disabled={submitting} className="flex min-w-0 flex-col gap-3.5 text-[13px] text-zinc-300">
           <div className="flex flex-col gap-1.5">
-            <span>计费方式</span>
+            <span className="text-[14px] font-medium text-zinc-100">计费方式</span>
             <SegmentedControl
               label="计费方式"
               value={mode}
@@ -181,82 +203,76 @@ export const SubscriptionQuotaModal: React.FC<SubscriptionQuotaModalProps> = ({ 
             <span className="text-[11.5px] text-zinc-500">{modeHint(mode, prevRatio, nextRatio)}</span>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <label className="flex flex-col gap-1.5">
-              <span>已用流量校准 (GB)</span>
-              <input
-                type="number"
-                inputMode="decimal"
-                step="any"
-                min="0"
-                className="ui-field h-10 w-full font-mono-num"
-                placeholder="留空自动算"
-                value={usedGb}
-                onChange={(e) => {
-                  setUsedGb(e.target.value);
-                  setUsedTouched(true);
-                  setError(null);
-                }}
-              />
-            </label>
-            <label className="flex flex-col gap-1.5">
-              <span>总流量配额 (GB)</span>
-              <input
-                type="number"
-                inputMode="decimal"
-                step="any"
-                min="0"
-                className="ui-field h-10 w-full font-mono-num"
-                placeholder={rawInfo && rawInfo.total > 0 ? `订阅 ${formatGbInput(rawInfo.total)}` : "留空沿用订阅"}
-                value={totalGb}
-                onChange={(e) => {
-                  setTotalGb(e.target.value);
-                  setError(null);
-                }}
-              />
-            </label>
-          </div>
-
-          <label className="flex flex-col gap-1.5">
-            <span className="flex items-center justify-between">
-              <span>到期日（仅本地提醒，不会断网）</span>
-              {expireDate && (
-                <button type="button" onClick={() => setExpireDate("")} className="text-[11.5px] text-zinc-400 hover:text-zinc-200">
-                  清空
-                </button>
-              )}
-            </span>
-            <input
-              type="date"
-              className="ui-field h-10 w-full font-mono-num"
-              value={expireDate}
-              onChange={(e) => {
-                setExpireDate(e.target.value);
-                setError(null);
-              }}
-            />
-            {rawExpireDate && !expireDate && <span className="text-[11.5px] text-zinc-500">留空将沿用订阅上报到期日：{rawExpireDate}</span>}
-          </label>
-
-          <div className="flex flex-col gap-1 rounded-xl bg-well px-3.5 py-2.5 text-[12px]">
-            <div className="flex items-center justify-between gap-2 text-zinc-500">
-              <span>订阅原始上报</span>
-              <span className="font-mono-num">
-                {rawInfo && rawUsedBytes != null ? `${formatBytes(rawUsedBytes)}${rawInfo.total > 0 ? ` / ${formatBytes(rawInfo.total)}` : ""}` : "未提供"}
-              </span>
-            </div>
-            {preview && (
-              <div className="flex items-center justify-between gap-2 text-zinc-200">
-                <span>保存后显示</span>
-                <span className="truncate font-mono-num font-medium">{preview}</span>
+          <div className="grid grid-cols-[1fr_1fr_1.24fr] gap-3">
+            {(
+              [
+                [
+                  "已用流量",
+                  usedGb,
+                  "自动计算",
+                  (v: string) => {
+                    setUsedTouched(true);
+                    setUsedGb(v);
+                  },
+                ],
+                ["总配额", totalGb, rawInfo?.total ? formatGbInput(rawInfo.total) : "未提供", setTotalGb],
+              ] as const
+            ).map(([label, value, placeholder, change]) => (
+              <label key={label} className="flex min-w-0 flex-col gap-1.5">
+                <span>{label}</span>
+                <span className="relative">
+                  <input
+                    aria-label={label}
+                    type="text"
+                    inputMode="decimal"
+                    className="ui-field h-10 w-full font-mono-num"
+                    style={{ paddingRight: "36px" }}
+                    placeholder={placeholder}
+                    value={value}
+                    onChange={(e) => {
+                      change(e.target.value);
+                      setError(null);
+                    }}
+                  />
+                  <span aria-hidden className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[12px] text-zinc-400">
+                    GB
+                  </span>
+                </span>
+              </label>
+            ))}
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <div className="flex items-center justify-between">
+                <label htmlFor="quota-expiry">到期日</label>
+                {expireDate && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExpireDate("");
+                      setError(null);
+                    }}
+                    className="text-[12px] text-zinc-400 hover:text-zinc-100"
+                  >
+                    清空
+                  </button>
+                )}
               </div>
-            )}
+              <input
+                id="quota-expiry"
+                type="date"
+                className="ui-field h-10 w-full min-w-0 font-mono-num"
+                value={expireDate}
+                onChange={(e) => {
+                  setExpireDate(e.target.value);
+                  setError(null);
+                }}
+              />
+            </div>
           </div>
+          <p className="text-[12px] text-zinc-400">已用流量留空自动计算，配额与日期留空沿用订阅。到期仅在本机提醒。</p>
         </fieldset>
-
-        {error && (
-          <div role="alert" className="text-[12px] text-rose-300">
-            {error}
+        {(draft?.error || error) && (
+          <div role="alert" className="text-[13px] text-rose-300">
+            {draft?.error || error}
           </div>
         )}
 
@@ -278,7 +294,7 @@ export const SubscriptionQuotaModal: React.FC<SubscriptionQuotaModalProps> = ({ 
             <button type="button" onClick={close} disabled={submitting} className="lg-glass-pill h-10 rounded-xl px-4 text-[13px]">
               取消
             </button>
-            <button type="submit" disabled={submitting} className="lg-cta h-10 rounded-xl px-5 text-[13px] font-medium disabled:opacity-50">
+            <button type="submit" disabled={submitting || !draft?.req} className="lg-cta h-10 rounded-xl px-5 text-[13px] font-medium disabled:opacity-50">
               {submitting ? "正在保存…" : "保存"}
             </button>
           </div>

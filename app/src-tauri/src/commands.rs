@@ -326,12 +326,17 @@ pub async fn get_stability_report(
 #[tauri::command]
 pub async fn trigger_refresh(
     app: AppHandle,
+    force_clients: Option<bool>,
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<Option<TelemetrySnapshot>, String> {
     if !state.settings.read().await.demo_mode {
         if let Some(id) = state.active_node_id.read().await.clone() {
             panel_tunnel::clear_backoff(&id).await;
         }
+    }
+    if force_clients == Some(true) {
+        poller::poll_once(&app, &state, false, true).await;
+        return Ok(state.latest_snapshot.read().await.clone());
     }
     let panel_disconnected = |snap: &TelemetrySnapshot| {
         xui::panel_is_monitored(&snap.xui) && !snap.xui.connected

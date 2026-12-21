@@ -93,13 +93,15 @@ export function parseGbInput(raw: string, label: string, opts?: { allowZero?: bo
   const trimmed = raw.trim();
   if (!trimmed) return null;
   const num = Number(trimmed);
-  if (!Number.isFinite(num) || num < 0 || (!opts?.allowZero && num === 0)) {
+  if (!/^(?:\d+\.?\d*|\.\d+)$/.test(trimmed) || !Number.isFinite(num) || num < 0 || (!opts?.allowZero && num === 0)) {
     throw new Error(`${label}请输入${opts?.allowZero ? "不小于 0 的" : "大于 0 的"}有效数字`);
   }
   if (num > MAX_QUOTA_GB) {
     throw new Error(`${label}超出有效范围`);
   }
-  return Math.round(num * QUOTA_GB);
+  const bytes = Math.round(num * QUOTA_GB);
+  if (num > 0 && !bytes) throw new Error(`${label}不能小于 1 字节`);
+  return bytes;
 }
 
 export function formatGbInput(bytes: number | null | undefined): string {

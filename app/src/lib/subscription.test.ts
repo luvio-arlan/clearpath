@@ -86,6 +86,8 @@ describe("subscription helpers", () => {
     assert.equal(parseGbInput("11.39", "已用流量", { allowZero: true }), Math.round(11.39 * QUOTA_GB));
     assert.equal(formatGbInput(Math.round(11.39 * QUOTA_GB)), "11.39");
     assert.equal(formatGbInput(500 * QUOTA_GB), "500");
+    for (const value of ["0x10", "1e3", "0.0000000001"]) assert.throws(() => parseGbInput(value, "总配额"));
+    assert.equal(parseGbInput(".5", "总配额"), QUOTA_GB / 2);
     assert.throws(() => parseGbInput("0", "总流量配额"));
     assert.throws(() => parseGbInput("-1", "已用流量", { allowZero: true }));
     assert.throws(() => parseGbInput("abc", "已用流量", { allowZero: true }));

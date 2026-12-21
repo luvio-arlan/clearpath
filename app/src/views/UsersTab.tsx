@@ -3,6 +3,7 @@ import { useLayoutEffect, useState } from "react";
 import { Check, ChevronRight, Copy, Download, Eye, EyeOff, Loader2, QrCode, Share2, LockKeyhole, Users } from "lucide-react";
 import type { ClientQuota, NodeConfig } from "../types/telemetry";
 import { SegmentedControl } from "../components/ui/Controls";
+import { AnimatedModal } from "../components/AnimatedModal";
 import { QrModal } from "../components/QrModal";
 import { daysUntilReset, forecastCycleUsage, formatBytes } from "../lib/format";
 import { copyText } from "../lib/clipboard";
@@ -33,6 +34,45 @@ const FORMAT_META: Record<SubFormat, { label: string; title: string; clientsHint
     clientsHint: "适用于 Clearpath 等 Mihomo 客户端",
   },
 };
+
+function LinkDiagnosis({ client, node }: { client: ClientQuota; node: NodeConfig }) {
+  const c = client.linkChecks;
+  const issues = [
+    c?.missing && `${c.missing} 项缺失`,
+    c?.invalid && `${c.invalid} 项格式无效`,
+    c && c.distinct > 1 && `${c.distinct} 个不同的 ID`,
+    c?.unmatched && `${c.unmatched} 条统计未匹配配置`,
+  ].filter(Boolean);
+  const rows = [
+    [
+      "入站状态",
+      c ? `${c.inbounds} 个匹配 · ${c.disabled ? c.disabled + " 个禁用" : "未发现禁用"}` : client.enable ? "待检测" : "客户端已禁用",
+      !client.enable || c?.disabled,
+    ],
+    ["订阅 ID", issues.join(" · ") || (c?.distinct === 1 ? "一致" : "待检测"), issues.length],
+    ["主机通用地址", !node.subUrl?.trim() ? "未配置" : !c ? "待检测" : c.baseValid ? "格式正确" : "格式不支持", !node.subUrl?.trim() || (c && !c.baseValid)],
+  ] as const;
+  return (
+    <div className="mt-4 border-t border-hairline pt-3 text-[12px]">
+      <h3 className="text-[13px] font-medium text-zinc-100">专属链接不可用</h3>
+      {c?.stale ? (
+        <p className="mt-2 text-amber-300">面板读取失败，用量来自缓存。请重新检测。</p>
+      ) : (
+        <>
+          <dl className="mt-2 space-y-1.5">
+            {rows.map(([name, value, warning]) => (
+              <div key={name} className="flex justify-between gap-3">
+                <dt className="shrink-0 text-zinc-400">{name}</dt>
+                <dd className={warning ? "text-right text-amber-300" : "text-right text-zinc-200"}>{value}</dd>
+              </div>
+            ))}
+          </dl>
+          {(issues.length > 0 || !client.enable || Boolean(c?.disabled)) && <p className="mt-2 text-zinc-400">请在面板「入站列表」逐项核对同名客户端。</p>}
+        </>
+      )}
+    </div>
+  );
+}
 
 interface ClientQuotaCardProps {
   node: NodeConfig;
@@ -96,39 +136,16 @@ const ClientQuotaCard: React.FC<ClientQuotaCardProps> = ({ node, nodeLabel, clie
 
       {subUrl ? (
         <div className="mt-4 flex flex-wrap gap-2.5 border-t border-hairline pt-3.5">
-          {onImport && (
-            <button
-              type="button"
-              disabled={importing}
-              onClick={() => onImport(subUrl, label)}
-              className="lg-glass-pill inline-flex h-9 min-w-[96px] items-center justify-center gap-1.5 rounded-full px-4 text-[12.5px] font-medium text-zinc-200 transition hover:bg-hover disabled:opacity-60"
-            >
-              <Download className="h-3.5 w-3.5 text-zinc-300" />
-              导入本机
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => onCopy(subUrl, `${client.email} 专属订阅`)}
-            className="lg-glass-pill inline-flex h-9 min-w-[96px] items-center justify-center gap-1.5 rounded-full px-4 text-[12.5px] font-medium text-zinc-100 transition hover:bg-hover"
-          >
-            <Copy className="h-3.5 w-3.5" />
-            复制订阅
-          </button>
-          <button
-            type="button"
-            aria-haspopup="dialog"
-            onClick={() => onShowQr(`${client.email} · 扫码导入`, subUrl)}
-            className="lg-glass-pill inline-flex h-9 min-w-[96px] items-center justify-center gap-1.5 rounded-full px-4 text-[12.5px] font-medium text-zinc-200 transition hover:bg-hover"
-          >
-            <QrCode className="h-3.5 w-3.5" />
-            扫码导入
-          </button>
+          <LinkActions
+            personal
+            importing={importing}
+            onImport={onImport ? () => onImport(subUrl, label) : undefined}
+            onCopy={() => onCopy(subUrl, `${client.email} 专属订阅`)}
+            onShowQr={() => onShowQr(`${client.email} · 扫码导入`, subUrl)}
+          />
         </div>
       ) : (
-        <p className="mt-4 border-t border-hairline pt-3.5 text-[12px] text-zinc-400">
-          {client.enable ? "未获取到专属链接，请核对面板中的订阅 ID 和主机订阅地址。" : "客户端已禁用，暂不可分发。"}
-        </p>
+        <LinkDiagnosis client={client} node={node} />
       )}
     </div>
   );
@@ -146,6 +163,37 @@ interface DistributeBodyProps {
   onImport?: () => void;
   onCopy: () => void;
   onShowQr: () => void;
+}
+
+function LinkActions({
+  importing,
+  onImport,
+  onCopy,
+  onShowQr,
+  copied,
+  personal,
+}: Pick<DistributeBodyProps, "importing" | "onImport" | "onCopy" | "onShowQr"> & { personal?: boolean; copied?: boolean }) {
+  const common = "inline-flex h-9 min-w-[96px] items-center justify-center gap-1.5 rounded-full px-4 text-[12.5px] font-medium disabled:opacity-60";
+  const primary = `lg-cta ${common}`;
+  const secondary = `lg-glass-pill text-zinc-100 ${common}`;
+  return (
+    <>
+      {onImport && (
+        <button type="button" disabled={importing} onClick={onImport} className={personal ? secondary : primary}>
+          {importing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+          {importing ? "正在导入…" : "导入本机"}
+        </button>
+      )}
+      <button type="button" onClick={onCopy} className={onImport || personal ? secondary : primary}>
+        {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+        {copied ? "已复制" : personal ? "复制订阅" : "复制链接"}
+      </button>
+      <button type="button" aria-haspopup="dialog" onClick={onShowQr} className={secondary}>
+        <QrCode className="h-3.5 w-3.5" />
+        扫码导入
+      </button>
+    </>
+  );
 }
 
 const DistributeBody: React.FC<DistributeBodyProps> = ({
@@ -185,34 +233,7 @@ const DistributeBody: React.FC<DistributeBodyProps> = ({
     </div>
 
     <div className="flex flex-wrap items-center gap-2.5">
-      {onImport && (
-        <button
-          type="button"
-          disabled={importing}
-          onClick={onImport}
-          className="lg-cta inline-flex h-9 min-w-[96px] items-center justify-center gap-1.5 rounded-full px-4 text-[12.5px] font-medium disabled:opacity-60"
-        >
-          {importing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-          {importing ? "正在导入…" : "导入本机"}
-        </button>
-      )}
-      <button
-        type="button"
-        onClick={onCopy}
-        className={`${onImport ? "lg-glass-pill" : "lg-cta"} inline-flex h-9 min-w-[96px] items-center justify-center gap-1.5 rounded-full px-4 text-[12.5px] font-medium text-zinc-100`}
-      >
-        {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
-        {copied ? "已复制" : "复制链接"}
-      </button>
-      <button
-        type="button"
-        aria-haspopup="dialog"
-        onClick={onShowQr}
-        className="lg-glass-pill inline-flex h-9 min-w-[96px] items-center justify-center gap-1.5 rounded-full px-4 text-[12.5px] font-medium text-zinc-100"
-      >
-        <QrCode className="h-3.5 w-3.5" />
-        扫码导入
-      </button>
+      <LinkActions importing={importing} onImport={onImport} onCopy={onCopy} onShowQr={onShowQr} copied={copied} />
       <span className="ml-auto inline-flex items-center gap-1.5 text-[12px] text-zinc-400">
         <LockKeyhole className="h-3.5 w-3.5" />
         {revealUrl ? "请勿分享屏幕" : "已隐藏凭据"}
@@ -222,6 +243,63 @@ const DistributeBody: React.FC<DistributeBodyProps> = ({
 );
 
 export const UsersTab: React.FC<UsersTabProps> = ({ demo, node, clients, onOpenProfiles, onToast }) => {
+  const [checking, setChecking] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [address, setAddress] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState("");
+  const closeConfig = () => {
+    if (saving) return;
+    setEditing(false);
+    setAddress("");
+    setProblem("");
+  };
+  const recheck = async () => {
+    if (demo || !isTauriRuntime()) return onToast("演示数据不会访问面板");
+    setChecking(true);
+    try {
+      const snapshot = await api.triggerRefresh(true);
+      if (!snapshot || snapshot.nodeId !== node.id) return;
+      onToast(
+        !snapshot.xui.connected || snapshot.clients.some((c) => c.linkChecks?.stale)
+          ? "未能读取最新入站，请检查面板连接"
+          : snapshot.clients.length
+            ? "已重新检测客户端"
+            : "未读取到客户端记录",
+      );
+    } catch {
+      onToast("检测失败，请检查面板连接");
+    } finally {
+      setChecking(false);
+    }
+  };
+  const saveAddress = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (demo || !isTauriRuntime() || saving) return;
+    setSaving(true);
+    try {
+      const url = new URL(address.trim());
+      if (
+        !["https:", "http:"].includes(url.protocol) ||
+        url.username ||
+        url.password ||
+        url.search ||
+        url.hash ||
+        url.pathname === "/" ||
+        url.pathname.includes("//")
+      ) {
+        setProblem("请填写以订阅 ID 结尾的 HTTP 或 HTTPS 地址，不含查询参数或登录信息。");
+        return;
+      }
+      await api.upsertNode({ host: node.host, panelUrl: "", source: node.source, subUrl: url.href });
+      closeConfig();
+      onToast("已更新本机主机配置，正在重新读取面板");
+    } catch {
+      setProblem("未能保存，请核对通用订阅地址。");
+    } finally {
+      setSaving(false);
+    }
+  };
   const canImport = !demo && isTauriRuntime();
   const { resetDay } = summarizeQuota(node, clients);
   const universalUrl = node.subUrl?.trim() || null;
@@ -284,6 +362,39 @@ export const UsersTab: React.FC<UsersTabProps> = ({ demo, node, clients, onOpenP
 
   return (
     <div className="flex flex-col gap-4">
+      <AnimatedModal open={editing} onClose={closeConfig} aria-label="主机订阅配置">
+        <form onSubmit={saveAddress} className="flex flex-col gap-4 text-[13px]">
+          <h2 className="text-[20px] font-semibold text-zinc-100">主机订阅配置</h2>
+          <label className="flex flex-col gap-2">
+            通用订阅地址
+            <input
+              type="password"
+              autoComplete="off"
+              className="ui-field w-full"
+              value={address}
+              onChange={(e) => {
+                setAddress(e.target.value);
+                setProblem("");
+              }}
+              placeholder="粘贴完整地址，以订阅 ID 结尾"
+            />
+          </label>
+          <p className="text-zinc-400">仅替换当前主机在本机保存的通用地址。客户端 ID 和启用状态需在服务端面板中管理。</p>
+          {problem && (
+            <p role="alert" className="text-rose-300">
+              {problem}
+            </p>
+          )}
+          <div className="flex justify-end gap-2">
+            <button type="button" className="lg-glass-pill h-9 rounded-xl px-4" onClick={closeConfig} disabled={saving}>
+              取消
+            </button>
+            <button type="submit" className="lg-cta h-9 rounded-xl px-4 disabled:opacity-50" disabled={saving || !address.trim()}>
+              保存地址
+            </button>
+          </div>
+        </form>
+      </AnimatedModal>
       <QrModal title={qr?.title ?? ""} url={qr?.url ?? null} onClose={() => setQr(null)} />
       <section className="glass-card rounded-2xl p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-4">
@@ -336,7 +447,17 @@ export const UsersTab: React.FC<UsersTabProps> = ({ demo, node, clients, onOpenP
             <Users className="h-4 w-4 text-sky-400" />
             客户端配额
           </div>
-          <span className="font-mono-num text-[12px] text-zinc-400">{clients.length} 个客户端</span>
+          <div className="flex items-center gap-2 text-[12px]">
+            <span className="mr-1 text-zinc-400">{clients.length} 个客户端</span>
+            <button type="button" className="lg-glass-pill h-8 rounded-lg px-3" disabled={checking} onClick={recheck}>
+              {checking ? "检测中…" : "重新检测"}
+            </button>
+            {!demo && isTauriRuntime() && (
+              <button type="button" className="lg-glass-pill h-8 rounded-lg px-3" onClick={() => setEditing(true)}>
+                主机订阅配置
+              </button>
+            )}
+          </div>
         </div>
 
         {clients.length === 0 ? (

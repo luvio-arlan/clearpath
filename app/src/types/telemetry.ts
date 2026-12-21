@@ -98,6 +98,16 @@ export interface ClientQuota {
   totalBytes: number;
   resetDay: number;
   online: boolean;
+  linkChecks?: {
+    inbounds: number;
+    disabled: number;
+    unmatched: number;
+    missing: number;
+    invalid: number;
+    distinct: number;
+    baseValid: boolean;
+    stale: boolean;
+  };
   subId?: string | null;
   subUrl?: string | null;
 }

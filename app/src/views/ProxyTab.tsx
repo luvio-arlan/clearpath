@@ -9,9 +9,9 @@ import { useProfileStudio } from "../hooks/useProfileStudio";
 import type { NavKey, ProxyView } from "../lib/workspace";
 import { ConfirmModal } from "../components/AnimatedModal";
 import { ImportSubscriptionModal } from "../components/profiles/ImportSubscriptionModal";
-import { SubscriptionQuotaModal } from "../components/profiles/SubscriptionQuotaModal";
 import { LineOverviewTab } from "./LineOverviewTab";
 
+const SubscriptionQuotaModal = lazy(() => import("../components/profiles/SubscriptionQuotaModal").then((m) => ({ default: m.SubscriptionQuotaModal })));
 const CustomConfigEditor = lazy(() => import("../components/profiles/CustomConfigEditor").then((m) => ({ default: m.CustomConfigEditor })));
 const RoutingEditor = lazy(() => import("../components/profiles/RoutingEditor").then((m) => ({ default: m.RoutingEditor })));
 const RulesPanel = lazy(() => import("../components/profiles/RulesPanel").then((m) => ({ default: m.RulesPanel })));
@@ -65,6 +65,7 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({
   }, [pendingImport, onPendingImportTaken]);
   const [backTo, setBackTo] = useState<"profiles" | "config">("config");
   const [pendingDelete, setPendingDelete] = useState<SubscriptionProfile | null>(null);
+  const [quotaLoaded, setQuotaLoaded] = useState(false);
   const [calibrating, setCalibrating] = useState<SubscriptionProfile | null>(null);
   const editing = view === "rules" || view === "config";
   const mihomoConnected = Boolean(snapshot?.localShield.mihomoConnected);
@@ -181,7 +182,10 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({
             onSelectProfile={studio.selectProfile}
             onActivateProfile={(p) => void studio.handleActivateProfile(p)}
             onRefreshProfile={(p) => void studio.handleRefresh(p)}
-            onCalibrateProfile={setCalibrating}
+            onCalibrateProfile={(profile) => {
+              setQuotaLoaded(true);
+              setCalibrating(profile);
+            }}
             onComposeProfile={openCompose}
             onRequestDelete={setPendingDelete}
             onNodeQueryChange={studio.setNodeQuery}
@@ -266,7 +270,11 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({
           onNavigate("profiles");
         }}
       />
-      <SubscriptionQuotaModal profile={calibrating} onClose={() => setCalibrating(null)} onSave={studio.handleUpdateQuota} />
+      {quotaLoaded && (
+        <Suspense fallback={null}>
+          <SubscriptionQuotaModal profile={calibrating} onClose={() => setCalibrating(null)} onSave={studio.handleUpdateQuota} />
+        </Suspense>
+      )}
       <ConfirmModal
         open={Boolean(pendingDelete)}
         title="移除订阅"
