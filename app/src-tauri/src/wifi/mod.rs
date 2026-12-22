@@ -290,7 +290,7 @@ where
                     .to_string(),
             attribution_source: "unknown".to_string(),
             findings: Vec::new(),
-            error: Some("仅支持 macOS 与 Windows 原生 Wi-Fi 深度体检".to_string()),
+            error: Some("请在搭载 Apple 芯片的 Mac 上运行 Wi-Fi 深度体检".to_string()),
         }
     }
 }

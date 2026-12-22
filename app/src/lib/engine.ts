@@ -105,7 +105,7 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
   let view: EngineView;
   switch (status.phase) {
     case "unsupported":
-      view = { ...base, locked: true, headline: "暂不支持", detail: "当前平台暂不支持", hint: "TUN 引擎目前支持 macOS 与 Windows" };
+      view = { ...base, locked: true, headline: "暂不支持", detail: "当前平台暂不支持", hint: "请在搭载 Apple 芯片的 Mac 上使用 TUN 引擎" };
       break;
     case "notInstalled":
       view = { ...base, detail: "首次连接需要系统授权", hint: "将安装澄径网络服务；之后开关不再需要密码" };

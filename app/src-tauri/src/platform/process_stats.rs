@@ -33,7 +33,7 @@ fn resident_bytes() -> Option<u64> {
     Some(unsafe { info.assume_init() }.ri_resident_size)
 }
 
-/// 只发布 macOS 与 Windows；其他 Unix 不提供内存读数，冒烟模式会如实报 unavailable。
+/// 非 macOS 的 Unix 平台不提供内存读数，冒烟模式会如实报 unavailable。
 #[cfg(all(unix, not(target_os = "macos")))]
 fn resident_bytes() -> Option<u64> {
     None
