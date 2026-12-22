@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
-# 用法: bash scripts/mac-wifi-diag.sh [--quick]
+# 用法: bash scripts/mac-wifi-diag.sh [--quick | --dns-timeline [小时数]]
 
 set -u
+
+if [[ "${1:-}" == "--dns-timeline" ]]; then
+  exec node "$(dirname "$0")/mac-dns-timeline.mjs" "${2:-1}"
+fi
 
 QUICK=0
 if [[ "${1:-}" == "--quick" ]]; then
