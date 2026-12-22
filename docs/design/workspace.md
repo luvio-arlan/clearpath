@@ -31,7 +31,7 @@
 
 ## 状态栏与托盘
 
-应用图标为墨蓝底的开口 C 折带（母版 `docs/design/icons/clearpath-master.png`，1024×1024，由 `tauri icon` 生成各端图标，界面与文档共用 `app/src-tauri/icons/128x128@2x.png`）。macOS 菜单栏使用独立的透明单色模板（母版 `docs/design/icons/menubar-master.png`，`tauri icon -p 44` 生成 `tray-icon.png`），折角保留负形；Windows 用彩色图标叠加状态角标。
+应用图标为墨蓝底的开口 C 折带（母版 `docs/design/icons/clearpath-master.png`，1024×1024，由 `tauri icon` 生成应用图标，界面使用 `app/src-tauri/icons/128x128.png`，README 使用同目录的 `128x128@2x.png`）。macOS 菜单栏使用独立的透明单色模板（母版 `docs/design/icons/menubar-master.png`，`tauri icon -p 44` 生成 `tray-icon.png`），折角保留负形。
 
 | 入口 | 用途 |
 | --- | --- |

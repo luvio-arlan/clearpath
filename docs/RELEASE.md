@@ -39,7 +39,7 @@ pnpm release patch      # 也可指定 minor、major 或明确的新版本号
 | `ci-wait` / `quality-gate` | 复用或等待 `main` 的 CI；没有则在 Apple Silicon Mac 自跑 `node scripts/check.mjs` | 不发布 |
 | `build-bundles` | 只构建 `aarch64-apple-darwin`；可选公证；按 `app/budget.json` 的 `installers` 检查安装包体积 | 不发布 |
 | `draft-release` | 验证唯一更新包签名（`darwin-aarch64` 与 `darwin-aarch64-app` 指向同一文件），生成 `latest.json` 与 `SHA256SUMS.txt`，上传到**草稿** Release | 草稿留在原处，用户不可见 |
-| `smoke` | 在 Apple Silicon Mac 上下载 DMG，先对照 `SHA256SUMS.txt` 校验，再安装并以 `--smoke` 启动，检查首屏时间、常驻内存与空闲 CPU（`budget.json` 的 `runtime`） | 草稿不转正 |
+| `smoke` | 在 Apple Silicon Mac 上按 `SHA256SUMS.txt` 校验 DMG，只读挂载并验签后以 `--smoke` 启动三次，取中位数检查首屏时间、常驻内存和空闲 CPU（`budget.json` 的 `runtime`） | 草稿不转正 |
 | `publish-release` | 草稿一次性转为 Latest（此刻创建 tag），在线复核 `latest.json` 与下载（CDN 刷新慢时退避重试约 5 分钟） | 见下文回滚 |
 
 `draft-release` 与 `publish-release` 对 GitHub 的写操作都是幂等的，遇到临时拒绝（如 `HTTP 403: Resource not accessible by integration`）会退避重试约 3 分钟；仍失败就过几分钟 `gh run rerun <run-id> --failed`，草稿会被复用，不必重新构建。若转正已成功、只有在线复核失败（Release 已是 Latest），版本其实已经上线：本地 `verify-live` 通过后再 `gh run rerun <run-id> --failed` 让记录转绿。
@@ -49,7 +49,7 @@ pnpm release patch      # 也可指定 minor、major 或明确的新版本号
 本地复现冒烟：
 
 ```bash
-node scripts/smoke.mjs /Applications/Clearpath.app
+node scripts/smoke.mjs --runs 3 /Applications/Clearpath.app
 ```
 
 ## 回滚
@@ -78,7 +78,7 @@ node scripts/smoke.mjs /Applications/Clearpath.app
 ## 兼容性
 
 - 更新检查优先走 GitHub Releases API，限流时回退 CDN `latest.json`，跳过 draft / prerelease，并校验本平台签名包已就绪；安装前落盘历史并关闭隧道子进程。
-- 仓库由 `native-isp-vps` 更名为 `clearpath`，GitHub 301 重定向保证老客户端平滑升级；`identifier` 保持 `dev.luvio.native-isp-cockpit`，历史 Windows 安装器复用旧目录，首次启动复制旧配置（保留原件）。
+- 仓库由 `native-isp-vps` 更名为 `clearpath`，GitHub 301 重定向保证老客户端平滑升级；`identifier` 保持 `dev.luvio.native-isp-cockpit`。
 
 ## macOS 应用签名与更新签名
 

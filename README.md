@@ -63,11 +63,11 @@ flowchart LR
 
 ### 安装
 
-从 [GitHub Releases](https://github.com/luvio-arlan/clearpath/releases/latest) 下载 `aarch64.dmg`。需要搭载 Apple 芯片的 Mac 和 macOS 12 或更高版本。
+从 [GitHub Releases](https://github.com/luvio-arlan/clearpath/releases/latest) 下载 `Clearpath_<版本号>_aarch64.dmg`，适用于运行 macOS 12 或更高版本的 Apple 芯片 Mac。
 
 自 v9.0.5 起仅维护 Apple Silicon。Intel Mac 与 Windows 停在 [v9.0.4](https://github.com/luvio-arlan/clearpath/releases/tag/v9.0.4)，不再提供更新。
 
-首次打开未配置时展示演示数据，可直接体验全部面板。
+首次使用时，点击「导入订阅」，输入自有订阅链接、粘贴配置或选择本地文件。导入后可先查看线路，手动连接后才会接管流量。
 
 ### 源码构建
 

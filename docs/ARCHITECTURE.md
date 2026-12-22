@@ -17,7 +17,7 @@ Clearpath 是 Tauri v2 桌面应用：React 前端运行在系统 WebView 里，
                                                 │           webdav.rs                            │
                                                 │ 平台适配  platform/ · tray/                    │
                                                 └────────────────────────────────────────────────┘
-                                                          │ 本机 socket / 命名管道
+                                                          │ Unix 域套接字
                                                 ┌──────── app/helper（特权服务） ────────┐
                                                 │ kernel.rs · sanitize.rs · service/*   │
                                                 └───────────────────────────────────────┘
@@ -43,27 +43,11 @@ Clearpath 是 Tauri v2 桌面应用：React 前端运行在系统 WebView 里，
 
 ## 平台范围
 
-自 v9.0.5 起只维护 Apple Silicon Mac。下表和截图记录 v9.0.4 的跨平台实现，Windows 代码冻结，表中差异不再列入开发计划。
+仅维护 Apple Silicon Mac（`aarch64-apple-darwin`）。支持范围见 [ADR-0011](#adr-0011)，旧平台的实现对照保留在 [v9.0.4](https://github.com/luvio-arlan/clearpath/blob/v9.0.4/docs/ARCHITECTURE.md)。Windows 代码冻结。
 
-两端共用同一套 React 界面、设计令牌（`app/src/styles/palette.css`）与组件（`components/ui/`），前端仅通过 `get_platform_info` 读取能力位（`framelessWindow`、`supportsTrayTitle`），不按操作系统分叉业务逻辑。
-
-| 能力 | macOS | Windows | 说明 |
-| --- | --- | --- | --- |
-| 主窗口 | 系统标题栏 + 液态玻璃（`NSVisualEffect`） | 无边框 + 自绘窗口按钮，DWM 圆角 + Acrylic | `framelessWindow` 控制自绘按钮 |
-| 托盘浮窗与读数 | 菜单栏下方非激活 `NSPanel`，文字显示网速/延迟 | 任务栏上方无边框浮窗，图标换色表示健康度 | `supportsTrayTitle` |
-| 系统代理 | `networksetup` 逐服务设置并回读校验 | 注册表 + WinINet 通知并回读校验 | `platform/sys_proxy.rs` |
-| TUN 与特权服务 | `launchd` 守护进程（65536 FD 上限），AppleScript 授权 | Windows 服务，UAC 授权 | 升级仅比对 helper 指纹 |
-| 本机控制通道 | Unix 域套接字 | 命名管道（忙时退避重试） | `platform/local_ipc.rs` |
-| Wi-Fi 诊断与修复 | 系统 Wi-Fi 输出解析 + 可回退安全修复 | WLAN API + `netsh` + 可回退安全修复 | `wifi/` |
-| 睡眠与唤醒感知 | 原生睡眠 / 唤醒通知 + 时钟跳变兜底 | 时钟跳变兜底（待接入原生通知） | 见下方待办迁移 |
-| 自动更新与冒烟 | Ed25519 签名清单 + `--smoke` 预算门禁 | 同左 | `scripts/release-manifest.mjs` |
-
-预览布局对照（`pnpm dev:web` + `?platform=macos|windows`）：
-
-| | macOS 能力位 | Windows 能力位 |
-| --- | --- | --- |
-| 主窗口 1140×780 | ![macOS 主窗口](./images/parity/main-macos.png) | ![Windows 主窗口](./images/parity/main-windows.png) |
-| 托盘浮窗 | ![macOS 浮窗](./images/parity/popover-macos.png) | ![Windows 浮窗](./images/parity/popover-windows.png) |
+- 前端通过 `get_platform_info` 读取 `framelessWindow` 和 `supportsTrayTitle`。主窗口使用系统标题栏，菜单栏显示网速或延迟，浮窗使用非激活 `NSPanel`。离线预览见 [主窗口](./images/parity/main-macos.png) 和 [托盘浮窗](./images/parity/popover-macos.png)。
+- `platform/sys_proxy.rs` 通过 `networksetup` 逐服务设置并回读校验。特权 helper 由 `launchd` 管理，使用 Unix 域套接字与应用通信。
+- 睡眠与唤醒优先使用系统通知，时钟跳变检测作为兜底。平台实现见 [power.rs](../app/src-tauri/src/platform/power.rs)。
 
 ## 待办迁移
 
