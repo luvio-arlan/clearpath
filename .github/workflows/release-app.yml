@@ -71,11 +71,7 @@ jobs:
   quality-gate:
     needs: preflight
     if: needs.preflight.outputs.ci == 'none'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
@@ -94,7 +90,7 @@ jobs:
         if: runner.os == 'macOS'
         run: bash scripts/check-advisories.sh
 
-  # 与门禁并行构建；发布仍要求门禁通过。三个目标各占一台机器并行编译。
+  # 与门禁并行构建；发布仍要求门禁通过。只发布原生 Apple Silicon 构建。
   # 从 main 手动触发（scripts/release.mjs）时 Rust 缓存写入默认分支作用域，下次发版可复用；
   # 推 tag 触发时缓存只属于该 tag，每次都从零编译。
   build-bundles:
@@ -104,14 +100,8 @@ jobs:
       matrix:
         include:
           - name: darwin-aarch64
-            os: macos-latest
+            os: macos-15
             targets: "aarch64-apple-darwin"
-          - name: darwin-x64
-            os: macos-latest
-            targets: "x86_64-apple-darwin"
-          - name: windows-x86_64
-            os: windows-latest
-            targets: "x86_64-pc-windows-msvc"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -159,27 +149,18 @@ jobs:
             notarize=true
           fi
           for target in $TARGETS; do
-            if [[ "$target" == *windows* ]]; then
-              pnpm --dir app tauri build --config src-tauri/tauri.release.conf.json --bundles nsis
-              out="dist-release/windows-x86_64"
-              mkdir -p "$out"
-              exe="app/src-tauri/target/release/bundle/nsis/Clearpath_${VER}_x64-setup.exe"
-              cp "$exe" "$exe.sig" "$out/"
-            else
-              pnpm --dir app tauri build --config src-tauri/tauri.release.conf.json --target "$target"
-              arch=aarch64
-              [[ "$target" != x86_64-apple-darwin ]] || arch=x64
-              out="dist-release/darwin-$arch"
-              mkdir -p "$out"
-              bundle="app/src-tauri/target/$target/release/bundle"
-              cp "$bundle/dmg/Clearpath_${VER}_${arch}.dmg" "$out/"
-              for suffix in '' .sig; do
-                cp "$bundle/macos/Clearpath.app.tar.gz$suffix" "$out/Clearpath_${arch}.app.tar.gz$suffix"
-              done
-              if [[ "$notarize" == true ]]; then
-                spctl --assess --type execute --verbose "$bundle/macos/Clearpath.app"
-                echo "notarized" > "$out/notarized.flag"
-              fi
+            pnpm --dir app tauri build --config src-tauri/tauri.release.conf.json --target "$target"
+            arch=aarch64
+            out="dist-release/darwin-$arch"
+            mkdir -p "$out"
+            bundle="app/src-tauri/target/$target/release/bundle"
+            cp "$bundle/dmg/Clearpath_${VER}_${arch}.dmg" "$out/"
+            for suffix in '' .sig; do
+              cp "$bundle/macos/Clearpath.app.tar.gz$suffix" "$out/Clearpath_${arch}.app.tar.gz$suffix"
+            done
+            if [[ "$notarize" == true ]]; then
+              spctl --assess --type execute --verbose "$bundle/macos/Clearpath.app"
+              echo "notarized" > "$out/notarized.flag"
             fi
             for file in "$out"/*; do test -s "$file"; done
           done
@@ -190,18 +171,14 @@ jobs:
         run: |
           set -euo pipefail
           for target in $TARGETS; do
-            if [[ "$target" == *windows* ]]; then
-              node scripts/verify-bundle.mjs "$target" dist-release/windows-x86_64/*.exe
-            else
-              node scripts/verify-bundle.mjs "$target" "app/src-tauri/target/$target/release/bundle/macos/Clearpath.app.tar.gz"
-            fi
+            node scripts/verify-bundle.mjs "$target" "app/src-tauri/target/$target/release/bundle/macos/Clearpath.app.tar.gz"
           done
       - name: Check installer size budget
         shell: bash
         run: |
           set -euo pipefail
           shopt -s nullglob
-          installers=(dist-release/${{ matrix.name }}/*.dmg dist-release/${{ matrix.name }}/*-setup.exe)
+          installers=(dist-release/${{ matrix.name }}/*.dmg)
           [[ ${#installers[@]} -eq 1 ]] || { echo "::error::expected one installer in dist-release/${{ matrix.name }}, found ${#installers[@]}"; exit 1; }
           file="${installers[0]}"
           node scripts/smoke.mjs --size-only "${{ matrix.name }}" "$file"
@@ -273,7 +250,7 @@ jobs:
             fi
           }
           retry ensure_draft
-          retry gh release upload "$tag" release-out/*.dmg release-out/*.exe release-out/*.tar.gz release-out/*.sig release-out/latest.json release-out/SHA256SUMS.txt --clobber
+          retry gh release upload "$tag" release-out/*.dmg release-out/*.tar.gz release-out/*.sig release-out/latest.json release-out/SHA256SUMS.txt --clobber
 
   # 冒烟：在干净机器上核对与草稿相同的安装包（SHA256SUMS），安装并以 --smoke 启动，卡 app/budget.json 运行时预算。
   smoke:
@@ -284,11 +261,7 @@ jobs:
       matrix:
         include:
           - name: darwin-aarch64
-            os: macos-latest
-          - name: darwin-x64
-            os: macos-latest
-          - name: windows-x86_64
-            os: windows-latest
+            os: macos-15
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -304,15 +277,12 @@ jobs:
         with:
           name: release-manifest
           path: smoke-in/
-      - name: Install Rosetta for the Intel build
-        if: matrix.name == 'darwin-x64'
-        run: /usr/bin/pgrep -q oahd || sudo softwareupdate --install-rosetta --agree-to-license
       - name: Verify checksum and run the installer smoke test
         shell: bash
         run: |
           set -euo pipefail
           shopt -s nullglob
-          installers=(smoke-in/${{ matrix.name }}/*.dmg smoke-in/${{ matrix.name }}/*-setup.exe)
+          installers=(smoke-in/${{ matrix.name }}/*.dmg)
           [[ ${#installers[@]} -eq 1 ]] || { echo "::error::expected one installer in smoke-in/${{ matrix.name }}, found ${#installers[@]}"; exit 1; }
           file="${installers[0]}"
           node scripts/smoke.mjs --runs 3 --verify-sums smoke-in/SHA256SUMS.txt "$file" --out "smoke-${{ matrix.name }}.json"
@@ -323,7 +293,7 @@ jobs:
           path: smoke-${{ matrix.name }}.json
           if-no-files-found: warn
 
-  # 三个安装包都冒烟通过才转正；转正时 GitHub 创建 vX.Y.Z tag（ADR-0002）。
+  # 安装包冒烟通过才转正；转正时 GitHub 创建 vX.Y.Z tag（ADR-0002）。
   publish-release:
     needs: [preflight, draft-release, smoke]
     if: ${{ !cancelled() && !inputs.dry_run && needs.draft-release.result == 'success' && needs.smoke.result == 'success' }}

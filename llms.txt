@@ -1,6 +1,6 @@
 # Clearpath 澄径
 
-> MIT 桌面客户端，支持 macOS 与 Windows。React 视图通过 Tauri IPC 调用 Rust，特权操作交由独立 helper。只使用用户自有配置。不要读取或输出真实凭据。
+> MIT 桌面客户端，仅支持 Apple Silicon Mac（macOS 12+）。React 视图通过 Tauri IPC 调用 Rust，特权操作交由独立 helper。只使用用户自有配置。不要读取或输出真实凭据。
 
 ## 开始工作
 - [AGENTS.md](AGENTS.md) 给出入口命令与边界；[架构](docs/ARCHITECTURE.md) 含防踩坑与常见改动入口，[合规与凭据边界](docs/policy.md) 必读。

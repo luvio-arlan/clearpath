@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 安装包冒烟：启动真实构建产物的 --smoke 模式，读取冷启动首帧、空闲 CPU 与常驻内存，按 app/budget.json 的 runtime 段卡预算。
 //   node scripts/smoke.mjs <Clearpath.app | *.dmg | *-setup.exe | 可执行文件> [--out result.json] [--no-budget] [--verify-sums SHA256SUMS.txt]
-//   node scripts/smoke.mjs --size-only <darwin-aarch64|darwin-x64|windows-x86_64> <安装包>   只查 budget.installers 体积
+//   node scripts/smoke.mjs --size-only darwin-aarch64 <安装包>   只查 budget.installers 体积
 // .dmg 会只读挂载后运行；NSIS 安装包会静默装到临时目录后运行（CI 一次性机器）。数据目录由 --smoke 自动隔离，不碰用户配置。
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";

@@ -5,13 +5,8 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { LOCK } from "./prepare-engine.mjs";
 
-const footer =
-  "> 已安装用户可在 App 内「设置与更新」或顶部更新胶囊一键验签更新并重启；macOS (Apple Silicon / Intel) 与 Windows (NSIS) 安装包及 SHA256SUMS.txt 见下方 Assets。";
-const platforms = [
-  ["windows-x86_64", "windows-x86_64-nsis"],
-  ["darwin-aarch64", "darwin-aarch64-app"],
-  ["darwin-x86_64", "darwin-x86_64-app"],
-];
+const footer = "> Apple Silicon Mac 用户可在设置中验签更新。安装包及 SHA256SUMS.txt 见下方 Assets。";
+const platforms = ["darwin-aarch64", "darwin-aarch64-app"];
 
 function decode(text, label, length) {
   const bytes = Buffer.from(text ?? "", "base64");
@@ -88,13 +83,11 @@ export function renderReleasePage(changelogText, version, repo, { notarized = fa
     "| 系统 | 安装包 | 要求 |",
     "| :--- | :--- | :--- |",
     `| macOS · Apple 芯片 | ${link(`Clearpath_${version}_aarch64.dmg`)} | macOS 12 及以上 |`,
-    `| macOS · Intel 芯片 | ${link(`Clearpath_${version}_x64.dmg`)} | macOS 12 及以上 |`,
-    `| Windows · x64 | ${link(`Clearpath_${version}_x64-setup.exe`)} | Windows 10 / 11 |`,
     "",
-    "- **已安装用户**：在 App 内「设置与更新」或顶部更新胶囊一键更新，更新包经签名校验后自动重启，无需重新下载。",
+    "- 已安装的 Apple Silicon 版本可在应用内验签更新，完成后自动重启。",
     notarized
-      ? "- **签名状态**：macOS 安装包已用 Developer ID 签名并经 Apple 公证；Windows 安装包未做代码签名，若出现 SmartScreen 提示，点击「更多信息 → 仍要运行」。"
-      : "- **签名状态**：macOS 安装包**未经 Apple 公证**，Windows 安装包**未做代码签名**；完整性由 Ed25519 更新签名与下方 SHA-256 保证。首次打开时，macOS 前往「系统设置 → 隐私与安全性」点击「仍要打开」，Windows 在 SmartScreen 提示中点击「更多信息 → 仍要运行」。",
+      ? "- macOS 安装包已用 Developer ID 签名并经 Apple 公证。"
+      : "- macOS 安装包**未经 Apple 公证**。请核对下方 SHA-256。应用内更新会验证 Ed25519 签名。",
     `- **校验完整性**：全部安装包的 SHA-256 见 [SHA256SUMS.txt](${url("SHA256SUMS.txt")})，macOS 可在下载目录运行 \`shasum -a 256 -c SHA256SUMS.txt --ignore-missing\` 核对。`,
   ].join("\n");
 }
@@ -110,8 +103,8 @@ export async function assembleRelease({
   notarized = false,
 }) {
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`Invalid release version: ${version}`);
-  const dmgs = ["aarch64", "x64"].map((arch) => `Clearpath_${version}_${arch}.dmg`);
-  const updates = [`Clearpath_${version}_x64-setup.exe`, "Clearpath_aarch64.app.tar.gz", "Clearpath_x64.app.tar.gz"];
+  const dmgs = [`Clearpath_${version}_aarch64.dmg`];
+  const updates = ["Clearpath_aarch64.app.tar.gz"];
   const required = [...dmgs, ...updates, ...updates.map((name) => `${name}.sig`)];
   const sources = new Map();
   for (const entry of await fs.readdir(bundlesDir, { recursive: true, withFileTypes: true })) {
@@ -133,11 +126,11 @@ export async function assembleRelease({
       await fs.copyFile(source, copy);
       if (!(await fs.stat(copy)).size) throw new Error(`Empty release artifact: ${name}`);
     }
-    for (const [index, name] of updates.entries()) {
+    for (const name of updates) {
       const signature = (await fs.readFile(path.join(stage, `${name}.sig`), "utf8")).trim();
       await verifyMinisignSignature({ filePath: path.join(stage, name), sigBase64: signature, pubkeyBase64, expectedVersion: version });
       const url = `https://github.com/${repo}/releases/download/v${version}/${name}`;
-      for (const platform of platforms[index]) manifest.platforms[platform] = { signature, url };
+      for (const platform of platforms) manifest.platforms[platform] = { signature, url };
     }
     const sums = [];
     for (const name of [...dmgs, ...updates].sort()) {
@@ -178,7 +171,8 @@ export async function verifyLiveRelease({
       const manifest = await response.json();
       if (manifest.version !== expectedVersion) throw new Error(`Live version ${manifest.version}; expected ${expectedVersion}`);
       const urls = new Set(expectedSha256Url ? [expectedSha256Url] : []);
-      for (const key of platforms.flat()) {
+      if (Object.keys(manifest.platforms ?? {}).some((key) => !platforms.includes(key))) throw new Error("Unexpected platform in Apple Silicon manifest");
+      for (const key of platforms) {
         const asset = manifest.platforms?.[key];
         if (typeof asset?.signature !== "string" || !asset.signature.trim() || !/^https:\/\//.test(asset.url)) {
           throw new Error(`Invalid live platform entry: ${key}`);

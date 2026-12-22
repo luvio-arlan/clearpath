@@ -5,6 +5,10 @@ matching the release version (`## vX.Y.Z`) as the GitHub Release body (`lint-arc
 
 ## v9.0.5 — 2026-12-22
 
+### 平台支持
+- 从本版起仅为搭载 Apple 芯片的 Mac 发布更新。Intel Mac 和 Windows 的最后一个版本为 v9.0.4。
+- 隔离安装包启动测试，避免测试进程更换正在使用的本机网络服务。
+
 ### macOS 网络稳定性
 - 修复 TUN 模式下系统指定 Wi-Fi 网卡查询 DNS 时可能超时，进而触发无线重连和已有连接中断的问题。
 - 新版网络服务仅通过本机回环接收 DNS 请求，转发时绑定隧道。接管前检查 UDP 和 TCP，端口冲突或验证失败时沿用原 TUN 解析路径。

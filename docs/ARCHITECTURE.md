@@ -1,4 +1,4 @@
-# 架构、跨端对等与工程决定
+# 架构、平台范围与工程决定
 
 Clearpath 是 Tauri v2 桌面应用：React 前端运行在系统 WebView 里，Rust 后端负责网络探测、配置合成、代理控制与加密存储，特权 helper 负责需要 root / 管理员权限的内核监管和 TUN 操作。
 
@@ -41,7 +41,9 @@ Clearpath 是 Tauri v2 桌面应用：React 前端运行在系统 WebView 里，
 - **无损热重载与自愈**：配置字节未变时幂等跳过重载；热重载默认保留活跃长连接与 Fake-IP 映射（仅在出站模式或 Fake-IP 规则变化时按需清理），切换策略组节点时仅断开流经该策略组的连接；TUN 模式下每轮健康巡检自动核验并自愈系统 DNS 接管。macOS 网络服务仅在回环地址 `[::1]:53` 同时绑定 UDP/TCP，转发到原 TUN 解析地址时用 `IP_BOUND_IF` 限定到 utun。双协议自检成功后才写入回环 DNS，端口占用、隧道缺失或自检失败时保留原 TUN 解析路径；流量感知看门狗在存在实时吞吐或本机物理断网时不误断连接，确认卡死仅清理代理连接且恢复时不二次断流；内核异常退出先还原路由/DNS 再按 `1s..32s` 指数退避拉起（连续 5 次失败停在「异常」）。
 - **AI 与跨境分流合成**：内置 DNS 预置 DoH 引导 `hosts` 并隔离本机 `/etc/hosts` 污染（`use-system-hosts: false`）；托管模式生成独立 `🤖 AI 服务` 策略组（优先绑定链式洁净落地或可用地区单节点，避开受限地区与跨 ASN 自动横跳）；合并模式自动修正上游策略组直接探活地址（`http://cp.cloudflare.com/generate_204`）与防抖容差，并将 OAuth / 实名校验及 AI 附属域对齐至同一 AI 出口。
 
-## macOS / Windows 功能对等
+## 平台范围
+
+自 v9.0.5 起只维护 Apple Silicon Mac。下表和截图记录 v9.0.4 的跨平台实现，Windows 代码冻结，表中差异不再列入开发计划。
 
 两端共用同一套 React 界面、设计令牌（`app/src/styles/palette.css`）与组件（`components/ui/`），前端仅通过 `get_platform_info` 读取能力位（`framelessWindow`、`supportsTrayTitle`），不按操作系统分叉业务逻辑。
 
@@ -70,7 +72,6 @@ Clearpath 是 Tauri v2 桌面应用：React 前端运行在系统 WebView 里，
 | 内容 | 前提 |
 | --- | --- |
 | `tray/mod.rs` 的平台分支迁到 `platform/tray_*.rs` | macOS 非激活 `NSPanel` 行为敏感，单独切片并真机回归 |
-| Windows 接入原生睡眠 / 唤醒通知（`RegisterSuspendResumeNotification`） | 需要 Windows 真机回归 |
 
 ## 防踩坑约束与常见改动入口
 
@@ -93,11 +94,12 @@ Clearpath 是 Tauri v2 桌面应用：React 前端运行在系统 WebView 里，
 仍然生效的架构取舍（ADR），决定作废时直接删除，编号不复用。
 
 - <a id="adr-0001"></a>**ADR-0001 · 按切片演进与棘轮冻结**：新规则零违规接入，存量用只降不升棘轮冻结；重构与行为修改不混在同一提交。
-- <a id="adr-0002"></a>**ADR-0002 · tag 由发布流水线在验证后创建**：`pnpm release` 从 `main` 触发流水线以复用 Actions 缓存；先建草稿 Release，三端安装包冒烟通过转正时才创建 `vX.Y.Z` tag。
+- <a id="adr-0002"></a>**ADR-0002 · tag 由发布流水线在验证后创建**：`pnpm release` 从 `main` 触发流水线以复用 Actions 缓存；先建草稿 Release，Apple Silicon 安装包冒烟通过转正时才创建 `vX.Y.Z` tag。
 - <a id="adr-0003"></a>**ADR-0003 · 单一静态工具链**：前端统一用 Biome（`lineWidth: 160`）与 knip，分层方向、循环依赖与平台棘轮统一收口至 `scripts/lint-arch.mjs`。
 - <a id="adr-0004"></a>**ADR-0004 · 本机 0600 凭据存储**：`secrets.json` / `intel_keys.json` 采用 `0600` 私有文件与内存缓存，避免未公证/ad-hoc 签名更新时触发 macOS 钥匙串重复授权弹窗。
 - <a id="adr-0005"></a>**ADR-0005 · macOS 签名与公证按凭据条件执行**：CI 配齐 Apple 证书凭据时自动签名、公证并 `spctl` 复核；缺省保持 ad-hoc 签名并在发布页如实标注。自动更新完整性由 Ed25519 验签独立保证。
 - <a id="adr-0006"></a>**ADR-0006 · 版本号以 `app/package.json` 为唯一来源**：发版脚本同步 `tauri.conf.json`、`Cargo.toml` 与 `Cargo.lock`，`VERSION_PARITY` 门禁阻断漂移。
-- <a id="adr-0008"></a>**ADR-0008 · 冒烟启动卡运行时预算**：`--smoke` 模式重定向临时数据目录，连续三次启动取中位数校验首屏耗时、常驻内存与空闲 CPU（对照 `app/budget.json`）。
+- <a id="adr-0008"></a>**ADR-0008 · 冒烟启动卡运行时预算**：`--smoke` 模式重定向临时数据目录，禁止连接或安装本机特权服务，也不启动 AI 桥接，连续三次启动取中位数校验首屏耗时、常驻内存与空闲 CPU（对照 `app/budget.json`）。
 - <a id="adr-0009"></a>**ADR-0009 · `AGENTS.md` 只做入口**：根目录仅保留一份 `<= 30` 行的 `AGENTS.md`（`CLAUDE.md` 软链），可机械化规则一律编入 `lint-arch`。
 - <a id="adr-0010"></a>**ADR-0010 · 根目录 `package.json` 仅做脚本转发**：应用依赖和锁文件在 `app/`，根目录不提交 pnpm 自动生成的工具链锁文件，统一转发 `pnpm dev / check / release` 至 `app/` 与 `scripts/`。
+- <a id="adr-0011"></a>**ADR-0011 · 聚焦 Apple Silicon**：从 v9.0.5 起只维护 `aarch64-apple-darwin`。内核锁、CI、安装包预算和更新清单同步限定此目标。历史发布保留，停止 Intel Mac 和 Windows 构建与更新。

@@ -1,7 +1,4 @@
-#![cfg_attr(
-    test,
-    allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)
-)]
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 mod ai_bridge;
 mod carrier_probe;
@@ -64,7 +61,8 @@ pub(crate) fn persist_on_exit(state: &CockpitState) {
             let gen = storage::HISTORY_SAVE.bump();
             storage::log::warn_on_err(
                 "save_history_buckets",
-                storage::HISTORY_SAVE.save_if_latest(gen, || storage::save_history_buckets(&buckets)),
+                storage::HISTORY_SAVE
+                    .save_if_latest(gen, || storage::save_history_buckets(&buckets)),
             );
         }
     }
@@ -104,7 +102,10 @@ pub fn run() {
         }
     }
     storage::log::install_panic_hook();
-    storage::log::record("info", concat!("clearpath v", env!("CARGO_PKG_VERSION"), " starting"));
+    storage::log::record(
+        "info",
+        concat!("clearpath v", env!("CARGO_PKG_VERSION"), " starting"),
+    );
     let builder = tauri::Builder::default();
     // 冒烟模式要能与正在运行的实例并存，所以不注册单实例。
     let builder = if smoke::active() {
@@ -123,7 +124,11 @@ pub fn run() {
                 .with_handler(shortcuts::on_shortcut)
                 .build(),
         )
-        .plugin(tauri_plugin_autostart::Builder::new().app_name("Native ISP Cockpit").build())
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .app_name("Native ISP Cockpit")
+                .build(),
+        )
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_notification::init())
@@ -145,11 +150,11 @@ pub fn run() {
             engine::spawn(app.handle().clone(), Arc::clone(&state));
             engine::watchdog::spawn(Arc::clone(&state));
             poller::spawn_background_loops(app.handle().clone(), state);
-            ai_bridge::spawn(app.handle().clone());
             smoke::arm_timeout(app.handle());
             if smoke::active() {
                 return Ok(());
             }
+            ai_bridge::spawn(app.handle().clone());
             shortcuts::apply(app.handle(), hotkeys);
             {
                 use tauri_plugin_deep_link::DeepLinkExt;
@@ -259,20 +264,20 @@ pub fn run() {
         }
     };
     app.run(move |_app_handle, event| match event {
-            #[cfg(target_os = "macos")]
-            tauri::RunEvent::Reopen { .. } => {
-                if let Some(state) = _app_handle.try_state::<Arc<CockpitState>>() {
-                    tray::show_main_window_internal(_app_handle, &state);
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::Reopen { .. } => {
+            if let Some(state) = _app_handle.try_state::<Arc<CockpitState>>() {
+                tray::show_main_window_internal(_app_handle, &state);
+            }
+        }
+        tauri::RunEvent::Exit => {
+            if let Some(state) = _app_handle.try_state::<Arc<CockpitState>>() {
+                persist_on_exit(&state);
+                if write_on_exit(&state.settings).is_some_and(|s| s.engine_stop_on_quit) {
+                    engine::commands::stop_on_exit(&state);
                 }
             }
-            tauri::RunEvent::Exit => {
-                if let Some(state) = _app_handle.try_state::<Arc<CockpitState>>() {
-                    persist_on_exit(&state);
-                    if write_on_exit(&state.settings).is_some_and(|s| s.engine_stop_on_quit) {
-                        engine::commands::stop_on_exit(&state);
-                    }
-                }
-            }
-            _ => {}
-        });
+        }
+        _ => {}
+    });
 }

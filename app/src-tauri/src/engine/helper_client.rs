@@ -1,5 +1,6 @@
 use super::protocol::{
-    read_frame, write_frame, Command, Request, Response, ERR_PROTOCOL_MISMATCH, MAX_FRAME, PROTOCOL_VERSION,
+    read_frame, write_frame, Command, Request, Response, ERR_PROTOCOL_MISMATCH, MAX_FRAME,
+    PROTOCOL_VERSION,
 };
 use std::time::Duration;
 
@@ -39,17 +40,21 @@ fn unavailable(e: &std::io::Error) -> ClientError {
 
 #[cfg(unix)]
 async fn connect() -> Result<tokio::net::UnixStream, ClientError> {
-    tokio::time::timeout(Duration::from_secs(1), tokio::net::UnixStream::connect(super::protocol::SOCKET_PATH))
-        .await
-        .map_err(|_| ClientError::Unavailable)?
-        .map_err(|e| unavailable(&e))
+    tokio::time::timeout(
+        Duration::from_secs(1),
+        tokio::net::UnixStream::connect(super::protocol::SOCKET_PATH),
+    )
+    .await
+    .map_err(|_| ClientError::Unavailable)?
+    .map_err(|e| unavailable(&e))
 }
 
 #[cfg(windows)]
 async fn connect() -> Result<tokio::net::windows::named_pipe::NamedPipeClient, ClientError> {
     const ERROR_PIPE_BUSY: i32 = 231;
     for attempt in 0..6u64 {
-        match tokio::net::windows::named_pipe::ClientOptions::new().open(super::protocol::PIPE_NAME) {
+        match tokio::net::windows::named_pipe::ClientOptions::new().open(super::protocol::PIPE_NAME)
+        {
             Ok(client) => return Ok(client),
             Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY) => {
                 tokio::time::sleep(Duration::from_millis(25 * (attempt + 1))).await;
@@ -69,13 +74,29 @@ pub fn classify(resp: Response) -> Result<Response, ClientError> {
 
 #[cfg(any(unix, windows))]
 pub async fn request(command: Command) -> Result<Response, ClientError> {
+    request_in_mode(command, crate::smoke::active()).await
+}
+
+async fn request_in_mode(command: Command, smoke: bool) -> Result<Response, ClientError> {
+    // An isolated smoke home still shares the host's privileged service socket.
+    if smoke {
+        return Err(ClientError::Unavailable);
+    }
     let limit = timeout_for(&command);
     let exchange = async {
         let mut stream = connect().await?;
-        let req = Request { v: PROTOCOL_VERSION, command };
-        write_frame(&mut stream, &req).await.map_err(|e| ClientError::Failed(e.to_string()))?;
-        let bytes = read_frame(&mut stream, MAX_FRAME).await.map_err(|e| ClientError::Failed(e.to_string()))?;
-        let resp: Response = serde_json::from_slice(&bytes).map_err(|_| ClientError::ProtocolMismatch)?;
+        let req = Request {
+            v: PROTOCOL_VERSION,
+            command,
+        };
+        write_frame(&mut stream, &req)
+            .await
+            .map_err(|e| ClientError::Failed(e.to_string()))?;
+        let bytes = read_frame(&mut stream, MAX_FRAME)
+            .await
+            .map_err(|e| ClientError::Failed(e.to_string()))?;
+        let resp: Response =
+            serde_json::from_slice(&bytes).map_err(|_| ClientError::ProtocolMismatch)?;
         classify(resp)
     };
     tokio::time::timeout(limit, exchange)
@@ -87,12 +108,34 @@ pub async fn request(command: Command) -> Result<Response, ClientError> {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn smoke_cannot_inspect_or_control_the_installed_helper() {
+        for cmd in [Command::Version, Command::Status] {
+            assert_eq!(
+                request_in_mode(cmd, true).await,
+                Err(ClientError::Unavailable)
+            );
+        }
+    }
+
     #[test]
     fn foreign_protocol_versions_surface_as_mismatch() {
         assert!(classify(Response::ok()).is_ok());
-        assert_eq!(classify(Response { protocol: PROTOCOL_VERSION + 1, ..Response::ok() }), Err(ClientError::ProtocolMismatch));
-        assert_eq!(classify(Response::err(ERR_PROTOCOL_MISMATCH)), Err(ClientError::ProtocolMismatch));
+        assert_eq!(
+            classify(Response {
+                protocol: PROTOCOL_VERSION + 1,
+                ..Response::ok()
+            }),
+            Err(ClientError::ProtocolMismatch)
+        );
+        assert_eq!(
+            classify(Response::err(ERR_PROTOCOL_MISMATCH)),
+            Err(ClientError::ProtocolMismatch)
+        );
         assert_eq!(timeout_for(&Command::Status), Duration::from_secs(3));
-        assert_eq!(unavailable(&std::io::Error::from(std::io::ErrorKind::NotFound)), ClientError::Unavailable);
+        assert_eq!(
+            unavailable(&std::io::Error::from(std::io::ErrorKind::NotFound)),
+            ClientError::Unavailable
+        );
     }
 }

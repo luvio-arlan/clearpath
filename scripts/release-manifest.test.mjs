@@ -9,22 +9,9 @@ import { LOCK } from "./prepare-engine.mjs";
 
 const version = "1.2.3";
 const repo = "example/clearpath";
-const binaries = [
-  "Clearpath_1.2.3_aarch64.dmg",
-  "Clearpath_1.2.3_x64.dmg",
-  "Clearpath_1.2.3_x64-setup.exe",
-  "Clearpath_aarch64.app.tar.gz",
-  "Clearpath_x64.app.tar.gz",
-];
-const exe = binaries[2];
-const platforms = {
-  "windows-x86_64": exe,
-  "windows-x86_64-nsis": exe,
-  "darwin-aarch64": binaries[3],
-  "darwin-aarch64-app": binaries[3],
-  "darwin-x86_64": binaries[4],
-  "darwin-x86_64-app": binaries[4],
-};
+const binaries = ["Clearpath_1.2.3_aarch64.dmg", "Clearpath_aarch64.app.tar.gz"];
+const update = binaries[1];
+const platforms = { "darwin-aarch64": update, "darwin-aarch64-app": update };
 const b64 = (value) => Buffer.from(value).toString("base64");
 
 async function fixture(t, commentVersion = version, algorithm = "ED") {
@@ -56,12 +43,13 @@ async function fixture(t, commentVersion = version, algorithm = "ED") {
   return { options, platformDir, signatures };
 }
 
-test("T1: verified release has exact assets, six updater aliases, checksums and release notes", async (t) => {
+test("T1: verified release has exact assets, two Apple Silicon updater aliases, checksums and release notes", async (t) => {
   const { options, signatures } = await fixture(t);
   await assembleRelease(options);
   const read = (name) => fs.readFile(path.join(options.outDir, name), "utf8");
   const manifest = JSON.parse(await read("latest.json"));
   assert.equal(manifest.version, version);
+  assert.doesNotMatch(await read("release-notes.md"), /x64|Intel|Windows|NSIS/);
   assert.equal(manifest.pub_date, options.pubDate);
   assert.deepEqual(manifest.geodata, LOCK.geodata);
   assert.deepEqual(Object.keys(manifest.platforms).sort(), Object.keys(platforms).sort());
@@ -72,7 +60,7 @@ test("T1: verified release has exact assets, six updater aliases, checksums and 
   assert.match(manifest.notes, /^Notes\n\n> .*SHA256SUMS\.txt 见下方 Assets。$/);
   const page = await read("release-notes.md");
   assert.ok(page.startsWith("Notes\n\n---\n\n### 下载\n") && !page.includes("见下方 Assets"));
-  for (const name of [...binaries].filter((n) => /\.(dmg|exe)$/.test(n))) {
+  for (const name of [...binaries].filter((n) => /\.(dmg)$/.test(n))) {
     assert.ok(page.includes(`[${name}](https://github.com/${repo}/releases/download/v${version}/${name})`), name);
   }
   assert.ok(page.includes(`(https://github.com/${repo}/releases/download/v${version}/SHA256SUMS.txt)`));
@@ -89,9 +77,9 @@ test("T1: verified release has exact assets, six updater aliases, checksums and 
   for (const name of binaries) assert.equal(await read(name), name);
 });
 
-test("T2: one changed Windows executable byte fails file verification", async (t) => {
+test("T2: one changed Mac update byte fails file verification", async (t) => {
   const { options, platformDir } = await fixture(t);
-  await fs.writeFile(path.join(platformDir, exe), `X${exe.slice(1)}`);
+  await fs.writeFile(path.join(platformDir, update), `X${update.slice(1)}`);
   await assert.rejects(assembleRelease(options), /file signature verification failed/i);
   await assert.rejects(fs.stat(options.outDir), { code: "ENOENT" });
 });
@@ -101,15 +89,15 @@ test("T2: authenticated but incorrect version is rejected", async (t) => {
   await assert.rejects(assembleRelease(options), /trusted comment version mismatch/i);
 });
 
-test("T2: missing Windows installer blocks assembly", async (t) => {
+test("T2: missing Mac archive blocks assembly", async (t) => {
   const { options, platformDir } = await fixture(t);
-  await fs.unlink(path.join(platformDir, exe));
-  await assert.rejects(assembleRelease(options), /Missing release artifact: Clearpath_1\.2\.3_x64-setup\.exe/);
+  await fs.unlink(path.join(platformDir, update));
+  await assert.rejects(assembleRelease(options), /Missing release artifact: Clearpath_aarch64\.app\.tar\.gz/);
 });
 
 test("T2: legacy Ed signatures verify but an edited trusted comment or missing version fails", async (t) => {
   const { options, platformDir, signatures } = await fixture(t, version, "Ed");
-  const input = { filePath: path.join(platformDir, exe), pubkeyBase64: options.pubkeyBase64, sigBase64: signatures[exe] };
+  const input = { filePath: path.join(platformDir, update), pubkeyBase64: options.pubkeyBase64, sigBase64: signatures[update] };
   await verifyMinisignSignature(input);
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
   const keyId = randomBytes(8);
@@ -139,7 +127,10 @@ test("T1: live check retries stale metadata and checks each distinct asset", asy
   });
   const options = { expectedVersion: version, expectedSha256Url: "https://example.org/SHA256SUMS.txt", delayMs: 0, retries: 1 };
   await verifyLiveRelease(options);
-  assert.deepEqual(heads.sort(), [...binaries.slice(2).map((name) => `https://example.org/${name}`), options.expectedSha256Url].sort());
+  assert.deepEqual(heads.sort(), [...binaries.slice(1).map((name) => `https://example.org/${name}`), options.expectedSha256Url].sort());
+  entries["darwin-unsupported"] = entries["darwin-aarch64"];
+  await assert.rejects(verifyLiveRelease({ ...options, retries: 0 }), /Unexpected platform/);
+  delete entries["darwin-unsupported"];
   length = "0";
   await assert.rejects(verifyLiveRelease({ ...options, retries: 0 }), /missing or empty/);
 });

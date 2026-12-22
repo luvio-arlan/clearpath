@@ -37,18 +37,14 @@ fn default_release_info(current: &str) -> GitHubReleaseInfo {
 
 fn target_platform_keys(os: &str, arch: &str) -> &'static [&'static str] {
     match (os, arch) {
-        ("windows", "x86_64") => &["windows-x86_64", "windows-x86_64-nsis"],
         ("macos", "aarch64") => &["darwin-aarch64", "darwin-aarch64-app"],
-        ("macos", "x86_64") => &["darwin-x86_64", "darwin-x86_64-app"],
         _ => &[],
     }
 }
 
 fn target_sig_suffix(os: &str, arch: &str) -> Option<&'static str> {
     match (os, arch) {
-        ("windows", "x86_64") => Some("_x64-setup.exe.sig"),
         ("macos", "aarch64") => Some("_aarch64.app.tar.gz.sig"),
-        ("macos", "x86_64") => Some("_x64.app.tar.gz.sig"),
         _ => None,
     }
 }
@@ -76,6 +72,9 @@ fn parse_release_info_for(current: &str, json: &Value, os: &str, arch: &str) -> 
         return default_release_info(current);
     }
 
+    if target_platform_keys(os, arch).is_empty() {
+        return default_release_info(current);
+    }
     let mut info = version_info(current, &json["tag_name"]);
 
     if let Some(url) = json.get("html_url").and_then(Value::as_str) {
@@ -92,13 +91,16 @@ fn parse_release_info_for(current: &str, json: &Value, os: &str, arch: &str) -> 
     if let Some(assets) = json.get("assets").and_then(Value::as_array) {
         let mut names = assets.iter().filter_map(|asset| asset["name"].as_str());
         info.updater_ready = names.clone().any(|name| name == "latest.json")
-            && target_sig_suffix(os, arch)
-                .is_none_or(|suffix| names.any(|name| name.to_ascii_lowercase().ends_with(suffix)));
+            && target_sig_suffix(os, arch).is_some_and(|suffix| {
+                names.any(|name| name.to_ascii_lowercase().ends_with(suffix))
+            });
         info.download_size = target_sig_suffix(os, arch).and_then(|sig| {
             let bundle = sig.trim_end_matches(".sig");
             assets.iter().find_map(|asset| {
                 let name = asset["name"].as_str()?.to_ascii_lowercase();
-                name.ends_with(bundle).then(|| asset["size"].as_u64()).flatten()
+                name.ends_with(bundle)
+                    .then(|| asset["size"].as_u64())
+                    .flatten()
             })
         });
     }
@@ -107,6 +109,9 @@ fn parse_release_info_for(current: &str, json: &Value, os: &str, arch: &str) -> 
 }
 
 fn parse_manifest_info_for(current: &str, json: &Value, os: &str, arch: &str) -> GitHubReleaseInfo {
+    if target_platform_keys(os, arch).is_empty() {
+        return default_release_info(current);
+    }
     let mut info = version_info(current, &json["version"]);
     if let Some(version) = &info.latest_version {
         info.release_url = format!("{REPO_RELEASES_PAGE}/tag/v{version}");
@@ -167,7 +172,10 @@ pub async fn check_github_release() -> GitHubReleaseInfo {
                 parse_release_info_for(current, &parsed, OS, ARCH)
             };
             if info.latest_version.is_some() {
-                LAST_SUCCESS_SECS.store(time::OffsetDateTime::now_utc().unix_timestamp(), Ordering::Relaxed);
+                LAST_SUCCESS_SECS.store(
+                    time::OffsetDateTime::now_utc().unix_timestamp(),
+                    Ordering::Relaxed,
+                );
                 return info;
             }
         }
@@ -237,7 +245,10 @@ mod tests {
         });
         let info = parse_release_info_for("0.5.4", &payload, "macos", "aarch64");
         assert_eq!(info.download_size, Some(13_841_203));
-        assert_eq!(parse_release_info_for("0.5.4", &payload, "windows", "x86_64").download_size, None);
+        assert_eq!(
+            parse_release_info_for("0.5.4", &payload, "windows", "x86_64").download_size,
+            None
+        );
         assert!(info.has_update);
         assert_eq!(info.latest_version.as_deref(), Some("0.6.0"));
         assert!(info.updater_ready);
@@ -247,8 +258,8 @@ mod tests {
             .unwrap_or("")
             .contains("沉浸式更新页"));
 
-        let same = parse_release_info_for("0.6.0", &payload, "windows", "x86_64");
-        assert!(!same.updater_ready);
+        let same = parse_release_info_for("0.6.0", &payload, "macos", "aarch64");
+        assert!(same.updater_ready);
         assert_eq!(
             parse_release_info_for("0.6.0", &json!({"html_url":"file:///tmp/update"}), OS, ARCH)
                 .release_url,
@@ -256,26 +267,23 @@ mod tests {
         );
         assert!(!same.has_update);
         assert_eq!(same.latest_version.as_deref(), Some("0.6.0"));
-        for (os, suffix) in [
-            ("windows", "_x64-setup.exe.sig"),
-            ("macos", "_x64.app.tar.gz.sig"),
-        ] {
-            payload["assets"][0]["name"] = json!(format!("Clearpath{suffix}"));
-            assert!(parse_release_info_for("0.5.4", &payload, os, "x86_64").updater_ready);
+        for os in ["windows", "macos"] {
+            let legacy = parse_release_info_for("0.5.4", &payload, os, "x86_64");
+            assert!(!legacy.has_update && !legacy.updater_ready);
+            assert!(
+                !parse_manifest_info_for("0.5.4", &json!({"version":"0.6.0"}), os, "x86_64")
+                    .has_update
+            );
         }
         payload["assets"][1] = Value::Null;
-        assert!(!parse_release_info_for("0.5.4", &payload, "macos", "x86_64").updater_ready);
+        assert!(!parse_release_info_for("0.5.4", &payload, "macos", "aarch64").updater_ready);
     }
 
     #[test]
     fn manifest_matches_only_signed_https_packages_for_this_target() {
         for (os, arch, key) in [
-            ("windows", "x86_64", "windows-x86_64"),
-            ("windows", "x86_64", "windows-x86_64-nsis"),
             ("macos", "aarch64", "darwin-aarch64"),
             ("macos", "aarch64", "darwin-aarch64-app"),
-            ("macos", "x86_64", "darwin-x86_64"),
-            ("macos", "x86_64", "darwin-x86_64-app"),
         ] {
             let mut manifest = json!({"version":"1.10.0", "notes":"Changes", "pub_date":"2026-12-07T00:00:00Z",
                 "platforms":{(key):{"url":"https://example.org/package", "signature":"signed"}}});

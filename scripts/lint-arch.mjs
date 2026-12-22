@@ -445,11 +445,8 @@ if (!new RegExp(`^## v${pkgVer.replace(/\./g, "\\.")}\\b`, "m").test(changelog))
 
 const ciPath = path.join(ROOT, ".github/workflows/ci.yml");
 const ciText = fs.existsSync(ciPath) ? fs.readFileSync(ciPath, "utf8") : "";
-if (!ciText.includes("windows-latest") || !ciText.includes("scripts/check.sh")) {
-  failures.push(
-    `[WINDOWS_CI_PARITY] .github/workflows/ci.yml must test 'windows-latest' via 'bash scripts/check.sh'.\n` +
-      `  Fix: Include 'windows-latest' in quality-gate matrix and run 'bash scripts/check.sh'.`,
-  );
+if (!ciText.includes("runs-on: macos-15") || /windows-latest|macos-\d+-intel/.test(ciText) || !ciText.includes("bash scripts/check.sh")) {
+  failures.push("[MAC_CI_PARITY] CI must run the full quality gate on Apple Silicon.");
 }
 
 const releasePath = path.join(ROOT, ".github/workflows/release-app.yml");
@@ -469,10 +466,8 @@ const smoke = releaseJobs["smoke"] ?? "";
 const publish = releaseJobs["publish-release"] ?? "";
 const buildRows = build.split(/^\s*- name: /m).slice(1);
 const macArmRow = buildRows.find((row) => row.startsWith("darwin-aarch64\n")) ?? "";
-const macIntelRow = buildRows.find((row) => row.startsWith("darwin-x64\n")) ?? "";
-const winRow = buildRows.find((row) => row.startsWith("windows-x86_64\n")) ?? "";
 const releaseGateOk =
-  quality.includes("os: [macos-latest, windows-latest]") &&
+  quality.includes("runs-on: macos-15") &&
   quality.includes("run: node scripts/check.mjs") &&
   quality.includes("if: needs.preflight.outputs.ci == 'none'") &&
   preflight.includes("actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA") &&
@@ -481,14 +476,12 @@ const releaseGateOk =
 const releaseBuildOk =
   // biome-ignore lint/suspicious/noTemplateCurlyInString: 这里匹配的是 GitHub Actions 表达式原文
   build.includes("runs-on: ${{ matrix.os }}") &&
-  macArmRow.includes("os: macos-latest") &&
+  macArmRow.includes("os: macos-15") &&
   macArmRow.includes('targets: "aarch64-apple-darwin"') &&
-  macIntelRow.includes("os: macos-latest") &&
-  macIntelRow.includes('targets: "x86_64-apple-darwin"') &&
-  winRow.includes("os: windows-latest") &&
-  winRow.includes('targets: "x86_64-pc-windows-msvc"') &&
-  /tauri build [^\n]*--target "\$target"/.test(build) &&
-  /tauri build [^\n]*--bundles nsis/.test(build);
+  !/windows-latest|x86_64|darwin-x64|--bundles nsis|setup\.exe|Rosetta/.test(releaseText) &&
+  build.includes("node scripts/verify-bundle.mjs") &&
+  build.includes("node scripts/smoke.mjs --size-only") &&
+  /tauri build [^\n]*--target "\$target"/.test(build);
 const releasePublishOk =
   draft.includes("needs: [preflight, ci-wait, quality-gate, build-bundles]") &&
   draft.includes("needs.build-bundles.result == 'success'") &&
@@ -496,7 +489,8 @@ const releasePublishOk =
   draft.includes("node scripts/release-manifest.mjs assemble") &&
   draft.includes("--draft") &&
   !/--draft=false/.test(draft) &&
-  ["darwin-aarch64", "darwin-x64", "windows-x86_64"].every((name) => smoke.includes(`name: ${name}`)) &&
+  smoke.includes("name: darwin-aarch64") &&
+  smoke.includes("os: macos-15") &&
   smoke.includes("node scripts/smoke.mjs --runs 3 --verify-sums") &&
   publish.includes("needs: [preflight, draft-release, smoke]") &&
   publish.includes("needs.smoke.result == 'success'") &&
@@ -504,8 +498,8 @@ const releasePublishOk =
   publish.includes("run: node scripts/release-manifest.mjs verify-live");
 if (!releaseGateOk || !releaseBuildOk || !releasePublishOk || /releaseDraft:\s*["']?false/i.test(releaseText)) {
   failures.push(
-    `[RELEASE_WORKFLOW_PARITY] .github/workflows/release-app.yml must gate both OSes (reuse main CI, wait for it, or run the gate) and verify all three builds, upload them to a draft, smoke-test every installer and only then publish.\n` +
-      `  Fix: Keep preflight CI lookup + ci-wait/quality-gate fallback, the darwin-aarch64 + darwin-x64 + windows build matrix, and centralized manifest assembly/live check; remove parallel releaseDraft: false.`,
+    `[RELEASE_WORKFLOW_PARITY] .github/workflows/release-app.yml must gate Apple Silicon (reuse main CI, wait for it, or run the gate) and verify the macOS arm64 build, upload it to a draft, smoke-test every installer and only then publish.\n` +
+      `  Fix: Keep preflight CI lookup + ci-wait/quality-gate fallback, only the darwin-aarch64 build, and centralized manifest assembly/live check; remove parallel releaseDraft: false.`,
   );
 }
 

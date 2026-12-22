@@ -40,6 +40,6 @@ test("T2 negative-control: smoke only accepts the installer listed in SHA256SUMS
   assert.equal(checkSum(sums, "Clearpath_7.0.0_aarch64.dmg", "aaa"), null);
   assert.ok(checkSum(sums, "Clearpath_7.0.0_aarch64.dmg", "zzz")?.includes("differs"));
   assert.ok(checkSum(sums, "Clearpath_7.0.0_x64.dmg", "aaa")?.includes("not listed"));
-  assert.equal(installerBudgetKey("darwin-x64", "a/Clearpath_7.0.0_x64.dmg"), "darwin-x64.dmg");
+  assert.equal(installerBudgetKey("darwin-aarch64", "a/Clearpath_7.0.0_aarch64.dmg"), "darwin-aarch64.dmg");
   assert.equal(installerBudgetKey("windows-x86_64", "Clearpath_7.0.0_x64-setup.exe"), "windows-x86_64-setup.exe");
 });

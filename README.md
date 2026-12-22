@@ -2,11 +2,11 @@
   <img src="./app/src-tauri/icons/128x128@2x.png" width="96" height="96" alt="澄径 Clearpath" />
   <h1>澄径 Clearpath</h1>
   <p><strong>把本机配置与订阅管理、全链路实时观测、Wi-Fi 射频诊断和 Linux 主机运维，装进一个轻如原生的桌面工具。</strong></p>
-  <p>Tauri v2 + Rust · macOS &amp; Windows · 零 Agent · 零遥测</p>
+  <p>Tauri v2 + Rust · macOS · Apple Silicon · 零 Agent · 零遥测</p>
   <p>
     <a href="https://github.com/luvio-arlan/clearpath/releases/latest"><img src="https://img.shields.io/github/v/release/luvio-arlan/clearpath?style=flat-square&color=34c759" alt="Release" /></a>
     <a href="https://github.com/luvio-arlan/clearpath/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/luvio-arlan/clearpath/ci.yml?branch=main&style=flat-square&label=CI" alt="CI" /></a>
-    <img src="https://img.shields.io/badge/macOS%20%7C%20Windows-0a84ff?style=flat-square" alt="macOS | Windows" />
+    <img src="https://img.shields.io/badge/macOS%20Apple%20Silicon-0a84ff?style=flat-square" alt="macOS Apple Silicon" />
     <img src="https://img.shields.io/badge/License-MIT-8e8e93?style=flat-square" alt="MIT" />
   </p>
 </div>
@@ -63,10 +63,9 @@ flowchart LR
 
 ### 安装
 
-从 [GitHub Releases](https://github.com/luvio-arlan/clearpath/releases/latest) 下载：
+从 [GitHub Releases](https://github.com/luvio-arlan/clearpath/releases/latest) 下载 `aarch64.dmg`。需要搭载 Apple 芯片的 Mac 和 macOS 12 或更高版本。
 
-- **macOS**：Apple Silicon `aarch64.dmg` / Intel `x64.dmg`
-- **Windows**：`x64-setup.exe`
+自 v9.0.5 起仅维护 Apple Silicon。Intel Mac 与 Windows 停在 [v9.0.4](https://github.com/luvio-arlan/clearpath/releases/tag/v9.0.4)，不再提供更新。
 
 首次打开未配置时展示演示数据，可直接体验全部面板。
 
@@ -81,7 +80,7 @@ node scripts/prepare-engine.mjs --dev   # 拉取锁定版本 Mihomo 内核并校
 pnpm dev                                # 桌面端；pnpm dev:web 为浏览器预览
 ```
 
-开发时用 `pnpm check:fast` 快检。Rust 网络测试需要在本机回环地址监听临时端口。Windows 交叉检查与性能基准见[开发入口](./AGENTS.md)。提交前运行：
+开发时用 `pnpm check:fast` 快检。Rust 网络测试需要在本机回环地址监听临时端口。性能基准见[开发入口](./AGENTS.md)。提交前运行：
 
 ```bash
 pnpm check
@@ -105,7 +104,7 @@ ssh <host> 'sudo sh -s' < scripts/vps-watchdog-harden.sh   # 假死自愈 + 防�
 | 文档 | 内容 |
 | :--- | :--- |
 | [AGENTS.md](./AGENTS.md) | 开发入口命令与不可越过的边界（`CLAUDE.md` 为软链接） |
-| [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) | 模块图、依赖规则、内核无损连续性、macOS / Windows 功能对等、待办迁移与工程决定（ADR） |
+| [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) | 模块图、依赖规则、内核无损连续性、平台支持范围、待办迁移与工程决定（ADR） |
 | [docs/RELEASE.md](./docs/RELEASE.md) | 签名、发版流水线与回滚 |
 | [docs/policy.md](./docs/policy.md) | 合规与凭据边界 |
 | [docs/design/workspace.md](./docs/design/workspace.md) | 桌面端设计规范与图标母版说明 |

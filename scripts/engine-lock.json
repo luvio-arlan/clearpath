@@ -18,14 +18,6 @@
       "aarch64-apple-darwin": {
         "asset": "mihomo-darwin-arm64-v1.19.35.gz",
         "sha256": "82964a173f0c8741e22cf361dd9b78da1e8840c02ec0a1af6b5aa849a684aed7"
-      },
-      "x86_64-apple-darwin": {
-        "asset": "mihomo-darwin-amd64-v1-v1.19.35.gz",
-        "sha256": "567882f7d0d037947046a572c5c89e647f9e1fb4d66274f6ecb3d31e880acc4d"
-      },
-      "x86_64-pc-windows-msvc": {
-        "asset": "mihomo-windows-amd64-v1-v1.19.35.zip",
-        "sha256": "41c6bb95874d4975a4438e7afbebbb148cfc3167bf81d421a7243ceb9a338962"
       }
     }
   }

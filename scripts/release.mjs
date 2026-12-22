@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 一键发版：工作区干净 → 改版本号（package.json 为唯一来源，同步 tauri.conf / Cargo）→ 按提交生成 CHANGELOG 段 → 完整门禁 → 提交推 main → 触发流水线。
-// 流水线：构建 → 草稿 Release → 三个安装包冒烟 → 转正（此时创建 tag，ADR-0002）。
+// 流水线：构建 → 草稿 Release → Apple Silicon 安装包冒烟 → 转正（此时创建 tag，ADR-0002）。
 // 从 main 触发（而不是推 tag）才能让 Rust 编译缓存落在默认分支、被下次发版复用；tag 由流水线发布时创建。
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -134,5 +134,5 @@ if (values["no-publish"]) {
 }
 run("gh", ["workflow", "run", "release-app.yml", "--ref", "main"]);
 console.log(
-  `\n✔ ${tag} 发布流水线已触发：构建 → 草稿 → 三端冒烟 → 转正。查看进度：gh run watch $(gh run list --workflow release-app.yml --limit 1 --json databaseId --jq '.[0].databaseId')`,
+  `\n✔ ${tag} 发布流水线已触发：构建 → 草稿 → Apple Silicon 冒烟 → 转正。查看进度：gh run watch $(gh run list --workflow release-app.yml --limit 1 --json databaseId --jq '.[0].databaseId')`,
 );

@@ -10,7 +10,7 @@
    ```
 2. 公钥填入 [tauri.conf.json](../app/src-tauri/tauri.conf.json) 的 `plugins.updater.pubkey`。
 3. 仓库 `Settings → Secrets and variables → Actions` 新增 `TAURI_SIGNING_PRIVATE_KEY`（私钥全文）与 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`（无密码留空）。
-4. 可选：Apple 公证。配齐 `APPLE_CERTIFICATE`、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_SIGNING_IDENTITY`、`APPLE_ID`、`APPLE_PASSWORD`、`APPLE_TEAM_ID` 后 macOS 包自动签名、公证并用 `spctl` 复核；缺任意一项则照常发布未公证包，Release 页面如实标注「未经 Apple 公证」（[ADR-0005](./ARCHITECTURE.md#adr-0005)）。Windows 目前不做代码签名，页面同样标注。
+4. 可选：Apple 公证。配齐 `APPLE_CERTIFICATE`、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_SIGNING_IDENTITY`、`APPLE_ID`、`APPLE_PASSWORD`、`APPLE_TEAM_ID` 后 macOS 包自动签名、公证并用 `spctl` 复核；缺任意一项则照常发布未公证包，Release 页面如实标注「未经 Apple 公证」（[ADR-0005](./ARCHITECTURE.md#adr-0005)）。
 
 ## 发版
 
@@ -36,10 +36,10 @@ pnpm release patch      # 也可指定 minor、major 或明确的新版本号
 | 阶段 | 作用 | 失败时 |
 | --- | --- | --- |
 | `preflight` | 核对版本号与 CHANGELOG 段，查询 `main` 上同一提交的 CI | 不发布 |
-| `ci-wait` / `quality-gate` | 复用或等待 `main` 的 CI；没有则在 macOS + Windows 自跑 `node scripts/check.mjs` | 不发布 |
-| `build-bundles` | Apple Silicon / Intel / Windows NSIS 各一台机器并行构建；可选公证；按 `app/budget.json` 的 `installers` 检查安装包体积 | 不发布 |
-| `draft-release` | 验证三个更新包签名，生成 `latest.json` 与 `SHA256SUMS.txt`，上传到**草稿** Release | 草稿留在原处，用户不可见 |
-| `smoke` | 三个平台各自下载安装包，先对照 `SHA256SUMS.txt` 校验，再安装并以 `--smoke` 启动，检查首屏时间、常驻内存与空闲 CPU（`budget.json` 的 `runtime`） | 草稿不转正 |
+| `ci-wait` / `quality-gate` | 复用或等待 `main` 的 CI；没有则在 Apple Silicon Mac 自跑 `node scripts/check.mjs` | 不发布 |
+| `build-bundles` | 只构建 `aarch64-apple-darwin`；可选公证；按 `app/budget.json` 的 `installers` 检查安装包体积 | 不发布 |
+| `draft-release` | 验证唯一更新包签名（`darwin-aarch64` 与 `darwin-aarch64-app` 指向同一文件），生成 `latest.json` 与 `SHA256SUMS.txt`，上传到**草稿** Release | 草稿留在原处，用户不可见 |
+| `smoke` | 在 Apple Silicon Mac 上下载 DMG，先对照 `SHA256SUMS.txt` 校验，再安装并以 `--smoke` 启动，检查首屏时间、常驻内存与空闲 CPU（`budget.json` 的 `runtime`） | 草稿不转正 |
 | `publish-release` | 草稿一次性转为 Latest（此刻创建 tag），在线复核 `latest.json` 与下载（CDN 刷新慢时退避重试约 5 分钟） | 见下文回滚 |
 
 `draft-release` 与 `publish-release` 对 GitHub 的写操作都是幂等的，遇到临时拒绝（如 `HTTP 403: Resource not accessible by integration`）会退避重试约 3 分钟；仍失败就过几分钟 `gh run rerun <run-id> --failed`，草稿会被复用，不必重新构建。若转正已成功、只有在线复核失败（Release 已是 Latest），版本其实已经上线：本地 `verify-live` 通过后再 `gh run rerun <run-id> --failed` 让记录转绿。
@@ -65,17 +65,17 @@ node scripts/smoke.mjs /Applications/Clearpath.app
    ```
    不删除、不移动已发布的 tag。
 3. **修复已升级用户**：在 `main` 上 `git revert` 问题提交，用下一个补丁号重新发版（例如 X.Y.Z+1）。不复用坏版本号。
-4. **用户手动降级**：在 Releases 页面下载上一版安装包覆盖安装即可。配置与数据存放在 `~/.config/clearpath/`（Windows 为用户目录下同名位置），卸载或覆盖安装都不会删除；存储格式带 `SCHEMA_VERSION`，旧版本读到更高版本写的数据时进入只读模式、不改写任何文件，详见 [ARCHITECTURE.md](./ARCHITECTURE.md)。
+4. **用户手动降级**：在 Releases 页面下载上一版安装包覆盖安装即可。配置与数据存放在 `~/.config/clearpath/`，卸载或覆盖安装都不会删除；存储格式带 `SCHEMA_VERSION`，旧版本读到更高版本写的数据时进入只读模式、不改写任何文件，详见 [ARCHITECTURE.md](./ARCHITECTURE.md)。
 
 ## 依赖升级
 
 在 Apple Silicon 上运行 `bash scripts/check-advisories.sh`。CI 与发布备用门禁都会执行，前端公告和 RustSec 警告均阻断发布。第一次构建需要获取两个固定提交。更新时检查 [Cargo.toml](../app/src-tauri/Cargo.toml) 和锁文件。
 
-- 四个 Tauri 插件来自 [同一提交](https://github.com/tauri-apps/plugins-workspace/commit/307b83c0147bae367573c32554fb964c500e008d)，使用 zbus 6。仅验证受支持的 macOS、Windows。上游正式版切换后一起恢复到 crates.io，避免单实例与深链插件来源不一致。
+- 四个 Tauri 插件来自 [同一提交](https://github.com/tauri-apps/plugins-workspace/commit/307b83c0147bae367573c32554fb964c500e008d)，使用 zbus 6。仅验证 Apple Silicon Mac。上游正式版切换后一起恢复到 crates.io，避免单实例与深链插件来源不一致。
 - age 的构建依赖 [i18n-config](https://github.com/kellpossible/cargo-i18n/commit/2ce7b1dfe9a8cc224288bf50cbc2a67a6de863c4) 已改用 toml。正式版包含此改动后移除补丁。
 - tauri-utils 只用到 `skip_serializing_none`。[本地适配](../app/serde-with-macros/lib.rs) 直接转发上游宏，避免 [Cargo 的可选依赖解析问题](https://github.com/rust-lang/cargo/issues/10801) 引入 chrono。若上游改用宏包或 Cargo 修复，删除适配包及对应工作区、补丁声明后重跑门禁。
 
 ## 兼容性
 
 - 更新检查优先走 GitHub Releases API，限流时回退 CDN `latest.json`，跳过 draft / prerelease，并校验本平台签名包已就绪；安装前落盘历史并关闭隧道子进程。
-- 仓库由 `native-isp-vps` 更名为 `clearpath`，GitHub 301 重定向保证老客户端平滑升级；`identifier` 保持 `dev.luvio.native-isp-cockpit`，Windows 安装器复用旧目录，首次启动复制旧配置（保留原件）。
+- 仓库由 `native-isp-vps` 更名为 `clearpath`，GitHub 301 重定向保证老客户端平滑升级；`identifier` 保持 `dev.luvio.native-isp-cockpit`，历史 Windows 安装器复用旧目录，首次启动复制旧配置（保留原件）。
