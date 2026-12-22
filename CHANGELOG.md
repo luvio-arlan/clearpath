@@ -3,6 +3,12 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the release version (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v9.0.6 — 2026-12-22
+
+### macOS 安装与更新
+- 修复未公证构建中应用外层资源签名不完整的问题。安装包和自动更新包现在来自同一份签名应用，发布前分别执行严格验签。
+- 保留 9.0.5 的 Wi-Fi DNS 修复和启动测试隔离。仅支持搭载 Apple 芯片的 Mac。
+
 ## v9.0.5 — 2026-12-22
 
 ### 平台支持

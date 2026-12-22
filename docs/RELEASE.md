@@ -79,3 +79,9 @@ node scripts/smoke.mjs /Applications/Clearpath.app
 
 - 更新检查优先走 GitHub Releases API，限流时回退 CDN `latest.json`，跳过 draft / prerelease，并校验本平台签名包已就绪；安装前落盘历史并关闭隧道子进程。
 - 仓库由 `native-isp-vps` 更名为 `clearpath`，GitHub 301 重定向保证老客户端平滑升级；`identifier` 保持 `dev.luvio.native-isp-cockpit`，历史 Windows 安装器复用旧目录，首次启动复制旧配置（保留原件）。
+
+## macOS 应用签名与更新签名
+
+未公证构建先通过 Tauri 生成 app，再由 `scripts/seal-macos.mjs` 只签应用外层。不要递归重签内核或 helper，这会改变内核锁定的文件摘要。由同一份 app 制作 DMG 和更新归档，最后让 Tauri 为归档签名并绑定版本号。Apple 公证仍需 Developer ID 凭据。
+
+仅可执行文件带临时签名时，应用可能可以启动，整包资源验签仍会失败。发布会对构建目录、解压后的更新包和只读挂载的 DMG 分别执行 `codesign --verify --deep --strict`。同次构建的 helper 还要逐字节比对。不同构建机产生的 helper 可能字节不同，跨机构建核对版本、源代码指纹与内核摘要，下载包另验发布摘要和更新签名。

@@ -479,6 +479,9 @@ const releaseBuildOk =
   macArmRow.includes("os: macos-15") &&
   macArmRow.includes('targets: "aarch64-apple-darwin"') &&
   !/windows-latest|x86_64|darwin-x64|--bundles nsis|setup\.exe|Rosetta/.test(releaseText) &&
+  build.includes("node scripts/seal-macos.mjs") &&
+  build.includes("tauri signer sign --app-version") &&
+  build.includes("codesign --verify --deep --strict") &&
   build.includes("node scripts/verify-bundle.mjs") &&
   build.includes("node scripts/smoke.mjs --size-only") &&
   /tauri build [^\n]*--target "\$target"/.test(build);

@@ -149,11 +149,18 @@ jobs:
             notarize=true
           fi
           for target in $TARGETS; do
-            pnpm --dir app tauri build --config src-tauri/tauri.release.conf.json --target "$target"
+            bundle="app/src-tauri/target/$target/release/bundle"
+            if [[ "$notarize" == true ]]; then
+              pnpm --dir app tauri build --config src-tauri/tauri.release.conf.json --target "$target"
+            else
+              pnpm --dir app tauri build --config src-tauri/tauri.release.conf.json --target "$target" --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'
+              node scripts/seal-macos.mjs "$bundle" "$VER"
+              pnpm --dir app tauri signer sign --app-version "$VER" "$PWD/$bundle/macos/Clearpath.app.tar.gz"
+            fi
+            codesign --verify --deep --strict "$bundle/macos/Clearpath.app"
             arch=aarch64
             out="dist-release/darwin-$arch"
             mkdir -p "$out"
-            bundle="app/src-tauri/target/$target/release/bundle"
             cp "$bundle/dmg/Clearpath_${VER}_${arch}.dmg" "$out/"
             for suffix in '' .sig; do
               cp "$bundle/macos/Clearpath.app.tar.gz$suffix" "$out/Clearpath_${arch}.app.tar.gz$suffix"

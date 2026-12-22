@@ -27,6 +27,7 @@ function verifyBundle(target, archive) {
     const windows = target.includes("windows");
     if (windows) execFileSync("7z", ["x", archive, `-o${tmp}`]);
     else execFileSync("tar", ["-xzf", archive, "-C", tmp]);
+    if (!windows) execFileSync("codesign", ["--verify", "--deep", "--strict", path.join(tmp, "Clearpath.app")], { stdio: "inherit" });
     const dir = verifyResources(windows ? tmp : path.join(tmp, "Clearpath.app"), target);
     const test = "composed_geosite_tags_exist_in_bundled_geodata";
     const output = execFileSync("cargo", ["test", "--locked", "--manifest-path", "app/src-tauri/Cargo.toml", "--test", "invariants", test, "--", "--exact"], {

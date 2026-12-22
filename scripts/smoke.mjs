@@ -94,9 +94,15 @@ function resolveTarget(input) {
   if (abs.endsWith(".dmg")) {
     const mount = fs.mkdtempSync(path.join(os.tmpdir(), "clearpath-dmg-"));
     execFileSync("hdiutil", ["attach", abs, "-nobrowse", "-readonly", "-mountpoint", mount], { stdio: "inherit" });
-    const app = fs.readdirSync(mount).find((f) => f.endsWith(".app"));
-    if (!app) throw new Error(`no .app inside ${input}`);
-    return { exe: appBinary(path.join(mount, app)), cleanup: () => execFileSync("hdiutil", ["detach", mount, "-force"], { stdio: "inherit" }) };
+    const cleanup = () => execFileSync("hdiutil", ["detach", mount, "-force"], { stdio: "inherit" });
+    try {
+      const app = path.join(mount, "Clearpath.app");
+      execFileSync("codesign", ["--verify", "--deep", "--strict", app], { stdio: "inherit" });
+      return { exe: appBinary(app), cleanup };
+    } catch (error) {
+      cleanup();
+      throw error;
+    }
   }
   if (/-setup\.exe$/i.test(abs)) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "clearpath-install-"));
