@@ -38,7 +38,7 @@ Clearpath 是 Tauri v2 桌面应用：React 前端运行在系统 WebView 里，
 
 - **状态与日志**：持久化位于 `~/.config/clearpath/`，结构版本由 `storage/schema.rs` 的 `SCHEMA_VERSION` 管理（破坏性变更必须追加 `MIGRATIONS` 与单测，禁止降级）。脱敏日志写入 `~/.config/clearpath/logs/clearpath.log`（512 KB 轮转）。
 - **特权边界**：`app/helper` 只接受 `protocol.rs` 白名单命令（`HELPER_COMMAND_ALLOWLIST`），内核只能由 helper 启动（`NO_CORE_SPAWN_OUTSIDE_HELPER`）。helper 强制回环 TCP 控制器 + 随机端口/密钥，剔除外部控制面与越界路径，日志封顶 `warning`，校验内核 SHA-256 并通过 `mihomo -t` 预检后才原子落盘（内核与规则库锁定于 `scripts/engine-lock.json`）。
-- **无损热重载与自愈**：配置字节未变时幂等跳过重载；热重载默认保留活跃长连接与 Fake-IP 映射（仅在出站模式或 Fake-IP 规则变化时按需清理），切换策略组节点时仅断开流经该策略组的连接；TUN 模式下每轮健康巡检自动核验并自愈系统 DNS 接管；流量感知看门狗在存在实时吞吐或本机物理断网时不误断连接，确认卡死仅清理代理连接且恢复时不二次断流；内核异常退出先还原路由/DNS 再按 `1s..32s` 指数退避拉起（连续 5 次失败停在「异常」）。
+- **无损热重载与自愈**：配置字节未变时幂等跳过重载；热重载默认保留活跃长连接与 Fake-IP 映射（仅在出站模式或 Fake-IP 规则变化时按需清理），切换策略组节点时仅断开流经该策略组的连接；TUN 模式下每轮健康巡检自动核验并自愈系统 DNS 接管。macOS 网络服务仅在回环地址 `[::1]:53` 同时绑定 UDP/TCP，转发到原 TUN 解析地址时用 `IP_BOUND_IF` 限定到 utun。双协议自检成功后才写入回环 DNS，端口占用、隧道缺失或自检失败时保留原 TUN 解析路径；流量感知看门狗在存在实时吞吐或本机物理断网时不误断连接，确认卡死仅清理代理连接且恢复时不二次断流；内核异常退出先还原路由/DNS 再按 `1s..32s` 指数退避拉起（连续 5 次失败停在「异常」）。
 - **AI 与跨境分流合成**：内置 DNS 预置 DoH 引导 `hosts` 并隔离本机 `/etc/hosts` 污染（`use-system-hosts: false`）；托管模式生成独立 `🤖 AI 服务` 策略组（优先绑定链式洁净落地或可用地区单节点，避开受限地区与跨 ASN 自动横跳）；合并模式自动修正上游策略组直接探活地址（`http://cp.cloudflare.com/generate_204`）与防抖容差，并将 OAuth / 实名校验及 AI 附属域对齐至同一 AI 出口。
 
 ## macOS / Windows 功能对等

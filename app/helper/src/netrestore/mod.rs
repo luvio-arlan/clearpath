@@ -13,12 +13,9 @@ pub struct Snapshot {
     pub interface: Option<String>,
 }
 
+#[cfg(not(target_os = "macos"))]
 pub async fn capture() -> Snapshot {
-    #[cfg(target_os = "macos")]
-    let snap = macos::capture().await;
-    #[cfg(not(target_os = "macos"))]
-    let snap = Snapshot::default();
-    snap
+    Snapshot::default()
 }
 
 pub fn persist(snap: &Snapshot) {
@@ -49,12 +46,17 @@ pub async fn restore(snap: Option<&Snapshot>) -> Vec<String> {
     actions
 }
 
-pub async fn takeover_dns() -> Vec<String> {
-    #[cfg(target_os = "macos")]
-    let actions = macos::takeover_dns().await;
-    #[cfg(not(target_os = "macos"))]
-    let actions = Vec::new();
-    actions
+#[cfg(target_os = "macos")]
+pub use macos::{capture, foreign_tun_active, DnsGuard};
+
+#[cfg(not(target_os = "macos"))]
+#[derive(Default)]
+pub struct DnsGuard {}
+
+#[cfg(not(target_os = "macos"))]
+impl DnsGuard {
+    pub async fn stop(&mut self) {}
+    pub async fn takeover(&mut self) {}
 }
 
 pub async fn flush_resolver() -> bool {
@@ -67,10 +69,7 @@ pub async fn flush_resolver() -> bool {
     ok
 }
 
+#[cfg(not(target_os = "macos"))]
 pub async fn foreign_tun_active() -> bool {
-    #[cfg(target_os = "macos")]
-    let active = macos::foreign_tun_active().await;
-    #[cfg(not(target_os = "macos"))]
-    let active = false;
-    active
+    false
 }

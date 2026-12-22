@@ -70,6 +70,7 @@ struct Actor {
     gen: u64,
     applied: Option<Sanitized>,
     snapshot: Option<netrestore::Snapshot>,
+    dns: netrestore::DnsGuard,
     restarts: u32,
     restart_at: Option<tokio::time::Instant>,
     health_fails: u32,
@@ -90,6 +91,7 @@ pub fn spawn(controller: Controller) -> CoreHandle {
         gen: 0,
         applied: None,
         snapshot: None,
+        dns: netrestore::DnsGuard::default(),
         restarts: 0,
         restart_at: None,
         health_fails: 0,
@@ -203,7 +205,7 @@ impl Actor {
         {
             let _ = sys::write_private(&paths::autostart_flag(), b"1");
             if clean.tun_enabled {
-                netrestore::takeover_dns().await;
+                self.dns.takeover().await;
             }
             self.set(|s| {
                 s.tun = clean.tun_enabled;
@@ -230,7 +232,7 @@ impl Actor {
             let tun_enabled = clean.tun_enabled;
             self.applied = Some(clean);
             if tun_enabled {
-                netrestore::takeover_dns().await;
+                self.dns.takeover().await;
                 if mode_changed || fake_ip_changed {
                     netrestore::flush_resolver().await;
                 }
@@ -278,7 +280,7 @@ impl Actor {
             Ok(()) => {
                 flush_stale_fake_ip_on_upgrade(&self.controller).await;
                 if self.status.borrow().tun {
-                    netrestore::takeover_dns().await;
+                    self.dns.takeover().await;
                 }
                 self.health_fails = 0;
                 self.set(|s| {
@@ -310,7 +312,7 @@ impl Actor {
         if matches!(http(&self.controller, "GET", "/version", None).await, Ok((200, _))) {
             self.health_fails = 0;
             if self.status.borrow().tun {
-                netrestore::takeover_dns().await;
+                self.dns.takeover().await;
             }
             return;
         }
@@ -382,6 +384,7 @@ impl Actor {
     }
 
     async fn stop_core(&mut self) {
+        self.dns.stop().await;
         if let Some(mut r) = self.running.take() {
             if let Some(kill) = r.kill.take() {
                 let _ = kill.send(());

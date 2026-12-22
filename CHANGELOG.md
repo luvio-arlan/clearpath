@@ -3,6 +3,13 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the release version (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v9.0.5 — 2026-12-22
+
+### macOS 网络稳定性
+- 修复 TUN 模式下系统指定 Wi-Fi 网卡查询 DNS 时可能超时，进而触发无线重连和已有连接中断的问题。
+- 新版网络服务仅通过本机回环接收 DNS 请求，转发时绑定隧道。接管前检查 UDP 和 TCP，端口冲突或验证失败时沿用原 TUN 解析路径。
+- 首次启动可能提示更新网络服务。完成系统授权后修复生效，退出时按原有快照恢复 DNS。
+
 ## v9.0.4 — 2026-12-21
 
 ### 稳定性

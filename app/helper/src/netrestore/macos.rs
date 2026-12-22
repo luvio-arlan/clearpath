@@ -1,3 +1,5 @@
+mod scoped;
+
 use super::Snapshot;
 use crate::sys::run;
 
@@ -106,16 +108,33 @@ pub async fn capture() -> Snapshot {
     Snapshot { dns, gateway, interface }
 }
 
-pub async fn takeover_dns() -> Vec<String> {
-    let mut actions = Vec::new();
-    for svc in services().await {
-        if dns_of(&svc).await == [TUN_DNS] {
-            continue;
+#[derive(Default)]
+pub struct DnsGuard {
+    relay: Option<scoped::Relay>,
+}
+
+impl DnsGuard {
+    pub async fn stop(&mut self) {
+        if let Some(mut relay) = self.relay.take() {
+            relay.stop().await;
         }
-        let (ok, _) = run(NETWORKSETUP, &["-setdnsservers", &svc, TUN_DNS]).await;
-        actions.push(format!("dns {svc} -> {TUN_DNS} ok={ok}"));
     }
-    actions
+
+    pub async fn takeover(&mut self) {
+        let (ok, route) = run(ROUTE, &["-n", "get", TUN_DNS]).await;
+        let iface = parse_route(&route).1.unwrap_or_default();
+        let resolver = if ok && scoped::Relay::ensure(&mut self.relay, &iface).await {
+            "::1"
+        } else {
+            self.stop().await;
+            TUN_DNS
+        };
+        for svc in services().await {
+            if dns_of(&svc).await != [resolver] {
+                run(NETWORKSETUP, &["-setdnsservers", &svc, resolver]).await;
+            }
+        }
+    }
 }
 
 pub async fn restore(snap: Option<&Snapshot>) -> Vec<String> {
