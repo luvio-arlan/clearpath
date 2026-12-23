@@ -22,6 +22,8 @@ description: >-
 
 ## Stage 0 · 本机归因与主机基线
 
+三网波动或手机空闲断流，先按[回程与空闲连接复核](./references/linux-host-guide.md#回程与空闲连接复核)区分探测缺失、路径丢包和 TCP 保活。
+
 1. 若存在 `~/.config/clearpath/`，先只读 `audit_reports.json`、`carrier_history.json`、`history.json` 量化远端基线、丢包与真实 RTT。
 2. 多条旧连接同时中断时，先用 `bash scripts/mac-wifi-diag.sh --dns-timeline 6` 对齐 DNS 无响应、无线重关联和连接重置。出口告警分别验证首选、备用、映射域名和业务域名，见[分流复核](./references/linux-host-guide.md#出口探测不一致时如何复核)。
 3. 先排除本机 Wi-Fi 与配置漂移，再判断公网瓶颈；新机先核对退款/流量条款并只读验 IP 原生归属与 DNSBL，再用物理网卡串行双向测速（确认落地机是否存在不对称限速）。风控敏感域采用「优化入口 + 同城洁净落地」解耦并手动切异构热备（见 [linux-host-guide.md §一](./references/linux-host-guide.md#一基线验收与架构解耦)）。
