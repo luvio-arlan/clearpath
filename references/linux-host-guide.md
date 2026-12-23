@@ -120,7 +120,7 @@ ssh <host> 'sudo sh -s' < scripts/vps-watchdog-harden.sh   # 假死内核自愈 
 1. **直出锁死 `ForceIPv4`**：`direct`（`freedom`）出站在 `streamSettings.sockopt.domainStrategy` 写 `"ForceIPv4"`（Xray 26.x 现代位置，勿用已废弃的 `settings.domainStrategy`，亦勿用 `UseIPv4`——否则纯 `AAAA` 探针会回退服务端 IPv6 触发泄露告警）。
 2. **避免 `features/dns: empty response`**：① 本机未监听 `53` 端口时勿在 `dns.servers` 写 `"localhost"`，亦勿用 Xray 不支持的 `udp+local://`；② `dns.servers` 中的解析器绝不能与指向落地隧道的 IP 路由规则冲突（例如规则已把 `1.1.1.1/32` 送进 `la-hy2` 时，`dns.servers` 应改为实测可达的 `["1.0.0.1", "9.9.9.9", "8.8.8.8"]` + `"queryStrategy": "UseIPv4"`，或置 `dns: null` 走系统 `/etc/resolv.conf`）。
 3. **补齐 `fakedns` 与 `metrics`**：入口开启 `sniffing.routeOnly: true` 时，顶层补 `"fakedns": [{"ipPool": "198.18.0.0/15", "poolSize": 65535}]` 并在各活跃入站 `sniffing.destOverride` 加入 `"fakedns"`，防止客户端陈旧 RFC 2544 假地址穿透到落地机被 `ip_is_private` 拒掉；同时补 `"metrics": {"listen": "127.0.0.1:11111", "tag": "metrics_out"}` 消除面板每 2 秒轮询刷屏 `xray metrics unavailable`。
-4. **Reality 抗量子握手两端对齐**：Xray `>= v26.9.8` 要求客户端开启 `support-x25519mlkem768`，低于此版本则无法接受 MLKEM。升降级任一端前先核对另一端（Clearpath 主机体检自动比对）。
+4. **Reality 抗量子握手两端对齐与目标域验通**：Xray `>= v26.9.8` 要求客户端开启 `support-x25519mlkem768`，低于此版本则无法接受 MLKEM。升降级任一端前先核对另一端（Clearpath 主机体检自动比对）；同时避开 Xray `26.12+` 明确提示高风险的常见目标域，换完目标域后务必用真实 VLESS+Reality+MLKEM 端到端握手验通（部分支持 TLS 1.3 + H2 的目标仍会在 Reality 伪造握手下返回 `EOF`）。
 
 ### 2. 服务端分流（验证域 + 社交合流全系）
 
@@ -132,7 +132,7 @@ ssh <host> 'sudo sh -s' < scripts/vps-watchdog-harden.sh   # 假死内核自愈 
 ### 3. 入口 → 落地隧道与纯 IPv4 落地机 `sing-box`
 
 - **Hysteria2 保活与不对称限速校准**：
-  - 入口机 `la-hy2` 必配 `finalmask.quicParams`（`keepAlivePeriod: 15`、`maxIdleTimeout: 60`）、`hysteriaSettings.udpIdleTimeout: 60` 与 `tlsSettings.alpn: ["h3"]`，防 ~30 秒闲置后 QUIC 静默断开造成首节点测速假超时。
+  - 入口机 `la-hy2` 必配 `finalmask.quicParams`（`keepAlivePeriod: 15`、`maxIdleTimeout: 60`）、`hysteriaSettings.udpIdleTimeout: 60` 与 `tlsSettings.alpn: ["h3"]`，防 ~30 秒闲置后 QUIC 静默断开造成首节点测速假超时；Xray `26.12+` 已移除 `allowInsecure`，自签落地证书改用 `tlsSettings.pinnedPeerCertSha256` 固定证书 SHA-256 指纹。
   - **先双向实测落地机真实上下行，再设 `force-brutal` 带宽**：部分双 ISP 落地机存在严重不对称限速（例如 TX 上传 `200+ Mbps`，但 RX 下载被硬限在 `45 Mbps`）。若入口机盲目设 `brutalUp: "100 mbps"`，`入口 -> 落地` 方向会直接撞上落地机 RX 限速器引发 50%+ 尾丢包与 `UdpRcvbufErrors`。`brutalUp` 与落地机 `down_mbps` 必须略低于实测 RX 上限（如 `45 Mbps` 限速配 `40 mbps`），`brutalDown` 与落地机 `up_mbps` 按实测 TX 留余量（如 `150 mbps`）。
 - **纯 IPv4 落地机 `sing-box 1.12+` 纵深配置**：
   - `dns.strategy: "ipv4_only"`，并在 `direct` 出站与 `route.default_domain_resolver` 同步指定 `strategy: "ipv4_only"`，防止双栈目标报 `cannot assign requested address`。
@@ -141,8 +141,8 @@ ssh <host> 'sudo sh -s' < scripts/vps-watchdog-harden.sh   # 假死内核自愈 
 
 ### 4. 3x-ui 订阅出厂清单、透明反代与双栈防泄露
 
-- **3x-ui 出厂必配**：设 `subTitle` 与干净 `remarkTemplate`（如 `{{INBOUND}} · Reality`）；同步写 `clients.total_gb`、`inbounds.total/traffic_reset/traffic_reset_day` 与 `client_traffics` 确保 `Subscription-Userinfo` 进度条正确；开 `subClashEnableRouting=true`、`subClashRemoteDNS=true` 与完整 `subClashRules`（首条 `<SERVER_IP>/32` 直连防环，Fake-IP 下 `GEOIP` 带 `,no-resolve`）；`3x-ui >= 3.12` 表单登录开 CSRF 校验（无 Token 返回 `403`），接入看板前先 `/usr/local/x-ui/x-ui setting -getApiToken` 签发 Token 并验 `Bearer` 返回 `200` 再投递 `cockpit-handoff.sh`。
-- **透明订阅反代（[`vps-sub-dualstack.sh`](../scripts/vps-sub-dualstack.sh)）**：面板订阅收口至 `127.0.0.1:2097`（清空面板 `subDomain` 校验防 `403`），公网 `:2096` 由该脚本代理（监听队列 `64`、请求超时 `15s`、systemd 沙箱加固）：
+- **3x-ui 出厂必配**：设 `subTitle` 与干净 `remarkTemplate`（如 `{{INBOUND}}`）；`3x-ui 3.13+` 多入站共享月配额时通过 `client_inbounds` 复用单一客户端并同步 `clients.total_gb`、`inbounds.total/traffic_reset/traffic_reset_day` 与 `client_traffics`，避免多客户端同 `subId` 叠加导致 `Subscription-Userinfo` 总量翻倍；走本机 `127.0.0.1:2097` 反代时为入站设置 `share_addr_strategy="custom"` + `share_addr="<SERVER_IP>"` 并填 `subURI`，避免链接退化为 `@localhost:`；开 `subClashEnableRouting=true`、`subClashRemoteDNS=true` 与完整 `subClashRules`（首条 `<SERVER_IP>/32` 直连防环，Fake-IP 下 `GEOIP` 带 `,no-resolve`）；`3x-ui >= 3.12` 表单登录开 CSRF 校验（无 Token 返回 `403`），接入看板前先 `/usr/local/x-ui/x-ui setting -getApiToken` 签发 Token 并验 `Bearer` 返回 `200` 再投递 `cockpit-handoff.sh`。
+- **透明订阅反代（[`vps-sub-dualstack.sh`](../scripts/vps-sub-dualstack.sh)）**：面板订阅收口至 `127.0.0.1:2097`（清空面板 `subDomain` 校验防 `403`），公网 `:2096` 由该脚本代理（监听队列 `64`、请求超时 `15s`、systemd 沙箱加固且保留 `AF_NETLINK` 以便 `ip -6 addr` 探测公网 IPv6）：
   - 注入 `unified-delay: true` 与直接落到入口机的 204 探活地址 `http://cp.cloudflare.com/generate_204`（禁用 `https://` 与会二次入落地隧道的 `www.gstatic.com`）。
   - 自动精简冗长城市名与 `Profile-Title`；检测到公网 IPv6 时自动开启 `ipv6: true` + `dns.ipv6: false`、克隆 IPv6 节点、注入 `IP-CIDR6,<v6>/128,DIRECT,no-resolve` 与 `DIRECT-V4` 及 `v6/v4` `url-test`（`tolerance: 8`、`interval: 60`）；无公网 IPv6 主机自动退回 `ipv6: false`。
 - **双栈接入与 macOS PF 防泄露三件套**：客户端顶层 `ipv6: true` + `dns.ipv6: false`；所有非 `IP-CIDR6` 的直连规则（含国内应用进程直连与内网 Bypass）改走 `{ name: DIRECT-V4, type: direct, ip-version: ipv4 }`（Clearpath 合成引擎已自动处理），防止撞上 PF `block drop out quick inet6` 黑洞卡死 3–8 秒；PF 锚点仅对 `user root` 精确放行入口机公网 IPv6 代理端口（`443/8443`）。Windows Clash Verge 勿同时开系统代理与 TUN。
