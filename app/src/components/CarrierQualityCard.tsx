@@ -81,7 +81,7 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
         <div className="flex items-center gap-2.5">
           <div className="flex items-center gap-2 text-[12.5px] font-semibold tracking-tight text-zinc-100">
             <Activity className="h-3.5 w-3.5 text-emerald-400" />
-            三网回程质量
+            三网回程探测
           </div>
           {lastSample ? (
             <span className="shrink-0 whitespace-nowrap rounded-full border border-hairline bg-fill px-2 py-0.5 font-mono-num text-[10px] text-zinc-500">
@@ -160,6 +160,9 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
         })}
       </div>
 
+      {carriers.some((line) => line.lossPct > 0) && (
+        <p className="mt-3 text-[11px] text-zinc-500">丢包率仅统计主机到探测目标的 ICMP 回包。使用中转时，请分别核对入口和落地链路。</p>
+      )}
       {matchedQuality?.error ? (
         <div role="status" className="mt-3 rounded-xl border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-[11.5px] text-amber-300">
           最近一次三网探测提示：{matchedQuality.error}

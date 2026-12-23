@@ -22,7 +22,7 @@ description: >-
 
 ## Stage 0 · 本机归因与主机基线
 
-三网波动或手机空闲断流，先按[回程与空闲连接复核](./references/linux-host-guide.md#回程与空闲连接复核)区分探测缺失、路径丢包和 TCP 保活。
+三网波动或手机空闲断流，先按[回程与空闲连接复核](./references/linux-host-guide.md#回程与空闲连接复核)分段测入口与落地，用[只读传输统计](./scripts/vps-transport-window.sh)对照业务时段的重传和超时。
 
 1. 若存在 `~/.config/clearpath/`，先只读 `audit_reports.json`、`carrier_history.json`、`history.json` 量化远端基线、丢包与真实 RTT。
 2. 多条旧连接同时中断时，先用 `bash scripts/mac-wifi-diag.sh --dns-timeline 6` 对齐 DNS 无响应、无线重关联和连接重置。出口告警分别验证首选、备用、映射域名和业务域名，见[分流复核](./references/linux-host-guide.md#出口探测不一致时如何复核)。

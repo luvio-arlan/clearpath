@@ -37,7 +37,10 @@ const render = (node) => {
 if (state === "on") {
   const card = (quality) => render(<CarrierQualityCard quality={quality} isProbing={false} onProbe={() => {}} />);
   assert.doesNotMatch(card(null), /0\.0%|超时/);
+  assert.doesNotMatch(card(null), /ICMP 回包/);
   const { carrierQuality } = buildBrowserPreviewData();
+  assert.match(card(carrierQuality), /ICMP 回包/);
+  assert.doesNotMatch(card({ ...carrierQuality, carriers: carrierQuality.carriers.map((line) => ({ ...line, lossPct: 0 })) }), /ICMP 回包/);
   assert.match(card(carrierQuality), /本轮 0\.0%/);
   const stale = card({ ...carrierQuality, updatedAt: carrierQuality.updatedAt + 1, error: "采样失败" });
   assert.match(stale, /本轮缺样/);

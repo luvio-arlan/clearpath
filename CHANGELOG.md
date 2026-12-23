@@ -3,6 +3,13 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the release version (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v10.0.1 — 2026-12-23
+
+### 菜单栏与链路诊断
+- macOS 菜单栏左键按下即打开操作面板，右键按下打开快捷菜单。松开不重复切换，停留 500 毫秒才显示悬停摘要。
+- 三网探测保留真实丢包读数，出现丢包时提示 ICMP 的测量范围，避免把单个目标的丢包率当作中转业务的丢包率。
+- 新增 Linux 主机只读传输统计脚本，汇总 20 秒内的重传、超时、缓冲区错误和 MTU 探测失败。运维手册补充入口与落地分段复核、参数对照测试及回退方法。
+
 ## v10.0.0 — 2026-12-23
 
 ### 链路测速
