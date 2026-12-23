@@ -22,20 +22,13 @@ function formatClock(ts: number): string {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
 }
 
-function rttBarColor(rttMs: number | null | undefined, lossPct: number): string {
+function rttBarColor(rttMs: number | null | undefined, lossPct?: number): string {
+  if (lossPct == null) return "carrier-slot-empty";
   if (rttMs == null || lossPct >= 100) return "bg-rose-500";
   if (rttMs <= 145) return "bg-emerald-500/90";
   if (rttMs <= 215) return "bg-lime-500/85";
   if (rttMs <= 280) return "bg-amber-400";
   return "bg-orange-500";
-}
-
-function rttDotColor(rttMs: number | null | undefined): string {
-  if (rttMs == null) return "bg-zinc-500/50";
-  if (rttMs <= 145) return "bg-emerald-400";
-  if (rttMs <= 215) return "bg-lime-500";
-  if (rttMs <= 280) return "bg-amber-400";
-  return "bg-rose-400";
 }
 
 function rttTextColor(rttMs: number | null | undefined): string {
@@ -59,10 +52,22 @@ function lossTextColor(lossPct: number): string {
   return "text-rose-400";
 }
 
-function buildPaddedSlots(samples: CarrierSample[]): Array<CarrierSample | null> {
-  const trimmed = samples.slice(-SLOTS);
-  const pad = Math.max(0, SLOTS - trimmed.length);
-  return [...Array<CarrierSample | null>(pad).fill(null), ...trimmed];
+function historyBars(line: CarrierLineMetrics, latency: boolean) {
+  return Array.from({ length: SLOTS }, (_, idx) => {
+    const sample: CarrierSample | undefined = line.samples[line.samples.length - SLOTS + idx];
+    const color = !sample ? "carrier-slot-empty" : latency ? rttBarColor(sample.rttMs, sample.lossPct) : lossBarColor(sample.lossPct);
+    const title = sample
+      ? `${line.label} · ${formatClock(sample.ts)} · ${sample.rttMs != null ? `${Math.round(sample.rttMs)} ms` : "超时"} · 丢包 ${sample.lossPct.toFixed(1)}%`
+      : "等待采样";
+    return (
+      <div
+        // biome-ignore lint/suspicious/noArrayIndexKey: 固定时间槽
+        key={idx}
+        title={title}
+        className={`h-2.5 flex-1 rounded-full transition duration-150 hover:scale-y-125 ${color}`}
+      />
+    );
+  });
 }
 
 export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(({ activeNodeId, quality, isProbing, onProbe }) => {
@@ -92,7 +97,7 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
           aria-busy={isProbing}
           className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-hairline bg-fill px-2.5 py-1 text-[11px] font-medium text-zinc-200 transition hover:bg-hover disabled:opacity-50"
         >
-          <RefreshCw className={`h-3 w-3 text-emerald-400 ${isProbing ? "motion-safe:animate-spin" : ""}`} />
+          <RefreshCw className={`h-3 w-3 text-emerald-400 ${isProbing ? "animate-spin" : ""}`} />
           {isProbing ? "正在测三网" : "立即测三网"}
         </button>
       </div>
@@ -110,9 +115,8 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
 
       <div className="space-y-2.5">
         {carriers.map((line, lineIdx) => {
-          const slots = buildPaddedSlots(line.samples);
           const hasSamples = line.samples.length > 0;
-          const latest = slots[SLOTS - 1];
+          const latest = line.samples[line.samples.length - 1];
           const current = latest && latest.ts === matchedQuality?.updatedAt ? latest : null;
           const rtt = current?.rttMs;
           const stabilityText = current ? `本轮 ${current.lossPct.toFixed(1)}%` : hasSamples ? "本轮缺样" : "等待采样";
@@ -121,7 +125,7 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
               <div>
                 <div className="mb-1.5 flex items-baseline justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
-                    <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${rttDotColor(rtt)}`} />
+                    <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${rttBarColor(rtt, current?.lossPct)}`} />
                     <span className="shrink-0 whitespace-nowrap text-[12px] font-semibold text-zinc-100">{line.label}</span>
                     <span className="truncate font-mono-num text-[10px] text-zinc-500">{line.target}</span>
                   </div>
@@ -136,24 +140,7 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
                     )}
                   </div>
                 </div>
-                <div className="flex items-center gap-[3px]">
-                  {slots.map((sample, idx) => (
-                    <div
-                      // biome-ignore lint/suspicious/noArrayIndexKey: 按位置渲染（时间槽、日志行、可重复的输入），位置就是身份
-                      key={`rtt-${line.key}-${idx}`}
-                      title={
-                        sample
-                          ? `${line.label} · ${formatClock(sample.ts)} · ${
-                              sample.rttMs != null ? `${Math.round(sample.rttMs)} ms` : "超时"
-                            } · 丢包 ${sample.lossPct.toFixed(1)}%`
-                          : "等待采样"
-                      }
-                      className={`h-2.5 flex-1 rounded-full transition-transform duration-150 hover:scale-y-125 ${
-                        sample ? rttBarColor(sample.rttMs, sample.lossPct) : "carrier-slot-empty"
-                      }`}
-                    />
-                  ))}
-                </div>
+                <div className="flex items-center gap-[3px]">{historyBars(line, true)}</div>
               </div>
 
               <div className="border-hairline sm:border-l sm:pl-5">
@@ -166,18 +153,7 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
                     <span className={hasSamples ? lossTextColor(line.lossPct) : "text-zinc-500"}>{hasSamples ? `${line.lossPct.toFixed(1)}%` : "—"}</span>
                   </div>
                 </div>
-                <div className="flex items-center gap-[3px]">
-                  {slots.map((sample, idx) => (
-                    <div
-                      // biome-ignore lint/suspicious/noArrayIndexKey: 按位置渲染（时间槽、日志行、可重复的输入），位置就是身份
-                      key={`loss-${line.key}-${idx}`}
-                      title={sample ? `${line.label} · ${formatClock(sample.ts)} · 丢包 ${sample.lossPct.toFixed(1)}%` : "等待采样"}
-                      className={`h-2.5 flex-1 rounded-full transition-transform duration-150 hover:scale-y-125 ${
-                        sample ? lossBarColor(sample.lossPct) : "carrier-slot-empty"
-                      }`}
-                    />
-                  ))}
-                </div>
+                <div className="flex items-center gap-[3px]">{historyBars(line, false)}</div>
               </div>
             </div>
           );
