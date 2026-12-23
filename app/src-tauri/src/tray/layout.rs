@@ -199,6 +199,11 @@ pub(super) fn should_show_hover(is_open: bool, current_mode: PopoverMode, hover_
     hover_inside && (!is_open || current_mode == PopoverMode::Hover)
 }
 
+// AppKit can consume mouseUp during a panel transition. Toggle exactly once on mouseDown.
+pub(super) fn is_toggle_edge(state: tauri::tray::MouseButtonState, macos: bool) -> bool {
+    matches!(state, tauri::tray::MouseButtonState::Down) == macos
+}
+
 pub(super) fn should_suppress_on_down(
     is_open: bool,
     just_blurred: bool,
@@ -378,6 +383,19 @@ mod tests {
         assert!(!should_show_hover(false, PopoverMode::Hover, false));
         assert!(!should_suppress_on_down(true, false, PopoverMode::Hover, PopoverMode::Hud));
         assert!(!should_suppress_on_down(true, false, PopoverMode::Hover, PopoverMode::Menu));
+    }
+
+    #[test]
+    fn mac_press_promotes_hover_without_waiting_for_release() {
+        use tauri::tray::MouseButtonState::{Down, Up};
+        assert!(super::is_toggle_edge(Down, true));
+        assert!(!super::is_toggle_edge(Up, true));
+        assert!(super::is_toggle_edge(Up, false));
+        for target in [PopoverMode::Hud, PopoverMode::Menu] {
+            assert!(!should_suppress_on_down(true, true, PopoverMode::Hover, target));
+            assert!(!should_show_hover(true, target, true));
+            assert!(should_suppress_on_down(true, false, target, target));
+        }
     }
 
     #[test]

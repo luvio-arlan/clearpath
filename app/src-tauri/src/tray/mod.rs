@@ -11,7 +11,7 @@ pub use indicator::*;
 pub use layout::*;
 
 const POPOVER_EXIT_DURATION_MS: u64 = 185;
-const HOVER_SHOW_DELAY_MS: u64 = 150;
+const HOVER_SHOW_DELAY_MS: u64 = 500;
 const HOVER_HIDE_DELAY_MS: u64 = 90;
 
 #[derive(Clone, serde::Serialize)]
@@ -28,7 +28,6 @@ static LAST_TRAY_TITLE: OnceLock<Mutex<String>> = OnceLock::new();
 static LAST_TRAY_MODE: OnceLock<Mutex<String>> = OnceLock::new();
 static LAST_POPOVER_PLACEMENT: AtomicBool = AtomicBool::new(false);
 static POPOVER_OPEN: AtomicBool = AtomicBool::new(false);
-static SUPPRESS_NEXT_UP_OPEN: AtomicBool = AtomicBool::new(false);
 static POPOVER_MODE: AtomicU8 = AtomicU8::new(0);
 static POPOVER_SEQ: AtomicU64 = AtomicU64::new(0);
 static HOVER_INSIDE: AtomicBool = AtomicBool::new(false);
@@ -459,15 +458,14 @@ pub fn toggle_popover_at(
         let is_open = POPOVER_OPEN.load(Ordering::SeqCst);
         let current_mode = PopoverMode::from_u8(POPOVER_MODE.load(Ordering::SeqCst));
 
-        if is_open && current_mode == mode {
-            hide_popover_animated(app);
-            return;
-        }
-        if !is_open && was_just_blurred() && current_mode == mode {
-            clear_popover_blur();
-            return;
-        }
+        let suppress = should_suppress_on_down(is_open, was_just_blurred(), current_mode, mode);
         clear_popover_blur();
+        if suppress {
+            if is_open {
+                hide_popover_animated(app);
+            }
+            return;
+        }
 
         open_popover_window(app, &pop, tray_x, tray_y, tray_w, tray_h, mode, state);
     }
@@ -578,29 +576,11 @@ pub fn setup_tray_and_windows(app: &App, state: Arc<CockpitState>) -> tauri::Res
                 };
                 let app_handle = tray.app_handle();
 
-                match button_state {
-                    MouseButtonState::Down => {
-                        let is_open = POPOVER_OPEN.load(Ordering::SeqCst);
-                        let current_mode = PopoverMode::from_u8(POPOVER_MODE.load(Ordering::SeqCst));
-                        let suppress =
-                            should_suppress_on_down(is_open, was_just_blurred(), current_mode, mode);
-                        if suppress {
-                            clear_popover_blur();
-                        }
-                        SUPPRESS_NEXT_UP_OPEN.store(suppress, Ordering::SeqCst);
-                        if suppress && is_open {
-                            hide_popover_animated(app_handle);
-                        }
-                        return;
-                    }
-                    MouseButtonState::Up => {
-                        if button == MouseButton::Right {
-                            clear_macos_tray_highlight(tray);
-                        }
-                        if SUPPRESS_NEXT_UP_OPEN.swap(false, Ordering::SeqCst) {
-                            return;
-                        }
-                    }
+                if button == MouseButton::Right && button_state == MouseButtonState::Up {
+                    clear_macos_tray_highlight(tray);
+                }
+                if !is_toggle_edge(button_state, cfg!(target_os = "macos")) {
+                    return;
                 }
 
                 let (ax, ay, aw, ah) = resolve_event_anchor(app_handle, tray, position, rect);
