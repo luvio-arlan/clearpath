@@ -247,4 +247,35 @@ if (state === "empty") {
 const activity = render(<ActivityPanel />);
 assert.match(activity, /按应用/);
 assert.match(activity, /全部断开/);
+if (state === "on") {
+  const { useLines } = await import("../src/hooks/useLines");
+  const { api } = await import("../src/lib/tauri");
+  let lines;
+  function Capture() {
+    lines = useLines();
+    return null;
+  }
+  window.__TAURI_INTERNALS__ = {};
+  const catalog = buildPreviewCatalog();
+  let tests = 0;
+  api.proxyCatalog = async () => catalog;
+  api.proxyTest = async () => {
+    tests++;
+    return catalog;
+  };
+  render(<Capture />);
+  await lines.refresh();
+  render(<Capture />);
+  const name = catalog.leaf;
+  const pending = Promise.withResolvers();
+  api.proxySelect = () => pending.promise;
+  const switching = lines.select(name);
+  assert.equal(await lines.select(name), false);
+  pending.resolve({ ...catalog, now: name, groups: [{ ...catalog.groups[0], now: name }] });
+  assert.equal(await switching, true);
+  assert.equal(tests, 1, "a fresh group test survives a line change");
+  render(<Capture />);
+  assert.equal(await lines.select(catalog.now), false, "a mismatched kernel reply cannot confirm the switch");
+  delete window.__TAURI_INTERNALS__;
+}
 console.log(`Static demo render passed (${state})`);

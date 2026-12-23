@@ -53,13 +53,29 @@ export function resolveActiveGroup(catalog: ProxyCatalog | null, selectedGroup: 
 }
 
 /** 当前实际出站叶子线路的实测延迟：在所有策略组里按名字找第一条非组节点。 */
-export function leafDelay(catalog: ProxyCatalog | null): number | null {
+export function leafDelay(catalog: ProxyCatalog | null, live?: SubscriptionLive | null): number | null {
   if (!catalog?.connected || !catalog.leaf) return null;
+  if (live?.mihomoConnected && live.proxyName === catalog.leaf) return live.delayMs ?? null;
   for (const g of [{ nodes: catalog.nodes }, ...(catalog.groups ?? [])]) {
     const hit = g.nodes.find((n) => n.name === catalog.leaf && n.kind !== "group" && n.kind !== "direct");
     if (hit) return hit.delayMs != null && hit.delayMs > 0 ? hit.delayMs : null;
   }
   return null;
+}
+
+export function visibleSections(sections: LineSection[], top: number, height: number, row: number, gap: number) {
+  let offset = 0;
+  const visible = [];
+  for (const section of sections) {
+    const start = offset;
+    const step = row + 2;
+    offset += 24 + section.nodes.length * step + gap;
+    if (offset < top - 400 || start > top + height + 400) continue;
+    const first = Math.max(0, Math.floor((top - start - 400 - 26) / step));
+    const end = Math.ceil((top + height + 400 - start - 26) / step);
+    visible.push({ section, start, first, nodes: section.nodes.slice(first, Math.max(0, end)) });
+  }
+  return { visible, height: Math.max(0, offset - gap) };
 }
 
 export function buildSections(nodes: ProxyNode[], query: string, sort: LineSort) {

@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
-import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
+import { api, browserPreview, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import { AUTO_PROBE_INTERVAL_MS, RESUME_PROBE_STALE_MS, catalogGroups, leafDelay, resolveActiveGroup, shouldAutoProbe } from "../lib/lines";
 import { requestGate } from "../lib/requestGate";
-import type { EngineStatus, ProxyCatalog } from "../types/engine";
+import { reportError } from "../lib/report";
+import type { ProxyCatalog } from "../types/engine";
+import type { SubscriptionLive } from "../types/subscription";
 
 const message = (e: unknown): string => (typeof e === "string" ? e : e instanceof Error ? e.message : "操作失败");
 const wait = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
 
 async function previewCatalog(): Promise<ProxyCatalog> {
-  const { buildPreviewCatalog } = await import("../lib/preview");
+  const { buildPreviewCatalog } = await browserPreview();
   return buildPreviewCatalog();
 }
 
@@ -30,6 +32,7 @@ let queuedTest: string | null = null;
 let refreshAfterSwitch = false;
 let lastLoadedAt = 0;
 let lastProbedAt = 0;
+let lastProbedGroup: string | null = null;
 let pollTimer: number | null = null;
 const listeners = new Set<() => void>();
 
@@ -57,6 +60,7 @@ async function test(targetGroup?: string, silent = false) {
     const next = isTauriRuntime() ? await api.proxyTest(group) : await wait(silent ? 200 : 1000).then(() => st.catalog ?? previewCatalog());
     if (version !== route) return;
     lastProbedAt = Date.now();
+    lastProbedGroup = group;
     set({ catalog: next });
   } catch (e) {
     if (version === route && (!silent || st.testing)) set({ error: message(e) });
@@ -74,7 +78,7 @@ function maybeAutoProbe(minIntervalMs = AUTO_PROBE_INTERVAL_MS, targetGroup?: st
     connected: Boolean(st.catalog?.connected),
     hidden: isDocHidden(),
     busy: !!probing || st.switching != null,
-    lastProbedAt,
+    lastProbedAt: (targetGroup ?? st.selectedGroup) === lastProbedGroup ? lastProbedAt : 0,
     now: Date.now(),
     minIntervalMs,
   });
@@ -98,11 +102,7 @@ async function load(probeMode: "if-stale" | "force") {
     const first = resolveActiveGroup(c, st.selectedGroup);
     set({ catalog: c, selectedGroup: first?.name ?? st.selectedGroup, error: null });
     if (!first || !c.connected) return;
-    if (force) {
-      maybeAutoProbe(RESUME_PROBE_STALE_MS, first.name);
-    } else if (probeMode === "if-stale") {
-      maybeAutoProbe(AUTO_PROBE_INTERVAL_MS, first.name);
-    }
+    maybeAutoProbe(force ? RESUME_PROBE_STALE_MS : AUTO_PROBE_INTERVAL_MS, first.name);
   } catch (e) {
     if (request.current()) set({ error: message(e) });
   } finally {
@@ -113,12 +113,13 @@ async function load(probeMode: "if-stale" | "force") {
 async function select(name: string, group?: string): Promise<boolean> {
   const prev = st.catalog;
   const target = resolveActiveGroup(prev, group ?? st.selectedGroup);
-  if (!prev || !target || st.switching || target.now === name) return target?.now === name;
+  if (!prev || !target || st.switching || (group && target.name !== group)) return false;
+  if (target.now === name) return true;
   const picked = target.nodes.find((n) => n.name === name);
-  if (!picked || (group && target.name !== group)) return false;
+  if (!picked) return false;
   catalogReads.invalidate();
   route++;
-  const nextLeaf = picked?.kind === "group" ? target.leaf : picked?.kind === "direct" ? null : name;
+  const nextLeaf = picked.kind === "group" || picked.kind === "direct" ? null : name;
   const updatedGroups = (prev.groups ?? []).map((g) => (g.name === target.name ? { ...g, now: name, leaf: nextLeaf } : g));
   set({
     switching: name,
@@ -127,15 +128,21 @@ async function select(name: string, group?: string): Promise<boolean> {
       ...prev,
       now: prev.group === target.name ? name : prev.now,
       leaf: prev.group === target.name ? nextLeaf : prev.leaf,
-      groups: updatedGroups.length > 0 ? updatedGroups : prev.groups,
+      groups: updatedGroups,
     },
   });
   try {
     const next = isTauriRuntime() ? await api.proxySelect(target.name, name) : await wait(280).then(() => st.catalog ?? prev);
+    if (!catalogGroups(next).some((g) => g.name === target.name && g.now === name)) {
+      set({ catalog: next, switching: null, error: "线路已变化，请重新选择" });
+      return false;
+    }
     set({ catalog: next, switching: null });
-    if (!refreshAfterSwitch) void test(target.name, true);
+    lastLoadedAt = Date.now();
+    if (!refreshAfterSwitch) maybeAutoProbe(AUTO_PROBE_INTERVAL_MS, target.name);
     return true;
   } catch (e) {
+    lastLoadedAt = 0;
     set({ catalog: prev, error: message(e), switching: null });
     return false;
   } finally {
@@ -172,13 +179,20 @@ function subscribe(fn: () => void) {
   startAutoProbe();
   if (!listening && isTauriRuntime()) {
     listening = true;
-    subscribeEvent<EngineStatus>("engine://state", () => {
+    const invalidate = () => {
       lastLoadedAt = 0;
       if (listeners.size && !isDocHidden()) void load("force");
       else {
         route++;
         catalogReads.invalidate();
       }
+    };
+    subscribeEvent("engine://selection", () => {
+      if (!st.switching) invalidate();
+    }).catch(reportError("lines.selection"));
+    subscribeEvent("engine://state", () => {
+      lastProbedAt = 0;
+      invalidate();
     }).catch(() => {
       listening = false;
     });
@@ -215,10 +229,10 @@ export function useLines(primaryOnly = false) {
 }
 
 /** 当前实际出站线路的最近一次实测延迟（与左侧 VPS 节点选择无关）。 */
-export function useCurrentLineDelay(): number | null {
+export function useCurrentLineDelay(live: SubscriptionLive | null): number | null {
   const s = useSyncExternalStore(subscribe, read, read);
   useEffect(() => {
     void load("if-stale");
   }, []);
-  return leafDelay(s.catalog);
+  return s.switching ? null : leafDelay(s.catalog, live);
 }

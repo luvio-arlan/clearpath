@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
-import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
+import { api, browserPreview, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import { isUsableProfile } from "../lib/exitProfile";
 import type { ExitProfileSnapshot } from "../types/engine";
 
@@ -23,7 +23,7 @@ const set = (patch: Partial<ExitState>) => {
 };
 
 async function previewProfile(force: boolean): Promise<ExitProfileSnapshot> {
-  const { buildPreviewExitProfile } = await import("../lib/preview");
+  const { buildPreviewExitProfile } = await browserPreview();
   await new Promise((r) => window.setTimeout(r, force ? 360 : 80));
   return buildPreviewExitProfile();
 }

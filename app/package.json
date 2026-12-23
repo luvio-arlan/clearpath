@@ -1,6 +1,7 @@
 {
   "name": "native-isp-cockpit",
   "private": true,
+  "packageManager": "pnpm@12.10.0",
   "version": "10.0.1",
   "type": "module",
   "description": "Clearpath — Open-source cross-platform network observability cockpit, menu bar HUD, Wi-Fi diagnostics, and Linux server telemetry tool",
@@ -12,7 +13,7 @@
     "lint": "node ../scripts/lint-arch.mjs && biome check --error-on-warnings .. && knip",
     "format": "biome format --write ..",
     "check": "pnpm run lint && pnpm run typecheck && pnpm run test && node --test \"../scripts/*.test.mjs\" && node ../scripts/check-native.mjs",
-    "check:build": "vite build && node ../scripts/check-budget.mjs",
+    "check:build": "vite build --mode desktop && node ../scripts/check-budget.mjs",
     "check:rust": "cd src-tauri && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo test --locked --workspace",
     "preview": "vite preview",
     "tauri": "tauri",

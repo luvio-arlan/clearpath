@@ -1,7 +1,7 @@
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Apple, Ban, Check, Clapperboard, Gamepad2, ListTree, Play, Plus, RefreshCw, Search, Send, Wrench, X } from "lucide-react";
-import { api, isTauriRuntime } from "../../lib/tauri";
+import { api, browserPreview, isTauriRuntime } from "../../lib/tauri";
 import { fixGeoipNoResolve } from "../../lib/subscription";
 import {
   buildRule,
@@ -118,7 +118,7 @@ export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string
       } else {
         setLive(null);
         if (!isTauriRuntime()) {
-          const { buildPreviewCatalog } = await import("../../lib/preview");
+          const { buildPreviewCatalog } = await browserPreview();
           if (loadSeqRef.current !== seq) return;
           setGroups((buildPreviewCatalog().groups ?? []).map((g) => ({ name: g.name, leaf: g.leaf })));
         } else setGroups([]);

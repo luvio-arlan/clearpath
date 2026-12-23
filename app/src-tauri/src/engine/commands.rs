@@ -439,9 +439,15 @@ pub async fn proxy_select(
     app: AppHandle,
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<ProxyCatalog, String> {
-    let catalog = proxies::select(&group, &name).await?;
+    let _op = state.engine.op_lock.try_lock().map_err(|_| BUSY)?;
+    let ids = proxies::select(&group, &name).await?;
     clear_cached_leak(&app, &state, true).await;
+    let _ = app.emit("engine://selection", ());
     state.poll_wake.notify_one();
+    let (catalog, _) = tokio::join!(proxies::catalog(), crate::mihomo::reset_snapshot(ids));
+    if !catalog.connected {
+        return Err("切换已提交，无法确认当前线路，请刷新".into());
+    }
     Ok(catalog)
 }
 
@@ -475,7 +481,7 @@ pub async fn probe_node_exit(
 
 #[tauri::command]
 pub async fn proxy_test(group: String) -> Result<ProxyCatalog, String> {
-    Ok(proxies::test_group(&group).await)
+    proxies::test_group(&group).await
 }
 
 #[tauri::command]

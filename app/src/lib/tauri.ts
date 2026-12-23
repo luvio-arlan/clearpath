@@ -51,7 +51,12 @@ import type {
   WebDavStatus,
 } from "../types/engine";
 
-export const isTauriRuntime = (): boolean => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+export const isTauriRuntime = (): boolean => import.meta.env?.MODE === "desktop" || (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window);
+
+export async function browserPreview() {
+  if (import.meta.env.MODE === "desktop") throw new Error("预览数据仅供浏览器使用");
+  return import("./preview");
+}
 
 function previewMain(tab: string): Promise<void> {
   const url = new URL(window.location.href);

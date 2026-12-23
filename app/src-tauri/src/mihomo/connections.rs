@@ -125,16 +125,57 @@ pub async fn close_all() -> Result<(), String> {
     ipc::send_json(hyper::Method::DELETE, "/connections", bytes::Bytes::new()).await.map(|_| ())
 }
 
-pub async fn close_matching(pred: impl Fn(&LiveConnection) -> bool) -> Result<usize, String> {
-    let snap = list().await?;
-    let ids: Vec<String> = snap.connections.into_iter().filter(|c| pred(c)).map(|c| c.id).collect();
-    let mut closed = 0usize;
-    for id in &ids {
-        if close(id).await.is_ok() {
-            closed += 1;
+pub(super) enum Cleanup<'a> {
+    Group(&'a str),
+    Leaf(&'a str),
+    Before(i64),
+}
+
+fn proxy_ids(raw: RawConns, scope: Cleanup<'_>) -> Vec<String> {
+    raw.connections.unwrap_or_default().into_iter()
+        .filter(|c| c.chains.first().is_some_and(|leaf| !super::is_non_proxy_outbound(leaf)))
+        .filter(|c| match scope {
+            Cleanup::Group(name) => c.chains.iter().skip(1).any(|g| g == name),
+            Cleanup::Leaf(name) => c.chains.first().is_some_and(|leaf| leaf == name),
+            Cleanup::Before(ms) => crate::clock::parse(&c.start).is_some_and(|at| crate::clock::millis(at) < ms),
+        })
+        .filter(|c| !is_probe(c) && valid_id(&c.id))
+        .map(|c| c.id).collect()
+}
+
+pub(super) async fn snapshot_ids(scope: Cleanup<'_>) -> Vec<String> {
+    let read = ipc::get_typed::<RawConns>("/connections");
+    match tokio::time::timeout(std::time::Duration::from_secs(1), read).await {
+        Ok(Ok((raw, _))) => proxy_ids(raw, scope),
+        _ => {
+            crate::storage::log::record("warn", "无法读取连接列表，跳过旧连接清理");
+            Vec::new()
         }
     }
-    Ok(closed)
+}
+
+async fn close_batch(ids: Vec<String>, delete: impl AsyncFn(&str) -> Result<(), String> + Sync) -> usize {
+    let mut closed = 0;
+    for chunk in ids.chunks(4) {
+        let delete = &delete;
+        let one = |i: usize| async move {
+            match chunk.get(i) {
+                Some(id) => usize::from(delete(id).await.is_ok()),
+                None => 0,
+            }
+        };
+        let (a, b, c, d) = tokio::join!(one(0), one(1), one(2), one(3));
+        closed += a + b + c + d;
+    }
+    closed
+}
+
+pub(super) async fn close_snapshot(ids: Vec<String>) {
+    let total = ids.len();
+    let result = tokio::time::timeout(std::time::Duration::from_secs(2), close_batch(ids, close)).await;
+    if result.ok() != Some(total) {
+        crate::storage::log::record("warn", "部分旧连接未确认关闭，请检查连接列表");
+    }
 }
 
 #[cfg(test)]
@@ -166,6 +207,35 @@ mod tests {
         assert_eq!((b.host.as_str(), b.port.as_str(), b.inbound.as_str(), b.start_ms), ("198.51.100.1", "53", "DEFAULT-MIXED", 0));
         let empty: RawConns = serde_json::from_value(serde_json::json!({ "connections": null })).unwrap();
         assert!(build_snapshot(empty).connections.is_empty());
+    }
+
+    #[test]
+    fn automatic_cleanup_only_targets_known_old_proxy_sessions() {
+        let raw = || serde_json::from_value(serde_json::json!({"connections": [
+            {"id":"old","chains":["leaf","main"],"start":"2025-01-01T00:00:00Z"},
+            {"id":"other","chains":["independent","ai"],"start":"2026-01-01T00:00:00Z"},
+            {"id":"unknown-time","chains":["another"]},
+            {"id":"local","chains":["DIRECT-V4","main"]}, {"id":"unknown"},
+            {"id":"pass","chains":["PASS"]}, {"id":"probe","chains":["leaf",PROBE_GROUP]},
+            {"id":"direct","chains":["DIRECT"]}, {"id":"bad/id","chains":["leaf"]}
+        ]})).unwrap();
+        assert_eq!(proxy_ids(raw(), Cleanup::Group("main")), ["old"]);
+        assert_eq!(proxy_ids(raw(), Cleanup::Leaf("leaf")), ["old"]);
+        assert_eq!(proxy_ids(raw(), Cleanup::Before(1_767_225_600_000)), ["old"]);
+    }
+
+    #[tokio::test]
+    async fn cleanup_limits_parallelism_and_counts_only_confirmed_closes() {
+        use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+        let active = AtomicUsize::new(0);
+        let peak = AtomicUsize::new(0);
+        let count = close_batch((0..11).map(|n| n.to_string()).collect(), async |id: &str| {
+            peak.fetch_max(active.fetch_add(1, Relaxed) + 1, Relaxed);
+            tokio::task::yield_now().await;
+            active.fetch_sub(1, Relaxed);
+            if id == "3" { Err("closed".into()) } else { Ok(()) }
+        }).await;
+        assert_eq!((count, peak.load(Relaxed)), (10, 4));
     }
 
     #[test]

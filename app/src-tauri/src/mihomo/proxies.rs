@@ -257,20 +257,21 @@ pub async fn sync_global_to_primary() {
     }
 }
 
-pub async fn select(group: &str, name: &str) -> Result<ProxyCatalog, String> {
-    let current = catalog().await;
-    let allowed = current
+pub async fn select(group: &str, name: &str) -> Result<Vec<String>, String> {
+    let scope = super::connections::Cleanup::Group(group);
+    let (current, ids) = tokio::join!(catalog(), super::connections::snapshot_ids(scope));
+    let target = current
         .groups
         .iter()
         .find(|g| g.name == group && g.selectable)
-        .is_some_and(|g| g.nodes.iter().any(|n| n.name == name));
-    if !allowed {
-        return Err("线路列表已变化，请重新打开后再选择".into());
+        .filter(|g| g.nodes.iter().any(|n| n.name == name))
+        .ok_or("线路列表已变化，请重新打开后再选择")?;
+    if target.now.as_deref() == Some(name) {
+        return Ok(Vec::new());
     }
     let body = serde_json::json!({ "name": name }).to_string();
     ipc::send_json(hyper::Method::PUT, &format!("/proxies/{}", encode_segment(group)), bytes::Bytes::from(body)).await?;
-    super::reset_group_connections(group).await;
-    Ok(catalog().await)
+    Ok(ids)
 }
 
 fn retry_zero_targets(cat: &ProxyCatalog, group: &str) -> Vec<String> {
@@ -294,18 +295,26 @@ fn retry_zero_targets(cat: &ProxyCatalog, group: &str) -> Vec<String> {
         .collect()
 }
 
-pub async fn test_group(group: &str) -> ProxyCatalog {
+pub async fn test_group(group: &str) -> Result<ProxyCatalog, String> {
     let path = format!("/group/{}/delay?url={DELAY_URL}&timeout={GROUP_DELAY_TIMEOUT_MS}", encode_segment(group));
-    let _ = ipc::get_typed_with_timeout::<Value>(&path, GROUP_HTTP_TIMEOUT).await;
+    ipc::get_typed_with_timeout::<Value>(&path, GROUP_HTTP_TIMEOUT).await
+        .map_err(|_| "测速失败，延迟仍为上次记录")?;
     let first = catalog().await;
     let retries = retry_zero_targets(&first, group);
-    if retries.is_empty() {
-        return first;
+    match retries.as_slice() {
+        [] => return checked_catalog(first, group),
+        [one] => { delay_of(one).await; }
+        [one, two, ..] => { tokio::join!(delay_of(one), delay_of(two)); }
     }
-    for name in retries {
-        let _ = delay_of(&name).await;
+    checked_catalog(catalog().await, group)
+}
+
+fn checked_catalog(catalog: ProxyCatalog, group: &str) -> Result<ProxyCatalog, String> {
+    if catalog.groups.iter().any(|g| g.name == group) {
+        Ok(catalog)
+    } else {
+        Err("无法读取该策略组的测速结果，请刷新线路".into())
     }
-    catalog().await
 }
 
 pub async fn delay_of(name: &str) -> Option<f64> {
@@ -317,6 +326,11 @@ pub async fn delay_of(name: &str) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_group_cannot_confirm_a_test() {
+        assert!(checked_catalog(ProxyCatalog::default(), "main").is_err());
+    }
 
     #[test]
     fn encodes_names_as_single_path_segments() {

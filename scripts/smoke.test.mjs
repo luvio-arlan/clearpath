@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { checkRuntimeBudget, checkSum, installerBudgetKey, summarizeRuns } from "./smoke.mjs";
+import { checkRuntimeBudget, checkSum, installerBudgetKey, smokeCommand, summarizeRuns } from "./smoke.mjs";
+
+test("smoke launches an independent app via Launch Services and keeps raw executables direct", () => {
+  const args = ["--smoke", "--smoke-out", "test result.json"];
+  assert.deepEqual(smokeCommand("A B.app", args[2]), ["/usr/bin/open", "-n", "-W", "A B.app", "--args", ...args]);
+  assert.deepEqual(smokeCommand("binary", args[2]), ["binary", ...args]);
+});
 
 const budget = { firstPaintMs: 4000, residentBytes: 150_000_000, idleCpuPercent: 1 };
 

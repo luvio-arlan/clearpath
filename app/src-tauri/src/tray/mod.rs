@@ -17,6 +17,7 @@ const HOVER_HIDE_DELAY_MS: u64 = 90;
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PopoverVisibilityPayload {
+    seq: u64,
     placement: String,
     open: bool,
     anchor_x: f64,
@@ -193,6 +194,7 @@ pub fn hide_popover_animated(app: &AppHandle) {
             EventTarget::webview_window("popover"),
             "cockpit://popover-visibility",
             PopoverVisibilityPayload {
+                seq,
                 placement: if LAST_POPOVER_PLACEMENT.load(Ordering::SeqCst) {
                     "bottom"
                 } else {
@@ -426,6 +428,7 @@ fn open_popover_window(
         EventTarget::webview_window("popover"),
         "cockpit://popover-visibility",
         PopoverVisibilityPayload {
+            seq,
             placement: geom.placement.as_str().into(),
             open: true,
             anchor_x: geom.anchor_x,

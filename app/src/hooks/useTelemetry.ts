@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
+import { api, browserPreview, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import { detectBrowserPlatform } from "../lib/platform";
 import { startPendingJob } from "../lib/pendingJobs";
 import { useNodeResults } from "./useNodeResults";
@@ -114,7 +114,7 @@ export function useTelemetry(options?: UseTelemetryOptions) {
   const hydrate = useCallback(
     async (signal: AbortSignal, received: Set<string>) => {
       if (!isTauriRuntime()) {
-        const { DEMO_NODE, buildBrowserPreviewData } = await import("../lib/preview");
+        const { DEMO_NODE, buildBrowserPreviewData } = await browserPreview();
         if (signal.aborted) return;
         const preview = buildBrowserPreviewData();
         setNodes([DEMO_NODE]);

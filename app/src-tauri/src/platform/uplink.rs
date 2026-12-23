@@ -9,6 +9,13 @@ use std::sync::Mutex;
 #[cfg(any(target_os = "macos", windows))]
 use std::time::{Duration, Instant};
 
+pub fn lan_changed(last: &mut Option<String>, current: Option<String>) -> bool {
+    let Some(address) = current else { return false };
+    let changed = last.as_ref().is_some_and(|old| old != &address);
+    *last = Some(address);
+    changed
+}
+
 #[cfg(any(windows, test))]
 pub fn is_proxy_tun_adapter(name: &str, desc: &str) -> bool {
     name.trim().eq_ignore_ascii_case("meta")
@@ -464,6 +471,14 @@ pub async fn local_uplink_reachable() -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn lan_transition_survives_an_empty_sample_without_repeated_resets() {
+        let mut last = None;
+        for (value, changed) in [(Some("a"), false), (None, false), (Some("b"), true), (Some("b"), false)] {
+            assert_eq!(lan_changed(&mut last, value.map(str::to_owned)), changed);
+        }
+    }
+
     #[test]
     fn excludes_virtual_not_physical() {
         for name in [

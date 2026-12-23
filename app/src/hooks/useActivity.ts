@@ -5,7 +5,10 @@ import { mergeLogs, withSpeeds, type ConnRow } from "../lib/activity";
 import { useVisibleInterval } from "./useVisibleInterval";
 import type { ConnectionsSnapshot, KernelLogBatch, KernelLogEntry, KernelLogLevel } from "../types/activity";
 
-const preview = () => import("../lib/previewActivity");
+const preview = () => {
+  if (import.meta.env.MODE === "desktop") throw new Error("预览数据仅供浏览器使用");
+  return import("../lib/previewActivity");
+};
 const message = (e: unknown): string => (typeof e === "string" ? e : e instanceof Error ? e.message : "读取失败");
 
 export function useConnections() {

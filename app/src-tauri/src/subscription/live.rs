@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 const HISTORY_KEY: &str = "subscription-live";
 const DELAY_CACHE_TTL: Duration = Duration::from_secs(15);
 
-type DelayCacheEntry = (String, Instant, Option<f64>);
+type DelayCacheEntry = (String, u64, Instant, Option<f64>);
 static DELAY_CACHE: OnceLock<Mutex<Option<DelayCacheEntry>>> = OnceLock::new();
 
 pub fn invalidate_delay_cache() {
@@ -24,18 +24,21 @@ pub fn invalidate_delay_cache() {
 }
 
 /// 返回 (最近实测值, 是否本次新测)。
-async fn cached_leaf_delay(leaf: &str) -> (Option<f64>, bool) {
+async fn cached_leaf_delay(leaf: &str, state: &CockpitState) -> (Option<f64>, bool) {
+    let epoch = state.engine.net_epoch();
     let slot = DELAY_CACHE.get_or_init(|| Mutex::new(None));
     if let Ok(guard) = slot.lock() {
-        if let Some((cached_leaf, at, val)) = guard.as_ref() {
-            if cached_leaf == leaf && at.elapsed() < DELAY_CACHE_TTL {
+        if let Some((cached_leaf, cached_epoch, at, val)) = guard.as_ref() {
+            if *cached_epoch == epoch && cached_leaf == leaf && at.elapsed() < DELAY_CACHE_TTL {
                 return (*val, false);
             }
         }
     }
     let val = proxies::delay_of(leaf).await;
     if let Ok(mut guard) = slot.lock() {
-        *guard = Some((leaf.to_string(), Instant::now(), val));
+        if state.engine.net_epoch() == epoch {
+            *guard = Some((leaf.to_string(), epoch, Instant::now(), val));
+        }
     }
     (val, true)
 }
@@ -118,7 +121,7 @@ pub async fn build_snapshot(
     };
     let is_direct = shield.mode.eq_ignore_ascii_case("direct");
     let (rtt_ms, fresh) = match connected_leaf(&catalog) {
-        Some(leaf) if !is_direct => cached_leaf_delay(leaf).await,
+        Some(leaf) if !is_direct => cached_leaf_delay(leaf, state).await,
         _ => (None, false),
     };
     if fresh && rtt_ms.is_some() {

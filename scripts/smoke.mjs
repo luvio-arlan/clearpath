@@ -81,16 +81,15 @@ function mainExeInDir(dir) {
   return exes[0];
 }
 
-function appBinary(appPath) {
-  const plist = path.join(appPath, "Contents", "Info.plist");
-  const name = execFileSync("plutil", ["-extract", "CFBundleExecutable", "raw", "-o", "-", plist], { encoding: "utf8" }).trim();
-  return path.join(appPath, "Contents", "MacOS", name);
+export function smokeCommand(exe, out) {
+  const args = ["--smoke", "--smoke-out", out];
+  return exe.endsWith(".app") ? ["/usr/bin/open", "-n", "-W", exe, "--args", ...args] : [exe, ...args];
 }
 
 /** 把输入解析成可执行文件；返回 { exe, cleanup }。 */
 function resolveTarget(input) {
   const abs = path.resolve(input);
-  if (abs.endsWith(".app")) return { exe: appBinary(abs), cleanup: () => {} };
+  if (abs.endsWith(".app")) return { exe: abs, cleanup: () => {} };
   if (abs.endsWith(".dmg")) {
     const mount = fs.mkdtempSync(path.join(os.tmpdir(), "clearpath-dmg-"));
     execFileSync("hdiutil", ["attach", abs, "-nobrowse", "-readonly", "-mountpoint", mount], { stdio: "inherit" });
@@ -98,7 +97,7 @@ function resolveTarget(input) {
     try {
       const app = path.join(mount, "Clearpath.app");
       execFileSync("codesign", ["--verify", "--deep", "--strict", app], { stdio: "inherit" });
-      return { exe: appBinary(app), cleanup };
+      return { exe: app, cleanup };
     } catch (error) {
       cleanup();
       throw error;
@@ -115,12 +114,17 @@ function resolveTarget(input) {
 function runSmoke(exe, out) {
   return new Promise((resolve) => {
     fs.rmSync(out, { force: true });
-    const child = spawn(exe, ["--smoke", "--smoke-out", out], { stdio: "ignore" });
+    const [command, ...args] = smokeCommand(exe, out);
+    const child = spawn(command, args, { stdio: "ignore" });
     const timer = setTimeout(() => child.kill("SIGKILL"), RUN_TIMEOUT_MS);
     child.on("exit", (code) => {
       clearTimeout(timer);
       if (!fs.existsSync(out)) return resolve({ ok: false, error: `exited with ${code ?? "signal"} and wrote no result` });
-      resolve(JSON.parse(fs.readFileSync(out, "utf8")));
+      try {
+        resolve(JSON.parse(fs.readFileSync(out, "utf8")));
+      } catch {
+        resolve({ ok: false, error: "invalid smoke result" });
+      }
     });
     child.on("error", (err) => {
       clearTimeout(timer);

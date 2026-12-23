@@ -52,13 +52,6 @@ impl Watch {
         self.gate(Action::Flush("线路卡顿"), now)
     }
 
-    pub fn resumed(&mut self, now: Instant) -> Action {
-        self.fails = 0;
-        self.stalled = false;
-        self.last_flush = None;
-        self.gate(Action::Flush("系统唤醒"), now)
-    }
-
     pub fn ack_external_resume(&mut self, now: Instant) {
         self.fails = 0;
         self.stalled = false;
@@ -101,14 +94,13 @@ async fn probe_leaf() -> Option<(String, bool)> {
 pub fn spawn(state: Arc<CockpitState>) {
     tauri::async_runtime::spawn(async move {
         let mut watch = Watch::default();
-        let mut last_wall = crate::clock::now_ms();
         let mut seen_epoch = crate::platform::power::wake_epoch();
         loop {
             let delay = watch.next_delay();
+            let last_wall = crate::clock::now_ms();
             tokio::time::sleep(delay).await;
             let now_wall = crate::clock::now_ms();
             let slept = crate::poller::resumed_from_sleep(last_wall, now_wall, delay.as_secs());
-            last_wall = now_wall;
             if crate::platform::power::is_system_asleep() {
                 watch = Watch::default();
                 continue;
@@ -125,17 +117,15 @@ pub fn spawn(state: Arc<CockpitState>) {
                 watch = Watch::default();
                 continue;
             }
-            if !slept && crate::platform::power::in_resume_grace(now_wall, RESUME_GRACE_MS) {
+            if slept {
+                state.poll_wake.notify_one();
+                watch.ack_external_resume(Instant::now());
                 continue;
             }
-            let action = if slept {
-                if crate::platform::power::in_resume_grace(now_wall, RESUME_GRACE_MS) {
-                    watch.ack_external_resume(Instant::now());
-                    Action::Keep
-                } else {
-                    watch.resumed(Instant::now())
-                }
-            } else {
+            if crate::platform::power::in_resume_grace(now_wall, RESUME_GRACE_MS) {
+                continue;
+            }
+            let action = {
                 match probe_leaf().await {
                     Some((leaf, ok)) if epoch == state.engine.net_epoch() => {
                         let (act, recovered) = watch.observe_route(epoch, leaf, ok, Instant::now());
@@ -151,17 +141,17 @@ pub fn spawn(state: Arc<CockpitState>) {
                 }
             };
             if let Action::Flush(reason) = action {
-                if !slept && crate::platform::uplink::local_uplink_reachable().await == Some(false) {
+                if crate::platform::uplink::local_uplink_reachable().await != Some(true) {
                     watch = Watch::default();
                     continue;
                 }
-                let route_changed = if !slept {
-                    let current = crate::mihomo::proxies::catalog().await.leaf;
-                    current.as_ref() != watch.route.as_ref().map(|(_, leaf)| leaf)
-                } else {
-                    false
+                let Ok(_op) = state.engine.op_lock.try_lock() else {
+                    watch = Watch::default();
+                    continue;
                 };
-                if route_changed
+                let current = crate::mihomo::proxies::catalog().await.leaf;
+                if current.as_ref() != watch.route.as_ref().map(|(_, leaf)| leaf)
+                    || has_active_traffic()
                     || state.engine.net_epoch() != epoch
                     || crate::platform::power::wake_epoch() != cur_epoch
                     || crate::platform::power::is_system_asleep()
@@ -169,9 +159,10 @@ pub fn spawn(state: Arc<CockpitState>) {
                     watch = Watch::default();
                     continue;
                 }
-                crate::mihomo::reset_proxy_connections().await;
+                let Some(leaf) = current else { continue };
+                crate::mihomo::reset_stalled_leaf(&leaf).await;
                 crate::subscription::live::invalidate_delay_cache();
-                crate::storage::log::record("info", &format!("{reason}：已清理卡死代理连接，直连与 Fake-IP 保持不变"));
+                crate::storage::log::record("info", &format!("{reason}：已尝试清理代理连接，保留直连与 Fake-IP"));
             }
         }
     });
@@ -221,7 +212,6 @@ mod tests {
         quick.observe(false, t0 + Duration::from_secs(20));
         quick.observe(false, t0 + Duration::from_secs(25));
         assert_eq!(quick.observe(false, t0 + Duration::from_secs(30)), Action::Keep, "冷却期内不重复因卡顿断连");
-        assert_eq!(quick.resumed(t0 + Duration::from_secs(31)), Action::Flush("系统唤醒"));
         quick.ack_external_resume(t0 + Duration::from_secs(35));
         assert_eq!(quick.next_delay(), HEALTHY_EVERY);
         quick.observe(false, t0 + Duration::from_secs(40));

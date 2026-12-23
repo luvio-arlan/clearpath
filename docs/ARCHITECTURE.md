@@ -47,7 +47,7 @@ Clearpath 是 Tauri v2 桌面应用：React 前端运行在系统 WebView 里，
 
 - 前端通过 `get_platform_info` 读取 `framelessWindow` 和 `supportsTrayTitle`。主窗口使用系统标题栏，菜单栏显示网速或延迟，浮窗使用非激活 `NSPanel`。离线预览见 [主窗口](./images/parity/main-macos.png) 和 [托盘浮窗](./images/parity/popover-macos.png)。
 - `platform/sys_proxy.rs` 通过 `networksetup` 逐服务设置并回读校验。特权 helper 由 `launchd` 管理，使用 Unix 域套接字与应用通信。
-- 睡眠与唤醒优先使用系统通知，时钟跳变检测作为兜底。平台实现见 [power.rs](../app/src-tauri/src/platform/power.rs)。
+- 睡眠与唤醒优先使用系统通知，时钟跳变检测作为兜底。由轮询器统一处理唤醒，只清理可确认在休眠前建立的代理连接。检测到局域网地址变化时刷新网络缓存并重新检测出口，不主动断开会话。平台实现见 [power.rs](../app/src-tauri/src/platform/power.rs)。
 
 ## 待办迁移
 
@@ -58,6 +58,8 @@ Clearpath 是 Tauri v2 桌面应用：React 前端运行在系统 WebView 里，
 | `tray/mod.rs` 的平台分支迁到 `platform/tray_*.rs` | macOS 非激活 `NSPanel` 行为敏感，单独切片并真机回归 |
 
 ## 防踩坑约束与常见改动入口
+
+- **桌面构建**：Tauri 和体积检查使用 `vite build --mode desktop`，排除浏览器预览样本。浏览器调试使用 `pnpm dev:web`。线路列表超过 150 条时按可视范围渲染；调整地区标题高度、行间距时须同步 `visibleSections` 和两档窗口的滚动测试。
 
 - **本机与 VPS 数据不串**：代理页只展示本机视角（1Hz `cockpit://live-traffic` + `get_live_traffic_history`，延迟取当前出站线路），不得读取按 VPS 节点存储的 `snapshot.history` / `rttMs`；`useEngine`、`useLines`、`useExitProfile`、`useLiveTraffic` 为模块级共享缓存。
 - **轮询与缓存**：可见窗口轮询用 `useVisibleInterval`，恢复时至多补一次。后端用 `clock::is_fresh` 排除未来时间戳和已过期的记录。主机轮询、订阅快照和即时检测统一用 `LocalShieldStatus::apply_exit` 更新出口字段，DNS 结果单独处理。

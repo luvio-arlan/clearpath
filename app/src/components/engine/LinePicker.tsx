@@ -1,10 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronLeft, Gauge, Layers, Loader2, PlugZap, RefreshCw, Search } from "lucide-react";
 import { Select } from "../ui/Select";
 import { SegmentedControl } from "../ui/Controls";
 import { CardHeader, GroupGlyph, IconButton, Latency, PillButton, RegionMark } from "../ui/Primitives";
 import { useLines } from "../../hooks/useLines";
-import { buildSections, groupCopy, LINE_SORT_OPTIONS, stripFlag, type LineSort } from "../../lib/lines";
+import { buildSections, groupCopy, LINE_SORT_OPTIONS, stripFlag, visibleSections, type LineSort } from "../../lib/lines";
 import type { ProxyGroup, ProxyNode } from "../../types/engine";
 
 interface RowProps {
@@ -108,6 +108,63 @@ function lineSubtitle(group: ProxyGroup | null, direct: boolean): string {
   return group?.now === "DIRECT" ? "当前 直连" : "未选择线路";
 }
 
+function Regions({ view, renderRow }: { view: ReturnType<typeof buildSections>; renderRow: (node: ProxyNode) => React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const large = view.total > 150;
+  const [box, setBox] = useState({ top: 0, height: 800, row: 40, gap: 16 });
+  useLayoutEffect(() => {
+    if (!large) return;
+    const el = ref.current;
+    const scroll = el?.closest<HTMLElement>(".line-scroll");
+    if (!el || !scroll) return;
+    const measure = () => {
+      const css = getComputedStyle(el);
+      const row = Number.parseFloat(css.getPropertyValue("--line-row"));
+      const gap = Number.parseFloat(css.getPropertyValue("--line-gap"));
+      setBox({ top: scroll.getBoundingClientRect().top - el.getBoundingClientRect().top, height: scroll.clientHeight, row, gap });
+    };
+    const move = () => {
+      const top = scroll.getBoundingClientRect().top - el.getBoundingClientRect().top;
+      setBox((prev) => (Math.abs(prev.top - top) < 120 ? prev : { ...prev, top }));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(scroll);
+    scroll.addEventListener("scroll", move, { passive: true });
+    return () => {
+      observer.disconnect();
+      scroll.removeEventListener("scroll", move);
+    };
+  }, [large]);
+  const { visible, height } = large
+    ? visibleSections(view.sections, box.top, box.height, box.row, box.gap)
+    : { visible: view.sections.map((section) => ({ section, start: 0, first: 0, nodes: section.nodes })), height: 0 };
+  const content = visible.map(({ section: s, start, first, nodes }) => (
+    // biome-ignore lint/a11y/useSemanticElements: 列表内的分组，fieldset 会带入表单语义与默认样式
+    <div
+      key={s.key}
+      role="group"
+      aria-label={`${s.region}，${s.nodes.length} 条线路`}
+      className="flex flex-col gap-0.5"
+      style={large ? { position: "absolute", top: start, width: "100%" } : undefined}
+    >
+      <div aria-hidden="true" className="line-region flex h-7 items-center gap-2 px-2" style={first ? { marginBottom: first * (box.row + 2) } : undefined}>
+        <RegionMark cc={s.cc} />
+        <span className="truncate text-[12px] font-semibold text-zinc-300">{s.region}</span>
+        <span className="shrink-0 font-mono-num text-[11.5px] text-zinc-500">{s.nodes.length}</span>
+      </div>
+      {nodes.map(renderRow)}
+    </div>
+  ));
+  return large ? (
+    <div ref={ref} className="relative shrink-0" style={{ height }}>
+      {content}
+    </div>
+  ) : (
+    content
+  );
+}
+
 interface LinePickerProps {
   closing?: boolean;
   onRequestClose?: () => void;
@@ -153,9 +210,10 @@ export const LinePickerContent: React.FC<LinePickerProps & { lines: ReturnType<t
     [select, close, groups.length],
   );
   const current = activeGroup?.now ?? null;
+  const scrollRef = useRef<HTMLDivElement>(null);
   const ready = Boolean(catalog?.connected && activeGroup);
   const subtitle = lineSubtitle(activeGroup, direct);
-  const lineCount = activeGroup?.nodes.filter((n) => n.kind !== "group" && n.kind !== "direct").length ?? 0;
+  const lineCount = useMemo(() => activeGroup?.nodes.filter((n) => n.kind !== "group" && n.kind !== "direct").length ?? 0, [activeGroup]);
 
   let body: React.ReactNode;
   if (!catalog && !error) {
@@ -174,7 +232,7 @@ export const LinePickerContent: React.FC<LinePickerProps & { lines: ReturnType<t
     body = <Empty icon={<Search className="h-5 w-5" />} title={`没有匹配「${query.trim()}」的线路`} hint="试试地区名，如「日本」「香港」" />;
   } else {
     body = (
-      <div role="listbox" aria-label="线路" className="line-list flex shrink-0 flex-col gap-1.5 pb-1">
+      <div className="line-list flex shrink-0 flex-col gap-1.5 pb-1">
         {view.groups.length > 0 && (
           // biome-ignore lint/a11y/useSemanticElements: 自绘线路列表，原生 select 无法承载分组与延迟信息
           <div role="group" aria-label="线路策略" className={`line-strategies grid grid-cols-1 gap-1 ${view.groups.length === 2 ? "line-pair" : ""}`}>
@@ -183,27 +241,20 @@ export const LinePickerContent: React.FC<LinePickerProps & { lines: ReturnType<t
             ))}
           </div>
         )}
-        {view.sections.map((s) => (
-          // biome-ignore lint/a11y/useSemanticElements: 列表内的分组，fieldset 会带入表单语义与默认样式
-          <div key={s.key} role="group" aria-label={`${s.region}，${s.nodes.length} 条线路`} className="flex flex-col gap-0.5">
-            <div aria-hidden="true" className="line-region flex h-7 items-center gap-2 px-2">
-              <RegionMark cc={s.cc} />
-              <span className="truncate text-[12px] font-semibold text-zinc-300">{s.region}</span>
-              <span className="shrink-0 font-mono-num text-[11.5px] text-zinc-500">{s.nodes.length}</span>
-            </div>
-            {s.nodes.map((n) => (
-              <NodeRow
-                key={n.name}
-                node={n}
-                current={current === n.name}
-                inUse={!direct && current !== n.name && activeGroup?.leaf === n.name}
-                switching={switching === n.name}
-                testing={testing}
-                onPick={pick}
-              />
-            ))}
-          </div>
-        ))}
+        <Regions
+          view={view}
+          renderRow={(n) => (
+            <NodeRow
+              key={n.name}
+              node={n}
+              current={current === n.name}
+              inUse={!direct && current !== n.name && activeGroup?.leaf === n.name}
+              switching={switching === n.name}
+              testing={testing}
+              onPick={pick}
+            />
+          )}
+        />
       </div>
     );
   }
@@ -270,6 +321,19 @@ export const LinePickerContent: React.FC<LinePickerProps & { lines: ReturnType<t
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === "Enter" && view.total === 1 && query.trim()) {
+                  const match = view.sections[0]?.nodes[0];
+                  if (match) void pick(match.name);
+                } else if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  scrollRef.current?.querySelector<HTMLButtonElement>(".line-node")?.focus();
+                } else if (e.key === "Escape" && query) {
+                  e.preventDefault();
+                  setQuery("");
+                }
+              }}
               placeholder="搜索地区或线路"
               aria-label="搜索线路"
               className="ui-field h-8 w-full text-[12px]"
@@ -281,7 +345,24 @@ export const LinePickerContent: React.FC<LinePickerProps & { lines: ReturnType<t
         </div>
       )}
 
-      <div className="line-scroll -mx-1 flex min-h-0 flex-1 flex-col overflow-y-auto px-1">{body}</div>
+      <div
+        ref={scrollRef}
+        key={JSON.stringify([activeGroup?.name, query, sort])}
+        className="line-scroll -mx-1 flex min-h-0 flex-1 flex-col overflow-y-auto px-1"
+        role="listbox"
+        aria-label="线路"
+        tabIndex={-1}
+        onKeyDown={(e) => {
+          if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+          const rows = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>("[role=option]"));
+          const index = rows.indexOf(e.target as HTMLButtonElement);
+          if (index < 0) return;
+          e.preventDefault();
+          rows[index + (e.key === "ArrowDown" ? 1 : -1)]?.focus();
+        }}
+      >
+        {body}
+      </div>
       {error && (
         <div className="shrink-0 truncate px-1 text-[11.5px] text-rose-300" title={error}>
           {error}

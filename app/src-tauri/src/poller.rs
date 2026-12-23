@@ -222,6 +222,7 @@ pub async fn poll_once(
     };
 
     let with_connections = state::any_window_visible(app);
+    let epoch = state.engine.net_epoch();
     let snapshot = if settings.demo_mode || active_node.is_none() {
         let real_shield = mihomo::probe_local_shield(force_slow, with_connections).await;
         let live = match active_node {
@@ -401,7 +402,7 @@ pub async fn poll_once(
     } else {
         !current_settings.demo_mode && current_active.as_deref() == Some(snapshot.node_id.as_str())
     };
-    if !still_target {
+    if !still_target || state.engine.net_epoch() != epoch || crate::platform::power::is_system_asleep() {
         return;
     }
 
@@ -537,7 +538,7 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
 
     tauri::async_runtime::spawn(async move {
         poll_once(&app_handle, &state, false, true).await;
-        let mut last_tick_wall = crate::clock::now_ms();
+        let mut lan = crate::commands::lan_address().await.ok().flatten();
         loop {
             let (active_secs, idle_secs) = {
                 let settings = state.settings.read().await;
@@ -548,21 +549,26 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
             } else {
                 idle_secs
             };
+            let last_tick_wall = crate::clock::now_ms();
             tokio::select! {
                 _ = tokio::time::sleep(Duration::from_secs(sleep_secs)) => {}
                 _ = state.poll_wake.notified() => {}
             }
             let now_wall = crate::clock::now_ms();
             if crate::platform::power::is_system_asleep() {
-                last_tick_wall = now_wall;
                 continue;
             }
+            let address = crate::commands::lan_address().await.ok().flatten();
+            let changed = crate::platform::uplink::lan_changed(&mut lan, address);
             if let Some((sleep_start, wake_ms)) = crate::platform::power::take_pending_resume() {
                 on_system_resume(&app_handle, &state, sleep_start, wake_ms).await;
             } else if resumed_from_sleep(last_tick_wall, now_wall, sleep_secs) {
+                crate::platform::power::record_resume(now_wall);
                 on_system_resume(&app_handle, &state, last_tick_wall, now_wall).await;
+            } else if changed {
+                invalidate_network(&app_handle, &state).await;
+                spawn_auto_leak_check_if_needed(app_handle.clone(), Arc::clone(&state), 1);
             }
-            last_tick_wall = crate::clock::now_ms();
             poll_once(&app_handle, &state, true, false).await;
         }
     });
@@ -573,18 +579,13 @@ pub(crate) fn resumed_from_sleep(last_wall_ms: i64, now_wall_ms: i64, interval_s
     now_wall_ms - last_wall_ms > expected_ms + RESUME_GAP_SLACK_MS
 }
 
-async fn on_system_resume(app: &AppHandle, state: &Arc<CockpitState>, sleep_start_ms: i64, wake_ms: i64) {
-    crate::platform::power::record_resume(wake_ms);
+async fn invalidate_network(app: &AppHandle, state: &Arc<CockpitState>) {
+    state.engine.bump_net_epoch();
+    crate::mihomo::trace::invalidate_exit_cache();
     local_probe::reset_network_state();
     mihomo::invalidate_slow_shield();
     mihomo::reconnect_traffic_stream();
     crate::subscription::live::invalidate_delay_cache();
-    let engine_snap = state.engine.snapshot().await;
-    if engine_snap.phase == crate::engine::models::EnginePhase::Running && engine_snap.mode != "direct" {
-        mihomo::reset_proxy_connections().await;
-        storage::log::record("info", "系统唤醒：已清理休眠前代理连接，直连与 Fake-IP 保持不变");
-    }
-    state.engine.bump_net_epoch();
     *state.latest_exit_profile.write().await = None;
     state::emit_to_visible_windows(
         app,
@@ -594,6 +595,11 @@ async fn on_system_resume(app: &AppHandle, state: &Arc<CockpitState>, sleep_star
     *state.latest_leak.write().await = None;
     let _ = app.emit("cockpit://leak-updated", Option::<crate::models::LeakCheckResult>::None);
     *state.last_auto_leak_at.write().await = None;
+    state.engine.wake.notify_one();
+}
+
+async fn on_system_resume(app: &AppHandle, state: &Arc<CockpitState>, sleep_start_ms: i64, wake_ms: i64) {
+    invalidate_network(app, state).await;
     state.stability.write().await.on_system_resume(sleep_start_ms, wake_ms);
     if let Some(id) = state.active_node_id.read().await.clone() {
         let mut hist = state.history.write().await;
@@ -602,8 +608,14 @@ async fn on_system_resume(app: &AppHandle, state: &Arc<CockpitState>, sleep_star
         drop(hist);
         panel_tunnel::reset(&id).await;
     }
-    state.engine.wake.notify_one();
-    tokio::time::sleep(RESUME_SETTLE).await;
+    let cleanup = async {
+        let Ok(_op) = state.engine.op_lock.try_lock() else { return };
+        let engine = state.engine.snapshot().await;
+        if engine.phase == crate::engine::models::EnginePhase::Running && engine.mode != "direct" {
+            mihomo::reset_before_sleep(sleep_start_ms).await;
+        }
+    };
+    tokio::join!(tokio::time::sleep(RESUME_SETTLE), cleanup);
     spawn_auto_leak_check_if_needed(app.clone(), Arc::clone(state), 1);
 }
 

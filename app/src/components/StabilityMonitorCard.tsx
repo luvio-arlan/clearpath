@@ -9,7 +9,7 @@ import type {
   StabilityUpdateEvent,
   TelemetrySnapshot,
 } from "../types/telemetry";
-import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
+import { api, browserPreview, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import { useVisibleInterval } from "../hooks/useVisibleInterval";
 import {
   describeIncidentBadge,
@@ -67,7 +67,7 @@ export const StabilityMonitorCard: React.FC<StabilityMonitorCardProps> = React.m
   const loadReport = useCallback(async (targetId: string, targetRange: StabilityRange) => {
     const seq = ++requestSeq.current;
     if (!isTauriRuntime()) {
-      const { buildPreviewStabilityReport } = await import("../lib/preview");
+      const { buildPreviewStabilityReport } = await browserPreview();
       if (seq === requestSeq.current) setReport(buildPreviewStabilityReport(targetId, targetRange));
       return;
     }

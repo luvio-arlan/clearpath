@@ -8,6 +8,7 @@ type PopoverPlacement = "top" | "bottom";
 type PopoverPhase = "idle" | "open" | "closing";
 
 interface VisibilityPayload {
+  seq?: number;
   open: boolean;
   anchorX?: number;
   mode?: string;
@@ -23,6 +24,7 @@ export function usePopoverMotion(defaultPlacement: PopoverPlacement) {
   const [mode, setMode] = useState<PopoverMode>(() => asMode(new URLSearchParams(window.location.search).get("mode")) ?? "hud");
   const [placement, setPlacement] = useState<PopoverPlacement>(defaultPlacement);
   const receivedPlacementRef = useRef(false);
+  const lastSeq = useRef(0);
 
   useEffect(() => {
     if (defaultPlacement === "bottom" && !receivedPlacementRef.current) {
@@ -49,7 +51,7 @@ export function usePopoverMotion(defaultPlacement: PopoverPlacement) {
     const enter = (x?: number) => {
       cancelFrame();
       moveAnchor(x);
-      setPhase("idle");
+      setPhase((p) => (p === "open" ? "open" : "idle"));
       const openNow = () => {
         cancelFrame();
         if (active) setPhase("open");
@@ -74,8 +76,12 @@ export function usePopoverMotion(defaultPlacement: PopoverPlacement) {
 
     subscribeEvent<VisibilityPayload | boolean>("cockpit://popover-visibility", (payload) => {
       if (!active) return;
-      received = true;
       const p: VisibilityPayload = typeof payload === "boolean" ? { open: payload } : payload;
+      if (p.seq != null) {
+        if (p.seq <= lastSeq.current) return;
+        lastSeq.current = p.seq;
+      }
+      received = true;
       const nextMode = asMode(p.mode);
       const nextPlacement = asPlacement(p.placement);
       if (nextMode) setMode(nextMode);

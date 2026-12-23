@@ -38,10 +38,10 @@ const Metric: React.FC<{ label: string; dot: React.ReactNode; value: string; uni
 const swatch = (color: string) => <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: color }} />;
 
 // 本机代理视角：速率来自 Mihomo 1Hz 流（后端环形缓冲回填），延迟取当前出站线路实测，均与左侧 VPS 节点选择无关。
-const TrafficCard: React.FC<{ shield?: TelemetrySnapshot["localShield"]; isDirect: boolean }> = ({ shield, isDirect }) => {
+const TrafficCard: React.FC<{ shield?: TelemetrySnapshot["localShield"]; isDirect: boolean; live: SubscriptionLive | null }> = ({ shield, isDirect, live }) => {
   const [chartRef, chartHeight] = useElementHeight<HTMLDivElement>(96);
   const data = useLiveTraffic();
-  const lineDelay = useCurrentLineDelay();
+  const lineDelay = useCurrentLineDelay(live);
   const tip = data[data.length - 1];
   const fresh = tip && isFreshSample(tip.ts, Date.now()) ? tip : null;
   const down = formatSpeed(fresh ? fresh.down : shield?.mihomoConnected ? shield.localDownBps : 0);
@@ -55,7 +55,9 @@ const TrafficCard: React.FC<{ shield?: TelemetrySnapshot["localShield"]; isDirec
     ? { value: "直连", unit: undefined }
     : rtt == null
       ? { value: "--", unit: undefined }
-      : { value: String(Math.round(rtt)), unit: "ms" };
+      : rtt === 0
+        ? { value: "超时", unit: undefined }
+        : { value: String(Math.round(rtt)), unit: "ms" };
 
   return (
     <section aria-label="实时流量" className="glass-card traffic-panel flex min-h-0 flex-1 flex-col gap-3 rounded-2xl px-5 py-4">
@@ -192,7 +194,7 @@ export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({ pro, loading, 
         <LinePicker direct={isDirect} primaryOnly={!pro} footer={pro && live ? <SubscriptionFooter live={live} /> : null} />
       </section>
     );
-  const traffic = showLive ? <TrafficCard shield={shield} isDirect={isDirect} /> : null;
+  const traffic = showLive ? <TrafficCard shield={shield} isDirect={isDirect} live={live} /> : null;
   return (
     <div className="dashboard flex min-h-0 flex-1 flex-col">
       <EngineToggleRow engine={engine} variant="hero" verifying={busy && running} onProfiles={onProfiles} />

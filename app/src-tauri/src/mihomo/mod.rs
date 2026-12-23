@@ -411,21 +411,20 @@ pub async fn reset_connections() {
     let _ = ipc::send_json(hyper::Method::POST, "/cache/dns/flush", bytes::Bytes::new()).await;
 }
 
-/// 仅断开非直连（代理）连接并刷新 DNS 缓存，保护微信/会议/内网 SSH 等直连会话与 Fake-IP 映射不断流。
-pub async fn reset_proxy_connections() {
-    if connections::close_matching(|c| !c.chains.first().is_some_and(|o| is_direct_outbound(o)))
-        .await
-        .is_err()
-    {
-        let _ = ipc::send_json(hyper::Method::DELETE, "/connections", bytes::Bytes::new()).await;
-    }
-    let _ = ipc::send_json(hyper::Method::POST, "/cache/dns/flush", bytes::Bytes::new()).await;
+pub async fn reset_before_sleep(sleep_start_ms: i64) {
+    reset_snapshot(connections::snapshot_ids(connections::Cleanup::Before(sleep_start_ms)).await).await;
 }
 
-/// 仅断开经过指定策略组的连接并刷新 DNS 缓存，保留其他策略组、直连会话与 Fake-IP 映射。
-pub async fn reset_group_connections(group: &str) {
-    let _ = connections::close_matching(|c| c.chains.iter().any(|g| g == group)).await;
-    let _ = ipc::send_json(hyper::Method::POST, "/cache/dns/flush", bytes::Bytes::new()).await;
+pub async fn reset_stalled_leaf(leaf: &str) {
+    reset_snapshot(connections::snapshot_ids(connections::Cleanup::Leaf(leaf)).await).await;
+}
+
+pub(crate) async fn reset_snapshot(ids: Vec<String>) {
+    let flush = ipc::send_json(hyper::Method::POST, "/cache/dns/flush", bytes::Bytes::new());
+    let (_, result) = tokio::join!(connections::close_snapshot(ids), flush);
+    if result.is_err() {
+        crate::storage::log::record("warn", "刷新内核 DNS 缓存失败");
+    }
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]

@@ -14,6 +14,7 @@ import {
   resolveActiveGroup,
   shouldAutoProbe,
   stripFlag,
+  visibleSections,
 } from "./lines.ts";
 import type { ProxyCatalog, ProxyNode } from "../types/engine.ts";
 import type { SubscriptionLive } from "../types/subscription.ts";
@@ -127,6 +128,26 @@ test("multi-group catalog resolves active group and keeps DIRECT option in group
   assert.equal(total, 1);
 });
 
+test("virtualized lines cover all 5,000 nodes at both desktop sizes without rendering distant rows", () => {
+  const nodes = Array.from({ length: 5000 }, (_, i) => node(String(i), String(Math.floor(i / 250)), i));
+  const { sections } = buildSections(nodes, "", "default");
+  for (const [row, gap] of [
+    [38, 12],
+    [40, 16],
+  ] as const) {
+    const { height } = visibleSections(sections, 0, 400, row, gap);
+    assert.equal(height, 5000 * (row + 2) + 20 * 24 + 19 * gap);
+    const seen = new Set();
+    for (let top = 0; top < height; top += 350) {
+      const { visible } = visibleSections(sections, top, 400, row, gap);
+      const rows = visible.flatMap((s) => s.nodes);
+      assert.ok(rows.length > 0 && rows.length < 35);
+      for (const n of rows) seen.add(n.name);
+    }
+    assert.equal(seen.size, 5000);
+  }
+});
+
 test("group copy hides emoji and explains built-in strategies", () => {
   assert.deepEqual(groupCopy("⚡ 自动测速"), { title: "自动选择", hint: "优先低延迟", intent: "auto" });
   assert.equal(groupCopy("故障转移").hint, "断线自动切换");
@@ -139,6 +160,11 @@ test("leafDelay reads the real outbound line, independent of VPS node selection"
   const auto = { name: "Auto", now: "San Jose", leaf: "San Jose", nodes: [node("San Jose", "美国", 245), node("LA", "美国", 180)] };
   const c: ProxyCatalog = { connected: true, group: "Proxy", now: "Auto", leaf: "San Jose", nodes: [node("Auto", "", null, "group")], groups: [auto] };
   assert.equal(leafDelay(c), 245);
+  const live = { profileId: "a", profileName: "a", nodeCount: 2, userInfo: null, mihomoConnected: true, selected: "Auto", proxyName: c.leaf, proxyFlag: "" };
+  assert.equal(leafDelay(c, { ...live, delayMs: 96 }), 96);
+  assert.equal(leafDelay(c, { ...live, delayMs: null }), null);
+  assert.equal(leafDelay(c, { ...live, delayMs: 0 }), 0);
+  assert.equal(leafDelay(c, { ...live, proxyName: "LA", delayMs: 96 }), 245);
   assert.equal(leafDelay({ ...c, leaf: "LA" }), 180);
   assert.equal(leafDelay({ ...c, connected: false }), null);
   assert.equal(leafDelay({ ...c, groups: [{ ...auto, nodes: [node("San Jose", "美国", 0)] }] }), null);

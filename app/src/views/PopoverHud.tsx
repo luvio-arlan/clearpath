@@ -12,7 +12,8 @@ import { reportError } from "../lib/report";
 const loadHudPanel = () => import("./HudPanel");
 const HudPanel = lazy(() => loadHudPanel().then((m) => ({ default: m.HudPanel })));
 const LiquidTooltipLayer = lazy(() => import("../components/LiquidTooltipLayer").then((m) => ({ default: m.LiquidTooltipLayer })));
-const TrayContextMenu = lazy(() => import("./TrayContextMenu").then((m) => ({ default: m.TrayContextMenu })));
+const loadMenu = () => import("./TrayContextMenu");
+const TrayContextMenu = lazy(() => loadMenu().then((m) => ({ default: m.TrayContextMenu })));
 
 function useUpdateTag() {
   const [tag, setTag] = useState<string | null>(null);
@@ -41,7 +42,7 @@ export const PopoverHud: React.FC = () => {
   const updateTag = useUpdateTag();
   const hover = mode === "hover";
   useEffect(() => {
-    void loadHudPanel().catch(reportError("popover.load-panel"));
+    void Promise.all([loadHudPanel(), loadMenu()]).catch(reportError("popover.load-panel"));
   }, []);
 
   return (
