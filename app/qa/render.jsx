@@ -23,6 +23,7 @@ const { TrayHoverCard } = await import("../src/views/TrayHoverCard");
 const { ShieldTab } = await import("../src/views/ShieldTab");
 const { ActivityPanel } = await import("../src/components/activity/ActivityPanel");
 const { NodeRailList } = await import("../src/components/NodeRailList");
+const { CarrierQualityCard } = await import("../src/components/CarrierQualityCard");
 const { IpCareFindingList } = await import("../src/components/IpCareFindingList");
 const { snapshot } = buildBrowserPreviewData();
 const profiles = state === "empty" ? [] : buildPreviewSubscriptions();
@@ -34,6 +35,13 @@ const render = (node) => {
   return html;
 };
 if (state === "on") {
+  const card = (quality) => render(<CarrierQualityCard quality={quality} isProbing={false} onProbe={() => {}} />);
+  assert.doesNotMatch(card(null), /0\.0%|超时/);
+  const { carrierQuality } = buildBrowserPreviewData();
+  assert.match(card(carrierQuality), /本轮 0\.0%/);
+  const stale = card({ ...carrierQuality, updatedAt: carrierQuality.updatedAt + 1, error: "采样失败" });
+  assert.match(stale, /本轮缺样/);
+  assert.doesNotMatch(stale, /本轮 0\.0%|>127</);
   const noPanel = render(<OverviewTab node={DEMO_NODE} snapshot={null} />);
   assert.ok(!/需要排查|丢包 0%|预计 0|0%|未开启/.test(noPanel.replace(/<[^>]+>/g, "")), "waiting for telemetry must not report zeros or a failure");
   const disconnected = render(<OverviewTab node={DEMO_NODE} snapshot={{ ...snapshot, xui: { ...snapshot.xui, connected: false } }} />);

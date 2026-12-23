@@ -46,7 +46,7 @@ function LinkDiagnosis({ client, node }: { client: ClientQuota; node: NodeConfig
   const rows = [
     [
       "入站状态",
-      c ? `${c.inbounds} 个匹配 · ${c.disabled ? c.disabled + " 个禁用" : "未发现禁用"}` : client.enable ? "待检测" : "客户端已禁用",
+      c ? `${c.inbounds} 个匹配 · ${c.disabled ? `${c.disabled} 个禁用` : "未发现禁用"}` : client.enable ? "待检测" : "客户端已禁用",
       !client.enable || c?.disabled,
     ],
     ["订阅 ID", issues.join(" · ") || (c?.distinct === 1 ? "一致" : "待检测"), issues.length],

@@ -47,6 +47,9 @@ export function describeIpv6State(opts: {
   if (!opts.applicable) {
     return { tone: "zinc", shortLabel: "直连时不适用", label: "不适用", detail: "当前未通过代理线路", leaked: false };
   }
+  if (opts.ipv6Status === "region_mismatch" && opts.ipv6Leak == null) {
+    return { tone: "amber", shortLabel: "地区待核实", label: "IPv6 地区待核实", detail: opts.ipv6Summary || "请复核双栈分流", leaked: false };
+  }
   if (opts.ipv6Leak == null) {
     const wait = opts.checking ? "检测中…" : opts.hasProfile === false ? "未检测" : "暂无法判断";
     return { tone: "zinc", shortLabel: opts.hasProfile ? "暂无法判断" : wait, label: wait, detail: "尚未获得有效的 IPv6 结果", leaked: false };

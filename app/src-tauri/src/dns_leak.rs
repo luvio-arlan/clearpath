@@ -233,9 +233,9 @@ async fn probe_proxy_domain_v6() -> Ipv6Attempt {
             .ok()
             .as_deref()
             .and_then(parse_plain_ipv6)
-            .map_or(first, Ipv6Attempt::Observed),
-        Err(_) => Ipv6Attempt::Blocked,
-        Ok(_) => first,
+            .map_or(Ipv6Attempt::Inconclusive, Ipv6Attempt::Observed),
+        Err(_) => first,
+        Ok(_) => Ipv6Attempt::Inconclusive,
     }
 }
 
@@ -280,10 +280,10 @@ fn classify_observed_ipv6(
     if let (Some(got), Some(expect)) = (cc, exp.as_deref()) {
         if got != expect {
             return Some(Ipv6Verdict {
-                ipv6_leak: Some(true),
-                ipv6_status: Some("leaked".into()),
+                ipv6_leak: None,
+                ipv6_status: Some("region_mismatch".into()),
                 exit_ipv6: Some(ip_str),
-                ipv6_summary: Some(format!("检测到 IPv6 出口地区偏离代理（{got} ≠ {expect}）")),
+                ipv6_summary: Some(format!("IPv6 出口地区与预期不符（{got} ≠ {expect}），请复核双栈分流")),
             });
         }
     }
@@ -315,10 +315,13 @@ pub fn evaluate_ipv6_probe(raw: &Ipv6RawProbe, expected_country: Option<&str>) -
     if let Some(v) = proxy_verdict.as_ref().filter(|v| v.ipv6_leak == Some(true)) {
         return v.clone();
     }
+    if let Some(v) = direct_verdict.as_ref().filter(|v| v.ipv6_leak.is_none()) {
+        return v.clone();
+    }
     if let Some(v) = proxy_verdict.or(direct_verdict) {
         return v;
     }
-    if matches!(raw.direct, Ipv6Attempt::Blocked) || matches!(raw.proxy, Ipv6Attempt::Blocked) {
+    if matches!(raw.direct, Ipv6Attempt::Blocked) && matches!(raw.proxy, Ipv6Attempt::Blocked) {
         return Ipv6Verdict {
             ipv6_leak: Some(false),
             ipv6_status: Some("clean".into()),
@@ -560,6 +563,10 @@ mod tests {
         assert_eq!(clean.ipv6_leak, Some(false));
         assert_eq!(clean.ipv6_status.as_deref(), Some("clean"));
         assert_eq!(clean.exit_ipv6, None);
+        for (direct, proxy) in [(Ipv6Attempt::Blocked, Ipv6Attempt::Inconclusive), (Ipv6Attempt::Inconclusive, Ipv6Attempt::Blocked)] {
+            let raw = Ipv6RawProbe { local_v6: None, direct, proxy };
+            assert_eq!(evaluate_ipv6_probe(&raw, None).ipv6_leak, None);
+        }
 
         // 2. Dual-stack proxy IPv6 (e.g. DMIT US IPv6): NOT a local leak -> proxy_ipv6.
         let dmit_v6 = parse_ipinfo_ipv6(
@@ -620,7 +627,7 @@ mod tests {
         assert_eq!(leaked_cn.ipv6_leak, Some(true));
         assert_eq!(leaked_cn.ipv6_status.as_deref(), Some("leaked"));
 
-        // 6. Country mismatch (proxy IPv4 = US, IPv6 egress = JP) -> leaked.
+        // Region alone cannot prove a local bypass.
         let mismatch = evaluate_ipv6_probe(
             &Ipv6RawProbe {
                 local_v6: None,
@@ -632,7 +639,8 @@ mod tests {
             },
             Some("US"),
         );
-        assert_eq!(mismatch.ipv6_leak, Some(true));
+        assert_eq!(mismatch.ipv6_leak, None);
+        assert_eq!(mismatch.ipv6_status.as_deref(), Some("region_mismatch"));
         assert!(mismatch.ipv6_summary.as_deref().unwrap().contains("JP ≠ US"));
 
         // 7. Helper guards: link-local, loopback, ULA, and documentation ranges are never local global IPv6.

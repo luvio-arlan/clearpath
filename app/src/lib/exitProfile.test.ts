@@ -71,6 +71,7 @@ test("purity, IP kind, and risk badges reflect clean ISP vs flagged datacenter",
   assert.equal(riskyBadges[2]?.label, "IPv6 泄露");
 
   const proxyV6Badges = buildRiskBadges(sampleIp(), false, "proxy_ipv6", "经代理节点 IPv6 出站（US）");
+  assert.ok(buildRiskBadges(sampleIp(), null, "region_mismatch").some((b) => b.label === "IPv6 地区待核实" && b.tone === "amber"));
   assert.equal(proxyV6Badges[2]?.label, "代理 IPv6 出站");
   assert.equal(proxyV6Badges[2]?.tone, "amber");
   assert.match(proxyV6Badges[2]?.title ?? "", /US/);

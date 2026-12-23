@@ -3,6 +3,16 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the release version (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v10.0.0 — 2026-12-23
+
+### 链路测速
+- 分开展示本轮 ICMP 丢包、有效轮数和最近 24 轮均值。超时不再沿用旧延迟，缺样不再写入 100% 丢包，探测失败保留上次采样时间。旧版历史保留，随新样本滚动替换。
+- 探测按钮支持减少动态效果，异常提示可由读屏软件播报。
+
+### 防泄露与运维
+- IPv6 出口地区偏差单独提示复核，保留本机前缀命中告警。一路受阻、另一路无有效结果时不再显示检测通过。
+- 增加只读 TCP 保活检查脚本和手机空闲断流排查步骤，输出汇总计数，隐藏连接端点。
+
 ## v9.0.6 — 2026-12-22
 
 ### macOS 安装与更新

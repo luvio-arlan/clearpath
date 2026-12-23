@@ -53,6 +53,8 @@ export function buildRiskBadges(detail: ExitIpDetail, ipv6Leak: boolean | null, 
   }
   if (ipv6Status === "leaked" || ipv6Leak === true) {
     badges.push({ label: "IPv6 泄露", tone: "rose", ...(ipv6Summary ? { title: ipv6Summary } : {}) });
+  } else if (ipv6Status === "region_mismatch") {
+    badges.push({ label: "IPv6 地区待核实", tone: "amber", title: ipv6Summary || "请复核双栈分流" });
   } else if (ipv6Status === "proxy_ipv6") {
     badges.push({ label: "代理 IPv6 出站", tone: "amber", title: ipv6Summary || "流量经代理节点的 IPv6 出站（未泄露本机）" });
   } else if (ipv6Status === "clean" || ipv6Leak === false) {
@@ -95,6 +97,9 @@ export function describeShieldTile(opts: {
   }
   if (opts.ipv6Status === "leaked" || opts.ipv6Leak === true) {
     return { title: "IPv6 泄露", tone: "rose", detail: opts.ipv6Summary || "请检查 IPv6 和 DNS 设置" };
+  }
+  if (opts.ipv6Status === "region_mismatch") {
+    return { title: "IPv6 地区待核实", tone: "amber", detail: opts.ipv6Summary || "请复核双栈分流" };
   }
   if (opts.ipv6Status === "proxy_ipv6") {
     return { title: "代理 IPv6 出站", tone: "amber", detail: opts.ipv6Summary || "经代理节点 IPv6 出站，未泄露本机" };

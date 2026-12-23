@@ -68,6 +68,7 @@ function buildPaddedSlots(samples: CarrierSample[]): Array<CarrierSample | null>
 export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(({ activeNodeId, quality, isProbing, onProbe }) => {
   const matchedQuality = quality && (!activeNodeId || quality.nodeId === activeNodeId) ? quality : null;
   const carriers = matchedQuality && matchedQuality.carriers.length > 0 ? matchedQuality.carriers : FALLBACK_CARRIERS;
+  const lastSample = Math.max(...carriers.map(({ samples }) => samples[samples.length - 1]?.ts ?? 0));
 
   return (
     <div className={`glass-card glass-card-hover rounded-2xl p-5`}>
@@ -77,9 +78,9 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
             <Activity className="h-3.5 w-3.5 text-emerald-400" />
             三网回程质量
           </div>
-          {matchedQuality?.updatedAt ? (
+          {lastSample ? (
             <span className="shrink-0 whitespace-nowrap rounded-full border border-hairline bg-fill px-2 py-0.5 font-mono-num text-[10px] text-zinc-500">
-              更新于 {formatClock(matchedQuality.updatedAt)}
+              最近采样 {formatClock(lastSample)}
             </span>
           ) : null}
         </div>
@@ -88,21 +89,22 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
           type="button"
           onClick={onProbe}
           disabled={isProbing}
+          aria-busy={isProbing}
           className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-hairline bg-fill px-2.5 py-1 text-[11px] font-medium text-zinc-200 transition hover:bg-hover disabled:opacity-50"
         >
-          <RefreshCw className={`h-3 w-3 text-emerald-400 ${isProbing ? "animate-spin" : ""}`} />
-          {isProbing ? "探测中..." : "立即测三网"}
+          <RefreshCw className={`h-3 w-3 text-emerald-400 ${isProbing ? "motion-safe:animate-spin" : ""}`} />
+          {isProbing ? "正在测三网" : "立即测三网"}
         </button>
       </div>
 
       <div className="mb-1.5 hidden grid-cols-2 gap-5 text-[10px] font-medium tracking-wide text-zinc-500 sm:grid">
         <div className="flex items-center justify-between">
-          <span>运营商 · 回程延迟</span>
+          <span>运营商 · 本轮延迟</span>
           <span className="font-mono-num opacity-80">近 {SLOTS} 次采样</span>
         </div>
         <div className="flex items-center justify-between border-l border-hairline pl-5">
-          <span>链路稳定性</span>
-          <span>丢包率</span>
+          <span>本轮 ICMP 丢包</span>
+          <span>平均丢包率</span>
         </div>
       </div>
 
@@ -110,24 +112,27 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
         {carriers.map((line, lineIdx) => {
           const slots = buildPaddedSlots(line.samples);
           const hasSamples = line.samples.length > 0;
-          const stabilityText = !hasSamples ? "等待采样" : line.lossPct <= 0 ? "零丢包" : line.lossPct < 5 ? "轻微波动" : "存在丢包";
+          const latest = slots[SLOTS - 1];
+          const current = latest && latest.ts === matchedQuality?.updatedAt ? latest : null;
+          const rtt = current?.rttMs;
+          const stabilityText = current ? `本轮 ${current.lossPct.toFixed(1)}%` : hasSamples ? "本轮缺样" : "等待采样";
           return (
             <div key={line.key} className={`grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-5 ${lineIdx > 0 ? "border-t border-hairline pt-2" : ""}`}>
               <div>
                 <div className="mb-1.5 flex items-baseline justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
-                    <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${rttDotColor(line.latestRttMs)}`} />
+                    <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${rttDotColor(rtt)}`} />
                     <span className="shrink-0 whitespace-nowrap text-[12px] font-semibold text-zinc-100">{line.label}</span>
                     <span className="truncate font-mono-num text-[10px] text-zinc-500">{line.target}</span>
                   </div>
                   <div className="shrink-0 whitespace-nowrap font-mono-num text-[12.5px] font-semibold">
-                    {line.latestRttMs != null ? (
+                    {rtt != null ? (
                       <>
-                        <span className={rttTextColor(line.latestRttMs)}>{Math.round(line.latestRttMs)}</span>
+                        <span className={rttTextColor(rtt)}>{Math.round(rtt)}</span>
                         <span className="ml-0.5 text-[10px] font-normal text-zinc-500">ms</span>
                       </>
                     ) : (
-                      <span className="text-zinc-500">-- ms</span>
+                      <span className={current ? "text-rose-400" : "text-zinc-500"}>{current ? "超时" : "—"}</span>
                     )}
                   </div>
                 </div>
@@ -153,10 +158,12 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
 
               <div className="border-hairline sm:border-l sm:pl-5">
                 <div className="mb-1.5 flex items-baseline justify-between gap-2">
-                  <span className="shrink-0 whitespace-nowrap text-[10.5px] text-zinc-500">{stabilityText}</span>
+                  <span className={`whitespace-nowrap font-mono-num text-[11px] ${current ? lossTextColor(current.lossPct) : "text-zinc-500"}`}>
+                    {stabilityText}
+                  </span>
                   <div className="shrink-0 whitespace-nowrap font-mono-num text-[12.5px] font-semibold">
-                    <span className={lossTextColor(line.lossPct)}>{line.lossPct.toFixed(1)}</span>
-                    <span className="ml-0.5 text-[10px] font-normal text-zinc-500">%</span>
+                    <span className="mr-2 text-[11px] font-normal text-zinc-500">{line.samples.length} 轮</span>
+                    <span className={hasSamples ? lossTextColor(line.lossPct) : "text-zinc-500"}>{hasSamples ? `${line.lossPct.toFixed(1)}%` : "—"}</span>
                   </div>
                 </div>
                 <div className="flex items-center gap-[3px]">
@@ -178,7 +185,7 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
       </div>
 
       {matchedQuality?.error ? (
-        <div className="mt-3 rounded-xl border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-[11.5px] text-amber-300">
+        <div role="status" className="mt-3 rounded-xl border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-[11.5px] text-amber-300">
           最近一次三网探测提示：{matchedQuality.error}
         </div>
       ) : null}

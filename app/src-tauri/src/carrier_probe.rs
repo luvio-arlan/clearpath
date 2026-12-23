@@ -37,7 +37,7 @@ probe_one() {
   out=$(ping -4 -n -c 5 -i 0.2 -W 2 "$ip" 2>/dev/null)
   loss=$(printf '%s\n' "$out" | awk -F',' '/packet loss/ {for(i=1;i<=NF;i++) if($i ~ /packet loss/) {gsub(/[^0-9.]/,"",$i); print $i; exit}}')
   avg=$(printf '%s\n' "$out" | awk -F'/' '/rtt|round-trip/ {print $5; exit}')
-  [ -z "$loss" ] && loss="100"
+  [ -n "$loss" ] || return 1
   [ -z "$avg" ] && avg="NA"
   printf 'CARRIER=%s|LOSS=%s|RTT=%s\n' "$k" "$loss" "$avg"
 }
@@ -85,7 +85,7 @@ impl CarrierHistoryStore {
     ) -> CarrierQualitySnapshot {
         let node_map = self.by_node.entry(node_id.to_string()).or_default();
         for carrier in DEFAULT_CARRIERS {
-            let (rtt_ms, loss_pct) = readings.get(carrier.key).copied().unwrap_or((None, 100.0));
+            let Some(&(rtt_ms, loss_pct)) = readings.get(carrier.key) else { continue };
             let queue = node_map.entry(carrier.key.to_string()).or_default();
             queue.push_back(CarrierSample {
                 ts,
@@ -97,7 +97,8 @@ impl CarrierHistoryStore {
             }
         }
         self.dirty = true;
-        self.build_snapshot(node_id, ts, None)
+        let error = (readings.len() < DEFAULT_CARRIERS.len()).then(|| "部分目标缺少有效统计，未计入丢包率".into());
+        self.build_snapshot(node_id, ts, error)
     }
 
     pub fn build_snapshot(
@@ -154,7 +155,7 @@ pub fn summarize_carrier_line(
     target: CarrierTarget,
     samples: Vec<CarrierSample>,
 ) -> CarrierLineMetrics {
-    let latest_rtt_ms = samples.iter().rev().find_map(|s| s.rtt_ms);
+    let latest_rtt_ms = samples.last().and_then(|s| s.rtt_ms);
     let loss_pct = if samples.is_empty() {
         0.0
     } else {
@@ -182,21 +183,19 @@ pub fn parse_carrier_probe_output(stdout: &str) -> HashMap<String, (Option<f64>,
         let Some(key) = parts.next().map(str::trim).filter(|s| !s.is_empty()) else {
             continue;
         };
-        let mut loss_pct = 100.0;
-        let mut rtt_ms = None;
-        for part in parts {
-            if let Some(v) = part.strip_prefix("LOSS=") {
-                if let Some(parsed) = v.trim().parse::<f64>().ok().filter(|v| v.is_finite()) {
-                    loss_pct = parsed.clamp(0.0, 100.0);
-                }
-            } else if let Some(v) = part.strip_prefix("RTT=") {
-                if let Ok(parsed) = v.trim().parse::<f64>() {
-                    if parsed.is_finite() && parsed > 0.0 {
-                        rtt_ms = Some((parsed * 10.0).round() / 10.0);
-                    }
-                }
-            }
-        }
+        if !DEFAULT_CARRIERS.iter().any(|c| c.key == key) { continue; }
+        let Some(loss_pct) = parts.next().and_then(|s| s.strip_prefix("LOSS="))
+            .and_then(|v| v.parse::<f64>().ok()).filter(|v| (0.0..=100.0).contains(v)) else { continue };
+        let Some(rtt) = parts.next().and_then(|s| s.strip_prefix("RTT=")) else { continue };
+        if parts.next().is_some() { continue; }
+        let rtt_ms = match (loss_pct, rtt) {
+            (100.0, "NA") => None,
+            (100.0, _) => continue,
+            _ => match rtt.parse::<f64>() {
+                Ok(v) if v > 0.0 && v <= 60_000.0 => Some((v * 10.0).round() / 10.0),
+                _ => continue,
+            },
+        };
         out.insert(key.to_string(), (rtt_ms, loss_pct));
     }
     out
@@ -289,13 +288,24 @@ CARRIER=cu|LOSS=33.3333|RTT=165.4
 CARRIER=cm|LOSS=100|RTT=NA
 ";
         let parsed = parse_carrier_probe_output(raw);
-        assert_eq!(
-            parse_carrier_probe_output("CARRIER=ct|LOSS=NaN")["ct"].1,
-            100.0
-        );
+        for bad in ["LOSS=NaN", "LOSS=-1|RTT=2", "LOSS=101|RTT=NA", "LOSS=0|RTT=NA", "RTT=1", "LOSS=100|RTT=9"] {
+            assert!(parse_carrier_probe_output(&format!("CARRIER=ct|{bad}")).is_empty());
+        }
         assert_eq!(parsed.get("ct"), Some(&(Some(184.2), 0.0)));
         assert_eq!(parsed.get("cu"), Some(&(Some(165.4), 33.3333)));
         assert_eq!(parsed.get("cm"), Some(&(None, 100.0)));
+    }
+
+    #[test]
+    fn missing_probes_do_not_create_loss_or_reuse_old_rtt() {
+        let mut store = CarrierHistoryStore::default();
+        let mut readings = HashMap::from([("ct".into(), (Some(123.0), 0.0))]);
+        store.record_batch("n", 1, &readings);
+        readings.insert("ct".into(), (None, 100.0));
+        let snap = store.record_batch("n", 2, &readings);
+        assert!(snap.carriers[1].samples.is_empty());
+        assert_eq!(snap.carriers[0].latest_rtt_ms, None);
+        assert_eq!(snap.carriers[0].loss_pct, 50.0);
     }
 
     #[test]
