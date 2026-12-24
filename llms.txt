@@ -17,5 +17,7 @@
 - 备份从 [加密与传输](app/src-tauri/src/webdav.rs) 查 [校验](app/src-tauri/src/storage/backup.rs)、[恢复事务](app/src-tauri/src/storage/restore.rs) 与 [隔离测试](app/src-tauri/src/storage/backup_tests.rs)。
 - 观测数据分开跟踪 [本机流量](app/src/hooks/useLiveTraffic.ts) 和 [主机轮询](app/src-tauri/src/poller.rs)。界面调试使用 [离线样本](app/src/lib/preview.ts) 和 [渲染测试](app/qa/render.jsx)，性能对照用[计算基准](app/qa/bench.mjs)。
 - MCP 从 [标准输入输出入口](app/src-tauri/src/ai_bridge/mcp.rs) 查 [工具分发](app/src-tauri/src/ai_bridge/tools.rs) 与 [网络工具](app/src-tauri/src/ai_bridge/expert_tools.rs)。
+- 首页从 [连接概览](app/src/views/LineOverviewTab.tsx) 查 [线路选择](app/src/components/engine/LinePicker.tsx)、[出口卡片](app/src/components/engine/ExitProfilePanel.tsx) 与 [检测结论](app/src/lib/exitProfile.ts)。
+- 页面与工作区归属查 [workspace.ts](app/src/lib/workspace.ts)，主窗口装配查 [CockpitApp](app/src/views/CockpitApp.tsx)。
 - 界面先读 [设计规范](docs/design/workspace.md)，复用 [控件](app/src/components/ui/Controls.tsx) 和 [显示格式](app/src/lib/display.ts)。
 - 发版查 [流程](docs/RELEASE.md)、[一键脚本](scripts/release.mjs)、[依赖审计](scripts/check-advisories.sh)、[包内容校验](scripts/verify-bundle.mjs) 与 [更新签名](scripts/release-manifest.mjs)。版本以 [应用清单](app/package.json) 为准。
