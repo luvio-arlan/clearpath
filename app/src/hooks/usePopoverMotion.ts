@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
+import { prefersReducedMotion } from "../lib/motion";
 import { reportError } from "../lib/report";
 
 type PopoverMode = "hud" | "menu" | "hover";
@@ -63,7 +64,8 @@ export function usePopoverMotion(defaultPlacement: PopoverPlacement) {
     const exit = (x?: number) => {
       cancelFrame();
       moveAnchor(x);
-      setPhase((p) => (p === "idle" ? "idle" : "closing"));
+      if (prefersReducedMotion()) setPhase("idle");
+      else setPhase((p) => (p === "idle" ? "idle" : "closing"));
     };
 
     if (!isTauriRuntime()) {
@@ -104,7 +106,7 @@ export function usePopoverMotion(defaultPlacement: PopoverPlacement) {
       .catch(reportError("popover.motion"));
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
       received = true;
       exit();
       api.hidePopover().catch(reportError("popover.hide"));
@@ -121,7 +123,8 @@ export function usePopoverMotion(defaultPlacement: PopoverPlacement) {
 
   useEffect(() => {
     if (phase !== "closing") return;
-    const timer = window.setTimeout(() => setPhase("idle"), 185);
+    // 与 --motion-tray-exit 同步；重新打开时不要卸载新面板。
+    const timer = window.setTimeout(() => setPhase((current) => (current === "closing" ? "idle" : current)), 150);
     return () => window.clearTimeout(timer);
   }, [phase]);
 

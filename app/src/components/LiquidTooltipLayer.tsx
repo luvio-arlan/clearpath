@@ -1,5 +1,5 @@
 import type React from "react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { computeTooltipLayout, overflowTip, tooltipAnchor, type TooltipLayout } from "../lib/tooltipPosition";
 
@@ -13,7 +13,22 @@ const SHOW_DELAY_MS = 220;
 const WARM_DELAY_MS = 45;
 const WARM_WINDOW_MS = 550;
 
+/** 把浮层 id 并入触发器已有的 aria-describedby；关闭时只移除自己的 id，不破坏其它描述。 */
+function attachDescription(el: HTMLElement, tipId: string) {
+  const existing = (el.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean);
+  if (existing.includes(tipId)) return;
+  el.setAttribute("aria-describedby", [...existing, tipId].join(" "));
+}
+
+function detachDescription(el: HTMLElement, tipId: string) {
+  if (!el.hasAttribute("aria-describedby")) return;
+  const next = (el.getAttribute("aria-describedby") ?? "").split(/\s+/).filter((id) => id && id !== tipId);
+  if (next.length) el.setAttribute("aria-describedby", next.join(" "));
+  else el.removeAttribute("aria-describedby");
+}
+
 export const LiquidTooltipLayer: React.FC = () => {
+  const tipId = useId();
   const [tip, setTip] = useState<ActiveTip | null>(null);
   const [layout, setLayout] = useState<TooltipLayout | null>(null);
   const tipRef = useRef<HTMLDivElement | null>(null);
@@ -21,6 +36,7 @@ export const LiquidTooltipLayer: React.FC = () => {
   useEffect(() => {
     const savedTitles = new WeakMap<HTMLElement, string>();
     let hoveredEl: HTMLElement | null = null;
+    let shownEl: HTMLElement | null = null;
     let showTimer: number | null = null;
     let lastDismissedAt = 0;
     let pointer: { x: number; y: number } | null = null;
@@ -47,6 +63,10 @@ export const LiquidTooltipLayer: React.FC = () => {
       if (hoveredEl) {
         restoreTitle(hoveredEl);
         hoveredEl = null;
+      }
+      if (shownEl) {
+        detachDescription(shownEl, tipId);
+        shownEl = null;
       }
       setTip((prev) => {
         if (prev && markWarm) lastDismissedAt = Date.now();
@@ -90,6 +110,9 @@ export const LiquidTooltipLayer: React.FC = () => {
       showTimer = window.setTimeout(() => {
         showTimer = null;
         if (hoveredEl === el && el.isConnected) {
+          if (shownEl && shownEl !== el) detachDescription(shownEl, tipId);
+          shownEl = el;
+          attachDescription(el, tipId);
           setTip({ el, text, pointer });
         }
       }, delay);
@@ -125,6 +148,7 @@ export const LiquidTooltipLayer: React.FC = () => {
     const onPointerDown = () => dismiss(false);
     const onScroll = () => dismiss(false);
     const onBlur = () => dismiss(false);
+    const onResize = () => dismiss(false);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") dismiss(false);
     };
@@ -137,11 +161,13 @@ export const LiquidTooltipLayer: React.FC = () => {
     document.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("scroll", onScroll, true);
     window.addEventListener("blur", onBlur);
+    window.addEventListener("resize", onResize);
     window.addEventListener("keydown", onKeyDown, true);
 
     return () => {
       clearShowTimer();
       if (hoveredEl) restoreTitle(hoveredEl);
+      if (shownEl) detachDescription(shownEl, tipId);
       document.removeEventListener("pointermove", onPointerMove, true);
       document.removeEventListener("pointerover", onPointerOver, true);
       document.removeEventListener("pointerout", onPointerOut, true);
@@ -150,9 +176,10 @@ export const LiquidTooltipLayer: React.FC = () => {
       document.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("blur", onBlur);
+      window.removeEventListener("resize", onResize);
       window.removeEventListener("keydown", onKeyDown, true);
     };
-  }, []);
+  }, [tipId]);
 
   useLayoutEffect(() => {
     if (!tip?.el.isConnected || !tipRef.current) {
@@ -174,8 +201,9 @@ export const LiquidTooltipLayer: React.FC = () => {
   return createPortal(
     <div
       ref={tipRef}
+      id={tipId}
       role="tooltip"
-      className={`liquid-tooltip pointer-events-none fixed z-[9999] max-w-[280px] rounded-[11px] px-2.5 py-1.5 text-[11.5px] font-medium leading-[1.45] whitespace-pre-line ${
+      className={`liquid-tooltip pointer-events-none fixed z-[9999] max-w-[280px] rounded-[10px] px-2.5 py-1.5 text-[12px] font-medium leading-[18px] whitespace-pre-line ${
         layout ? "liquid-tooltip-motion" : "opacity-0"
       }`}
       style={

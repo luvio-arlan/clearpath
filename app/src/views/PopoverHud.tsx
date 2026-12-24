@@ -46,12 +46,13 @@ export const PopoverHud: React.FC = () => {
   }, []);
 
   return (
-    <div className="h-screen w-screen overflow-hidden rounded-[20px] bg-transparent">
+    <div className="h-screen w-screen overflow-hidden rounded-[var(--radius-shell)] bg-transparent">
       <div
         data-state={phase}
+        inert={phase !== "open"}
         data-placement={placement}
         style={{ transformOrigin }}
-        className={`tray-shell popover-motion h-full w-full overflow-hidden rounded-[20px] text-zinc-100 ${hover ? "hover-lens-shell" : "popover-shell"}`}
+        className={`tray-shell popover-motion h-full w-full overflow-hidden rounded-[var(--radius-shell)] text-[var(--ink-primary)] ${hover ? "hover-lens-shell" : "popover-shell"}`}
       >
         {phase === "idle" ? null : hover ? (
           <TrayHoverCard snapshot={t.snapshot} />
@@ -86,7 +87,7 @@ export const PopoverHud: React.FC = () => {
           </Suspense>
         )}
       </div>
-      {!hover && phase !== "idle" && (
+      {!hover && phase === "open" && (
         <Suspense fallback={null}>
           <LiquidTooltipLayer />
         </Suspense>

@@ -12,6 +12,7 @@ import {
   describeIpKind,
   describeOverseasWeb,
   describePurity,
+  describeSampling,
   summarizeAi,
   type ToneBadge,
 } from "../../lib/exitProfile";
@@ -22,8 +23,6 @@ type Tone = ToneBadge["tone"];
 export interface ShieldBadge extends ToneBadge {
   detail: string;
 }
-
-const formatClock = (ms: number) => new Date(ms).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
 
 const PILL: Record<Tone, string> = {
   emerald: "bg-emerald-500/12 text-emerald-300",
@@ -167,9 +166,10 @@ interface ExitProfilePanelProps {
   onRefresh: () => void;
 }
 
-export const ExitProfilePanel: React.FC<ExitProfilePanelProps> = ({ profile, loading, error, shield, onRefresh }) => {
+const ExitHeader: React.FC<Omit<ExitProfilePanelProps, "shield">> = ({ profile, loading, error, onRefresh }) => {
   const ai = profile?.aiServices.length ? summarizeAi(profile.aiServices) : null;
-  const header = (
+  const sampling = describeSampling(profile, loading, error);
+  return (
     <CardHeader
       title={
         <span className="flex min-w-0 items-center gap-2.5">
@@ -181,12 +181,19 @@ export const ExitProfilePanel: React.FC<ExitProfilePanelProps> = ({ profile, loa
           )}
         </span>
       }
+      subtitle={
+        sampling && (
+          <span role="status" title={error ?? undefined} className={sampling.warn ? "text-amber-300" : undefined}>
+            {sampling.text}
+          </span>
+        )
+      }
       accessory={
         <PillButton
           onClick={onRefresh}
           disabled={loading}
           busy={loading}
-          title={profile ? `检测于 ${formatClock(profile.checkedAtMs)} · 点击重新检测` : "检测出口 IP、AI 可用性与纯净度"}
+          title={profile ? "重新检测出口 IP、AI 可用性与纯净度" : "检测出口 IP、AI 可用性与纯净度"}
           icon={<RefreshCw className={`h-3.5 w-3.5 text-zinc-400 ${loading ? "animate-spin" : ""}`} />}
         >
           {loading ? "检测中" : profile ? "重新检测" : "检测"}
@@ -194,6 +201,10 @@ export const ExitProfilePanel: React.FC<ExitProfilePanelProps> = ({ profile, loa
       }
     />
   );
+};
+
+export const ExitProfilePanel: React.FC<ExitProfilePanelProps> = ({ profile, loading, error, shield, onRefresh }) => {
+  const header = <ExitHeader profile={profile} loading={loading} error={error} onRefresh={onRefresh} />;
 
   if (!profile && loading) {
     return (

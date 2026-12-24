@@ -28,48 +28,71 @@ export const StatusDot: React.FC<{ tone: Tone; pulse?: boolean }> = ({ tone, pul
   <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${TONE_DOT[tone]} ${pulse ? "line-pill-pending" : ""}`} />
 );
 
-export const CardHeader: React.FC<{ title: React.ReactNode; subtitle?: React.ReactNode; accessory?: React.ReactNode }> = ({ title, subtitle, accessory }) => (
-  <header className="flex h-9 shrink-0 items-center gap-3">
+interface CardHeaderProps {
+  title: React.ReactNode;
+  subtitle?: React.ReactNode;
+  accessory?: React.ReactNode;
+  /** 标题层级：卡片默认 h3；落在「出口与 AI 检测」等独立面板时可传 h2。 */
+  as?: "h2" | "h3";
+  titleId?: string;
+}
+
+export const CardHeader: React.FC<CardHeaderProps> = ({ title, subtitle, accessory, as: Heading = "h3", titleId }) => (
+  <header className="flex min-h-9 shrink-0 items-center gap-3">
     <div className="min-w-0 flex-1">
-      <div className="card-title truncate text-[13px] font-semibold leading-[18px] tracking-[-0.01em] text-zinc-100">{title}</div>
-      {subtitle && <div className="truncate text-[11.5px] leading-4 text-zinc-500">{subtitle}</div>}
+      <Heading id={titleId} className="card-title truncate text-[14px] font-semibold leading-[20px] tracking-[-0.01em] text-[var(--ink-primary)]">
+        {title}
+      </Heading>
+      {subtitle && <div className="truncate text-[12px] leading-[17px] text-[var(--ink-muted)]">{subtitle}</div>}
     </div>
     {accessory && <div className="flex shrink-0 items-center gap-1.5">{accessory}</div>}
   </header>
 );
 
-interface ButtonProps {
-  children?: React.ReactNode;
-  icon?: React.ReactNode;
-  label?: string;
+interface IconButtonProps {
+  icon: React.ReactNode;
+  /** 可访问名称必须非空：读屏软件只读这个名字。 */
+  label: string;
   title?: string;
   onClick?: () => void;
   disabled?: boolean;
   busy?: boolean;
 }
 
-export const IconButton: React.FC<ButtonProps> = ({ icon, label, title, onClick, disabled, busy }) => (
+export const IconButton: React.FC<IconButtonProps> = ({ icon, label, title, onClick, disabled, busy }) => (
   <button
     type="button"
     aria-label={label}
-    aria-busy={busy}
+    aria-busy={busy || undefined}
     title={title ?? label}
-    disabled={disabled}
-    onClick={onClick}
-    className="lg-glass-pill flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-zinc-300 hover:text-zinc-100 disabled:opacity-45"
+    disabled={disabled || busy}
+    onClick={busy ? undefined : onClick}
+    className="lg-glass-pill flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] disabled:cursor-not-allowed disabled:opacity-45"
   >
     {icon}
   </button>
 );
 
-export const PillButton: React.FC<ButtonProps> = ({ children, icon, title, onClick, disabled, busy }) => (
+interface PillButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "type"> {
+  children?: React.ReactNode;
+  icon?: React.ReactNode;
+  title?: string;
+  onClick?: () => void;
+  disabled?: boolean;
+  busy?: boolean;
+}
+
+/** busy 时保留宽度（子内容不换字）并拦截重复激活；原生属性透传给按钮。 */
+export const PillButton: React.FC<PillButtonProps> = ({ children, icon, title, onClick, disabled, busy, className = "", ...rest }) => (
   <button
+    {...rest}
     type="button"
     title={title}
-    aria-busy={busy}
+    aria-busy={busy || undefined}
+    data-busy={busy || undefined}
     disabled={disabled}
-    onClick={onClick}
-    className="lg-glass-pill inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full pl-2.5 pr-3 text-[12px] font-medium text-zinc-200 disabled:opacity-45"
+    onClick={busy ? undefined : onClick}
+    className={`lg-glass-pill inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full pl-2.5 pr-3 text-[12px] font-medium text-[var(--ink-secondary)] disabled:cursor-not-allowed disabled:opacity-45 ${busy ? "cursor-progress" : ""} ${className}`.trim()}
   >
     {icon}
     {children}
@@ -108,7 +131,7 @@ export const GroupGlyph: React.FC<{ intent: GroupIntent; active?: boolean; size?
   return (
     <span
       className={`flex shrink-0 items-center justify-center transition-colors ${box} ${
-        active ? "bg-[var(--sys-accent)] text-[var(--sys-accent-ink)]" : "bg-fill text-zinc-300"
+        active ? "bg-[var(--sys-accent)] text-[var(--sys-accent-ink)]" : "bg-fill text-[var(--ink-secondary)]"
       }`}
     >
       <Icon className={size === "sm" ? "h-3.5 w-3.5" : "h-4 w-4"} strokeWidth={2} />

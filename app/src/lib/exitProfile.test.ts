@@ -5,6 +5,7 @@ import {
   isUsableProfile,
   describeAiStatus,
   describeExitSource,
+  describeSampling,
   summarizeAi,
   summarizeWeb,
   describeIpKind,
@@ -151,4 +152,16 @@ test("exit snapshots expire after ten minutes and reject partial data or clock r
   assert.equal(isUsableProfile(p, 600_499), true);
   assert.equal(isUsableProfile(p, 600_500), false);
   assert.equal(isUsableProfile({ ...p, partial: true }, 501), false);
+});
+
+test("detection results always say when they were sampled and whether they are current", () => {
+  const p = { ...buildPreviewExitProfile(), partial: false, error: null };
+  assert.equal(describeSampling(null, false, "超时"), null);
+  assert.deepEqual([describeSampling(p, false, null)?.warn, describeSampling(p, false, null)?.text.startsWith("检测于 ")], [false, true]);
+  assert.match(describeSampling(p, true, null)?.text ?? "", /^上次检测 \d{2}:\d{2}$/);
+  const stale = describeSampling(p, false, "请求超时");
+  assert.match(stale?.text ?? "", /^更新失败 · 显示上次结果 \d{2}:\d{2}$/);
+  assert.equal(stale?.warn, true);
+  assert.match(describeSampling({ ...p, partial: true }, false, null)?.text ?? "", /^检测未完成/);
+  assert.match(describeSampling({ ...p, error: "初始化失败" }, false, "初始化失败")?.text ?? "", /^检测未完成/);
 });

@@ -7,8 +7,8 @@ export const DOWN_COLOR = "var(--chart-down)";
 export const UP_COLOR = "var(--chart-up)";
 
 const SERIES: ChartSeries<TrafficPoint>[] = [
-  { id: "down", label: "↓", color: DOWN_COLOR, value: (p) => p.down, area: true, width: 1.6, side: "above" },
-  { id: "up", label: "↑", color: UP_COLOR, value: (p) => p.up, area: true, width: 1.3, opacity: 0.9, side: "below" },
+  { id: "down", label: "↓", name: "下载", color: DOWN_COLOR, value: (p) => p.down, area: true, width: 1.6, side: "above" },
+  { id: "up", label: "↑", name: "上传", color: UP_COLOR, value: (p) => p.up, area: true, width: 1.3, opacity: 0.9, side: "below" },
 ];
 
 /** 镜像吞吐图（下行在中线之上、上行在中线之下）：代理页、节点总览、托盘 HUD 共用。 */
@@ -19,6 +19,7 @@ export const TrafficChart: React.FC<{ data: TrafficPoint[]; height: number; span
   grow = true,
 }) => (
   <TimeSeriesChart
+    label="流量曲线"
     data={data}
     series={SERIES}
     height={height}

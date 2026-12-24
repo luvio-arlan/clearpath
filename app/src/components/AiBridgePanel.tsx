@@ -365,8 +365,21 @@ const AiBridgePanel: React.FC<{ onToast: (msg: string) => void; onDone: () => vo
   );
 };
 
-export const AiBridgeModal: React.FC<{ open: boolean; onClose: () => void; onToast: (msg: string) => void }> = ({ open, onClose, onToast }) => (
-  <AnimatedModal open={open} onClose={onClose} aria-label="AI Agent 接入" panelClassName="max-w-[560px] !p-0 !overflow-hidden">
-    <AiBridgePanel onToast={onToast} onDone={onClose} />
-  </AnimatedModal>
-);
+interface AiBridgeModalProps {
+  open: boolean;
+  onClose: () => void;
+  onToast: (msg: string) => void;
+  /** 懒加载完成、弹窗已接手时回调，入口据此收起加载状态。 */
+  onLoaded?: () => void;
+}
+
+export const AiBridgeModal: React.FC<AiBridgeModalProps> = ({ open, onClose, onToast, onLoaded }) => {
+  useEffect(() => {
+    if (open) onLoaded?.();
+  }, [open, onLoaded]);
+  return (
+    <AnimatedModal open={open} onClose={onClose} aria-label="AI Agent 接入" panelClassName="max-w-[560px] !p-0 !overflow-hidden">
+      <AiBridgePanel onToast={onToast} onDone={onClose} />
+    </AnimatedModal>
+  );
+};

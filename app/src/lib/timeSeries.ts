@@ -72,6 +72,70 @@ export function nearestByTs<T extends { ts: number }>(rows: T[], ts: number): nu
   return Math.abs(tsAt(rows, hi) - ts) < Math.abs(tsAt(rows, lo) - ts) ? hi : lo;
 }
 
+/** 精确按时间戳查找样本下标；不存在或输入无效返回 -1。悬停检查按时间戳锚定，不使用会随裁剪漂移的数组下标。 */
+function findByTs<T extends { ts: number }>(rows: readonly T[], ts: number): number {
+  if (!Number.isFinite(ts) || rows.length === 0) return -1;
+  let lo = 0;
+  let hi = rows.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const cur = rows[mid]?.ts ?? Number.NaN;
+    if (cur === ts) return mid;
+    if (cur < ts) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  return -1;
+}
+
+/** 按时间戳解析当前检查的样本；样本已被裁剪、数据源切换或数据清空后返回 null，调用方应结束检查并恢复实时。 */
+export function resolveAnchor<T extends { ts: number }>(rows: readonly T[], anchorTs: number | null | undefined): { index: number; row: T } | null {
+  if (anchorTs == null) return null;
+  const index = findByTs(rows, anchorTs);
+  const row = index >= 0 ? rows[index] : undefined;
+  return row ? { index, row } : null;
+}
+
+/**
+ * 数据更新后复核检查锚点：样本滑出窗口、时间回退（换源/时钟回拨）或样本不足时返回 null；
+ * 否则返回原时间戳，让检查继续对准同一个样本而不是漂移到相邻下标。
+ */
+export function reconcileAnchor<T extends { ts: number }>(rows: readonly T[], anchorTs: number | null | undefined, previousLatestTs: number): number | null {
+  if (anchorTs == null || rows.length < 2) return null;
+  const latest = rows[rows.length - 1]?.ts ?? Number.NaN;
+  if (Number.isFinite(previousLatestTs) && Number.isFinite(latest) && latest < previousLatestTs) return null;
+  return findByTs(rows, anchorTs) >= 0 ? anchorTs : null;
+}
+
+/** 时间范围 [fromTs, toTs] 内的首尾样本下标（含端点）；范围内没有样本或参数无效返回 null。 */
+export function visibleSpan<T extends { ts: number }>(rows: readonly T[], fromTs: number, toTs: number): [number, number] | null {
+  if (rows.length === 0 || !Number.isFinite(fromTs) || !Number.isFinite(toTs) || toTs < fromTs) return null;
+  let lo = 0;
+  let hi = rows.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if ((rows[mid]?.ts ?? Number.NaN) < fromTs) lo = mid + 1;
+    else hi = mid;
+  }
+  const first = lo;
+  if (first >= rows.length || (rows[first]?.ts ?? Number.NaN) > toTs) return null;
+  lo = first;
+  hi = rows.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if ((rows[mid]?.ts ?? Number.NaN) <= toTs) lo = mid;
+    else hi = mid - 1;
+  }
+  return [first, lo];
+}
+
+/** 键盘逐样本检查：方向键在可见范围内步进并夹在首尾；当前不在范围内（首次进入或被裁剪）时落到最新样本。 */
+export function stepInspectIndex(current: number, dir: -1 | 1, span: readonly [number, number]): number {
+  const [lo, hi] = span;
+  if (hi < lo) return -1;
+  if (current < lo || current > hi) return hi;
+  return Math.min(hi, Math.max(lo, current + dir));
+}
+
 export function windowPeak<T extends { ts: number }>(rows: T[], fromTs: number, value: (r: T) => SeriesValue): number {
   let peak = 0;
   for (let i = rows.length - 1; i >= 0; i--) {

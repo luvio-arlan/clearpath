@@ -22,6 +22,16 @@
   --hud-tint: rgb(15 26 37 / calc(0.84 - var(--glass-t) * 0.48));
   --switch-off: rgb(120 120 128 / 0.34);
   --knob-shadow: 0 2px 5px rgb(0 0 0 / 0.3), 0 0 0 0.5px rgb(0 0 0 / 0.08);
+  /* v11 elevation: cards stay flat, controls lift slightly, popovers float, modals top the stack. */
+  --shadow-control: 0 1px 2px rgb(0 0 0 / 0.24);
+  --shadow-popover: 0 6px 18px -5px rgb(0 0 0 / 0.42), 0 0 0 0.5px rgb(0 0 0 / 0.5);
+  --shadow-modal: 0 18px 48px -12px rgb(0 0 0 / 0.6), 0 0 0 0.5px rgb(0 0 0 / 0.6);
+  --surface-readable: #0f1a25;
+  --surface-menu: #192632;
+  --blur-popover: 28px;
+  --blur-modal: 20px;
+  --blur-saturate: 180%;
+  --blur-saturate-modal: 125%;
 }
 
 [data-theme="titanium"] {
@@ -47,6 +57,11 @@
   --hud-tint: rgb(243 248 250 / calc(0.82 - var(--glass-t) * 0.46));
   --switch-off: rgb(61 85 106 / 0.32);
   --knob-shadow: 0 2px 5px rgb(0 0 0 / 0.16), 0 0 0 0.5px rgb(0 0 0 / 0.05);
+  --shadow-control: 0 1px 2px rgb(0 0 0 / 0.1);
+  --shadow-popover: 0 6px 18px -5px rgb(0 0 0 / 0.18), 0 0 0 0.5px rgb(0 0 0 / 0.1);
+  --shadow-modal: 0 18px 48px -12px rgb(0 0 0 / 0.26), 0 0 0 0.5px rgb(0 0 0 / 0.1);
+  --surface-readable: #f3f8fa;
+  --surface-menu: #fcfeff;
 }
 
 html[data-runtime="browser"][data-theme="obsidian"] {
@@ -84,12 +99,12 @@ html[data-runtime="browser"][data-theme="titanium"] {
 .glass-card {
   background: var(--platter);
   border: 0.5px solid var(--platter-edge);
-  /* 本文件不在 @layer 内，会压过 Tailwind 的 ring-*；把 ring 阴影并进来，选中描边才可见。 */
-  box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), inset 0 0.5px 0 var(--specular), var(--platter-shadow);
+  /* 本文件不在 @layer 内，会压过 Tailwind 的 ring-*；把 ring 阴影并进来，选中描边才可见。卡片默认无投影，层级靠边线与留白。 */
+  box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000);
 }
 
 .glass-card-hover {
-  transition: background-color 200ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: background-color var(--motion-hover) ease, transform var(--motion-switch) var(--ease-out);
 }
 
 .glass-card-hover:hover {
@@ -104,15 +119,15 @@ html[data-runtime="browser"][data-theme="titanium"] {
 .lg-cta {
   background: var(--sys-accent);
   color: var(--sys-accent-ink);
-  box-shadow: inset 0 0.5px 0 rgb(255 255 255 / 0.35), 0 1px 2px rgb(0 0 0 / 0.18);
-  transition: filter 150ms ease, transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  box-shadow: inset 0 0.5px 0 rgb(255 255 255 / 0.35), var(--shadow-control);
+  transition: filter var(--motion-hover) ease, transform var(--motion-press) var(--ease-out);
 }
 
 .lg-glass-pill {
   background: var(--capsule-bg);
   border: 0.5px solid var(--capsule-edge);
   box-shadow: inset 0 0.5px 0 var(--specular), var(--capsule-shadow);
-  transition: background-color 150ms ease, transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: background-color var(--motion-hover) ease, transform var(--motion-press) var(--ease-out);
 }
 
 .lg-glass-pill:hover:not(:disabled) {
@@ -125,7 +140,7 @@ html[data-runtime="browser"][data-theme="titanium"] {
 
 .lg-cta:active:not(:disabled),
 .lg-glass-pill:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.985);
 }
 
 .lg-hover-tile {
@@ -137,15 +152,15 @@ html[data-runtime="browser"][data-theme="titanium"] {
 .hover-lens-shell {
   background: var(--hud-tint);
   border: 0.5px solid var(--float-edge);
-  box-shadow: inset 0 0.5px 0 var(--specular);
+  box-shadow: var(--shadow-popover);
   color: var(--lg-ink);
 }
 
 html[data-runtime="browser"] .cockpit-shell,
 html[data-runtime="browser"] .popover-shell,
 html[data-runtime="browser"] .hover-lens-shell {
-  backdrop-filter: blur(52px) saturate(180%);
-  -webkit-backdrop-filter: blur(52px) saturate(180%);
+  backdrop-filter: blur(52px) saturate(var(--blur-saturate));
+  -webkit-backdrop-filter: blur(52px) saturate(var(--blur-saturate));
 }
 
 .modal-panel.glass-card,
@@ -154,11 +169,55 @@ html[data-runtime="browser"] .hover-lens-shell {
 [role="tooltip"],
 .liquid-toast {
   background: var(--float-bg) !important;
-  backdrop-filter: blur(36px) saturate(180%);
-  -webkit-backdrop-filter: blur(36px) saturate(180%);
+  backdrop-filter: blur(var(--blur-popover)) saturate(var(--blur-saturate));
+  -webkit-backdrop-filter: blur(var(--blur-popover)) saturate(var(--blur-saturate));
   border: 0.5px solid var(--float-edge) !important;
-  box-shadow: inset 0 0.5px 0 var(--specular), var(--float-shadow);
+  box-shadow: var(--shadow-popover);
   color: var(--lg-ink);
+}
+
+.modal-panel.glass-card {
+  background: var(--surface-readable) !important;
+  backdrop-filter: blur(var(--blur-modal)) saturate(var(--blur-saturate-modal));
+  -webkit-backdrop-filter: blur(var(--blur-modal)) saturate(var(--blur-saturate-modal));
+  box-shadow: var(--shadow-modal);
+}
+
+.float-surface.float-menu {
+  background: var(--surface-menu) !important;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.liquid-toast,
+.liquid-tooltip,
+[role="tooltip"] {
+  background: var(--surface-readable) !important;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* 系统「减少透明度」：实际表面改用实体色并关闭模糊，不覆盖用户保存的 --glass-t。 */
+@media (prefers-reduced-transparency: reduce) {
+  .cockpit-shell,
+  .cockpit-rail,
+  .popover-shell,
+  .hover-lens-shell,
+  .glass-card,
+  .ui-group,
+  .float-surface,
+  .modal-panel.glass-card,
+  .liquid-toast,
+  .liquid-tooltip,
+  [role="tooltip"],
+  .connection-bar,
+  .line-panel,
+  .exit-panel,
+  .traffic-panel {
+    background: var(--surface-readable) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
 }
 
 .liquid-slider {
@@ -225,9 +284,7 @@ html[data-runtime="browser"] .hover-lens-shell {
   border-radius: 9999px;
   background: #ffffff;
   box-shadow: var(--knob-shadow);
-  transition:
-    transform 320ms cubic-bezier(0.34, 1.36, 0.5, 1),
-    width 180ms ease;
+  transition: transform var(--motion-switch) var(--ease-switch);
 }
 
 .ui-switch[aria-checked="true"] > span {
@@ -235,11 +292,11 @@ html[data-runtime="browser"] .hover-lens-shell {
 }
 
 .ui-switch:active > span {
-  width: 22px;
+  transform: scale(0.94);
 }
 
 .ui-switch[aria-checked="true"]:active > span {
-  transform: translateX(12px);
+  transform: translateX(16px) scale(0.94);
 }
 
 .ui-switch:focus-visible,
@@ -293,7 +350,7 @@ html[data-runtime="browser"] .hover-lens-shell {
 }
 
 .ui-group > * + .ui-row-iconed::before {
-  left: 53px;
+  left: calc(1.75rem + 26px);
 }
 
 .ui-field {

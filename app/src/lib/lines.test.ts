@@ -6,6 +6,8 @@ import {
   buildSections,
   catalogGroups,
   leafDelay,
+  lineOffset,
+  lineOrder,
   describeQuota,
   expireLabel,
   formatDelay,
@@ -13,6 +15,7 @@ import {
   lineHeadline,
   resolveActiveGroup,
   shouldAutoProbe,
+  stepLine,
   stripFlag,
   visibleSections,
 } from "./lines.ts";
@@ -145,6 +148,38 @@ test("virtualized lines cover all 5,000 nodes at both desktop sizes without rend
       for (const n of rows) seen.add(n.name);
     }
     assert.equal(seen.size, 5000);
+  }
+});
+
+test("keyboard order follows the screen and stops at both ends", () => {
+  const view = buildSections(NODES, "", "default");
+  assert.deepEqual(lineOrder(view), ["⚡ 自动测速", "🇭🇰 香港 01", "🇯🇵 东京 01", "🇯🇵 大阪 02", "Relay-X"]);
+  assert.deepEqual(lineOrder(buildSections(NODES, "日本", "default")), ["🇯🇵 东京 01", "🇯🇵 大阪 02"]);
+  assert.equal(stepLine("ArrowDown", 0, 5), 1);
+  assert.equal(stepLine("ArrowDown", 4, 5), 4);
+  assert.equal(stepLine("ArrowUp", 0, 5), 0);
+  assert.equal(stepLine("Home", 3, 5), 0);
+  assert.equal(stepLine("End", 0, 5), 4);
+  assert.equal(stepLine("Tab", 0, 5), null);
+  assert.equal(stepLine("ArrowDown", -1, 0), null);
+});
+
+test("scrolling to an unmounted line lands where the virtual list will render it", () => {
+  const nodes = Array.from({ length: 5000 }, (_, i) => node(`Line ${i}`, `Region ${i % 20}`, null));
+  const { sections } = buildSections(nodes, "", "default");
+  for (const [row, gap] of [
+    [38, 12],
+    [40, 16],
+  ] as const) {
+    for (const name of ["Line 0", "Line 2517", "Line 4999"]) {
+      const offset = lineOffset(sections, name, row, gap);
+      assert.ok(offset != null, name);
+      const { visible } = visibleSections(sections, offset - 180, 400, row, gap);
+      const hit = visible.find((s) => s.nodes.some((n) => n.name === name));
+      assert.ok(hit, `${name} is mounted after scrolling`);
+      assert.equal(hit.start + 26 + (hit.first + hit.nodes.findIndex((n) => n.name === name)) * (row + 2), offset);
+    }
+    assert.equal(lineOffset(sections, "missing", row, gap), null);
   }
 });
 

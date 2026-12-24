@@ -73,3 +73,49 @@ test("primary action label has sufficient contrast on both themes", () => {
     assert.ok(contrast(ink, fill) >= 4.5, theme);
   }
 });
+
+test("v11 muted label token stays readable on every surface", () => {
+  const surfaces: Record<string, string[]> = {
+    titanium: ["#ffffff", "#f2f6f9", "#e8f0f4", "#f3f8fa"],
+    obsidian: ["#0d1620", "#1e2b38", "#233342", "#0f1a25"],
+  };
+  for (const theme of ["titanium", "obsidian"]) {
+    const value = block(`[data-theme="${theme}"]`).get("c-label-5");
+    assert.ok(value, `${theme} missing c-label-5`);
+    for (const surface of surfaces[theme] ?? []) {
+      assert.ok(contrast(value, surface) >= 4.5, `${theme} c-label-5 ${value} on ${surface}: ${contrast(value, surface).toFixed(2)}`);
+    }
+  }
+});
+
+test("focus ring tokens are opaque and clear 3:1 against adjacent surfaces", () => {
+  const surfaces: Record<string, string[]> = {
+    titanium: ["#ffffff", "#f2f6f9", "#e8f0f4", "#f3f8fa"],
+    obsidian: ["#0d1620", "#1e2b38", "#233342", "#0f1a25"],
+  };
+  for (const theme of ["titanium", "obsidian"]) {
+    const value = block(`[data-theme="${theme}"]`).get("sys-focus");
+    assert.ok(value, `${theme} missing opaque --sys-focus`);
+    for (const surface of surfaces[theme] ?? []) {
+      assert.ok(contrast(value, surface) >= 3, `${theme} focus ${value} on ${surface}: ${contrast(value, surface).toFixed(2)}`);
+    }
+  }
+});
+
+test("update page secondary copy maps to readable palette tokens", () => {
+  for (const file of ["tokens.css", "titanium.css"]) {
+    const source = readFileSync(new URL(`../styles/${file}`, import.meta.url), "utf8");
+    assert.match(source, /--update-subtle:\s*var\(--c-label-4\)/, `${file} --update-subtle`);
+    assert.match(source, /--update-label:\s*var\(--c-label-2\)/, `${file} --update-label`);
+  }
+});
+
+test("destructive confirm label stays readable on both themes", () => {
+  for (const theme of ["titanium", "obsidian"]) {
+    const tokens = block(`[data-theme="${theme}"]`);
+    const fg = tokens.get("sys-danger-ink");
+    const fill = tokens.get("c-red-400");
+    assert.ok(fg && fill, theme);
+    assert.ok(contrast(fg, fill) >= 4.5, `${theme}: ${contrast(fg, fill).toFixed(2)}`);
+  }
+});

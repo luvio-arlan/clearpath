@@ -40,7 +40,7 @@ export const GlassTransparencyControl: React.FC<GlassTransparencyControlProps> =
   };
 
   return (
-    <div className="ui-row ui-row-iconed px-3.5 pb-3.5 pt-2.5">
+    <div className="ui-row ui-row-iconed px-4 pb-3.5 pt-2.5">
       <div className="flex min-h-[28px] items-center justify-between gap-4">
         <div className="flex min-w-0 items-center gap-3">
           <IconTile tone="bg-sky-500">

@@ -84,6 +84,13 @@ if (state === "on") {
   assert.match(picker, /role="group" aria-label="香港，3 条线路"/);
   assert.equal(picker.match(/role="option"/g)?.length, 16);
   assert.equal(picker.match(/aria-selected="true"/g)?.length, 1);
+  assert.equal(picker.match(/<button[^>]*role="option"[^>]*tabindex="-1"/g)?.length, 16, "lines are reached through the listbox, not one tab stop each");
+  assert.equal(picker.match(/data-cursor=""/g)?.length, 1);
+  const activeOption = picker.match(/aria-activedescendant="([^"]+)"/)?.[1];
+  assert.ok(
+    activeOption && new RegExp(`id="${activeOption}"[^>]*data-cursor=""[^>]*aria-selected="true"`).test(picker),
+    "the cursor starts on the selected line",
+  );
   const directPicker = render(<LinePickerContent direct lines={lines} />);
   assert.doesNotMatch(directPicker, /使用中|当前 东京/);
   assert.match(directPicker, /直连/);
@@ -134,6 +141,9 @@ const exit = render(<ExitProfilePanel profile={buildPreviewExitProfile()} />);
 assert.match(exit, /出口与 AI 检测/);
 assert.doesNotMatch(exit, /服务可达/);
 for (const label of ["ChatGPT", "Claude", "Gemini", "GitHub", "AI 出口", "重新检测"]) assert.ok(exit.includes(label), label);
+assert.match(exit, /检测于 \d{2}:\d{2}/);
+assert.match(render(<ExitProfilePanel profile={buildPreviewExitProfile()} error="请求超时" />), /更新失败 · 显示上次结果/);
+assert.match(render(<NetworkSummary profile={buildPreviewExitProfile()} error="请求超时" />), /更新失败 · 显示上次结果/);
 const status = render(<NetworkSummary profile={buildPreviewExitProfile()} />);
 assert.match(status, /重新检测/);
 assert.match(render(<NetworkSummary profile={buildPreviewExitProfile()} direct />), /直连时不适用/);

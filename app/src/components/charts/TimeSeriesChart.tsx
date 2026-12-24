@@ -10,19 +10,26 @@ import {
   medianInterval,
   nearestByTs,
   nextScale,
+  reconcileAnchor,
+  resolveAnchor,
   scaleRatio,
   shouldSnapEnd,
   smoothLag,
   stabilizeTarget,
+  stepInspectIndex,
   tsAt,
+  visibleSpan,
   windowPeak,
   type ChartScale,
   type SeriesValue,
 } from "../../lib/timeSeries";
+import { prefersReducedMotion } from "../../lib/motion";
 
 export interface ChartSeries<T> {
   id: string;
   label: string;
+  /** 读屏用的完整名称；label 只有图形符号时必填。 */
+  name?: string;
   color: string;
   value: (row: T) => SeriesValue;
   format?: (v: number) => string;
@@ -43,6 +50,8 @@ export interface ChartBand {
 }
 
 interface TimeSeriesChartProps<T extends { ts: number }> {
+  /** 图表的可访问名称。 */
+  label: string;
   data: T[];
   series: ChartSeries<T>[];
   height: number;
@@ -105,8 +114,9 @@ function tooltipStyle(x: number, width: number): React.CSSProperties {
   return { transform: `translate(${x.toFixed(1)}px, 0) translateX(${(-ratio * 100).toFixed(2)}%)` };
 }
 
+/** 检查锚点只记时间戳：样本裁剪后数组下标会漂移，时间戳不会。 */
 interface Hover {
-  idx: number;
+  ts: number;
   x: number;
   ys: Array<number | null>;
 }
@@ -116,7 +126,7 @@ interface Hover {
  * 曲线画在独立合成层上，rAF 只改 translate3d；路径仅在新样本、刻度或尺寸变化时重建。
  */
 function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartProps<T>) {
-  const { data, series, height, layout = "overlay", scale = "linear", spanMs, bands, tooltip, formatValue, formatTime, timeAxis } = props;
+  const { label, data, series, height, layout = "overlay", scale = "linear", spanMs, bands, tooltip, formatValue, formatTime, timeAxis } = props;
   const mirror = layout === "mirror";
   const axis = props.axis ?? !mirror;
   const uid = useId().replace(/:/g, "");
@@ -179,7 +189,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
   // biome-ignore lint/correctness/useExhaustiveDependencies: 动画循环只在画布几何变化时重建，数据与样式每帧经 st.current 读取最新值
   useLayoutEffect(() => {
     const s = st.current;
-    const reduce = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduce = prefersReducedMotion();
     s.dirty = true;
 
     const spanFor = (d: T[]) => {
@@ -383,47 +393,123 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
     s.kick();
   }, [seriesKey]);
 
-  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+  /** 当前画面里已经露出的样本下标范围。 */
+  const visibleRange = () => {
     const s = st.current;
-    if (data.length < 2 || !Number.isFinite(s.view)) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const ts = s.view - (plotW - (e.clientX - rect.left - PAD_X)) / s.px;
-    const idx = nearestByTs(data, ts);
-    const row = data[idx];
-    if (!row) return;
-    const x = PAD_X + plotW - (s.view - row.ts) * s.px;
-    if (x < PAD_X - 1 || x > PAD_X + plotW + 1 || row.ts > s.end + 1) {
-      if (s.frozen) {
-        s.frozen = false;
-        s.kick();
-      }
-      setHover(null);
-      return;
-    }
-    if (spanMs) s.frozen = true;
-    const ys = series.map((ser) => {
-      const v = ser.value(row);
-      const g = groupOf(ser);
-      return typeof v === "number" && Number.isFinite(v) ? yFor(f, g, s.max[g] ?? 1, scale)(v) : null;
-    });
-    setHover((prev) => (prev?.idx === idx && prev.x === x ? prev : { idx, x, ys }));
+    return Number.isFinite(s.view) ? visibleSpan(data, s.view - plotW / s.px, s.end + 1) : null;
   };
 
-  const onPointerLeave = () => {
+  const release = () => {
     const s = st.current;
     s.frozen = false;
     setHover(null);
     s.kick();
   };
 
-  const row = hover ? data[hover.idx] : null;
+  /** 对准某个样本并冻结滚动；样本不在画面内时返回 false。 */
+  const inspect = (ts: number): boolean => {
+    const s = st.current;
+    const hit = resolveAnchor(data, ts);
+    if (!hit || !Number.isFinite(s.view)) return false;
+    const x = PAD_X + plotW - (s.view - ts) * s.px;
+    if (x < PAD_X - 1 || x > PAD_X + plotW + 1 || ts > s.end + 1) return false;
+    if (spanMs) s.frozen = true;
+    const ys = series.map((ser) => {
+      const v = ser.value(hit.row);
+      const g = groupOf(ser);
+      return typeof v === "number" && Number.isFinite(v) ? yFor(f, g, s.max[g] ?? 1, scale)(v) : null;
+    });
+    setHover((prev) => (prev?.ts === ts && prev.x === x && prev.ys.every((y, i) => y === ys[i]) ? prev : { ts, x, ys }));
+    return true;
+  };
+
+  const latestTs = useRef(Number.NaN);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在数据或画布尺寸变化时复核锚点，其余值取当次渲染的闭包
+  useEffect(() => {
+    const previous = latestTs.current;
+    const latest = tsAt(data, -1);
+    latestTs.current = latest;
+    if (!hover) return;
+    const kept = reconcileAnchor(data, hover.ts, previous);
+    if (kept == null || (spanMs && kept < latest - spanMs)) {
+      release();
+      return;
+    }
+    // 等绘制循环先按新数据走完一帧，再重新量取锚点坐标。
+    const raf = requestAnimationFrame(() => {
+      if (!inspect(kept)) release();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [data, plotW, h]);
+
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const s = st.current;
+    const range = visibleRange();
+    if (data.length < 2 || !range) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ts = s.view - (plotW - (e.clientX - rect.left - PAD_X)) / s.px;
+    const target = data[Math.min(range[1], Math.max(range[0], nearestByTs(data, ts)))];
+    if (!target || !inspect(target.ts)) release();
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.altKey || e.metaKey || e.ctrlKey) return;
+    if (e.key === "Escape") {
+      if (!hover) return;
+      e.preventDefault();
+      release();
+      return;
+    }
+    const range = data.length > 1 ? visibleRange() : null;
+    if (!range) return;
+    let next: number;
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      const current = hover ? (resolveAnchor(data, hover.ts)?.index ?? -1) : -1;
+      next = stepInspectIndex(current, e.key === "ArrowLeft" ? -1 : 1, range);
+    } else if (e.key === "Home") next = range[0];
+    else if (e.key === "End") next = range[1];
+    else return;
+    e.preventDefault();
+    const target = data[next];
+    if (target) inspect(target.ts);
+  };
+
+  const anchor = hover ? resolveAnchor(data, hover.ts) : null;
+  const row = anchor?.row ?? null;
   const timeLabel = formatTime ?? clock;
+  const last = Math.max(0, data.length - 1);
+  const spoken = row ?? data[last];
+  const valueText = spoken
+    ? [
+        timeLabel(spoken.ts),
+        ...series.map((ser) => {
+          const v = ser.value(spoken);
+          return `${ser.name ?? ser.label} ${typeof v === "number" && Number.isFinite(v) ? (ser.format ?? formatValue)(v) : "无数据"}`;
+        }),
+      ].join("，")
+    : "暂无数据";
   const plotRight = PAD_X + plotW;
   const gridYs = mirror ? [f.mid] : AXIS_RATIOS.map((r) => f.base - r * (f.base - f.top));
 
   return (
     <div className="w-full select-none">
-      <div ref={wrapRef} className="relative w-full" style={{ height: h }} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
+      <div
+        ref={wrapRef}
+        role="slider"
+        tabIndex={0}
+        aria-label={label}
+        aria-orientation="horizontal"
+        aria-valuemin={0}
+        aria-valuemax={last}
+        aria-valuenow={anchor?.index ?? last}
+        aria-valuetext={valueText}
+        className="relative w-full rounded-[var(--radius-inner)]"
+        style={{ height: h }}
+        onPointerMove={onPointerMove}
+        onPointerLeave={release}
+        onKeyDown={onKeyDown}
+        onBlur={release}
+      >
         <svg aria-hidden="true" width={width} height={h} className="pointer-events-none absolute inset-0">
           {gridYs.map((y) => (
             <line key={y} x1={PAD_X} x2={plotRight} y1={y} y2={y} stroke="var(--chart-grid)" strokeDasharray={mirror ? undefined : "3 4"} />
@@ -505,7 +591,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
                 <circle r={i === 0 ? 2.6 : 2.2} fill={ser.color} />
               </g>
             ))}
-          {hover && (
+          {row && hover && (
             <g>
               <line
                 x1={0}

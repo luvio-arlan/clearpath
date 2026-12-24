@@ -15,14 +15,6 @@ export const LATENCY_DOT: Record<LatencyGrade, string> = {
   unknown: "bg-zinc-500/60",
 };
 
-export const LATENCY_TEXT: Record<LatencyGrade, string> = {
-  good: "text-emerald-400",
-  fair: "text-sky-400",
-  slow: "text-amber-400",
-  bad: "text-rose-400",
-  unknown: "text-zinc-400",
-};
-
 export const LATENCY_LABEL: Record<LatencyGrade, string> = {
   good: "流畅",
   fair: "良好",

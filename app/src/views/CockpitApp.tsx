@@ -199,15 +199,8 @@ export const CockpitApp: React.FC = () => {
     }
     return tags;
   }, [nodes, exitIp, aiIp]);
-  const followedIp = useRef<string | null>(null);
   const scrollRef = useScrollFade<HTMLDivElement>();
-  useEffect(() => {
-    if (!vpsWorkspace || !exitIp || followedIp.current === exitIp) return;
-    const hit = nodes.find((n) => n.host === exitIp);
-    if (!hit) return;
-    followedIp.current = exitIp;
-    if (hit.id !== activeNode.id) selectNode(hit.id);
-  }, [vpsWorkspace, exitIp, nodes, activeNode.id, selectNode]);
+  const railRef = useScrollFade<HTMLDivElement>();
   const vpsItems = hostless ? VPS_NAV.filter((item) => item.id === "overview") : VPS_NAV;
   const engine = useEngineStatus();
   const engineOn = engine.phase === "running";
@@ -247,44 +240,60 @@ export const CockpitApp: React.FC = () => {
     const active = nav === item.id;
     const showAuditScore = item.id === "audit" && auditSummary.score !== null;
     const auditAllPass = auditSummary.passed === auditSummary.checked;
-    const showUpdateDot = item.id === "settings" && (updater.stage === "available" || updater.stage === "downloading" || updater.stage === "installing");
-    const showIpCareAlertDot = item.id === "ipcare" && ipCareAlertLevel !== null;
+    const showIpCareMark = item.id === "ipcare" && ipCareAlertLevel !== null;
+    const showProxyMark = item.id === "proxy" && engineOn;
+    const proxyTitle = engine.lastError
+      ? "代理异常 · 请检查系统代理"
+      : isDirectMode
+        ? "直连中 · 不经代理"
+        : !engine.tunEnabled && !engine.systemProxy
+          ? "仅代理端口 · 系统未接管"
+          : "代理运行中";
+    const proxyLabel = engine.lastError ? "代理异常" : isDirectMode ? "直连" : !engine.tunEnabled && !engine.systemProxy ? "仅端口" : "运行中";
+    const ipTitle = ipCareAlertLevel === "high" ? "检测到 IP 高危或地区异常" : "检测到 IP 纯净度或区域波动";
+    const ipLabel = ipCareAlertLevel === "high" ? "高危" : "波动";
     return (
       <button
         type="button"
         key={item.id}
         onClick={() => setNav(item.id)}
         aria-current={active ? "page" : undefined}
-        className={`flex h-[var(--rail-row)] w-full items-center justify-between rounded-[10px] px-3 text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-sky-500/50 ${
-          active ? "lg-nav-active font-medium text-zinc-100" : "text-zinc-200 hover:bg-hover"
+        title={showProxyMark ? proxyTitle : showIpCareMark ? ipTitle : undefined}
+        className={`flex h-[var(--rail-row)] w-full items-center justify-between gap-2 rounded-[10px] px-3 text-[13px] outline-none transition-colors ${
+          active ? "lg-nav-active font-medium text-[var(--ink-primary)]" : "text-zinc-200 hover:bg-hover"
         }`}
       >
         <span className="flex min-w-0 items-center gap-3">
-          <Icon className={`h-[17px] w-[17px] shrink-0 ${active ? "text-zinc-100" : "text-zinc-400"}`} />
+          <Icon className={`h-[17px] w-[17px] shrink-0 ${active ? "text-[var(--ink-primary)]" : "text-zinc-400"}`} />
           <span className="truncate">{item.label}</span>
         </span>
-        {showAuditScore && (
-          <span
-            className={`shrink-0 whitespace-nowrap rounded-full px-1.5 font-mono-num text-[11px] font-semibold leading-[18px] ${
-              auditAllPass ? "bg-emerald-500/15 text-emerald-300" : "bg-amber-500/15 text-amber-300"
-            }`}
-          >
-            {auditSummary.score}
-          </span>
-        )}
-        {showIpCareAlertDot && (
-          <span
-            title={ipCareAlertLevel === "high" ? "检测到 IP 高危或地区异常" : "检测到 IP 纯净度或区域波动"}
-            className={`h-2 w-2 shrink-0 rounded-full ${ipCareAlertLevel === "high" ? "bg-rose-400" : "bg-amber-400"}`}
-          />
-        )}
-        {item.id === "proxy" && engineOn && (
-          <span
-            title={engine.lastError ? "请检查系统代理" : isDirectMode ? "直连中 · 不经代理" : proxyWarning ? "仅代理端口" : "代理运行中"}
-            className={`h-2 w-2 shrink-0 rounded-full ${proxyWarning ? "bg-amber-400" : "bg-emerald-400"}`}
-          />
-        )}
-        {showUpdateDot && <span title={`发现新版本 v${updater.releaseInfo?.latestVersion ?? ""}`} className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" />}
+        <span className="flex w-[46px] shrink-0 items-center justify-end gap-1">
+          {showAuditScore && (
+            <span
+              className={`whitespace-nowrap rounded-full px-1.5 font-mono-num text-[11px] font-semibold leading-[18px] ${
+                auditAllPass ? "bg-emerald-500/15 text-emerald-300" : "bg-amber-500/15 text-amber-300"
+              }`}
+            >
+              {auditSummary.score}
+            </span>
+          )}
+          {showIpCareMark && (
+            <span
+              className={`inline-flex items-center gap-1 whitespace-nowrap text-[11px] font-medium ${ipCareAlertLevel === "high" ? "text-rose-300" : "text-amber-300"}`}
+            >
+              <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${ipCareAlertLevel === "high" ? "bg-rose-400" : "bg-amber-400"}`} />
+              {ipLabel}
+            </span>
+          )}
+          {showProxyMark && (
+            <span
+              className={`inline-flex items-center gap-1 whitespace-nowrap text-[11px] font-medium ${proxyWarning ? "text-amber-300" : "text-emerald-300"}`}
+            >
+              <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${proxyWarning ? "bg-amber-400" : "bg-emerald-400"}`} />
+              {proxyLabel}
+            </span>
+          )}
+        </span>
       </button>
     );
   };
@@ -297,20 +306,21 @@ export const CockpitApp: React.FC = () => {
           data-tauri-drag-region
           onMouseDown={handleDragMouseDown}
           onDoubleClick={handleTitlebarDoubleClick}
-          className={`titlebar-drag flex shrink-0 items-center justify-between gap-2 px-4 ${
-            platformInfo.framelessWindow ? "h-[60px]" : "pt-[var(--rail-brand-pt)] pb-3.5"
+          className={`titlebar-drag shrink-0 px-4 ${
+            platformInfo.framelessWindow ? "flex h-[60px] items-center justify-between" : "flex items-center justify-between pb-3.5"
           }`}
+          style={platformInfo.framelessWindow ? undefined : { paddingTop: "var(--rail-brand-pt)" }}
         >
           <div className="pointer-events-none flex min-w-0 items-center gap-2.5">
-            <img src={brandIcon} alt="" className="h-8 w-8 shrink-0 rounded-[9px] shadow-sm" />
-            <div className="truncate text-[16px] font-semibold tracking-[-0.02em] text-zinc-100">Clearpath</div>
+            <img src={brandIcon} alt="" className="h-7 w-7 shrink-0 rounded-[8px] shadow-[var(--shadow-control)]" />
+            <div className="truncate text-[15px] font-semibold tracking-[-0.02em] text-[var(--ink-primary)]">Clearpath</div>
           </div>
         </div>
         <div className="workspace-switch shrink-0 px-3">
           <SegmentedControl label="工作区" value={workspace} options={MODES} onChange={switchMode} />
         </div>
         <nav aria-label="主导航" className="flex min-h-0 flex-1 flex-col">
-          <div className="rail-scroll flex min-h-0 flex-1 flex-col gap-[var(--rail-gap)] overflow-y-auto px-3 pb-4">
+          <div ref={railRef} className="rail-scroll flex min-h-0 flex-1 flex-col gap-[var(--rail-gap)] overflow-y-auto px-3 pb-4">
             {!vpsWorkspace ? (
               <>
                 <div className="rail-group">
@@ -371,14 +381,18 @@ export const CockpitApp: React.FC = () => {
           data-tauri-drag-region
           onMouseDown={handleDragMouseDown}
           onDoubleClick={handleTitlebarDoubleClick}
-          className="cockpit-header titlebar-drag flex h-[60px] shrink-0 items-center justify-between pl-6 pr-4"
+          className="cockpit-header titlebar-drag grid h-[60px] shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 pl-6 pr-4"
         >
-          <div className="pointer-events-none flex min-w-0 items-center gap-3">
-            <h1 className="shrink-0 whitespace-nowrap text-[20px] font-semibold tracking-[-0.02em] text-zinc-100">{pageTitle}</h1>
-            {!isTauriRuntime() && !HOST_ONLY.has(nav) && <span className="text-[12px] text-zinc-500">演示数据</span>}
+          <div className="pointer-events-none flex min-w-0 items-center gap-2.5">
+            <h1 className="shrink-0 whitespace-nowrap text-[20px] font-semibold leading-[26px] tracking-[-0.02em] text-[var(--ink-primary)]">{pageTitle}</h1>
+            {!isTauriRuntime() && !HOST_ONLY.has(nav) && (
+              <span className="inline-flex h-[22px] shrink-0 items-center rounded-full bg-fill px-2 text-[12px] text-zinc-400">演示数据</span>
+            )}
             {HOST_ONLY.has(nav) && !hostless && (
               <>
-                <span className="min-w-0 truncate text-[13px] text-zinc-500">{cleanLabel(activeNode.name)}</span>
+                <span className="min-w-0 truncate text-[13px] text-zinc-500" data-tip-overflow="" title={cleanLabel(activeNode.name)}>
+                  {cleanLabel(activeNode.name)}
+                </span>
                 <StatusBadge
                   status={isDemo || !isTauriRuntime() ? "demo" : (snapshot?.healthStatus ?? "idle")}
                   label={isDemo || !isTauriRuntime() ? "演示数据" : !snapshot ? "读取中" : undefined}
@@ -386,7 +400,7 @@ export const CockpitApp: React.FC = () => {
               </>
             )}
           </div>
-          {proxyView && <div ref={setToolbarSlot} className="flex min-w-0 flex-1 items-center gap-2 pl-4" />}
+          {proxyView ? <div ref={setToolbarSlot} className="flex min-w-0 items-center gap-2 pl-2" /> : <span aria-hidden />}
 
           <div data-no-drag className="titlebar-nodrag flex items-center gap-2">
             <UpdateBanner
@@ -543,13 +557,14 @@ export const CockpitApp: React.FC = () => {
           </Suspense>
         </div>
         {toastPresence.mounted && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-6 z-40 flex justify-center px-6">
+          <div className="pointer-events-none absolute inset-x-0 bottom-5 z-40 flex justify-center px-4">
             <div
               role="status"
+              aria-live="polite"
               data-state={toastPresence.phase === "entered" ? "open" : "closed"}
-              className="toast-motion liquid-toast inline-flex max-w-full items-center gap-2 rounded-full px-4 py-2 text-[12px] font-medium text-emerald-200"
+              className="toast-motion liquid-toast inline-flex max-w-[min(440px,100%)] items-start gap-2 rounded-[12px] px-4 py-2.5 text-[12px] font-medium leading-[18px] text-zinc-200"
             >
-              <span className="truncate">{toast ?? cachedToast}</span>
+              <span className="min-w-0 break-words">{toast ?? cachedToast}</span>
             </div>
           </div>
         )}

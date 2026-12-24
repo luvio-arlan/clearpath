@@ -1,8 +1,12 @@
 import { useEffect, useRef } from "react";
 
-/** 只在确有内容被裁切的一侧打渐隐：写 data-fade=top|bottom|both，不触发 React 重渲染。 */
-export function useScrollFade<T extends HTMLElement>() {
+/**
+ * 只在确有内容被裁切的一侧打渐隐：写 data-fade=top|bottom|both，不触发 React 重渲染。
+ * 滚动容器带 key 重建时传入同一个 key，让监听跟着换到新元素。
+ */
+export function useScrollFade<T extends HTMLElement>(resetKey?: string) {
   const ref = useRef<T>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: resetKey 变化意味着元素已重建，需要重新绑定
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -32,6 +36,6 @@ export function useScrollFade<T extends HTMLElement>() {
       ro?.disconnect();
       mo.disconnect();
     };
-  }, []);
+  }, [resetKey]);
   return ref;
 }

@@ -3,6 +3,32 @@
   [data-theme="obsidian"] {
     color-scheme: dark;
     --glass-t: 0.6118;
+    /* v11 design system: spacing, radius, control heights and type scale (px so utility rem never drifts). */
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 20px;
+    --space-6: 24px;
+    --radius-inner: 8px;
+    --radius-control: 10px;
+    --radius-card: 16px;
+    --radius-shell: 18px;
+    --radius-pill: 999px;
+    --control-sm: 28px;
+    --control-md: 32px;
+    --control-lg: 36px;
+    --control-xl: 38px;
+    --type-caption: 12px;
+    --type-body: 13px;
+    --type-card: 14px;
+    --type-title: 20px;
+    --type-metric: clamp(20px, 2.1vw, 26px);
+    --leading-caption: 16px;
+    --leading-body: 18px;
+    --leading-card: 20px;
+    --leading-title: 26px;
+    --leading-metric: 28px;
     --chart-grid: rgba(255, 255, 255, 0.065);
     --chart-cursor: rgba(255, 255, 255, 0.26);
     --chart-axis: var(--c-label-4);
@@ -19,8 +45,8 @@
     --update-surface-btn-hover: rgba(255, 255, 255, 0.12);
     --update-surface-border: rgba(255, 255, 255, 0.11);
     --update-ink: #f4f5f7;
-    --update-label: #a6aebc;
-    --update-subtle: #848e9f;
+    --update-label: var(--c-label-2);
+    --update-subtle: var(--c-label-4);
     --update-track: rgba(255, 255, 255, 0.1);
     --update-progress-start: rgb(56 152 255);
     --update-progress-end: rgb(105 193 255);
@@ -28,20 +54,10 @@
     --update-verify-start: rgb(16 185 129);
     --update-verify-end: rgb(52 211 153);
     --update-verify-glow: 0 0 14px rgb(52 211 153 / 0.42), 0 0 5px rgb(16 185 129 / 0.3);
-    --update-progress-shimmer: linear-gradient(
-      112deg,
-      transparent 18%,
-      rgb(255 255 255 / 0.14) 38%,
-      rgb(255 255 255 / 0.54) 50%,
-      rgb(255 255 255 / 0.14) 62%,
-      transparent 82%
-    );
     --update-ring-track: rgb(255 255 255 / 0.15);
     --update-ring-head: rgb(244 245 247);
     --update-ring-verify: rgb(52 211 153);
     --update-ring-fail: rgb(251 113 133);
-    --update-shimmer-base: rgb(148 156 168);
-    --update-shimmer-peak: rgb(248 249 251);
     --update-aura-running: radial-gradient(circle, rgb(56 152 255 / 0.2) 0%, rgb(105 193 255 / 0.06) 48%, transparent 72%);
     --update-aura-verifying: radial-gradient(circle, rgb(52 211 153 / 0.2) 0%, rgb(16 185 129 / 0.06) 48%, transparent 72%);
     --update-aura-failed: radial-gradient(circle, rgb(251 113 133 / 0.18) 0%, rgb(251 113 133 / 0.05) 48%, transparent 72%);
@@ -111,13 +127,13 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(128, 128, 136, 0.3);
+  background: var(--sys-scrollbar);
   border: 2.5px solid transparent;
   background-clip: content-box;
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(120, 126, 140, 0.45);
+  background: var(--sys-scrollbar-hover);
   border: 2.5px solid transparent;
   background-clip: content-box;
 }

@@ -83,8 +83,19 @@
     --sys-accent-ink: #0d1726;
     --sys-ok-wash: rgb(67 213 171 / 0.16);
     --sys-ok-ink: #062a24;
-    --sys-focus: rgb(101 213 247 / 0.68);
+    --sys-focus: #65d5f7;
+    --sys-scrollbar: rgb(255 255 255 / 0.26);
+    --sys-scrollbar-hover: rgb(255 255 255 / 0.42);
     --sys-thumb-shadow: 0 1px 2px rgb(0 0 0 / 0.28), 0 3px 8px -2px rgb(0 0 0 / 0.22), inset 0 0.5px 0 rgb(255 255 255 / 0.14);
+    --ink-primary: var(--c-label-0);
+    --ink-secondary: var(--c-label-2);
+    --ink-muted: var(--c-label-4);
+    --action-bg: var(--sys-accent);
+    --action-fg: var(--sys-accent-ink);
+    --state-ok: var(--c-green-400);
+    --state-warn: var(--c-orange-400);
+    --state-error: var(--c-red-400);
+    --sys-danger-ink: #0d1726;
   }
 
   [data-theme="titanium"] {
@@ -127,8 +138,19 @@
     --sys-accent-ink: #ffffff;
     --sys-ok-wash: rgb(11 134 109 / 0.12);
     --sys-ok-ink: #ffffff;
-    --sys-focus: rgb(2 108 163 / 0.63);
+    --sys-focus: #026ca3;
+    --sys-scrollbar: rgb(30 65 85 / 0.3);
+    --sys-scrollbar-hover: rgb(30 65 85 / 0.48);
     --sys-thumb-shadow: 0 1px 2px rgb(0 0 0 / 0.12), 0 3px 8px -3px rgb(0 0 0 / 0.14), 0 0 0 0.5px rgb(30 65 85 / 0.058);
+    --ink-primary: var(--c-label-0);
+    --ink-secondary: var(--c-label-2);
+    --ink-muted: var(--c-label-4);
+    --action-bg: var(--sys-accent);
+    --action-fg: var(--sys-accent-ink);
+    --state-ok: var(--c-green-400);
+    --state-warn: var(--c-orange-400);
+    --state-error: var(--c-red-400);
+    --sys-danger-ink: #ffffff;
   }
 }
 

@@ -56,6 +56,7 @@ export const StabilityChart: React.FC<{ data: StabilityCurvePoint[]; range: Stab
   }
   return (
     <TimeSeriesChart
+      label="延迟稳定性曲线"
       data={data}
       series={SERIES}
       height={height}

@@ -2,7 +2,7 @@ import type React from "react";
 import { Globe2, Network, RefreshCw, ShieldCheck } from "lucide-react";
 import type { ExitProfileSnapshot } from "../../types/engine";
 import { CardHeader, PillButton, RegionMark, TONE_TEXT, type Tone } from "../ui/Primitives";
-import { summarizeWeb } from "../../lib/exitProfile";
+import { describeSampling, summarizeWeb } from "../../lib/exitProfile";
 import { describeIpv6State } from "../../lib/leak";
 
 interface Props {
@@ -24,6 +24,7 @@ const Row: React.FC<{ icon: React.ReactNode; title: string; children: React.Reac
 export const NetworkSummary: React.FC<Props> = ({ profile, loading, error, onRefresh, direct }) => {
   const exit = profile?.overseas;
   const web = summarizeWeb(profile?.webChecks ?? []);
+  const sampling = describeSampling(profile, loading, error);
   const waiting = loading && !profile ? "检测中" : "未检测";
   const v6 = describeIpv6State({
     applicable: !direct,
@@ -37,13 +38,20 @@ export const NetworkSummary: React.FC<Props> = ({ profile, loading, error, onRef
     <section aria-label="网络检测" className="glass-card network-summary flex shrink-0 flex-col gap-2 rounded-2xl px-5 py-4">
       <CardHeader
         title="网络检测"
+        subtitle={
+          sampling && (
+            <span role="status" title={error ?? undefined} className={sampling.warn ? "text-amber-300" : undefined}>
+              {sampling.text}
+            </span>
+          )
+        }
         accessory={
           <PillButton busy={loading} disabled={loading} onClick={onRefresh} icon={<RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />}>
             {loading ? "检测中" : profile ? "重新检测" : "检测"}
           </PillButton>
         }
       />
-      {error && (
+      {error && !profile && (
         <div role="status" title={error} className="truncate text-[12px] text-amber-300">
           {error}
         </div>

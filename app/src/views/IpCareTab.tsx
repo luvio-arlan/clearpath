@@ -535,6 +535,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({ node, state, intelKeysStat
           {trendSeries.length >= 2 ? (
             <div className="my-1">
               <TimeSeriesChart
+                label="IP 评分趋势"
                 data={trendSeries}
                 series={SCORE_SERIES}
                 height={138}

@@ -144,6 +144,7 @@ export const NetworkTab: React.FC<NetworkTabProps> = React.memo(
           <div className="mt-4">
             {rttSeries.filter((p) => p.a != null).length > 1 ? (
               <TimeSeriesChart
+                label="链路延迟曲线"
                 data={rttSeries}
                 series={rttChart}
                 height={150}

@@ -135,6 +135,21 @@ export function summarizeAi(services: ExitProfileSnapshot["aiServices"]): ToneBa
   return { label: `${ok}/${services.length} 可用`, tone: "amber" };
 }
 
+const clock = (ms: number) => new Date(ms).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
+
+/**
+ * 检测结果的采样说明。复测抛错时旧结果会留在画面上，此时必须写明它不是最新的；
+ * `profile.error` 与 `error` 相同说明错误就来自这份结果本身，属于检测没做完。
+ */
+export function describeSampling(profile: ExitProfileSnapshot | null, loading: boolean, error: string | null): { text: string; warn: boolean } | null {
+  if (!profile) return null;
+  const at = clock(profile.checkedAtMs);
+  if (loading) return { text: `上次检测 ${at}`, warn: false };
+  if (profile.partial || profile.error) return { text: `检测未完成 · ${at}`, warn: true };
+  if (error) return { text: `更新失败 · 显示上次结果 ${at}`, warn: true };
+  return { text: `检测于 ${at}`, warn: false };
+}
+
 export function isUsableProfile(p: ExitProfileSnapshot | null, now = Date.now()): boolean {
   if (!p || p.error || p.partial || !(now >= p.checkedAtMs && now - p.checkedAtMs < 600_000)) return false;
   if (p.mode !== "direct" && p.overseas && p.aiServices.length > 0 && p.aiServices.every((s) => s.latencyMs == null)) {

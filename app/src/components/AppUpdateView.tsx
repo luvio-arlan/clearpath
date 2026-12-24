@@ -1,5 +1,6 @@
 import type React from "react";
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { ArrowDownToLine, ExternalLink, Minimize2, RotateCw, Sparkles, X } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { isTauriRuntime } from "../lib/tauri";
@@ -7,7 +8,8 @@ import { FALLBACK_RELEASES_URL, formatByteSize, formatTagVersion, formatTransfer
 import { ReleaseNotesList } from "./ReleaseNotesList";
 import type { GitHubReleaseInfo } from "../types/telemetry";
 import type { UpdateStage } from "../hooks/useUpdater";
-import { UpdateMeterBar, UpdateOrbitalSpinner, UpdateShimmerText, type OrbitalSpinnerStatus } from "./UpdatePrimitives";
+import { useModalFocus } from "./AnimatedModal";
+import { UpdateMeterBar, UpdateOrbitalSpinner, type OrbitalSpinnerStatus } from "./UpdatePrimitives";
 import pkg from "../../package.json";
 import { reportError } from "../lib/report";
 
@@ -50,7 +52,7 @@ function resolveHeadline(stage: UpdateStage): string {
     case "downloading":
       return "正在更新 Clearpath";
     case "installing":
-      return "正在安全安装 Clearpath";
+      return "正在安装 Clearpath";
     case "up-to-date":
       return "Clearpath 已是最新版本";
     case "error":
@@ -76,8 +78,10 @@ function resolveSubtitle(
       return stageDetail || "正在校验 Ed25519 签名并准备自动重启…";
     case "up-to-date":
       return `当前版本 ${currentTag} 已为最新正式版`;
-    case "available":
-      return parseReleaseNotes(releaseInfo?.releaseNotes).lead ?? "下载并校验签名后自动重启，订阅、线路与设置全部保留";
+    case "available": {
+      const lead = parseReleaseNotes(releaseInfo?.releaseNotes).lead;
+      return lead ?? "下载并校验签名后自动重启，订阅、线路与设置全部保留";
+    }
     case "error":
       return errorMsg || "自动更新未能完成，请重试或点击下方手动下载最新版本";
     default:
@@ -87,9 +91,28 @@ function resolveSubtitle(
 
 function resolveProgressCaption(stage: UpdateStage, totalBytes: number, progressValue: number, transferText: string | null): string {
   if (stage === "checking") return "正在核对版本…";
-  if (stage === "installing") return "100%";
+  if (stage === "installing") return "正在安装";
   if (stage === "up-to-date") return "已是最新";
   return totalBytes > 0 ? `${Math.round(progressValue * 100)}%` : (transferText ?? "正在连接…");
+}
+
+/**
+ * 更新层覆盖整个应用：把根节点设为 inert，键盘与读屏软件都无法落到遮罩下方。
+ * 必须用 layout effect 并先于 useModalFocus 调用：卸载时先解除 inert，焦点才能还给原入口。
+ */
+function useBackgroundInert(): void {
+  const previousInert = useRef<boolean[]>([]);
+  useLayoutEffect(() => {
+    const root = document.getElementById("root") ?? document.body;
+    const targets = Array.from(root.children).filter((el): el is HTMLElement => el instanceof HTMLElement && el.getAttribute("data-update-root") !== "true");
+    previousInert.current = targets.map((el) => el.hasAttribute("inert"));
+    for (const el of targets) el.setAttribute("inert", "");
+    return () => {
+      targets.forEach((el, i) => {
+        if (!previousInert.current[i]) el.removeAttribute("inert");
+      });
+    };
+  }, []);
 }
 
 export const AppUpdateView: React.FC<AppUpdateViewProps> = ({
@@ -115,7 +138,6 @@ export const AppUpdateView: React.FC<AppUpdateViewProps> = ({
   const subtitle = resolveSubtitle(stage, releaseInfo, stageDetail, errorMsg, currentTag);
 
   const isBusy = stage === "checking" || stage === "downloading" || stage === "installing";
-  const isShimmering = isBusy || stage === "available";
   const isIndeterminate = stage === "checking" || (stage === "downloading" && totalBytes <= 0);
   const progressValue = stage === "downloading" ? Math.max(0, Math.min(1, progressPct / 100)) : stage === "installing" || stage === "up-to-date" ? 1 : 0;
   const transferText = formatTransferProgress(downloadedBytes, totalBytes);
@@ -131,15 +153,27 @@ export const AppUpdateView: React.FC<AppUpdateViewProps> = ({
         ? "var(--update-ambient-failed)"
         : "var(--update-ambient-running)";
 
+  const panelRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const primaryRef = useRef<HTMLButtonElement>(null);
+  const minimizeRef = useRef<HTMLButtonElement>(null);
+  const hasPrimaryAction = stage === "available" || stage === "error";
+  useBackgroundInert();
+  // 初始焦点落在首要安全操作（发现新版本 / 重试），其余阶段落在标题，避免误触“后台继续”。
+  useModalFocus({
+    active: true,
+    panelRef,
+    initialFocusRef: hasPrimaryAction ? primaryRef : headingRef,
+    onEscape: onMinimize,
+    respectOpenPopover: false,
+  });
+  // 阶段切换后如果原焦点所在按钮被卸载，把焦点拉回主要操作或标题。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: stage 变化即需复查焦点落点
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        onMinimize();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onMinimize]);
+    if (document.activeElement && document.activeElement !== document.body && panelRef.current?.contains(document.activeElement)) return;
+    const target = hasPrimaryAction ? primaryRef.current : minimizeRef.current;
+    (target ?? headingRef.current)?.focus({ preventScroll: true });
+  }, [stage, hasPrimaryAction]);
 
   const handleOpenReleasePage = () => {
     try {
@@ -155,16 +189,30 @@ export const AppUpdateView: React.FC<AppUpdateViewProps> = ({
     }
   };
 
-  return (
+  return createPortal(
     <div
+      ref={panelRef}
       role="dialog"
       aria-modal="true"
-      aria-label={headline}
+      aria-labelledby="app-update-heading"
+      aria-describedby="app-update-subtitle"
+      data-update-root="true"
       data-update-stage={stage}
-      className="update-condense-in fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden px-6 py-8 backdrop-blur-2xl"
+      tabIndex={-1}
+      className="update-condense-in fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden px-6 py-8 outline-none backdrop-blur-2xl"
       style={{ background: "var(--update-canvas-bg)" }}
     >
-      <div aria-hidden="true" className={`pointer-events-none absolute inset-0 ${isBusy ? "update-ambient-glow" : ""}`} style={{ background: ambientBg }} />
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ background: ambientBg }} />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 top-1/3"
+        style={{ background: "var(--update-ambient-fade, transparent)" }}
+      />
+
+      {/* 阶段变化单独播报一次，下载速率等高频刷新不进入 live 区。 */}
+      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {headline}
+      </div>
 
       {/* biome-ignore lint/a11y/noStaticElementInteractions: 窗口拖拽区只响应鼠标，键盘没有对应操作 */}
       <div data-tauri-drag-region onMouseDown={onDragMouseDown} className="titlebar-drag absolute inset-x-0 top-0 flex items-center justify-between px-6 pt-5">
@@ -178,7 +226,7 @@ export const AppUpdateView: React.FC<AppUpdateViewProps> = ({
                 color: "var(--update-label)",
               }}
             >
-              <Sparkles className="h-3 w-3 text-sky-400" />
+              <Sparkles className="h-3 w-3" style={{ color: "var(--update-ring-head)" }} aria-hidden />
               更新页预览
             </span>
           )}
@@ -187,37 +235,48 @@ export const AppUpdateView: React.FC<AppUpdateViewProps> = ({
         <div data-no-drag className="titlebar-nodrag flex items-center gap-2">
           {isBusy && !previewMode ? (
             <button
+              ref={minimizeRef}
               type="button"
               onClick={onMinimize}
-              title="收起更新页面，下载与安装将在后台继续"
+              title="收起更新页面，下载与安装会在后台继续"
               className="update-surface-btn inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[12px] font-medium"
             >
-              <Minimize2 className="h-3.5 w-3.5" />
+              <Minimize2 className="h-3.5 w-3.5" aria-hidden />
               <span>后台继续</span>
             </button>
           ) : (
             <button
+              ref={minimizeRef}
               type="button"
               onClick={onMinimize}
               aria-label={previewMode ? "退出预览" : "关闭更新视图"}
               title={previewMode ? "退出预览" : "关闭"}
               className="update-surface-btn inline-flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center rounded-full"
             >
-              <X className="h-3.5 w-3.5" />
+              <X className="h-3.5 w-3.5" aria-hidden />
             </button>
           )}
         </div>
       </div>
 
-      <div className="relative flex w-full max-w-[460px] flex-col items-center text-center">
+      <div
+        className="relative flex w-full max-w-[460px] flex-col items-center rounded-2xl px-6 py-7 text-center"
+        style={{ background: "var(--update-canvas-card, transparent)" }}
+      >
         <UpdateOrbitalSpinner size={56} status={orbitalStatus} />
 
-        <h2 className="mt-7 text-[20px] font-semibold leading-snug tracking-[-0.015em]">
-          <UpdateShimmerText active={isShimmering}>{headline}</UpdateShimmerText>
+        <h2
+          ref={headingRef}
+          id="app-update-heading"
+          tabIndex={-1}
+          className="mt-6 text-[20px] font-semibold leading-snug tracking-[-0.015em] text-[var(--update-ink)] outline-none"
+        >
+          {headline}
         </h2>
 
         <p
-          className="mt-2.5 max-w-[368px] text-[13.5px] leading-relaxed"
+          id="app-update-subtitle"
+          className="mt-2.5 max-w-[368px] text-[13px] leading-[20px]"
           style={{
             color: stage === "error" ? "var(--update-ring-fail)" : "var(--update-label)",
           }}
@@ -233,19 +292,19 @@ export const AppUpdateView: React.FC<AppUpdateViewProps> = ({
         )}
 
         {(stage === "checking" || stage === "downloading" || stage === "installing" || stage === "up-to-date") && (
-          <div className="mt-7 flex w-full max-w-[332px] flex-col items-center">
+          <div className="mt-6 flex w-full max-w-[332px] flex-col items-center">
             <UpdateMeterBar
               value={progressValue}
               height={8}
-              shimmer={isBusy}
               indeterminate={isIndeterminate}
               tone={stage === "installing" || stage === "up-to-date" ? "verify" : "progress"}
+              aria-label={stage === "downloading" ? "下载进度" : stage === "installing" ? "安装进度" : "检查更新进度"}
             />
-            <div className="font-mono-num mt-3.5 text-[14.5px] font-medium" style={{ color: "var(--update-ink)" }}>
+            <div className="font-mono-num mt-3 text-[14px] font-medium" style={{ color: "var(--update-ink)" }}>
               {progressCaption}
             </div>
             {stage === "downloading" && totalBytes > 0 && transferText && (
-              <div className="font-mono-num mt-1 text-[11.5px]" style={{ color: "var(--update-subtle)" }}>
+              <div className="font-mono-num mt-1 text-[12px]" style={{ color: "var(--update-subtle)" }}>
                 {rateText ? `${transferText} · ${rateText}` : transferText}
               </div>
             )}
@@ -253,36 +312,38 @@ export const AppUpdateView: React.FC<AppUpdateViewProps> = ({
         )}
 
         {stage === "available" && (
-          <ReleaseNotesList raw={releaseInfo?.releaseNotes} variant="overlay" maxVisible={3} className="mt-6 max-h-[38vh] w-full overflow-y-auto" />
+          <ReleaseNotesList raw={releaseInfo?.releaseNotes} variant="overlay" maxVisible={3} className="mt-5 max-h-[38vh] w-full overflow-y-auto" />
         )}
 
         {stage === "available" && (
-          <div className="mt-6">
+          <div className="mt-5">
             <button
+              ref={primaryRef}
               type="button"
               onClick={onInstall}
-              className="update-primary-cta inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[10px] px-4 text-[13px] font-medium"
+              className="update-primary-cta inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-control)] px-4 text-[13px] font-medium"
             >
-              <ArrowDownToLine className="h-3.5 w-3.5" />
+              <ArrowDownToLine className="h-3.5 w-3.5" aria-hidden />
               <span>立即自动更新并重启</span>
             </button>
           </div>
         )}
 
         {stage === "error" && (
-          <div className="mt-7 flex items-center gap-2.5">
+          <div className="mt-6 flex items-center gap-2.5">
             <button
+              ref={primaryRef}
               type="button"
               onClick={onRetry}
-              className="update-primary-cta inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[10px] px-4 text-[13px] font-medium"
+              className="update-primary-cta inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-control)] px-4 text-[13px] font-medium"
             >
-              <RotateCw className="h-3.5 w-3.5" />
+              <RotateCw className="h-3.5 w-3.5" aria-hidden />
               <span>重试更新</span>
             </button>
             <button
               type="button"
               onClick={onDismissError}
-              className="update-surface-btn inline-flex h-9 shrink-0 cursor-pointer items-center whitespace-nowrap rounded-[10px] px-4 text-[13px] font-medium"
+              className="update-surface-btn inline-flex h-9 shrink-0 cursor-pointer items-center whitespace-nowrap rounded-[var(--radius-control)] px-4 text-[13px] font-medium"
             >
               稍后再说
             </button>
@@ -293,13 +354,14 @@ export const AppUpdateView: React.FC<AppUpdateViewProps> = ({
           type="button"
           onClick={handleOpenReleasePage}
           title="在浏览器中打开 GitHub 发布页手动下载安装包"
-          className="mt-6 inline-flex cursor-pointer items-center gap-1 text-[13px] font-medium underline underline-offset-4 transition-opacity hover:opacity-80"
+          className="mt-5 inline-flex cursor-pointer items-center gap-1 text-[13px] font-medium underline underline-offset-4 transition-opacity duration-[var(--motion-hover)] hover:opacity-80"
           style={{ color: "var(--update-subtle)" }}
         >
           <span>手动下载最新版本</span>
-          <ExternalLink className="h-3 w-3 opacity-75" />
+          <ExternalLink className="h-3 w-3 opacity-75" aria-hidden />
         </button>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };

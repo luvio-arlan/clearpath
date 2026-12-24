@@ -2,8 +2,15 @@
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-spring: cubic-bezier(0.22, 1.12, 0.36, 1);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-switch: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* v11 motion scale: feedback < switch < enter < exit. Keep values in sync with useAnimatedPresence and usePopoverMotion. */
+  --motion-press: 80ms;
+  --motion-hover: 120ms;
+  --motion-switch: 180ms;
   --motion-enter: 220ms;
   --motion-exit: 140ms;
+  --motion-tray-exit: 150ms;
+  --motion-sheet-exit: 150ms;
 }
 
 /* 浮层统一进出场：下拉、菜单等贴靠锚点的面板都用它；终态必须是 transform: none，否则 WebKit 文字发虚。 */
@@ -32,27 +39,8 @@
   transform: none;
   pointer-events: auto;
   transition:
-    opacity 160ms var(--ease-out),
+    opacity var(--motion-hover) var(--ease-out),
     transform var(--motion-enter) var(--ease-out);
-}
-
-@keyframes pulse-ring {
-  0% {
-    transform: scale(0.95);
-    opacity: 0.75;
-  }
-  70% {
-    transform: scale(2.15);
-    opacity: 0;
-  }
-  100% {
-    transform: scale(2.15);
-    opacity: 0;
-  }
-}
-
-.animate-pulse-ring {
-  animation: pulse-ring 2.2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
 }
 
 .modal-backdrop {
@@ -61,23 +49,22 @@
   -webkit-backdrop-filter: blur(4px) saturate(120%);
   opacity: 0;
   pointer-events: none;
-  will-change: opacity;
-  transition: opacity 170ms cubic-bezier(0.4, 0, 1, 1);
+  transition: opacity 150ms var(--ease-in);
 }
 
 .modal-backdrop[data-state="open"] {
   opacity: 1;
   pointer-events: auto;
-  transition: opacity 230ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: opacity var(--motion-enter) var(--ease-out);
 }
 
 .modal-panel {
   opacity: 0;
-  transform: translate3d(0, 10px, 0) scale(0.955);
+  transform: translate3d(0, 6px, 0) scale(0.97);
   transform-origin: center center;
   transition:
-    opacity 165ms var(--ease-in),
-    transform 175ms var(--ease-in);
+    opacity 150ms var(--ease-in),
+    transform 150ms var(--ease-in);
 }
 
 .modal-panel[data-state="open"] {
@@ -85,7 +72,7 @@
   transform: none;
   transition:
     opacity var(--motion-enter) var(--ease-out),
-    transform 300ms var(--ease-spring);
+    transform var(--motion-enter) var(--ease-out);
 }
 
 @keyframes tray-enter {
@@ -114,7 +101,7 @@
 }
 
 .popover-motion[data-state="closing"] {
-  animation: tray-exit 150ms ease-in both;
+  animation: tray-exit var(--motion-tray-exit) ease-in both;
 }
 
 @keyframes liquid-tooltip-in {
@@ -135,16 +122,15 @@
 /* 图表悬停：游标线、取样点与提示框在相邻样本间短暂滑行，避免逐点硬跳 */
 .chart-hover-glide {
   transition: transform 90ms var(--ease-out);
-  will-change: transform;
 }
 
 .toast-motion {
   opacity: 0;
-  transform: translate3d(0, 10px, 0) scale(0.96);
+  transform: translate3d(0, 8px, 0) scale(0.97);
   pointer-events: none;
   transition:
-    opacity 160ms var(--ease-in),
-    transform 170ms var(--ease-in);
+    opacity var(--motion-exit) var(--ease-in),
+    transform var(--motion-exit) var(--ease-in);
 }
 
 .toast-motion[data-state="open"] {
@@ -152,8 +138,8 @@
   transform: none;
   pointer-events: auto;
   transition:
-    opacity 210ms cubic-bezier(0.16, 1, 0.3, 1),
-    transform 280ms cubic-bezier(0.22, 1.12, 0.36, 1);
+    opacity var(--motion-enter) var(--ease-out),
+    transform var(--motion-enter) var(--ease-out);
 }
 
 @keyframes modal-tab-enter {
@@ -168,7 +154,7 @@
 }
 
 .animate-modal-tab {
-  animation: modal-tab-enter 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: modal-tab-enter 200ms var(--ease-out) both;
 }
 
 @keyframes progress-shimmer {
@@ -192,13 +178,11 @@
 @keyframes update-condense-in {
   from {
     opacity: 0;
-    transform: scale(0.965) translateY(8px);
-    filter: blur(2.5px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
     transform: none;
-    filter: none;
   }
 }
 
@@ -208,46 +192,6 @@
   }
   to {
     transform: rotate(360deg);
-  }
-}
-
-@keyframes update-core-breathe {
-  0%, 100% {
-    transform: scale(0.94);
-    opacity: 0.86;
-  }
-  50% {
-    transform: scale(1.06);
-    opacity: 1;
-  }
-}
-
-@keyframes update-ambient-breathe {
-  0%, 100% {
-    opacity: 0.72;
-    transform: scale(0.98);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.04);
-  }
-}
-
-@keyframes update-text-shimmer {
-  0% {
-    background-position: 180% 50%;
-  }
-  100% {
-    background-position: -80% 50%;
-  }
-}
-
-@keyframes update-bar-shimmer {
-  0% {
-    transform: translateX(-110%);
-  }
-  100% {
-    transform: translateX(220%);
   }
 }
 
@@ -264,71 +208,19 @@
 }
 
 .update-condense-in {
-  animation: update-condense-in 280ms cubic-bezier(0.32, 0.72, 0, 1) both;
-}
-
-.update-ambient-glow {
-  animation: update-ambient-breathe 4.6s ease-in-out infinite;
-  will-change: transform, opacity;
+  animation: update-condense-in 240ms var(--ease-out) both;
 }
 
 .update-orbital-arc {
   transform-box: fill-box;
   transform-origin: center;
   animation: update-orbital-spin 1.18s linear infinite;
-  will-change: transform;
 }
 
-.update-orbital-core {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: update-core-breathe 2.4s ease-in-out infinite;
-  will-change: transform, opacity;
-}
-
-.update-orbital-aura {
-  animation: update-core-breathe 2.4s ease-in-out infinite;
-  will-change: transform, opacity;
-}
-
-.update-shimmer-text {
-  background-image: linear-gradient(
-    90deg,
-    var(--update-shimmer-base) 0%,
-    var(--update-shimmer-base) 34%,
-    var(--update-shimmer-peak) 50%,
-    var(--update-shimmer-base) 66%,
-    var(--update-shimmer-base) 100%
-  );
-  background-size: 240% 100%;
-  background-clip: text;
-  -webkit-background-clip: text;
-  color: transparent;
-  -webkit-text-fill-color: transparent;
-  animation: update-text-shimmer 2.2s linear infinite;
-  will-change: background-position;
-}
-
-.update-meter-shimmer {
-  position: relative;
-  overflow: hidden;
-}
-
-.update-meter-shimmer::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  width: 65%;
-  background: var(--update-progress-shimmer);
-  animation: update-bar-shimmer 1.8s cubic-bezier(0.35, 0.08, 0.25, 1) infinite;
-  will-change: transform;
-  pointer-events: none;
-}
-
+/* 更新页标题保持纯色实字；确定进度平滑变化、不扫光，不确定进度只保留一个来回移动的指示。 */
 .update-meter-indeterminate {
-  width: 44%;
+  width: 38%;
   animation: update-bar-indeterminate 1.5s ease-in-out infinite;
-  will-change: transform;
 }
 
 .update-primary-cta {
@@ -336,7 +228,7 @@
   color: var(--update-cta-fg);
   border: 1px solid var(--update-cta-border);
   box-shadow: var(--update-cta-shadow);
-  transition: filter 150ms ease-out, opacity 150ms ease-out;
+  transition: filter var(--motion-hover) ease-out, opacity var(--motion-hover) ease-out, transform var(--motion-press) var(--ease-out);
 }
 
 .update-primary-cta:hover:not(:disabled) {
@@ -344,6 +236,7 @@
 }
 
 .update-primary-cta:active:not(:disabled) {
+  transform: scale(0.985);
   filter: brightness(0.95);
 }
 
@@ -351,7 +244,7 @@
   background: var(--update-surface-btn);
   border: 1px solid var(--update-surface-border);
   color: var(--update-label);
-  transition: background-color 150ms ease-out, color 150ms ease-out;
+  transition: background-color var(--motion-hover) ease-out, color var(--motion-hover) ease-out;
 }
 
 .update-surface-btn:hover:not(:disabled) {
@@ -389,9 +282,9 @@
 
 .engine-orb {
   transition:
-    background-color 320ms ease,
-    color 320ms ease,
-    box-shadow 420ms ease;
+    background-color var(--motion-switch) ease,
+    color var(--motion-switch) ease,
+    box-shadow var(--motion-enter) ease;
 }
 
 .engine-orb[data-tone="ok"] {
@@ -408,23 +301,24 @@
   animation: engine-orbit 1.05s linear infinite;
 }
 
+/* 连接成功只扩散一次，之后保持静止。 */
 .engine-orb-halo {
   position: absolute;
   inset: 0;
   border-radius: 9999px;
   background: currentColor;
   opacity: 0;
-  animation: engine-halo 2.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  animation: engine-halo 2.8s var(--ease-out) 1 both;
 }
 
 .engine-detail-enter {
-  animation: engine-detail-in 260ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: engine-detail-in 180ms var(--ease-out);
 }
 
 @keyframes line-sheet-in {
   from {
     opacity: 0;
-    transform: translate3d(0, 14px, 0) scale(0.985);
+    transform: translate3d(0, 10px, 0) scale(0.985);
   }
   to {
     opacity: 1;
@@ -435,7 +329,7 @@
 @keyframes line-sheet-out {
   to {
     opacity: 0;
-    transform: translate3d(0, 10px, 0) scale(0.99);
+    transform: translate3d(0, 8px, 0) scale(0.99);
   }
 }
 
@@ -446,16 +340,16 @@
 }
 
 .line-sheet[data-state="open"] {
-  animation: line-sheet-in 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: line-sheet-in var(--motion-enter) var(--ease-out) both;
 }
 
 .line-sheet[data-state="closing"] {
-  animation: line-sheet-out 170ms cubic-bezier(0.4, 0, 1, 1) both;
+  animation: line-sheet-out var(--motion-sheet-exit) var(--ease-in) both;
   pointer-events: none;
 }
 
 .hud-stack > * {
-  transition: opacity 200ms ease;
+  transition: opacity var(--motion-switch) ease;
 }
 
 .hud-stack[data-picker="true"] > :not(.line-sheet) {
@@ -472,16 +366,6 @@
   animation: engine-orbit 0.9s linear infinite;
 }
 
-.line-scroll {
-  scrollbar-width: none;
-  -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 14px), transparent);
-  mask-image: linear-gradient(180deg, #000 calc(100% - 14px), transparent);
-}
-
-.line-scroll::-webkit-scrollbar {
-  display: none;
-}
-
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     transition-duration: 1ms !important;
@@ -489,5 +373,41 @@
     animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
+  }
+
+  /* 静态终态必须可直接阅读：不能停留在透明起始帧，也不能留下恒定 44% 的“假进度”。 */
+  .float-motion,
+  .modal-panel,
+  .toast-motion,
+  .liquid-tooltip-motion {
+    transform: none !important;
+  }
+
+  .popover-motion[data-state="open"] {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .popover-motion[data-state="closing"] {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .update-orbital-arc,
+  .update-meter-indeterminate,
+  .engine-orb-arc,
+  .engine-orb-halo,
+  .line-pill-pending,
+  .line-skeleton,
+  .line-gauge-spin,
+  .progress-shimmer::after {
+    animation: none !important;
+  }
+
+  /* 不确定进度在减少动态效果时隐藏填充，只保留轨道与阶段文字。 */
+  .update-meter-indeterminate,
+  .engine-orb-arc,
+  .engine-orb-halo {
+    display: none;
   }
 }

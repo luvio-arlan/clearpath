@@ -10,11 +10,15 @@ import {
   medianInterval,
   nearestByTs,
   nextScale,
+  reconcileAnchor,
+  resolveAnchor,
   niceCeil,
   scaleRatio,
   shouldSnapEnd,
   smoothLag,
   stabilizeTarget,
+  stepInspectIndex,
+  visibleSpan,
   windowPeak,
 } from "./timeSeries.ts";
 import { placeFloating } from "./floating.ts";
@@ -148,6 +152,36 @@ test("window peak and nearest sample look only at the requested range", () => {
   assert.equal(nearestByTs(s, 1600), 2);
   assert.equal(nearestByTs(s, 99_999), 3);
   assert.equal(nearestByTs([], 3), -1);
+});
+
+test("inspection stays on the same sample while old samples are trimmed", () => {
+  const rows = [pt(1000, 1), pt(2000, 2), pt(3000, 3), pt(4000, 4)];
+  assert.equal(resolveAnchor(rows, 3000)?.index, 2);
+  const trimmed = [...rows.slice(1), pt(5000, 5)];
+  assert.equal(reconcileAnchor(trimmed, 3000, 4000), 3000);
+  assert.deepEqual(resolveAnchor(trimmed, 3000), { index: 1, row: rows[2] });
+  assert.equal(reconcileAnchor(trimmed, 1000, 4000), null, "a trimmed sample ends the inspection");
+  assert.equal(reconcileAnchor(rows, 3000, 9000), null, "a clock rollback or source switch ends the inspection");
+  assert.equal(reconcileAnchor([pt(3000, 3)], 3000, 3000), null);
+  assert.equal(resolveAnchor(rows, 2500), null);
+  assert.equal(resolveAnchor(rows, null), null);
+  assert.equal(resolveAnchor([], 1000), null);
+});
+
+test("keyboard inspection starts at the newest visible sample and stops at the edges", () => {
+  const rows = [pt(1000, 1), pt(2000, 2), pt(3000, 3), pt(4000, 4)];
+  const span = visibleSpan(rows, 1500, 3500);
+  assert.deepEqual(span, [1, 2]);
+  assert.deepEqual(visibleSpan(rows, 1000, 4000), [0, 3]);
+  assert.equal(visibleSpan(rows, 4001, 5000), null);
+  assert.equal(visibleSpan(rows, 2100, 2900), null);
+  assert.equal(visibleSpan(rows, Number.NaN, 5000), null);
+  assert.equal(visibleSpan([], 0, 1), null);
+  assert.ok(span);
+  assert.equal(stepInspectIndex(-1, -1, span), 2);
+  assert.equal(stepInspectIndex(2, 1, span), 2);
+  assert.equal(stepInspectIndex(2, -1, span), 1);
+  assert.equal(stepInspectIndex(1, -1, span), 1);
 });
 
 test("floating menu flips above when the anchor is near the bottom", () => {

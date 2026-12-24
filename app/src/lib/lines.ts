@@ -78,6 +78,32 @@ export function visibleSections(sections: LineSection[], top: number, height: nu
   return { visible, height: Math.max(0, offset - gap) };
 }
 
+/** 虚拟列表里某条线路相对地区区块顶部的偏移，与 visibleSections 的行高口径一致；不在列表中返回 null。 */
+export function lineOffset(sections: LineSection[], name: string, row: number, gap: number): number | null {
+  let offset = 0;
+  for (const section of sections) {
+    const index = section.nodes.findIndex((n) => n.name === name);
+    if (index >= 0) return offset + 26 + index * (row + 2);
+    offset += 24 + section.nodes.length * (row + 2) + gap;
+  }
+  return null;
+}
+
+/** 键盘浏览顺序：先策略、后各地区线路，与画面从上到下一致。 */
+export function lineOrder(view: { groups: ProxyNode[]; sections: LineSection[] }): string[] {
+  return [...view.groups, ...view.sections.flatMap((s) => s.nodes)].map((n) => n.name);
+}
+
+/** 方向键在首尾停住，不循环；Home / End 直达两端。非导航键返回 null。 */
+export function stepLine(key: string, index: number, count: number): number | null {
+  if (count < 1) return null;
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  if (key === "ArrowDown") return Math.min(count - 1, index + 1);
+  if (key === "ArrowUp") return Math.max(0, index - 1);
+  return null;
+}
+
 export function buildSections(nodes: ProxyNode[], query: string, sort: LineSort) {
   const q = query.trim().toLowerCase();
   const match = (n: ProxyNode) => !q || n.name.toLowerCase().includes(q) || n.region.toLowerCase().includes(q);

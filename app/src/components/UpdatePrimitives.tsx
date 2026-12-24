@@ -27,7 +27,7 @@ export const UpdateOrbitalSpinner: React.FC<{
     <div className="relative inline-flex shrink-0 items-center justify-center" style={{ width: size, height: size }} data-orbital-status={status}>
       <span
         aria-hidden="true"
-        className={`pointer-events-none absolute rounded-full ${isSpinning ? "update-orbital-aura" : ""}`}
+        className="pointer-events-none absolute rounded-full"
         style={{
           width: auraSize,
           height: auraSize,
@@ -55,7 +55,7 @@ export const UpdateOrbitalSpinner: React.FC<{
           <circle cx="28" cy="28" r="23" stroke={headColor} strokeWidth="2.2" />
         )}
 
-        {isSpinning && <circle cx="28" cy="28" r={status === "verifying" ? 7.2 : 6.6} fill={headColor} className="update-orbital-core" />}
+        {isSpinning && <circle cx="28" cy="28" r={status === "verifying" ? 7.2 : 6.6} fill={headColor} />}
       </svg>
 
       {status === "complete" && (
@@ -68,57 +68,50 @@ export const UpdateOrbitalSpinner: React.FC<{
   );
 };
 
-export const UpdateShimmerText: React.FC<{
-  children: React.ReactNode;
-  active?: boolean;
-  className?: string;
-}> = ({ children, active = true, className = "" }) => (
-  <span className={`${active ? "update-shimmer-text" : ""} ${className}`.trim()} style={active ? undefined : { color: "var(--update-ink)" }}>
-    {children}
-  </span>
-);
-
-export const UpdateMeterBar: React.FC<{
+interface UpdateMeterBarProps {
   value: number;
   height?: number;
-  shimmer?: boolean;
   indeterminate?: boolean;
   tone?: "progress" | "verify";
-}> = ({ value, height = 8, shimmer = false, indeterminate = false, tone = "progress" }) => {
+  "aria-label"?: string;
+}
+
+export const UpdateMeterBar: React.FC<UpdateMeterBarProps> = ({
+  value,
+  height = 8,
+  indeterminate = false,
+  tone = "progress",
+  "aria-label": ariaLabel = "更新进度",
+}) => {
   const clamped = Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
-  const pct = clamped === 0 ? 0 : Math.max(4, Math.min(100, Math.round(clamped * 100)));
+  const pct = Math.round(clamped * 1000) / 10;
   const start = tone === "verify" ? "var(--update-verify-start)" : "var(--update-progress-start)";
   const end = tone === "verify" ? "var(--update-verify-end)" : "var(--update-progress-end)";
   const glow = tone === "verify" ? "var(--update-verify-glow)" : "var(--update-progress-glow)";
   const fillBg = `linear-gradient(90deg, ${start}, ${end})`;
 
   return (
-    <div className="relative w-full overflow-hidden rounded-full" style={{ height, background: "var(--update-track)" }}>
+    <div
+      role="progressbar"
+      aria-label={ariaLabel}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={indeterminate ? undefined : Math.round(clamped * 100)}
+      className="relative w-full overflow-hidden rounded-full"
+      style={{ height, background: "var(--update-track)" }}
+    >
       {indeterminate ? (
-        <div
-          className={`update-meter-indeterminate h-full rounded-full ${shimmer ? "update-meter-shimmer" : ""}`}
-          style={{
-            background: fillBg,
-            boxShadow: glow,
-          }}
-        />
+        <div className="update-meter-indeterminate h-full rounded-full" style={{ background: fillBg, boxShadow: glow }} />
       ) : (
         <div
-          className={`relative h-full rounded-full transition-all duration-300 ${shimmer && pct > 0 ? "update-meter-shimmer" : ""}`}
-          style={{
-            width: `${pct}%`,
-            background: fillBg,
-            boxShadow: pct > 0 ? glow : undefined,
-          }}
+          className="relative h-full rounded-full transition-[width] duration-[var(--motion-switch)] ease-[var(--ease-out)]"
+          style={{ width: `${pct}%`, background: fillBg, boxShadow: pct > 0 ? glow : undefined }}
         >
           {pct > 0 && pct < 100 && (
             <span
               aria-hidden="true"
               className="pointer-events-none absolute top-1/2 right-0 h-full w-3 -translate-y-1/2 rounded-full"
-              style={{
-                background: end,
-                boxShadow: glow,
-              }}
+              style={{ background: end, boxShadow: glow }}
             />
           )}
         </div>

@@ -1,5 +1,6 @@
 .cockpit-shell {
   --page-gutter: 24px;
+  --page-bottom: 24px;
   --stack-gap: 16px;
   --connection-height: 96px;
   background: var(--win-tint);
@@ -59,14 +60,53 @@
 }
 
 .rail-scroll {
-  scrollbar-width: none;
   scroll-padding-block: 12px;
-  /* 底部 16px 正好是 pb-4 留白：不溢出时看不出，专业模式溢出时提示下面还有内容 */
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent);
 }
 
-.rail-scroll::-webkit-scrollbar {
+/* 仅在真正可滚动的一侧渐隐，由 useScrollFade 写入 data-fade；不溢出时不加遮罩。 */
+.rail-scroll[data-fade="bottom"],
+.line-scroll[data-fade="bottom"] {
+  -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 14px), transparent);
+  mask-image: linear-gradient(180deg, #000 calc(100% - 14px), transparent);
+}
+
+.rail-scroll[data-fade="top"],
+.line-scroll[data-fade="top"] {
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 14px);
+  mask-image: linear-gradient(180deg, transparent 0, #000 14px);
+}
+
+.rail-scroll[data-fade="both"],
+.line-scroll[data-fade="both"] {
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent);
+  mask-image: linear-gradient(180deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent);
+}
+
+/* 焦点进入列表后撤掉渐隐，边缘那一行的焦点框才完整。 */
+:is(.rail-scroll, .line-scroll):focus-within {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+/* 列表自身持有焦点，焦点框画在光标所在的线路上。 */
+.line-scroll:focus-visible {
+  outline: none;
+}
+
+.line-scroll:focus-visible [data-cursor] {
+  box-shadow: inset 0 0 0 2px var(--sys-focus);
+}
+
+.line-filters input::-webkit-search-cancel-button {
   display: none;
+}
+
+.rail-scroll::-webkit-scrollbar,
+.line-scroll::-webkit-scrollbar,
+.exit-content::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+  display: block;
 }
 
 .cockpit-rail .quota-footer {
@@ -102,7 +142,7 @@
 }
 
 .cockpit-scroll {
-  padding: 0 var(--page-gutter) var(--page-gutter);
+  padding: 0 var(--page-gutter) var(--page-bottom);
 }
 
 .cockpit-scroll .glass-card,
@@ -279,32 +319,11 @@ label:has(input.sr-only:focus-visible) {
 }
 
 .rate-number {
-  font-size: clamp(20px, 2.1vw, 26px);
-}
-
-:is([data-workspace="proxy"], [data-workspace="pro"]) .traffic-title {
-  display: none;
-}
-
-:is([data-workspace="proxy"], [data-workspace="pro"]) .traffic-panel {
-  padding: 13px 18px;
-  flex: 0 0 clamp(140px, calc(100vh - 628px), 240px);
-}
-
-:is([data-workspace="proxy"], [data-workspace="pro"]) .rate-number {
-  font-size: 19px;
+  font-size: var(--type-metric);
 }
 
 .line-scroll [role="option"], .log-row {
   content-visibility: auto;
-}
-
-.line-panel .line-scroll {
-  scrollbar-width: thin;
-}
-
-.line-panel .line-scroll::-webkit-scrollbar {
-  display: block;
 }
 
 .line-panel {
@@ -412,10 +431,6 @@ label:has(input.sr-only:focus-visible) {
   height: 32px;
 }
 
-.exit-content {
-  scrollbar-width: thin;
-}
-
 .exit-strip {
   height: 36px;
 }
@@ -450,10 +465,11 @@ label:has(input.sr-only:focus-visible) {
 }
 
 @media (max-height: 720px) {
+  /* 高度断点只压缩纵向间距与底部留白；横向页边距由宽度断点决定，避免宽而矮的窗口横向跳动。 */
   .cockpit-shell {
     --connection-height: 76px;
     --stack-gap: 10px;
-    --page-gutter: 16px;
+    --page-bottom: 16px;
   }
 
   .cockpit-header {
@@ -480,8 +496,7 @@ label:has(input.sr-only:focus-visible) {
     --line-row: 38px;
   }
 
-  :is([data-workspace="proxy"], [data-workspace="pro"]) .traffic-panel {
-    flex-basis: 128px;
+  .traffic-panel {
     padding: 11px 16px;
   }
 
@@ -493,7 +508,11 @@ label:has(input.sr-only:focus-visible) {
     gap: 9px;
   }
 
-  .exit-panel header, .exit-strip, .exit-web {
+  .exit-panel header {
+    height: 37px;
+  }
+
+  .exit-strip, .exit-web {
     height: 32px;
   }
 
