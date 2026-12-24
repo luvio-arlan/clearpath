@@ -13,3 +13,11 @@ test("systemd sandbox permits AF_NETLINK required by ip -6 addr global IPv6 dete
     assert.ok(families.includes(required), `RestrictAddressFamilies missing ${required}: ${restrictLine[0]}`);
   }
 });
+
+test("injected DNS header uses IP-literal DoH bootstrap, pre-seeded hosts, and Tailscale MagicDNS filter", () => {
+  assert.match(script, /use-hosts:\s*true/);
+  assert.match(script, /direct-nameserver-follow-policy:\s*true/);
+  assert.match(script, /https:\/\/223\.5\.5\.5\/dns-query/);
+  assert.match(script, /cloudflare-dns\.com:\s*\[1\.1\.1\.1,\s*1\.0\.0\.1\]/);
+  assert.match(script, /\+\.ts\.net/);
+});

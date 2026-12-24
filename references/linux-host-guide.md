@@ -60,7 +60,7 @@ ssh <host> 'sudo sh -s' < scripts/vps-watchdog-harden.sh   # 假死内核自愈 
 | `851–1800 MB`（1GB 档） | `16 MB`（`16777216`） | `16384 24576 32768` | `131072` | `32768` |
 | `> 1800 MB`（2GB+ 档） | `32 MB`（`33554432`） | `32768 49152 65536` | `262144` | `65536` |
 
-通用核心项（全档位一致）：`default_qdisc=fq`、`tcp_congestion_control=bbr`、`netdev_budget_usecs=8000`（修复部分 Ubuntu 镜像默认 `2000` 导致单核 `softnet_stat` `time_squeeze` 飙升）、`tcp_fastopen=0`、`tcp_ecn=0`、`tcp_reordering=3`、`tcp_mtu_probing=2`、`tcp_no_metrics_save=1`、`tcp_slow_start_after_idle=0`、`tcp_notsent_lowat=16384`、`tcp_keepalive_time=120`、`nf_conntrack_tcp_loose=1`、`nf_conntrack_tcp_timeout_established=3600`（替代默认 5 天，快速回收僵尸表项）；非路由加固开启 `send_redirects=0`、`accept_source_route=0`、`rp_filter=2`、`icmp_ignore_bogus_error_responses=1`、`dmesg_restrict=1`。
+通用核心项（全档位一致）：`default_qdisc=fq`、`tcp_congestion_control=bbr`、`netdev_budget=600`（把每轮软中断预算从内核默认 300 提到 600，配合 `netdev_budget_usecs=8000` 降低高包量下的 `time_squeeze` 丢包）、`netdev_budget_usecs=8000`（修复部分 Ubuntu 镜像默认 `2000` 导致单核 `softnet_stat` `time_squeeze` 飙升）、`tcp_fastopen=0`、`tcp_ecn=0`、`tcp_reordering=3`、`tcp_mtu_probing=2`、`tcp_no_metrics_save=1`、`tcp_slow_start_after_idle=0`、`tcp_notsent_lowat=16384`、`tcp_keepalive_time=120`、`nf_conntrack_tcp_loose=1`、`nf_conntrack_tcp_timeout_established=3600`（替代默认 5 天，快速回收僵尸表项）；默认收发缓冲按档位取 `rmem_default/wmem_default`：`<= 850 MB` 为 `262144`，`1 GB` 及以上为 `524288`（新建 socket 默认窗口翻倍，短连接首包更快进入窗口爬升）；非路由加固开启 `send_redirects=0`、`accept_source_route=0`、`rp_filter=2`、`icmp_ignore_bogus_error_responses=1`、`dmesg_restrict=1`。
 
 ### 3. 重启必查的四大静默覆写源
 

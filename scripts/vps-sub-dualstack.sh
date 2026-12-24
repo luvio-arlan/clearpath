@@ -52,7 +52,7 @@ dns:
   cache-algorithm: arc
   prefer-h3: false
   respect-rules: true
-  use-hosts: false
+  use-hosts: true
   use-system-hosts: false
   fake-ip-filter:
     - "*.lan"
@@ -71,24 +71,32 @@ dns:
     - "+.stun.*.*.*"
     - "+.push.apple.com"
     - "*.mcdn.bilivideo.cn"
+    - "+.ts.net"
   default-nameserver:
+    - https://223.5.5.5/dns-query
+    - https://1.12.12.12/dns-query
     - 223.5.5.5
     - 119.29.29.29
   proxy-server-nameserver:
-    - https://dns.alidns.com/dns-query
-    - https://doh.pub/dns-query
+    - https://223.5.5.5/dns-query
+    - https://1.12.12.12/dns-query
   direct-nameserver:
-    - https://dns.alidns.com/dns-query
-    - https://doh.pub/dns-query
-  direct-nameserver-follow-policy: false
+    - https://223.5.5.5/dns-query
+    - https://1.12.12.12/dns-query
+  direct-nameserver-follow-policy: true
   nameserver:
     - https://cloudflare-dns.com/dns-query
     - https://dns.google/dns-query
   nameserver-policy:
     "geosite:cn,private":
-      - https://dns.alidns.com/dns-query
-      - https://doh.pub/dns-query
+      - https://223.5.5.5/dns-query
+      - https://1.12.12.12/dns-query
   fallback: []
+hosts:
+  cloudflare-dns.com: [1.1.1.1, 1.0.0.1]
+  dns.google: [8.8.8.8, 8.8.4.4]
+  dns.alidns.com: [223.5.5.5, 223.6.6.6]
+  doh.pub: [1.12.12.12, 120.53.53.53]
 sniffer:
   enable: true
   force-dns-mapping: true
@@ -109,6 +117,7 @@ sniffer:
 
 STRIP_TOP_KEYS = {
     "dns",
+    "hosts",
     "sniffer",
     "tcp-concurrent",
     "keep-alive-idle",
@@ -293,7 +302,7 @@ def transform_clash_yaml(text: str, ipv6) -> str:
         g_lines = list(lines[g_start + 1 : g_end])
         grp_indent = "  "
         item_indent = "      "
-        in_first_group = False
+        group_idx = -1
         in_members = False
         first_member_idx = None
         member_end_idx = None
@@ -303,21 +312,26 @@ def transform_clash_yaml(text: str, ipv6) -> str:
                 continue
             lead = len(ln) - len(ln.lstrip())
             if ln.lstrip().startswith("- name:"):
-                if not in_first_group:
+                group_idx += 1
+                in_members = False
+                if group_idx == 0:
                     grp_indent = ln[:lead]
-                    in_first_group = True
-                else:
-                    break
-            elif in_first_group and stripped == "proxies:":
+            elif group_idx >= 0 and stripped == "proxies:":
                 in_members = True
             elif in_members:
                 if ln.lstrip().startswith("- "):
-                    if first_member_idx is None:
-                        first_member_idx = idx
-                    item_indent = ln[:lead]
-                    member_end_idx = idx + 1
+                    if group_idx == 0:
+                        if first_member_idx is None:
+                            first_member_idx = idx
+                        item_indent = ln[:lead]
+                        member_end_idx = idx + 1
+                    else:
+                        raw = ln.lstrip()[2:].strip().strip('"').strip("'")
+                        mapped = name_map.get(raw)
+                        if mapped:
+                            g_lines[idx] = f"{ln[:lead]}- {mapped}\n"
                 else:
-                    break
+                    in_members = False
 
         if first_member_idx is not None and member_end_idx is not None:
             if dual_stack and v6_names:

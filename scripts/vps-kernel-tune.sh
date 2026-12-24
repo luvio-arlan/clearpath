@@ -10,18 +10,21 @@ MEM_MB=$((MEM_KB / 1024))
 if [ "$MEM_MB" -le 850 ]; then
   TIER="<=850MB"
   BUF_MAX=16777216
+  BUF_DEFAULT=262144
   TCP_MEM="12288 16384 24576"
   CT_MAX=65536
   CT_HASH=16384
 elif [ "$MEM_MB" -le 1800 ]; then
   TIER="1GB"
   BUF_MAX=16777216
+  BUF_DEFAULT=524288
   TCP_MEM="16384 24576 32768"
   CT_MAX=131072
   CT_HASH=32768
 else
   TIER=">=2GB"
   BUF_MAX=33554432
+  BUF_DEFAULT=524288
   TCP_MEM="32768 49152 65536"
   CT_MAX=262144
   CT_HASH=65536
@@ -62,12 +65,13 @@ cat >"$TMP" <<EOF
 # Persist fq on the default-route interface via scripts/vps-fq-persist.sh.
 net.core.default_qdisc = fq
 net.ipv4.tcp_congestion_control = bbr
-net.core.rmem_default = 262144
-net.core.wmem_default = 262144
+net.core.rmem_default = ${BUF_DEFAULT}
+net.core.wmem_default = ${BUF_DEFAULT}
 net.core.rmem_max = ${BUF_MAX}
 net.core.wmem_max = ${BUF_MAX}
 net.core.optmem_max = 65536
 net.core.netdev_max_backlog = 16384
+net.core.netdev_budget = 600
 net.core.netdev_budget_usecs = 8000
 net.core.somaxconn = 4096
 net.ipv4.tcp_max_syn_backlog = 8192
@@ -119,7 +123,7 @@ TMP=""
 sysctl --system >/dev/null
 ip tcp_metrics flush 2>/dev/null || true
 
-echo "vps-kernel-tune: applied tier=${TIER} (mem=${MEM_MB}MB, buf_max=${BUF_MAX}, ct_max=${CT_MAX}, ct_hash=${CT_HASH})"
+echo "vps-kernel-tune: applied tier=${TIER} (mem=${MEM_MB}MB, buf_default=${BUF_DEFAULT}, buf_max=${BUF_MAX}, ct_max=${CT_MAX}, ct_hash=${CT_HASH})"
 
 # Mechanical post-check for silent lexicographical overrides or initcwnd hooks
 WARN=0
@@ -135,6 +139,7 @@ check_eq() {
 
 check_eq net.core.default_qdisc fq
 check_eq net.ipv4.tcp_congestion_control bbr
+check_eq net.core.netdev_budget 600
 check_eq net.ipv4.tcp_fastopen 0
 check_eq net.ipv4.tcp_ecn 0
 check_eq net.ipv4.tcp_reordering 3
