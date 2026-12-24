@@ -16,12 +16,14 @@ fn core_sha256(binaries: &std::path::Path) -> String {
 }
 
 fn collect_sources(dir: &std::path::Path, root: &std::path::Path, out: &mut Vec<(String, Vec<u8>)>) {
+    println!("cargo:rerun-if-changed={}", dir.display());
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
             collect_sources(&path, root, out);
         } else if path.extension().is_some_and(|e| e == "rs") {
+            println!("cargo:rerun-if-changed={}", path.display());
             let rel = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
             let text = std::fs::read(&path).unwrap_or_default();
             let normalized: Vec<u8> = text.into_iter().filter(|&b| b != b'\r').collect();
@@ -32,7 +34,9 @@ fn collect_sources(dir: &std::path::Path, root: &std::path::Path, out: &mut Vec<
 
 fn helper_fingerprint(helper_src: &std::path::Path, core_sha: &str) -> String {
     use sha2::Digest;
-    println!("cargo:rerun-if-changed={}", helper_src.display());
+    if let Some(parent) = helper_src.parent() {
+        println!("cargo:rerun-if-changed={}", parent.join("Cargo.toml").display());
+    }
     let mut files = Vec::new();
     collect_sources(helper_src, helper_src, &mut files);
     files.sort_by(|a, b| a.0.cmp(&b.0));

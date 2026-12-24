@@ -9,9 +9,14 @@ const IFCONFIG: &str = "/sbin/ifconfig";
 const NETSTAT: &str = "/usr/sbin/netstat";
 const TUN_SPLIT_NETS: [&str; 3] = ["0/1", "128.0/1", "198.18/15"];
 pub const TUN_DNS: &str = "198.18.0.2";
+const LOOPBACK_DNS: &str = "::1";
+
+fn is_managed_dns(servers: &[String]) -> bool {
+    !servers.is_empty() && servers.iter().all(|s| s == TUN_DNS || s == LOOPBACK_DNS)
+}
 
 fn original_dns(servers: Vec<String>) -> Vec<String> {
-    if servers == [TUN_DNS] { Vec::new() } else { servers }
+    if is_managed_dns(&servers) { Vec::new() } else { servers }
 }
 
 fn parse_services(out: &str) -> Vec<String> {
@@ -120,17 +125,24 @@ impl DnsGuard {
         }
     }
 
-    pub async fn takeover(&mut self) {
+    pub async fn takeover(&mut self, snapshot: &mut Option<Snapshot>) {
         let (ok, route) = run(ROUTE, &["-n", "get", TUN_DNS]).await;
         let iface = parse_route(&route).1.unwrap_or_default();
         let resolver = if ok && scoped::Relay::ensure(&mut self.relay, &iface).await {
-            "::1"
+            LOOPBACK_DNS
         } else {
             self.stop().await;
             TUN_DNS
         };
         for svc in services().await {
-            if dns_of(&svc).await != [resolver] {
+            let current = dns_of(&svc).await;
+            if current != [resolver] {
+                if let Some(snap) = snapshot.as_mut() {
+                    if !snap.dns.iter().any(|(name, _)| name == &svc) {
+                        snap.dns.push((svc.clone(), original_dns(current)));
+                        super::persist(snap);
+                    }
+                }
                 run(NETWORKSETUP, &["-setdnsservers", &svc, resolver]).await;
             }
         }
@@ -166,6 +178,13 @@ pub async fn restore(snap: Option<&Snapshot>) -> Vec<String> {
                     run(ROUTE, &["-n", "change", "default", gw]).await;
                 }
                 actions.push(format!("default route -> {gw}"));
+            }
+        }
+    } else {
+        for svc in services().await {
+            if is_managed_dns(&dns_of(&svc).await) {
+                let (ok, _) = run(NETWORKSETUP, &["-setdnsservers", &svc, "Empty"]).await;
+                actions.push(format!("dns {svc} cleared={ok}"));
             }
         }
     }
@@ -205,6 +224,8 @@ mod tests {
         assert!(parse_dns("There aren't any DNS Servers set on Wi-Fi.\n").is_empty());
         assert_eq!(parse_dns("10.0.0.53\nfe80::1\n"), ["10.0.0.53", "fe80::1"]);
         assert!(original_dns(vec![TUN_DNS.into()]).is_empty());
+        assert!(original_dns(vec![LOOPBACK_DNS.into()]).is_empty());
+        assert!(original_dns(vec![LOOPBACK_DNS.into(), TUN_DNS.into()]).is_empty());
         assert_eq!(original_dns(vec![TUN_DNS.into(), "1.1.1.1".into()]), [TUN_DNS, "1.1.1.1"]);
         assert_eq!(original_dns(vec!["192.168.1.1".into()]), ["192.168.1.1"]);
         let route = "   route to: default\ndestination: default\n    gateway: 192.168.1.1\n  interface: en0\n";

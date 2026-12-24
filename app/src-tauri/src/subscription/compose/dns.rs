@@ -3,7 +3,7 @@ use super::super::models::CustomConfig;
 use super::yaml_str;
 use std::collections::HashSet;
 
-const FAKE_IP_FILTERS: [&str; 32] = [
+const FAKE_IP_FILTERS: [&str; 33] = [
     "*.lan",
     "*.local",
     "*.localdomain",
@@ -34,6 +34,7 @@ const FAKE_IP_FILTERS: [&str; 32] = [
     "*.mcdn.bilivideo.cn",
     "+.tailscale.com",
     "controlplane.tailscale.com",
+    "+.ts.net",
     "router.asus.com",
     "tplogin.cn",
 ];

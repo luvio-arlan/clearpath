@@ -205,7 +205,7 @@ impl Actor {
         {
             let _ = sys::write_private(&paths::autostart_flag(), b"1");
             if clean.tun_enabled {
-                self.dns.takeover().await;
+                self.dns.takeover(&mut self.snapshot).await;
             }
             self.set(|s| {
                 s.tun = clean.tun_enabled;
@@ -232,7 +232,7 @@ impl Actor {
             let tun_enabled = clean.tun_enabled;
             self.applied = Some(clean);
             if tun_enabled {
-                self.dns.takeover().await;
+                self.dns.takeover(&mut self.snapshot).await;
                 if mode_changed || fake_ip_changed {
                     netrestore::flush_resolver().await;
                 }
@@ -280,7 +280,7 @@ impl Actor {
             Ok(()) => {
                 flush_stale_fake_ip_on_upgrade(&self.controller).await;
                 if self.status.borrow().tun {
-                    self.dns.takeover().await;
+                    self.dns.takeover(&mut self.snapshot).await;
                 }
                 self.health_fails = 0;
                 self.set(|s| {
@@ -312,7 +312,7 @@ impl Actor {
         if matches!(http(&self.controller, "GET", "/version", None).await, Ok((200, _))) {
             self.health_fails = 0;
             if self.status.borrow().tun {
-                self.dns.takeover().await;
+                self.dns.takeover(&mut self.snapshot).await;
             }
             return;
         }

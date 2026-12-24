@@ -56,7 +56,7 @@ pub struct DnsGuard {}
 #[cfg(not(target_os = "macos"))]
 impl DnsGuard {
     pub async fn stop(&mut self) {}
-    pub async fn takeover(&mut self) {}
+    pub async fn takeover(&mut self, _snapshot: &mut Option<Snapshot>) {}
 }
 
 pub async fn flush_resolver() -> bool {

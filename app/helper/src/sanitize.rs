@@ -175,6 +175,24 @@ fn check_listeners(root: &Mapping) -> Result<(), String> {
     Ok(())
 }
 
+fn check_dns_listen(root: &Mapping) -> Result<(), String> {
+    let Some(Value::Mapping(dns)) = key(root, "dns") else { return Ok(()) };
+    let Some(listen) = key(dns, "listen").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(());
+    };
+    let Some((host, port_raw)) = listen.rsplit_once(':') else {
+        return Err(format!("dns.listen 格式无效：{listen}"));
+    };
+    let host_clean = host.trim().trim_start_matches('[').trim_end_matches(']');
+    let is_loopback = host_clean.eq_ignore_ascii_case("localhost")
+        || host_clean.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback());
+    if !is_loopback {
+        return Err(format!("dns.listen 仅允许绑定回环地址：{listen}"));
+    }
+    let port = port_raw.trim().parse::<u64>().map_err(|_| format!("dns.listen 端口无效：{listen}"))?;
+    check_port_num("dns.listen", port)
+}
+
 fn check_fake_ip_range(root: &Mapping) -> Result<(), String> {
     let Some(Value::Mapping(dns)) = key(root, "dns") else { return Ok(()) };
     if !key(dns, "enhanced-mode").and_then(Value::as_str).is_some_and(|m| m.eq_ignore_ascii_case("fake-ip")) {
@@ -214,6 +232,7 @@ pub fn sanitize(raw: &str, controller: &Controller) -> Result<Sanitized, String>
     }
     check_listeners(&root)?;
     check_providers(&root)?;
+    check_dns_listen(&root)?;
     check_fake_ip_range(&root)?;
     walk_mapping_file_keys(&root, "$")?;
 
@@ -283,13 +302,16 @@ mod tests {
         assert!(reject("proxies:\n  - {name: t, type: tuic, ca: 'C:\\\\certs\\\\ca.pem'}\n").contains(".ca"));
         assert!(reject("dns:\n  enhanced-mode: fake-ip\n  fake-ip-range: 198.18.0.1/30\n").contains("<= /29"));
         assert!(reject("dns:\n  enhanced-mode: fake-ip\n  fake-ip-range: not-a-cidr\n").contains("fake-ip-range"));
+        assert!(reject("dns:\n  listen: 0.0.0.0:1053\n").contains("回环"));
+        assert!(reject("dns:\n  listen: 127.0.0.1:53\n").contains("特权端口"));
+        assert!(reject("dns:\n  listen: \"[::]:1053\"\n").contains("回环"));
         assert!(reject("- just\n- a list\n").contains("映射"));
     }
 
     #[test]
     fn keeps_inline_material_relative_providers_and_ws_paths() {
         let ok = sanitize(
-            "port: 0\nmixed-port: 7897\nrule-providers:\n  r: {type: http, url: 'https://x', path: ./rules/r.yaml, behavior: domain}\nproxies:\n  - {name: w, type: wireguard, private-key: eCtXsJZ27+4PbhDkHnB923tkUn2Gj59wZw5wFA75MnU=}\n  - {name: v, type: vless, network: ws, ws-opts: {path: /ray}}\n  - {name: s, type: ssh, private-key: \"-----BEGIN OPENSSH PRIVATE KEY-----\\nabc\"}\n",
+            "port: 0\nmixed-port: 7897\ndns:\n  listen: 127.0.0.1:1053\nrule-providers:\n  r: {type: http, url: 'https://x', path: ./rules/r.yaml, behavior: domain}\nproxies:\n  - {name: w, type: wireguard, private-key: eCtXsJZ27+4PbhDkHnB923tkUn2Gj59wZw5wFA75MnU=}\n  - {name: v, type: vless, network: ws, ws-opts: {path: /ray}}\n  - {name: s, type: ssh, private-key: \"-----BEGIN OPENSSH PRIVATE KEY-----\\nabc\"}\n",
             &ctl(),
         );
         assert!(ok.is_ok(), "{ok:?}");

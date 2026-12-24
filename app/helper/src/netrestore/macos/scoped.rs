@@ -67,13 +67,16 @@ async fn exchange(target: Target, query: &[u8]) -> io::Result<Vec<u8>> {
     pin(&upstream, target.index)?;
     upstream.connect(target.addr).await?;
     upstream.send(query).await?;
-    let mut answer = vec![0; u16::MAX as usize];
+    let mut answer = [0u8; UDP_LIMIT];
     let n = upstream.recv(&mut answer).await?;
     if n < 12 || answer[2] & 128 == 0 || answer.get(..2) != query.get(..2) {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    answer.truncate(n);
-    Ok(answer)
+    if n == UDP_LIMIT {
+        // The datagram filled the buffer and may have been cut short. TC makes the resolver retry over TCP.
+        answer[2] |= 2;
+    }
+    Ok(answer[..n].to_vec())
 }
 
 async fn tcp(mut client: TcpStream, target: Target) -> io::Result<()> {
