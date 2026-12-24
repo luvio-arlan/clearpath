@@ -44,6 +44,8 @@ pnpm release patch      # 也可指定 minor、major 或明确的新版本号
 
 `draft-release` 与 `publish-release` 对 GitHub 的写操作都是幂等的，遇到临时拒绝（如 `HTTP 403: Resource not accessible by integration`）会退避重试约 3 分钟；仍失败就过几分钟 `gh run rerun <run-id> --failed`，草稿会被复用，不必重新构建。若转正已成功、只有在线复核失败（Release 已是 Latest），版本其实已经上线：本地 `verify-live` 通过后再 `gh run rerun <run-id> --failed` 让记录转绿。
 
+GitHub 的 Mac 机器紧张时，任务排队约 15 分钟会被直接判失败。[retry-runner.yml](../.github/workflows/retry-runner.yml) 只重跑这类没分到机器的任务，间隔 2 到 15 分钟，每次运行最多 8 次；代码、测试、签名失败和手动取消都不会重试。`ci-wait` 会一直等到 CI 重跑出结果。判定规则见 [ci-retry.mjs](../scripts/ci-retry.mjs)。用完次数仍未成功时，先 `gh run rerun <CI run-id> --failed`，通过后再重跑发布。
+
 手动运行可选 `dry_run`：构建、校验和冒烟全部执行，只是不上传、不转正。发布后可用 `node scripts/release-manifest.mjs verify-live --version X.Y.Z --repo luvio-arlan/clearpath` 重跑线上检查。
 
 本地复现冒烟：

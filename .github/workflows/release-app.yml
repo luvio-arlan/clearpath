@@ -62,11 +62,13 @@ jobs:
     if: needs.preflight.outputs.ci == 'pending'
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       actions: read
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run watch "${{ needs.preflight.outputs.ci_run }}" --repo "$GITHUB_REPOSITORY" --interval 30 --exit-status
+        run: node scripts/ci-retry.mjs wait "${{ needs.preflight.outputs.ci_run }}"
 
   quality-gate:
     needs: preflight

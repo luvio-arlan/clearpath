@@ -472,7 +472,7 @@ const releaseGateOk =
   quality.includes("if: needs.preflight.outputs.ci == 'none'") &&
   preflight.includes("actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA") &&
   ciWait.includes("if: needs.preflight.outputs.ci == 'pending'") &&
-  ciWait.includes("--exit-status");
+  ciWait.includes("node scripts/ci-retry.mjs wait");
 const releaseBuildOk =
   // biome-ignore lint/suspicious/noTemplateCurlyInString: 这里匹配的是 GitHub Actions 表达式原文
   build.includes("runs-on: ${{ matrix.os }}") &&
