@@ -63,12 +63,6 @@ export function buildRiskBadges(detail: ExitIpDetail, ipv6Leak: boolean | null, 
   return badges;
 }
 
-export function summarizeWeb(checks: ReadonlyArray<{ ok: boolean }>): ToneBadge {
-  if (!checks.length) return { label: "未检测", tone: "zinc" };
-  const ok = checks.filter((check) => check.ok).length;
-  return { label: `${ok} / ${checks.length} 可达`, tone: !ok ? "rose" : ok === checks.length ? "emerald" : "amber" };
-}
-
 export function describeOverseasWeb(profile: ExitProfileSnapshot): ToneBadge {
   if (profile.googleStatus === "cn_locked") return { label: "CN 锁区", tone: "rose" };
   if (profile.googleStatus === "drifted") return { label: "区域漂移", tone: "amber" };
@@ -125,14 +119,6 @@ export function describeExitSource(source: string | null | undefined, exitIp: st
     return exitIp.includes("/") ? "Google 实测出口网段（仅回显 /24）" : "Google 实测出口（/24 网段与已知出口吻合）";
   }
   return "服务端 Cloudflare 实测回显";
-}
-
-export function summarizeAi(services: ExitProfileSnapshot["aiServices"]): ToneBadge {
-  if (services.length === 0) return { label: "未检测", tone: "zinc" };
-  const ok = services.filter((s) => s.status === "clean").length;
-  if (services.some((s) => s.status === "blocked")) return { label: `${ok}/${services.length} 可用 · 有受限`, tone: "rose" };
-  if (ok === services.length) return { label: "全部可用", tone: "emerald" };
-  return { label: `${ok}/${services.length} 可用`, tone: "amber" };
 }
 
 const clock = (ms: number) => new Date(ms).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });

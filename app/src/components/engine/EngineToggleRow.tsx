@@ -27,6 +27,18 @@ function engineIcon(tone: EngineTone, phase: string) {
   return tone === "ok" ? Route : Power;
 }
 
+/** 正常运行时只报时长，其余状态给出说明。 */
+const EngineDetail: React.FC<{ uptime: string; detail: string; hint?: string | null; tone: string }> = ({ uptime, detail, hint, tone }) =>
+  uptime ? (
+    <span title={detail} className="truncate font-mono-num text-zinc-400">
+      {uptime === "刚刚" ? "刚刚连接" : uptime}
+    </span>
+  ) : (
+    <span key={detail} title={hint || undefined} className={`engine-detail-enter truncate ${tone}`}>
+      {detail}
+    </span>
+  );
+
 export const EngineToggleRow: React.FC<EngineToggleRowProps> = ({ engine, verifying, onProfiles, variant = "compact" }) => {
   const hero = variant === "hero";
   const { status, pending, error, now, toggle, setMode } = engine;
@@ -76,10 +88,7 @@ export const EngineToggleRow: React.FC<EngineToggleRowProps> = ({ engine, verify
           )}
         </div>
         <div className={`flex min-w-0 items-center gap-1.5 leading-tight ${hero ? "mt-1 text-[12px]" : "mt-1 text-[11.5px]"}`}>
-          <span key={view.detail} title={view.hint || undefined} className={`engine-detail-enter truncate ${tone.text}`}>
-            {engine.ready ? view.detail : "请稍候…"}
-          </span>
-          {uptime && <span className="truncate font-mono-num text-zinc-400">· {uptime === "刚刚" ? "刚刚连接" : `已连接 ${uptime}`}</span>}
+          <EngineDetail uptime={uptime} detail={engine.ready ? view.detail : "请稍候…"} hint={view.hint} tone={tone.text} />
           {view.action === "profiles" && (
             <button
               type="button"
@@ -118,11 +127,12 @@ export const EngineToggleRow: React.FC<EngineToggleRowProps> = ({ engine, verify
           disabled={!engine.ready || engine.updating || view.locked || pending !== null}
           aria-busy={view.busy}
           onClick={() => void toggle(!view.checked)}
+          aria-label={label}
           data-intent={view.checked ? "stop" : "start"}
           className={`connection-action ${view.checked ? "" : "lg-cta"}`}
         >
           {view.locked && view.busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <Power className="h-5 w-5" />}
-          {!engine.ready || (view.busy && view.locked) ? "请稍候" : label}
+          {!engine.ready || (view.busy && view.locked) ? "请稍候" : view.checked ? "断开" : label}
         </button>
       ) : (
         <Switch

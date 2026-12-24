@@ -208,14 +208,13 @@ const selectGroup = (name: string | null) => set({ selectedGroup: name });
 const refresh = () => load("force");
 const manualTest = (targetGroup?: string) => test(targetGroup, false);
 
-export function useLines(primaryOnly = false) {
+export function useLines() {
   const s = useSyncExternalStore(subscribe, read, read);
   useEffect(() => {
-    if (primaryOnly && st.selectedGroup !== null) selectGroup(null);
     void load("if-stale");
-  }, [primaryOnly]);
+  }, []);
   const groups = useMemo(() => catalogGroups(s.catalog), [s.catalog]);
-  const activeGroup = useMemo(() => resolveActiveGroup(s.catalog, primaryOnly ? null : s.selectedGroup), [s.catalog, s.selectedGroup, primaryOnly]);
+  const activeGroup = useMemo(() => resolveActiveGroup(s.catalog, s.selectedGroup), [s.catalog, s.selectedGroup]);
   const pick = useCallback((name: string) => select(name, activeGroup?.name), [activeGroup?.name]);
   return {
     ...s,

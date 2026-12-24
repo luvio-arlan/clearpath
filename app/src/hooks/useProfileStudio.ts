@@ -22,7 +22,7 @@ import { reportError } from "../lib/report";
 const errText = (err: unknown, fallback: string) => (typeof err === "string" ? err : fallback);
 const cleanRules = (cfg: CustomConfig): CustomConfig => ({ ...cfg, customRules: parseMultilineText(cfg.customRules.join("\n")) });
 
-export function useProfileStudio(onToast: (msg: string) => void, pro: boolean, view: ProxyView) {
+export function useProfileStudio(onToast: (msg: string) => void, view: ProxyView) {
   const [profiles, setProfiles] = useState<SubscriptionProfile[]>([]);
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
   const [config, setConfig] = useState<CustomConfig>(DEFAULT_CUSTOM_CONFIG);
@@ -61,11 +61,11 @@ export function useProfileStudio(onToast: (msg: string) => void, pro: boolean, v
   const runningId = engine.status.phase === "running" ? engine.status.profileId : null;
   const activeProfile = profiles.find((p) => p.id === selectedProfileId) ?? profiles.find((p) => p.id === runningId) ?? profiles[0] ?? null;
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 切换订阅或专业模式时重置勾选与协议筛选
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 切换订阅时重置勾选与协议筛选
   useEffect(() => {
     setSelectedIndices(new Set());
     setProtoFilter("all");
-  }, [activeProfile, pro]);
+  }, [activeProfile]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: 切换订阅时清空节点搜索
   useEffect(() => setNodeQuery(""), [activeProfile?.id]);

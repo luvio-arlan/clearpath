@@ -430,7 +430,6 @@ export const CockpitApp: React.FC = () => {
             {proxyView && (
               <ProxyTab
                 view={proxyView}
-                pro
                 onNavigate={setNav}
                 onDraftChange={recordDraft}
                 toolbarSlot={toolbarSlot}
@@ -533,7 +532,6 @@ export const CockpitApp: React.FC = () => {
             )}
             {nav === "settings" && (
               <SettingsTab
-                pro
                 platformInfo={platformInfo}
                 settings={settings}
                 intelKeysStatus={intelKeysStatus}

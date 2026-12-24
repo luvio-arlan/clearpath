@@ -17,7 +17,6 @@ import type { UpdateStage } from "../hooks/useUpdater";
 const AiBridgeModal = lazy(() => import("../components/AiBridgePanel").then((m) => ({ default: m.AiBridgeModal })));
 
 interface SettingsTabProps {
-  pro: boolean;
   platformInfo: PlatformInfo;
   settings: AppSettings | null;
   intelKeysStatus: IpIntelKeysStatus;
@@ -42,7 +41,6 @@ const KEY_NAME = { abuseipdb: "AbuseIPDB", ipqs: "IPQS" } as const;
 
 export const SettingsTab: React.FC<SettingsTabProps> = ({
   platformInfo,
-  pro,
   settings,
   intelKeysStatus,
   onSaveSettings,
@@ -187,19 +185,17 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         >
           <Switch label="登录时启动" checked={settings.launchAtLogin} onChange={(launchAtLogin) => onSaveSettings({ launchAtLogin })} />
         </FormRow>
-        {pro && (
-          <FormRow
-            title="演示模式"
-            subtitle="使用内置示例数据预览全部界面"
-            icon={
-              <IconTile tone="bg-amber-500">
-                <Play className="h-[14px] w-[14px]" />
-              </IconTile>
-            }
-          >
-            <Switch label="演示模式" checked={settings.demoMode} onChange={(demoMode) => onSaveSettings({ demoMode })} />
-          </FormRow>
-        )}
+        <FormRow
+          title="演示模式"
+          subtitle="使用内置示例数据预览全部界面"
+          icon={
+            <IconTile tone="bg-amber-500">
+              <Play className="h-[14px] w-[14px]" />
+            </IconTile>
+          }
+        >
+          <Switch label="演示模式" checked={settings.demoMode} onChange={(demoMode) => onSaveSettings({ demoMode })} />
+        </FormRow>
       </FormSection>
 
       {onNavigate && (
@@ -235,106 +231,104 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         </FormSection>
       )}
 
-      <EngineServiceSection pro={pro} os={platformInfo.os} settings={settings} onSaveSettings={onSaveSettings} />
+      <EngineServiceSection os={platformInfo.os} settings={settings} onSaveSettings={onSaveSettings} />
 
-      {pro && (
-        <FormSection title="IP 养护与情报源" footer="密钥仅保存在本机，未填写时跳过对应服务。">
-          <FormRow
-            title="每日后台巡检 IP"
-            icon={
-              <IconTile tone="bg-emerald-500">
-                <Radar className="h-[15px] w-[15px]" />
-              </IconTile>
-            }
-          >
-            <Switch label="每日后台巡检 IP" checked={dailyIpCareEnabled} onChange={(ipCareDailyCheck) => onSaveSettings({ ipCareDailyCheck })} />
-          </FormRow>
-          {intelKeys.map((key) => {
-            const name = KEY_NAME[key.id];
-            if (confirmRemove === key.id) {
-              return (
-                <FormRow
-                  key={key.id}
-                  title={`移除 ${name} 密钥？`}
-                  subtitle={`只删除本机保存的 ${name} 密钥，后续巡检会跳过该来源；已有检测记录不受影响。`}
-                  icon={
-                    <IconTile tone="bg-amber-500">
-                      <KeyRound className="h-[14px] w-[14px]" />
-                    </IconTile>
-                  }
-                >
-                  <button
-                    type="button"
-                    disabled={savingKey !== null}
-                    onClick={() => setConfirmRemove(null)}
-                    className="lg-glass-pill inline-flex h-[var(--control-md)] shrink-0 items-center whitespace-nowrap rounded-[var(--radius-control)] px-3 text-[12px] font-medium text-[var(--ink-primary)] disabled:opacity-40"
-                  >
-                    取消
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`确认移除 ${name} 密钥`}
-                    disabled={savingKey !== null}
-                    onClick={() => {
-                      setConfirmRemove(null);
-                      void saveKey(key.id, "");
-                    }}
-                    className="inline-flex h-[var(--control-md)] shrink-0 items-center whitespace-nowrap rounded-[var(--radius-control)] border border-[var(--sys-hairline)] bg-[var(--sys-well)] px-3 text-[12px] font-medium text-[var(--state-error)] transition-colors hover:bg-[color-mix(in_srgb,var(--state-error)_10%,transparent)] disabled:opacity-40"
-                  >
-                    {savingKey === key.id ? "正在移除…" : "确认移除"}
-                  </button>
-                </FormRow>
-              );
-            }
+      <FormSection title="IP 养护与情报源" footer="密钥仅保存在本机，未填写时跳过对应服务。">
+        <FormRow
+          title="每日后台巡检 IP"
+          icon={
+            <IconTile tone="bg-emerald-500">
+              <Radar className="h-[15px] w-[15px]" />
+            </IconTile>
+          }
+        >
+          <Switch label="每日后台巡检 IP" checked={dailyIpCareEnabled} onChange={(ipCareDailyCheck) => onSaveSettings({ ipCareDailyCheck })} />
+        </FormRow>
+        {intelKeys.map((key) => {
+          const name = KEY_NAME[key.id];
+          if (confirmRemove === key.id) {
             return (
               <FormRow
                 key={key.id}
-                title={`${name} API Key`}
-                subtitle={savedFlash && savedKey === key.id ? "已保存" : key.configured ? "已配置" : "可选 · 未配置"}
+                title={`移除 ${name} 密钥？`}
+                subtitle={`只删除本机保存的 ${name} 密钥，后续巡检会跳过该来源；已有检测记录不受影响。`}
                 icon={
-                  <IconTile tone="bg-zinc-500">
+                  <IconTile tone="bg-amber-500">
                     <KeyRound className="h-[14px] w-[14px]" />
                   </IconTile>
                 }
               >
-                <input
-                  type="password"
-                  aria-label={`${name} API Key`}
-                  disabled={savingKey !== null}
-                  value={key.input}
-                  onChange={(e) => key.setInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.nativeEvent.isComposing && key.input.trim()) void saveKey(key.id, key.input);
-                  }}
-                  placeholder={key.configured ? "输入新 Key 覆盖" : "粘贴 Key"}
-                  className="ui-field w-[200px] min-w-0 font-code text-[12px]"
-                />
                 <button
                   type="button"
-                  aria-label={`保存 ${name} 密钥`}
-                  onClick={() => void saveKey(key.id, key.input)}
-                  disabled={savingKey !== null || !key.input.trim()}
-                  className="lg-cta inline-flex h-[var(--control-md)] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-control)] px-3 text-[12px] font-medium disabled:opacity-40"
+                  disabled={savingKey !== null}
+                  onClick={() => setConfirmRemove(null)}
+                  className="lg-glass-pill inline-flex h-[var(--control-md)] shrink-0 items-center whitespace-nowrap rounded-[var(--radius-control)] px-3 text-[12px] font-medium text-[var(--ink-primary)] disabled:opacity-40"
                 >
-                  {savingKey === key.id && <Loader2 className="h-3 w-3 animate-spin" />}
-                  {savingKey === key.id ? "保存中…" : "保存密钥"}
+                  取消
                 </button>
-                {key.configured && (
-                  <button
-                    type="button"
-                    aria-label={`移除 ${name} 密钥`}
-                    onClick={() => setConfirmRemove(key.id)}
-                    disabled={savingKey !== null}
-                    className="inline-flex h-[var(--control-md)] shrink-0 items-center whitespace-nowrap rounded-[var(--radius-control)] px-2.5 text-[12px] font-medium text-[var(--ink-secondary)] transition-colors hover:bg-hover hover:text-[var(--state-error)] disabled:opacity-40"
-                  >
-                    移除密钥
-                  </button>
-                )}
+                <button
+                  type="button"
+                  aria-label={`确认移除 ${name} 密钥`}
+                  disabled={savingKey !== null}
+                  onClick={() => {
+                    setConfirmRemove(null);
+                    void saveKey(key.id, "");
+                  }}
+                  className="inline-flex h-[var(--control-md)] shrink-0 items-center whitespace-nowrap rounded-[var(--radius-control)] border border-[var(--sys-hairline)] bg-[var(--sys-well)] px-3 text-[12px] font-medium text-[var(--state-error)] transition-colors hover:bg-[color-mix(in_srgb,var(--state-error)_10%,transparent)] disabled:opacity-40"
+                >
+                  {savingKey === key.id ? "正在移除…" : "确认移除"}
+                </button>
               </FormRow>
             );
-          })}
-        </FormSection>
-      )}
+          }
+          return (
+            <FormRow
+              key={key.id}
+              title={`${name} API Key`}
+              subtitle={savedFlash && savedKey === key.id ? "已保存" : key.configured ? "已配置" : "可选 · 未配置"}
+              icon={
+                <IconTile tone="bg-zinc-500">
+                  <KeyRound className="h-[14px] w-[14px]" />
+                </IconTile>
+              }
+            >
+              <input
+                type="password"
+                aria-label={`${name} API Key`}
+                disabled={savingKey !== null}
+                value={key.input}
+                onChange={(e) => key.setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing && key.input.trim()) void saveKey(key.id, key.input);
+                }}
+                placeholder={key.configured ? "输入新 Key 覆盖" : "粘贴 Key"}
+                className="ui-field w-[200px] min-w-0 font-code text-[12px]"
+              />
+              <button
+                type="button"
+                aria-label={`保存 ${name} 密钥`}
+                onClick={() => void saveKey(key.id, key.input)}
+                disabled={savingKey !== null || !key.input.trim()}
+                className="lg-cta inline-flex h-[var(--control-md)] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-control)] px-3 text-[12px] font-medium disabled:opacity-40"
+              >
+                {savingKey === key.id && <Loader2 className="h-3 w-3 animate-spin" />}
+                {savingKey === key.id ? "保存中…" : "保存密钥"}
+              </button>
+              {key.configured && (
+                <button
+                  type="button"
+                  aria-label={`移除 ${name} 密钥`}
+                  onClick={() => setConfirmRemove(key.id)}
+                  disabled={savingKey !== null}
+                  className="inline-flex h-[var(--control-md)] shrink-0 items-center whitespace-nowrap rounded-[var(--radius-control)] px-2.5 text-[12px] font-medium text-[var(--ink-secondary)] transition-colors hover:bg-hover hover:text-[var(--state-error)] disabled:opacity-40"
+                >
+                  移除密钥
+                </button>
+              )}
+            </FormRow>
+          );
+        })}
+      </FormSection>
 
       <FormSection title="AI Agent 接入" footer="用自然语言控制线路、排查 DNS / IPv6 泄露与管理 Fake-IP 白名单。">
         <button
@@ -360,30 +354,26 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         </button>
       </FormSection>
 
-      {pro && (
-        <>
-          <ShortcutSection
-            enabled={Boolean(settings.globalShortcuts)}
-            mac={platformInfo.os === "macos"}
-            onChange={(globalShortcuts) => void onSaveSettings({ globalShortcuts })}
-          />
+      <ShortcutSection
+        enabled={Boolean(settings.globalShortcuts)}
+        mac={platformInfo.os === "macos"}
+        onChange={(globalShortcuts) => void onSaveSettings({ globalShortcuts })}
+      />
 
-          <FormSection title="自动导入" footer="自动导入此目录中的节点交接文件。">
-            <FormRow
-              title="收件箱目录"
-              icon={
-                <IconTile tone="bg-sky-500">
-                  <FolderSync className="h-[15px] w-[15px]" />
-                </IconTile>
-              }
-            >
-              <span className="max-w-[340px] select-text truncate font-code text-[12px] text-[var(--ink-secondary)]" title={settings.inboxDir}>
-                {settings.inboxDir}
-              </span>
-            </FormRow>
-          </FormSection>
-        </>
-      )}
+      <FormSection title="自动导入" footer="自动导入此目录中的节点交接文件。">
+        <FormRow
+          title="收件箱目录"
+          icon={
+            <IconTile tone="bg-sky-500">
+              <FolderSync className="h-[15px] w-[15px]" />
+            </IconTile>
+          }
+        >
+          <span className="max-w-[340px] select-text truncate font-code text-[12px] text-[var(--ink-secondary)]" title={settings.inboxDir}>
+            {settings.inboxDir}
+          </span>
+        </FormRow>
+      </FormSection>
 
       <SoftwareUpdateSection
         stage={updateStage}
@@ -401,7 +391,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         onOpenOverlay={onOpenUpdateOverlay}
       />
 
-      {pro && <BackupSection onToast={onToast} />}
+      <BackupSection onToast={onToast} />
       {savedFlash && savedKey && (
         <span role="status" className="sr-only">
           {KEY_NAME[savedKey]} 密钥已保存

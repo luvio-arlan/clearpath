@@ -23,7 +23,6 @@ const PILL = "lg-glass-pill inline-flex h-8 shrink-0 items-center gap-1.5 whites
 
 interface ProxyTabProps {
   view: ProxyView;
-  pro: boolean;
   onNavigate: (page: NavKey) => void;
   onDraftChange: (dirty: boolean) => void;
   toolbarSlot: HTMLElement | null;
@@ -38,7 +37,6 @@ interface ProxyTabProps {
 
 export const ProxyTab: React.FC<ProxyTabProps> = ({
   view,
-  pro,
   onNavigate,
   onDraftChange,
   toolbarSlot,
@@ -50,7 +48,7 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({
   pendingImport,
   onPendingImportTaken,
 }) => {
-  const studio = useProfileStudio(onToast, pro, view);
+  const studio = useProfileStudio(onToast, view);
   useLayoutEffect(() => {
     onDraftChange(studio.dirty);
     return () => onDraftChange(false);
@@ -150,7 +148,6 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({
       >
         {view === "overview" && (
           <LineOverviewTab
-            pro={pro}
             snapshot={snapshot}
             live={live}
             loading={studio.loading}
@@ -178,7 +175,6 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({
             engineRunning={studio.engine.status.phase === "running"}
             importingNodes={studio.importingNodes}
             onOpenImport={() => setImportOpen(true)}
-            pro={pro}
             onSelectProfile={studio.selectProfile}
             onActivateProfile={(p) => void studio.handleActivateProfile(p)}
             onRefreshProfile={(p) => void studio.handleRefresh(p)}

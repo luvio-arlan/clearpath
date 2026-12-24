@@ -1,7 +1,6 @@
 import { FirstSubscription } from "../components/profiles/FirstSubscription";
 import type React from "react";
-import { Rss } from "lucide-react";
-import { NetworkSummary } from "../components/engine/NetworkSummary";
+import { ArrowDown, ArrowUp, Rss } from "lucide-react";
 import { CardHeader, RegionMark } from "../components/ui/Primitives";
 import { cleanLabel } from "../lib/display";
 import { EngineToggleRow } from "../components/engine/EngineToggleRow";
@@ -22,20 +21,17 @@ import { isFreshSample } from "../lib/trafficChart";
 import type { SubscriptionLive, SubscriptionProfile } from "../types/subscription";
 import type { TelemetrySnapshot } from "../types/telemetry";
 
-const Metric: React.FC<{ label: string; dot: React.ReactNode; value: string; unit?: string; title?: string }> = ({ label, dot, value, unit, title }) => (
-  <div title={title} className="min-w-0">
-    <div className="flex h-4 items-center gap-1.5 text-[11.5px] text-zinc-500">
-      {dot}
-      {label}
-    </div>
-    <div className="mt-1 flex min-w-0 items-baseline gap-1 font-mono-num leading-none">
-      <span className="truncate rate-number font-semibold tracking-tight text-zinc-50">{value}</span>
-      {unit && <span className="shrink-0 text-[11.5px] text-zinc-400">{unit}</span>}
-    </div>
+/** 图标代替文字标签，名称留给读屏与提示。 */
+const Metric: React.FC<{ label: string; mark: React.ReactNode; value: string; unit?: string; title?: string }> = ({ label, mark, value, unit, title }) => (
+  <div title={title ?? label} className="flex min-w-0 items-baseline gap-1 font-mono-num leading-none">
+    <span className="sr-only">{label}</span>
+    <span aria-hidden="true" className="mr-0.5 shrink-0 self-center">
+      {mark}
+    </span>
+    <span className="truncate rate-number font-medium tracking-tight text-zinc-50">{value}</span>
+    {unit && <span className="shrink-0 text-[11px] text-zinc-500">{unit}</span>}
   </div>
 );
-
-const swatch = (color: string) => <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: color }} />;
 
 // 本机代理视角：速率来自 Mihomo 1Hz 流（后端环形缓冲回填），延迟取当前出站线路实测，均与左侧 VPS 节点选择无关。
 const TrafficCard: React.FC<{ shield?: TelemetrySnapshot["localShield"]; isDirect: boolean; live: SubscriptionLive | null }> = ({ shield, isDirect, live }) => {
@@ -60,23 +56,19 @@ const TrafficCard: React.FC<{ shield?: TelemetrySnapshot["localShield"]; isDirec
         : { value: String(Math.round(rtt)), unit: "ms" };
 
   return (
-    <section aria-label="实时流量" className="glass-card traffic-panel flex min-h-0 flex-1 flex-col gap-3 rounded-2xl px-5 py-4">
-      <div className="traffic-title flex items-center gap-2">
-        <h2 className="truncate text-[14px] font-semibold text-zinc-100">实时流量</h2>
-        <span className="ml-auto shrink-0 text-[12px] text-zinc-500">最近 60 秒</span>
-      </div>
+    <section aria-label="实时流量" className="glass-card traffic-panel flex min-h-0 flex-1 flex-col gap-4 rounded-2xl p-6">
       <div className="grid shrink-0 grid-cols-3 gap-3">
-        <Metric label="下载" dot={swatch(DOWN_COLOR)} value={down.value} unit={down.unit} title={session} />
-        <Metric label="上传" dot={swatch(UP_COLOR)} value={up.value} unit={up.unit} title={session} />
+        <Metric label="下载" mark={<ArrowDown size={15} style={{ color: DOWN_COLOR }} />} value={down.value} unit={down.unit} title={session} />
+        <Metric label="上传" mark={<ArrowUp size={15} style={{ color: UP_COLOR }} />} value={up.value} unit={up.unit} title={session} />
         <Metric
           label="延迟"
-          dot={<span className={`h-1.5 w-1.5 shrink-0 rounded-full ${rtt != null ? LATENCY_DOT[latencyGrade(rtt)] : "bg-zinc-500"}`} />}
+          mark={<span className={`block h-1.5 w-1.5 rounded-full ${rtt != null ? LATENCY_DOT[latencyGrade(rtt)] : "bg-zinc-500"}`} />}
           value={latency.value}
           unit={latency.unit}
           title={isDirect ? undefined : "当前线路最近一次实测，点「测速」刷新"}
         />
       </div>
-      <div ref={chartRef} className="relative min-h-0 flex-1">
+      <div ref={chartRef} className="relative min-h-0 flex-1 overflow-y-clip">
         {data.length > 1 ? (
           <TrafficChart data={data} height={chartHeight} />
         ) : (
@@ -88,7 +80,6 @@ const TrafficCard: React.FC<{ shield?: TelemetrySnapshot["localShield"]; isDirec
 };
 
 interface LineOverviewTabProps {
-  pro: boolean;
   loading: boolean;
   profile?: SubscriptionProfile;
   snapshot: TelemetrySnapshot | null;
@@ -148,7 +139,7 @@ const ProfilePreview: React.FC<{ profile: SubscriptionProfile }> = ({ profile })
   </section>
 );
 
-export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({ pro, loading, profile, snapshot, live, isProbing, onProbe, onImport, onProfiles }) => {
+export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({ loading, profile, snapshot, live, isProbing, onProbe, onImport, onProfiles }) => {
   const engine = useEngine(onProbe);
   const mode = normalizeMode(engine.status.mode);
   const running = engine.status.phase === "running";
@@ -191,7 +182,7 @@ export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({ pro, loading, 
       <ProfilePreview profile={profile} />
     ) : (
       <section className="glass-card line-panel flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl p-4">
-        <LinePicker direct={isDirect} primaryOnly={!pro} footer={pro && live ? <SubscriptionFooter live={live} /> : null} />
+        <LinePicker direct={isDirect} footer={live ? <SubscriptionFooter live={live} /> : null} />
       </section>
     );
   const traffic = showLive ? <TrafficCard shield={shield} isDirect={isDirect} live={live} /> : null;
@@ -203,17 +194,12 @@ export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({ pro, loading, 
         <div className="dashboard-stack flex min-h-0 min-w-0 flex-col">
           {!showLive && profile ? (
             <ConnectionPlan profile={profile} engine={engine} />
-          ) : pro ? (
+          ) : (
             <>
-              <section className="glass-card exit-panel flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl">
+              <section className="glass-card exit-panel flex min-h-0 flex-col overflow-hidden rounded-2xl">
                 <ExitProfilePanel {...details} shield={shieldBadge} />
               </section>
               {traffic}
-            </>
-          ) : (
-            <>
-              {traffic}
-              <NetworkSummary {...details} direct={isDirect} />
             </>
           )}
         </div>

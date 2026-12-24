@@ -6,21 +6,12 @@ import {
   describeAiStatus,
   describeExitSource,
   describeSampling,
-  summarizeAi,
-  summarizeWeb,
   describeIpKind,
   describePurity,
   describeShieldTile,
 } from "./exitProfile.ts";
 import { buildPreviewExitProfile } from "./preview.ts";
 import type { ExitIpDetail } from "../types/engine.ts";
-
-test("missing checks stay unknown and partial failures stay visible", () => {
-  assert.deepEqual(summarizeWeb([]), { label: "未检测", tone: "zinc" });
-  assert.deepEqual(summarizeWeb([{ ok: true }, { ok: false }]), { label: "1 / 2 可达", tone: "amber" });
-  assert.equal(summarizeWeb([{ ok: false }]).tone, "rose");
-  assert.equal(summarizeWeb([{ ok: true }]).tone, "emerald");
-});
 
 const sampleIp = (over: Partial<ExitIpDetail> = {}): ExitIpDetail => ({
   ip: "203.0.113.88",
@@ -138,12 +129,6 @@ test("per-service AI exits carry provenance and a plain summary", () => {
   assert.match(describeExitSource("google", "192.220.61.94"), /吻合/);
   assert.match(describeExitSource("cloudflare", "1.2.3.4"), /Cloudflare/);
   assert.match(describeExitSource(null, null), /未回显/);
-
-  const svc = (status: string) => ({ key: status, name: status, status, region: "US", exitIp: null, exitSource: null, latencyMs: 100, detail: "" });
-  assert.deepEqual(summarizeAi([svc("clean"), svc("clean")]), { label: "全部可用", tone: "emerald" });
-  assert.equal(summarizeAi([svc("clean"), svc("unavailable")]).tone, "amber");
-  assert.equal(summarizeAi([svc("clean"), svc("blocked")]).tone, "rose");
-  assert.equal(summarizeAi([]).tone, "zinc");
 });
 
 test("exit snapshots expire after ten minutes and reject partial data or clock rollback", () => {

@@ -24,7 +24,6 @@ interface SubscriptionListPanelProps {
   engineRunning: boolean;
   importingNodes: boolean;
   onOpenImport: () => void;
-  pro: boolean;
   onSelectProfile: (profileId: string) => void;
   onActivateProfile: (profile: SubscriptionProfile) => void;
   onRefreshProfile: (profile: SubscriptionProfile) => void;
@@ -92,7 +91,6 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
   engineRunning,
   importingNodes,
   onOpenImport,
-  pro,
   onSelectProfile,
   onActivateProfile,
   onRefreshProfile,
@@ -117,7 +115,7 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
   if (profiles.length === 0) return <FirstSubscription onImport={onOpenImport} />;
 
   const showSearch = (activeProfile?.nodes.length ?? 0) > 6 || Boolean(nodeQuery.trim());
-  const showProtoFilter = pro && availableProtos.length > 1;
+  const showProtoFilter = availableProtos.length > 1;
   const running = engineRunning ? profiles.find((p) => p.id === activeEngineProfileId) : null;
   const ordered = running ? [running, ...profiles.filter((p) => p !== running)] : profiles;
   const gridCols = profiles.length === 1 ? "grid-cols-1" : "grid-cols-1 min-[1060px]:grid-cols-2";
@@ -218,14 +216,12 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
                       icon={<RefreshCw className={`h-3.5 w-3.5 ${refreshingId === profile.id ? "animate-spin" : ""}`} />}
                     />
                   )}
-                  {pro && (
-                    <IconButton
-                      label={`导出 ${profile.name}`}
-                      title="查看或导出合并后的 Clash YAML"
-                      onClick={() => onComposeProfile(profile.id)}
-                      icon={<FileCode2 className="h-3.5 w-3.5" />}
-                    />
-                  )}
+                  <IconButton
+                    label={`导出 ${profile.name}`}
+                    title="查看或导出合并后的 Clash YAML"
+                    onClick={() => onComposeProfile(profile.id)}
+                    icon={<FileCode2 className="h-3.5 w-3.5" />}
+                  />
                   <IconButton
                     disabled={refreshingId === profile.id || activatingId === profile.id}
                     label={`删除 ${profile.name}`}
@@ -283,15 +279,13 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
               </span>
             }
             accessory={
-              pro && (
-                <BatchActions
-                  filteredNodes={filteredNodes}
-                  selectedIndices={selectedIndices}
-                  importingNodes={importingNodes}
-                  onToggleSelectAll={onToggleSelectAll}
-                  onBatchImportNodes={onBatchImportNodes}
-                />
-              )
+              <BatchActions
+                filteredNodes={filteredNodes}
+                selectedIndices={selectedIndices}
+                importingNodes={importingNodes}
+                onToggleSelectAll={onToggleSelectAll}
+                onBatchImportNodes={onBatchImportNodes}
+              />
             }
           />
 
@@ -329,13 +323,7 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
             ) : (
               filteredNodes.map((node, idx) => {
                 const checked = selectedIndices.has(node.index);
-                return !pro ? (
-                  <div key={node.index} className="flex h-[44px] min-w-0 items-center gap-3 border-b border-hairline px-4 last:border-none">
-                    <RegionMark flag={node.flag} cc={flagToCc(node.name)} />
-                    <span className="min-w-0 flex-1 truncate text-[13px] text-zinc-100">{stripFlag(node.name)}</span>
-                    <span className="max-w-[35%] truncate text-[12px] text-zinc-400">{cleanLabel(node.city)}</span>
-                  </div>
-                ) : (
+                return (
                   // biome-ignore lint/a11y/noLabelWithoutControl: 已在库中的节点不渲染复选框，其余分支 label 内含 input
                   <label
                     key={`${node.index}-${node.server}:${node.port}`}

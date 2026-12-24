@@ -1,5 +1,5 @@
 import type React from "react";
-import { ArrowRightLeft, Ban, Bot, Clapperboard, Layers, LifeBuoy, Route, Scale, Zap } from "lucide-react";
+import { ArrowRightLeft, Ban, Hexagon, Layers, LifeBuoy, Play, Route, Scale, Zap } from "lucide-react";
 import type { GroupIntent } from "../../lib/display";
 import { formatDelay } from "../../lib/lines";
 import { LATENCY_DOT, LATENCY_LABEL, latencyGrade } from "../../lib/latency";
@@ -32,7 +32,7 @@ interface CardHeaderProps {
   title: React.ReactNode;
   subtitle?: React.ReactNode;
   accessory?: React.ReactNode;
-  /** 标题层级：卡片默认 h3；落在「出口与 AI 检测」等独立面板时可传 h2。 */
+  /** 标题层级：卡片默认 h3；落在独立面板时可传 h2。 */
   as?: "h2" | "h3";
   titleId?: string;
 }
@@ -118,8 +118,8 @@ const GROUP_ICON: Record<GroupIntent, React.ComponentType<{ className?: string; 
   auto: Zap,
   fallback: LifeBuoy,
   balance: Scale,
-  ai: Bot,
-  media: Clapperboard,
+  ai: Hexagon,
+  media: Play,
   direct: ArrowRightLeft,
   reject: Ban,
   other: Layers,
@@ -134,7 +134,7 @@ export const GroupGlyph: React.FC<{ intent: GroupIntent; active?: boolean; size?
         active ? "bg-[var(--sys-accent)] text-[var(--sys-accent-ink)]" : "bg-fill text-[var(--ink-secondary)]"
       }`}
     >
-      <Icon className={size === "sm" ? "h-3.5 w-3.5" : "h-4 w-4"} strokeWidth={2} />
+      <Icon className={size === "sm" ? "h-3.5 w-3.5" : "h-4 w-4"} strokeWidth={1.7} />
     </span>
   );
 };

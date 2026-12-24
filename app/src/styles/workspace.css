@@ -109,33 +109,6 @@
   display: block;
 }
 
-.cockpit-rail .quota-footer {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  margin-bottom: 14px;
-  padding: 12px;
-  border: 1px solid var(--sys-hairline);
-  background: var(--platter);
-  border-radius: 13px;
-}
-
-.cockpit-rail .quota-footer > * {
-  margin-top: 0;
-}
-
-.cockpit-rail .quota-footer > :first-child {
-  flex-direction: column;
-  gap: 3px;
-  align-items: stretch;
-}
-
-.cockpit-rail .quota-footer > :first-child > :last-child {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--c-label-0);
-}
-
 .cockpit-header {
   height: 68px;
   padding-inline: var(--page-gutter);
@@ -220,32 +193,13 @@ label:has(input.sr-only:focus-visible) {
   gap: var(--stack-gap);
 }
 
-/* 短列表把空余高度留给流量图，切换策略组时保留图表实例。 */
-.dashboard-grid:has(.line-picker[data-short-list]):has(.exit-panel):has(.traffic-panel) {
-  grid-template-rows: minmax(0, 1fr) clamp(136px, calc(50vh - 174px), 276px);
+/* 检测卡片按内容定高，流量图承接剩余高度；极矮时检测内容先让出空间，曲线保留可读高度。 */
+.dashboard-stack > .exit-panel {
+  flex: 0 1 auto;
+}
 
-  & > .dashboard-stack {
-    display: contents;
-  }
-
-  & .exit-panel {
-    grid-area: 1 / 2 / 3 / 3;
-    gap: clamp(12px, 2.4vh, 24px);
-  }
-
-  & .exit-content {
-    gap: clamp(14px, 2.8vh, 28px);
-  }
-
-  & .traffic-panel {
-    grid-area: 2 / 1;
-  }
-
-  @media (min-height: 720px) {
-    & .traffic-title {
-      display: flex;
-    }
-  }
+.dashboard-stack > .traffic-panel {
+  min-height: 160px;
 }
 
 .connection-bar {
@@ -327,14 +281,19 @@ label:has(input.sr-only:focus-visible) {
 }
 
 .line-panel {
-  padding: 18px;
+  padding: 24px;
 }
 
 .line-picker {
   --line-gap: 16px;
   --line-control: 36px;
-  --line-strategy: 58px;
+  --line-strategy: 48px;
   --line-row: 40px;
+}
+
+/* 线路少时放宽行高，不留大片空白。 */
+.line-picker[data-short-list] {
+  --line-row: 48px;
 }
 
 :is(.line-picker, .line-list) {
@@ -416,40 +375,31 @@ label:has(input.sr-only:focus-visible) {
 }
 
 .exit-panel {
-  padding: 18px;
+  padding: 24px;
 }
 
 .exit-panel, .exit-content {
-  gap: 12px;
+  gap: 18px;
 }
 
 .exit-panel header {
-  height: 40px;
+  min-height: 32px;
 }
 
 .exit-panel header .lg-glass-pill {
   height: 32px;
 }
 
-.exit-strip {
-  height: 36px;
+.exit-ip {
+  font-size: clamp(24px, 2.5vw, 30px);
 }
 
-.exit-service {
-  min-height: 46px;
-}
-
-.exit-web {
-  height: 36px;
-  padding-inline: 10px;
+.exit-ai {
+  gap: 18px;
+  padding-top: 18px;
 }
 
 @media (max-width: 1059px) {
-  .exit-web {
-    padding-inline: 6px;
-    gap: 3px;
-  }
-
   .cockpit-shell {
     --page-gutter: 16px;
     --stack-gap: 12px;
@@ -480,7 +430,7 @@ label:has(input.sr-only:focus-visible) {
     --rail-brand-pt: 42px;
   }
 
-  .network-summary, .traffic-panel {
+  .traffic-panel {
     padding: 11px 13px;
     gap: 7px;
   }
@@ -492,12 +442,20 @@ label:has(input.sr-only:focus-visible) {
   .line-picker {
     --line-gap: 12px;
     --line-control: 32px;
-    --line-strategy: 52px;
+    --line-strategy: 44px;
     --line-row: 38px;
+  }
+
+  .line-picker[data-short-list] {
+    --line-row: 42px;
   }
 
   .traffic-panel {
     padding: 11px 16px;
+  }
+
+  .dashboard-stack > .traffic-panel {
+    min-height: 148px;
   }
 
   .exit-panel {
@@ -505,24 +463,14 @@ label:has(input.sr-only:focus-visible) {
   }
 
   .exit-panel, .exit-content {
-    gap: 9px;
+    gap: 12px;
   }
 
-  .exit-panel header {
-    height: 37px;
+  .exit-ai {
+    gap: 12px;
+    padding-top: 12px;
   }
 
-  .exit-strip, .exit-web {
-    height: 32px;
-  }
-
-  .exit-service {
-    min-height: 38px;
-  }
-
-  .network-summary .divide-y > div {
-    height: 32px;
-  }
 }
 
 .tray-shell.popover-motion {

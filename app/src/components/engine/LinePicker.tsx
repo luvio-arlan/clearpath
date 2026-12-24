@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef,
 import { Check, ChevronLeft, Gauge, Layers, Loader2, PlugZap, RefreshCw, Search, X } from "lucide-react";
 import { Select } from "../ui/Select";
 import { SegmentedControl } from "../ui/Controls";
-import { CardHeader, GroupGlyph, IconButton, Latency, PillButton, RegionMark } from "../ui/Primitives";
+import { CardHeader, GroupGlyph, IconButton, Latency, RegionMark } from "../ui/Primitives";
 import { useLines } from "../../hooks/useLines";
 import { useScrollFade } from "../../hooks/useScrollFade";
 import { buildSections, groupCopy, LINE_SORT_OPTIONS, lineOffset, lineOrder, stepLine, stripFlag, visibleSections, type LineSort } from "../../lib/lines";
@@ -70,6 +70,7 @@ const StrategyRow: React.FC<OptionProps & { node: ProxyNode; on: boolean; busy: 
       role="option"
       {...optionAttrs(option)}
       aria-selected={on}
+      title={copy.hint}
       onClick={onPick}
       className={`line-strategy flex h-12 min-w-0 w-full shrink-0 items-center gap-3 rounded-[12px] px-2 text-left transition-colors ${
         on ? "bg-[var(--nav-sel)]" : "hover:bg-hover"
@@ -86,7 +87,6 @@ const StrategyRow: React.FC<OptionProps & { node: ProxyNode; on: boolean; busy: 
         <span data-tip-overflow="" className="block truncate text-[12.5px] font-semibold leading-[18px] text-zinc-100">
           {copy.title}
         </span>
-        <span className="block truncate text-[11.5px] leading-4 text-zinc-500">{copy.hint}</span>
       </span>
       {on && <Check className="h-3.5 w-3.5 shrink-0 text-[var(--sys-accent)]" strokeWidth={2.8} />}
     </button>
@@ -98,7 +98,6 @@ const GroupMenu: React.FC<{ groups: ProxyGroup[]; active: ProxyGroup; onSelect: 
     <Select
       aria-label="策略组"
       className="w-full shrink-0"
-      prefix="策略组"
       value={active.name}
       onChange={onSelect}
       options={groups.map((g) => {
@@ -123,9 +122,9 @@ const Empty: React.FC<{ icon: React.ReactNode; title: string; hint: string }> = 
 );
 
 function lineSubtitle(group: ProxyGroup | null, direct: boolean): string {
-  if (direct) return "直连中 · 切换线路不会启用代理";
-  if (group?.leaf) return `当前 ${stripFlag(group.leaf)}`;
-  return group?.now === "DIRECT" ? "当前 直连" : "未选择线路";
+  if (direct) return "直连中";
+  if (group?.leaf) return stripFlag(group.leaf);
+  return group?.now === "DIRECT" ? "直连" : "未选择线路";
 }
 
 function Regions({ view, renderRow }: { view: ReturnType<typeof buildSections>; renderRow: (node: ProxyNode) => React.ReactNode }) {
@@ -171,7 +170,6 @@ function Regions({ view, renderRow }: { view: ReturnType<typeof buildSections>; 
       <div aria-hidden="true" className="line-region flex h-7 items-center gap-2 px-2" style={first ? { marginBottom: first * (box.row + 2) } : undefined}>
         <RegionMark cc={s.cc} />
         <span className="truncate text-[12px] font-semibold text-zinc-300">{s.region}</span>
-        <span className="shrink-0 font-mono-num text-[11.5px] text-zinc-500">{s.nodes.length}</span>
       </div>
       {nodes.map(renderRow)}
     </div>
@@ -271,8 +269,8 @@ function useEscapeClose(close?: () => void) {
 }
 
 const LineCount: React.FC<{ matched: number | null; total: number }> = ({ matched, total }) => (
-  <span role="status" className="font-mono-num text-[12px] font-normal text-zinc-500">
-    {matched == null ? `${total} 条` : `匹配 ${matched} / ${total} 条`}
+  <span role="status" className={matched == null ? "sr-only" : "font-mono-num text-[12px] font-normal text-zinc-500"}>
+    {matched == null ? `${total} 条` : `${matched} / ${total}`}
   </span>
 );
 
@@ -311,7 +309,7 @@ const LineSearch: React.FC<LineSearchProps> = ({ query, onChange, onBrowse, onSu
             onChange("");
           }
         }}
-        placeholder="搜索地区或线路"
+        placeholder="搜索"
         aria-label="搜索线路"
         className="ui-field h-8 w-full text-[12px]"
         type="search"
@@ -347,11 +345,11 @@ const LineHeading: React.FC<LineHeadingProps> = ({ lines, ready, direct, matched
   const { activeGroup, testing, switching, refresh, test } = lines;
   const title = ready ? (
     <span className="flex items-baseline gap-2.5">
-      选择线路
+      线路
       <LineCount matched={matched} total={total} />
     </span>
   ) : (
-    "选择线路"
+    "线路"
   );
   const subtitle = ready && (
     <span className="block truncate" data-tip-overflow="">
@@ -374,14 +372,13 @@ const LineHeading: React.FC<LineHeadingProps> = ({ lines, ready, direct, matched
                 onClick={() => void refresh()}
                 icon={<RefreshCw className="h-3.5 w-3.5" />}
               />
-              <PillButton
-                disabled={!ready || testing || !!switching}
+              <IconButton
+                label={testing ? "测速中" : "测速"}
+                disabled={!ready || !!switching}
                 busy={testing}
-                onClick={() => !testing && void test()}
-                icon={<Gauge className={`h-3.5 w-3.5 text-zinc-400 ${testing ? "line-gauge-spin" : ""}`} />}
-              >
-                {testing ? "测速中" : "测速"}
-              </PillButton>
+                onClick={() => void test()}
+                icon={<Gauge className={`h-3.5 w-3.5 ${testing ? "line-gauge-spin" : ""}`} />}
+              />
             </>
           }
         />
@@ -394,12 +391,11 @@ interface LinePickerProps {
   closing?: boolean;
   onRequestClose?: () => void;
   footer?: React.ReactNode;
-  primaryOnly?: boolean;
   direct?: boolean;
 }
 
 export const LinePicker: React.FC<LinePickerProps> = (props) => {
-  const lines = useLines(props.primaryOnly);
+  const lines = useLines();
   return <LinePickerContent {...props} lines={lines} />;
 };
 
@@ -408,7 +404,6 @@ export const LinePickerContent: React.FC<LinePickerProps & { lines: ReturnType<t
   closing = false,
   onRequestClose: close,
   footer,
-  primaryOnly = false,
   direct = false,
   lines,
 }) => {
@@ -486,13 +481,13 @@ export const LinePickerContent: React.FC<LinePickerProps & { lines: ReturnType<t
     <div
       role={close ? "dialog" : "region"}
       aria-label="选择线路"
-      data-short-list={ready && activeGroup && activeGroup.nodes.length <= 4 && !query.trim() ? "" : undefined}
+      data-short-list={ready && lineCount <= 5 && !query.trim() ? "" : undefined}
       data-state={closing ? "closing" : "open"}
       className={`line-picker flex min-h-0 flex-col ${close ? "line-sheet absolute inset-0 z-30" : "h-full"}`}
     >
       <LineHeading lines={lines} ready={ready} direct={direct} matched={query.trim() ? view.total : null} total={lineCount} onBack={close} />
 
-      {ready && activeGroup && groups.length > 1 && !primaryOnly && <GroupMenu groups={groups} active={activeGroup} onSelect={selectGroup} />}
+      {ready && activeGroup && groups.length > 1 && <GroupMenu groups={groups} active={activeGroup} onSelect={selectGroup} />}
 
       {ready && (lineCount > 5 || query.trim().length > 0) && (
         <div className="line-filters flex shrink-0 items-center gap-2">

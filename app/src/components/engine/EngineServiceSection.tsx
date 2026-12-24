@@ -28,13 +28,12 @@ function serviceSubtitle(s: EngineStatus, busy: boolean): string {
 }
 
 interface EngineServiceSectionProps {
-  pro: boolean;
   os: string;
   settings: AppSettings;
   onSaveSettings: (patch: AppSettingsPatch) => Promise<void>;
 }
 
-export const EngineServiceSection: React.FC<EngineServiceSectionProps> = ({ pro, os, settings, onSaveSettings }) => {
+export const EngineServiceSection: React.FC<EngineServiceSectionProps> = ({ os, settings, onSaveSettings }) => {
   const { status, pending, ready, updating, unavailable, refresh, error, reinstall, uninstall, setTun, setSystemProxy } = useEngine();
   const [armed, arm] = useTransientFlag(3200, status.phase);
   const [copiedCmd, flashCopiedCmd] = useTransientFlag(1800);
@@ -81,7 +80,7 @@ export const EngineServiceSection: React.FC<EngineServiceSectionProps> = ({ pro,
             更新
           </button>
         )}
-        {pro && installed && (
+        {installed && (
           <button
             type="button"
             disabled={busy}
@@ -104,23 +103,21 @@ export const EngineServiceSection: React.FC<EngineServiceSectionProps> = ({ pro,
       >
         <Switch label="退出澄径时断开代理" checked={settings.engineStopOnQuit ?? false} onChange={(engineStopOnQuit) => onSaveSettings({ engineStopOnQuit })} />
       </FormRow>
-      {pro && (
-        <FormRow
-          title="高级接管选项"
-          subtitle="TUN、系统代理与终端命令"
-          icon={
-            <IconTile tone="bg-indigo-500">
-              <SlidersHorizontal className="h-[14px] w-[14px]" />
-            </IconTile>
-          }
-        >
-          <button type="button" aria-expanded={showAdvanced} onClick={() => setShowAdvanced((v) => !v)} className={`${PILL} text-zinc-300`}>
-            {showAdvanced ? "收起" : "展开"}
-            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showAdvanced ? "rotate-180" : ""}`} />
-          </button>
-        </FormRow>
-      )}
-      {pro && showAdvanced && (
+      <FormRow
+        title="高级接管选项"
+        subtitle="TUN、系统代理与终端命令"
+        icon={
+          <IconTile tone="bg-indigo-500">
+            <SlidersHorizontal className="h-[14px] w-[14px]" />
+          </IconTile>
+        }
+      >
+        <button type="button" aria-expanded={showAdvanced} onClick={() => setShowAdvanced((v) => !v)} className={`${PILL} text-zinc-300`}>
+          {showAdvanced ? "收起" : "展开"}
+          <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showAdvanced ? "rotate-180" : ""}`} />
+        </button>
+      </FormRow>
+      {showAdvanced && (
         <>
           <FormRow
             title="TUN 虚拟网卡"

@@ -15,7 +15,6 @@ const { OverviewTab } = await import("../src/views/OverviewTab");
 const { UsersTab } = await import("../src/views/UsersTab");
 const { ExitProfilePanel } = await import("../src/components/engine/ExitProfilePanel");
 const { LinePickerContent } = await import("../src/components/engine/LinePicker");
-const { NetworkSummary } = await import("../src/components/engine/NetworkSummary");
 const { SubscriptionListPanel } = await import("../src/components/profiles/SubscriptionListPanel");
 const { TrayContextMenu } = await import("../src/views/TrayContextMenu");
 const { HudPanel } = await import("../src/views/HudPanel");
@@ -72,15 +71,15 @@ if (state === "off") {
 if (state === "on") {
   const catalog = buildPreviewCatalog();
   const lines = { catalog, groups: catalog.groups, activeGroup: catalog.groups[0] };
-  const picker = render(<LinePickerContent primaryOnly lines={lines} />);
+  const picker = render(<LinePickerContent lines={lines} />);
   assert.match(picker, /14 条/);
   assert.doesNotMatch(picker, /data-short-list/);
   assert.match(render(<LinePickerContent lines={{ ...lines, activeGroup: catalog.groups[1] }} />), /data-short-list/);
-  assert.match(picker, /当前 东京 03 \| IPLC/);
-  assert.doesNotMatch(picker, /正在使用|aria-label="策略组"/);
+  assert.match(picker, /东京 03 \| IPLC/);
+  assert.doesNotMatch(picker, /正在使用/);
   assert.match(picker, /line-pair/);
-  assert.match(picker, /优先低延迟/);
-  assert.match(picker, /断线自动切换/);
+  assert.match(picker, /title="优先低延迟"/);
+  assert.match(picker, /title="断线自动切换"/);
   assert.match(picker, /role="group" aria-label="香港，3 条线路"/);
   assert.equal(picker.match(/role="option"/g)?.length, 16);
   assert.equal(picker.match(/aria-selected="true"/g)?.length, 1);
@@ -92,7 +91,7 @@ if (state === "on") {
     "the cursor starts on the selected line",
   );
   const directPicker = render(<LinePickerContent direct lines={lines} />);
-  assert.doesNotMatch(directPicker, /使用中|当前 东京/);
+  assert.doesNotMatch(directPicker, /使用中/);
   assert.match(directPicker, /直连/);
   const compact = render(<LinePickerContent lines={lines} />);
   assert.match(compact, /aria-label="策略组"/);
@@ -106,47 +105,29 @@ if (state === "on") {
   const many = render(<LinePickerContent lines={{ ...lines, activeGroup: custom }} />);
   assert.doesNotMatch(many, /line-pair/);
   assert.match(many, /自定义策略/);
-  const single = render(<LinePickerContent primaryOnly lines={{ ...lines, activeGroup: catalog.groups[1] }} />);
+  const single = render(<LinePickerContent lines={{ ...lines, activeGroup: catalog.groups[1] }} />);
   assert.match(single, /直连/);
   assert.doesNotMatch(single, /line-pair|搜索线路/);
 }
-const daily = render(<LineOverviewTab {...common} pro={false} />);
-assert.doesNotMatch(daily, /出口与 AI 检测|VPS/);
-if (state === "on") {
-  assert.match(daily, /断开连接/);
-  assert.match(daily, /实时流量/);
-  assert.match(daily, /网络检测/);
-} else if (state === "off") {
-  assert.match(daily, /开启代理/);
-  assert.doesNotMatch(daily, /断开连接|实时流量/);
-} else {
-  assert.match(daily, /导入第一份订阅/);
-  assert.doesNotMatch(daily, /开启代理/);
-}
-const pro = render(<LineOverviewTab {...common} pro />);
+const overview = render(<LineOverviewTab {...common} />);
 if (state === "empty") {
-  assert.equal(pro.match(/导入订阅/g)?.length, 1, "first run has one import action");
-  assert.doesNotMatch(pro, /开启代理|选择线路|出口与 AI 检测/);
+  assert.equal(overview.match(/导入订阅/g)?.length, 1, "first run has one import action");
+  assert.doesNotMatch(overview, /开启代理|选择线路|exit-panel/);
 } else if (state === "off") {
-  assert.match(pro, /连接设置/);
-  assert.match(pro, /开启代理/);
-  assert.doesNotMatch(pro, /实时流量|出口与 AI 检测/);
+  assert.match(overview, /连接设置/);
+  assert.match(overview, /开启代理/);
+  assert.doesNotMatch(overview, /实时流量|exit-panel/);
 } else {
-  assert.match(pro, /出口与 AI 检测/);
-  assert.ok(pro.indexOf('aria-label="选择线路"') < pro.indexOf("出口与 AI 检测"));
-  assert.ok(pro.indexOf("出口与 AI 检测") < pro.indexOf('aria-label="实时流量"'));
-  assert.ok(pro.replace(/<[^>]+>/g, "").includes("TUN"), "running status identifies the active capture method without hover");
+  assert.match(overview, /exit-panel/);
+  assert.ok(overview.indexOf('aria-label="选择线路"') < overview.indexOf("exit-panel"));
+  assert.ok(overview.indexOf("exit-panel") < overview.indexOf('aria-label="实时流量"'));
+  assert.ok(overview.replace(/<[^>]+>/g, "").includes("TUN"), "running status identifies the active capture method without hover");
 }
 const exit = render(<ExitProfilePanel profile={buildPreviewExitProfile()} />);
-assert.match(exit, /出口与 AI 检测/);
 assert.doesNotMatch(exit, /服务可达/);
-for (const label of ["ChatGPT", "Claude", "Gemini", "GitHub", "AI 出口", "重新检测"]) assert.ok(exit.includes(label), label);
+for (const label of ["ChatGPT", "Claude", "Gemini", "GitHub 可达", "AI 出口", "重新检测"]) assert.ok(exit.includes(label), label);
 assert.match(exit, /检测于 \d{2}:\d{2}/);
 assert.match(render(<ExitProfilePanel profile={buildPreviewExitProfile()} error="请求超时" />), /更新失败 · 显示上次结果/);
-assert.match(render(<NetworkSummary profile={buildPreviewExitProfile()} error="请求超时" />), /更新失败 · 显示上次结果/);
-const status = render(<NetworkSummary profile={buildPreviewExitProfile()} />);
-assert.match(status, /重新检测/);
-assert.match(render(<NetworkSummary profile={buildPreviewExitProfile()} direct />), /直连时不适用/);
 const shield = render(<ShieldTab shield={snapshot.localShield} leakResult={null} nodeHost={null} />);
 assert.doesNotMatch(shield, /所选 VPS|已阻断/);
 assert.match(shield, state === "on" ? /未发现泄露/ : /不适用/);
@@ -197,22 +178,19 @@ const findingsHtml = render(
 );
 assert.match(findingsHtml, /机房数据中心属性/);
 assert.doesNotMatch(findingsHtml, /asn_type=|company_type=/);
-const view = (pro) =>
-  render(
-    <SubscriptionListPanel
-      profiles={profiles}
-      activeProfile={profile}
-      filteredNodes={profile?.nodes ?? []}
-      pro={pro}
-      selectedIndices={new Set()}
-      nodeQuery=""
-      availableProtos={["a", "b"]}
-      protoFilter="all"
-    />,
-  );
-assert.doesNotMatch(view(false), /加入监控|按协议筛选线路/);
+const view = render(
+  <SubscriptionListPanel
+    profiles={profiles}
+    activeProfile={profile}
+    filteredNodes={profile?.nodes ?? []}
+    selectedIndices={new Set()}
+    nodeQuery=""
+    availableProtos={["a", "b"]}
+    protoFilter="all"
+  />,
+);
 if (profile) {
-  assert.match(view(true), /按协议筛选线路/);
+  assert.match(view, /按协议筛选线路/);
   const browsing = render(
     <SubscriptionListPanel
       profiles={[profile, { ...profile, id: "running", name: "当前订阅" }]}
@@ -232,7 +210,6 @@ if (profile) {
       profiles={profiles}
       activeProfile={profile}
       filteredNodes={[]}
-      pro
       nodeQuery="nomatch"
       selectedIndices={new Set([1])}
       protoFilter="all"
@@ -241,7 +218,7 @@ if (profile) {
   );
   assert.match(filtered, /筛选外.*1/);
   assert.match(filtered, /加入监控/);
-} else assert.match(view(false), /导入订阅/);
+} else assert.match(view, /导入订阅/);
 if (state === "empty") {
   const start = (search) => {
     window.location.search = search;
