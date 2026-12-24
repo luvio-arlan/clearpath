@@ -43,18 +43,17 @@ interface TransferState {
   stageDetail: string | null;
 }
 
-/** 主状态行：只说明当前发生了什么，允许换行。 */
-function stageHeadline(stage: UpdateStage, currentTag: string, t: TransferState): string {
+/** 主状态行：只说明当前发生了什么，允许换行；标题行已写明当前版本或「已是最新」时不再重复。 */
+function stageHeadline(stage: UpdateStage, currentTag: string, hasNew: boolean, t: TransferState): string | null {
   if (stage === "downloading") {
     if (t.totalBytes > 0) return `正在下载更新 ${t.progressPct}%`;
     return t.stageDetail || "正在连接更新服务器…";
   }
   if (stage === "installing") return t.stageDetail || "正在校验 Ed25519 签名并安装，完成后自动重启";
   if (stage === "checking") return "正在核对官方签名发布清单…";
-  if (stage === "up-to-date") return `${currentTag} 已是最新版本`;
   if (stage === "error") return "更新检查或安装未完成，请重试或手动下载";
   if (stage === "idle" && t.stageDetail) return t.stageDetail;
-  return `当前版本 ${currentTag}`;
+  return hasNew ? `当前版本 ${currentTag}` : null;
 }
 
 /** 次要行：下载速度与剩余时间独立成行，不和状态、版本混在一起截断。 */
@@ -211,7 +210,7 @@ export const SoftwareUpdateSection: React.FC<SoftwareUpdateSectionProps> = ({
   const sizeText = formatByteSize(releaseInfo?.downloadSize ?? (totalBytes > 0 ? totalBytes : null));
   const releaseUrl = releaseInfo?.releaseUrl || FALLBACK_RELEASES_URL;
   const transfer = { progressPct, downloadedBytes, totalBytes, bytesPerSec, stageDetail };
-  const headline = stageHeadline(stage, currentTag, transfer);
+  const headline = stageHeadline(stage, currentTag, hasNew, transfer);
   const transferText = transferLine(stage, transfer);
 
   const openReleasePage = async () => {
@@ -243,9 +242,11 @@ export const SoftwareUpdateSection: React.FC<SoftwareUpdateSectionProps> = ({
 
           <div className="min-w-[200px] flex-1">
             <UpdateTitle stage={stage} currentTag={currentTag} latestTag={hasNew ? latestTag : null} sizeText={sizeText} />
-            <p className={`mt-1 break-words text-[12.5px] leading-[18px] ${stage === "error" ? "text-[var(--state-warn)]" : "text-[var(--ink-secondary)]"}`}>
-              {headline}
-            </p>
+            {headline && (
+              <p className={`mt-1 break-words text-[12.5px] leading-[18px] ${stage === "error" ? "text-[var(--state-warn)]" : "text-[var(--ink-secondary)]"}`}>
+                {headline}
+              </p>
+            )}
             {/* 只播报阶段变化；进度与速率高频刷新，不进入 live 区。 */}
             <span role="status" className="sr-only">
               {stage === "downloading" ? "正在下载更新" : stage === "installing" ? "正在安装更新" : ""}
