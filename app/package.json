@@ -2,7 +2,7 @@
   "name": "native-isp-cockpit",
   "private": true,
   "packageManager": "pnpm@12.10.0",
-  "version": "10.1.0",
+  "version": "11.0.0",
   "type": "module",
   "description": "Clearpath — Open-source cross-platform network observability cockpit, menu bar HUD, Wi-Fi diagnostics, and Linux server telemetry tool",
   "scripts": {
