@@ -5,8 +5,7 @@ use crate::ip_care::eval::{build_ai_risk_items, parse_google_jump_gl};
 use crate::ip_care::exit::{fetch_cf_trace, head_status_and_header, CfTrace};
 use crate::ip_care::intel::{normalize_cc, parse_ipquery_json, IpapiData};
 use crate::ip_care::{
-    fetch_ipapi, fetch_ipquery, merge_ip_intel, no_redirect_client, query_all_dnsbl,
-    read_bounded_json,
+    fetch_ip_intel, no_redirect_client, query_all_dnsbl, read_bounded_json,
 };
 use crate::dns_leak::{evaluate_ipv6_probe, probe_ipv6_raw, Ipv6RawProbe};
 use crate::local_probe::{fetch_exit_ipv4, leak_v4_client};
@@ -329,14 +328,8 @@ fn store_detail(detail: &ExitIpDetail) {
 
 async fn enrich_ip(ip: &str, existing: Option<IpapiData>, fb: &Fallback) -> ExitIpDetail {
     let v4 = ip.parse::<Ipv4Addr>().ok();
-    let (ipq, ipapi, dnsbl_items) = tokio::join!(
-        async {
-            match existing {
-                Some(data) => data,
-                None => fetch_ipquery(ip).await,
-            }
-        },
-        fetch_ipapi(ip),
+    let ((intel, _), dnsbl_items) = tokio::join!(
+        fetch_ip_intel(ip, existing),
         async {
             match v4 {
                 Some(addr) => query_all_dnsbl(addr).await,
@@ -344,7 +337,6 @@ async fn enrich_ip(ip: &str, existing: Option<IpapiData>, fb: &Fallback) -> Exit
             }
         },
     );
-    let intel = merge_ip_intel(ipq, ipapi);
     let checked = dnsbl_items.iter().filter(|d| d.error.is_none()).count() as u32;
     let listed = dnsbl_items.iter().filter(|d| d.listed).count() as u32;
     let detail = build_detail(ip, &intel, Some((checked, listed)), fb);
@@ -378,11 +370,12 @@ struct Probe {
 }
 
 impl Probe {
-    fn quick_detail(&self, ip: &str) -> ExitIpDetail {
-        let seed = self.seed.as_ref().filter(|s| s.ip == ip);
-        let intel = seed.and_then(|s| s.ipquery.clone()).unwrap_or_default();
-        let fb = seed.map(|s| s.fallback.clone()).unwrap_or_default();
-        build_detail(ip, &intel, None, &fb)
+    /// 首段只确认 IP：单一来源的归属可能有误，等投票完成再展示，避免先闪错地区或误报漂移。
+    fn quick_detail(ip: &str) -> ExitIpDetail {
+        ExitIpDetail {
+            region_label: "归属核对中".into(),
+            ..build_detail(ip, &IpapiData::default(), None, &Fallback::default())
+        }
     }
 }
 
@@ -607,8 +600,8 @@ pub async fn probe_exit_profile(
     }
     let partial_snap = assemble(
         &probe,
-        hit_main.clone().or_else(|| probe.primary_ip.as_deref().map(|ip| probe.quick_detail(ip))),
-        hit_ai.clone().or_else(|| probe.ai_split_ip.as_deref().map(|ip| probe.quick_detail(ip))),
+        hit_main.clone().or_else(|| probe.primary_ip.as_deref().map(Probe::quick_detail)),
+        hit_ai.clone().or_else(|| probe.ai_split_ip.as_deref().map(Probe::quick_detail)),
         true,
     );
     if !snapshot_incomplete(&partial_snap) {

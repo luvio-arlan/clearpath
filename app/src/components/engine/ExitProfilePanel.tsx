@@ -250,7 +250,11 @@ export const ExitProfilePanel: React.FC<ExitProfilePanelProps> = ({ profile, loa
             ) : (
               <span className="truncate text-[18px] font-medium text-zinc-300">出口暂不可达</span>
             )}
-            {overseas && <span className="truncate text-[12px] text-zinc-400">{[overseas.regionLabel, kind.label].filter(Boolean).join(" · ")}</span>}
+            {overseas && (
+              <span className="truncate text-[12px] text-zinc-400">
+                {[overseas.regionLabel, overseas.purityLevel !== "pending" && kind.label].filter(Boolean).join(" · ")}
+              </span>
+            )}
           </div>
           {overseas && <PurityRing score={overseas.purityScore} tone={purity.tone} label={purity.label} pending={profile.partial} />}
         </div>

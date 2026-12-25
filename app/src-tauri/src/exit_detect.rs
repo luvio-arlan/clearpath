@@ -172,7 +172,18 @@ async fn fetch_exit_geo_hint() -> Option<ExitGeoHint> {
 pub async fn detect_current_exit_node() -> Result<DetectedExitNode, String> {
     let (proxy_info, hint_opt) =
         tokio::join!(crate::mihomo::detect_active_proxy(), fetch_exit_geo_hint());
-    let hint = hint_opt.ok_or_else(|| "无法获取当前公网出口信息，请检查网络连接".to_string())?;
+    let mut hint = hint_opt.ok_or_else(|| "无法获取当前公网出口信息，请检查网络连接".to_string())?;
+    let (intel, _) = crate::ip_care::fetch_ip_intel(&hint.host, None).await;
+    if intel.country_code.is_some() {
+        hint = ExitGeoHint {
+            host: hint.host,
+            country_code: intel.country_code,
+            city: intel.city,
+            asn: intel.asn,
+            org: intel.org,
+            is_datacenter: intel.is_datacenter,
+        };
+    }
     build_detected_exit_node(hint, &proxy_info, &[])
 }
 

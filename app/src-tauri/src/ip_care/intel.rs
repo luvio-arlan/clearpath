@@ -37,6 +37,26 @@ pub(crate) fn normalize_cc(raw: Option<&str>) -> Option<String> {
     }
 }
 
+/// ipapi.is 免费接口只给英文国家名；表外的国家视为弃权，不参与投票。
+const COUNTRY_NAMES: [(&str, &str); 48] = [
+    ("Argentina", "AR"), ("Australia", "AU"), ("Austria", "AT"), ("Belgium", "BE"),
+    ("Brazil", "BR"), ("Bulgaria", "BG"), ("Canada", "CA"), ("Chile", "CL"),
+    ("China", "CN"), ("Czechia", "CZ"), ("Czech Republic", "CZ"), ("Denmark", "DK"),
+    ("Finland", "FI"), ("France", "FR"), ("Germany", "DE"), ("Hong Kong", "HK"),
+    ("Hungary", "HU"), ("India", "IN"), ("Indonesia", "ID"), ("Ireland", "IE"),
+    ("Israel", "IL"), ("Italy", "IT"), ("Japan", "JP"), ("Luxembourg", "LU"),
+    ("Macao", "MO"), ("Malaysia", "MY"), ("Mexico", "MX"), ("Netherlands", "NL"),
+    ("The Netherlands", "NL"), ("New Zealand", "NZ"), ("Norway", "NO"), ("Philippines", "PH"),
+    ("Poland", "PL"), ("Portugal", "PT"), ("Romania", "RO"), ("Russia", "RU"),
+    ("Singapore", "SG"), ("South Africa", "ZA"), ("South Korea", "KR"), ("Spain", "ES"),
+    ("Sweden", "SE"), ("Switzerland", "CH"), ("Taiwan", "TW"), ("Thailand", "TH"),
+    ("United Arab Emirates", "AE"), ("United Kingdom", "GB"), ("United States", "US"), ("Vietnam", "VN"),
+];
+
+fn country_name_to_code(name: &str) -> Option<String> {
+    COUNTRY_NAMES.iter().find(|(n, _)| n.eq_ignore_ascii_case(name.trim())).map(|(_, cc)| (*cc).to_string())
+}
+
 pub(crate) fn compute_geo_consistency(checks: &[IpCareGeoCrossCheck]) -> bool {
     let codes: Vec<&str> = checks
         .iter()
@@ -165,6 +185,7 @@ pub(crate) fn parse_ipapi_json(v: &Value) -> IpapiData {
         _ => None,
     };
     let country_code = normalize_cc(v.pointer("/location/country_code").and_then(Value::as_str));
+    let country_code = country_code.or_else(|| country_name_to_code(v.get("country")?.as_str()?));
     let city = trim_str("/location/city").or_else(|| trim_str("/city"));
     let abuser_score = parse_abuser_score(v.pointer("/company/abuser_score"))
         .or_else(|| parse_abuser_score(v.pointer("/asn/abuser_score")));
@@ -293,9 +314,10 @@ mod tests {
         assert!((parsed.abuser_score.unwrap() - 0.0001).abs() < 1e-9);
         let asn_only = serde_json::json!({"asn": {"abuser_score": "0.0374 (High)"}});
         assert_eq!(parse_ipapi_json(&asn_only).abuser_score, Some(0.0374));
-        let free = parse_ipapi_json(&serde_json::json!({"asn":"AS13335 Cloudflare, Inc.","company":"APNIC","city":"Brisbane"}));
+        let free = parse_ipapi_json(&serde_json::json!({"asn":"AS13335 Cloudflare, Inc.","company":"APNIC","city":"Brisbane","country":"Australia"}));
         assert_eq!(free.asn.as_deref(), Some("AS13335"));
         assert_eq!(free.org.as_deref(), Some("APNIC"));
+        assert_eq!(free.country_code.as_deref(), Some("AU"));
         assert!(free.abuser_score.is_none());
     }
 }

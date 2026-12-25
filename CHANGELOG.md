@@ -3,6 +3,14 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the release version (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v11.1.1 — 2026-12-24
+
+### 修复
+- 出口归属地改为四个 IP 库投票。此前只采信其中一家，遇到过期记录会把美国出口显示成香港，还可能误报 Google 区域漂移。
+- 归属与多数不符的来源不再参与「原生 ISP」与纯净度判断。证据不足时显示「常规出口」。
+- 检测的前一两秒显示「归属核对中」，投票完成后再给出地区，避免先闪出错误地区。
+- VPS 的 IP 检测与「识别当前出口」同步改用投票结果。
+
 ## v11.1.0 — 2026-12-24
 
 ### 全新首页

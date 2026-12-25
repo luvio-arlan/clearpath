@@ -2,6 +2,7 @@ pub(crate) mod eval;
 pub(crate) mod exit;
 pub mod intel;
 pub mod models;
+mod vote;
 
 use crate::models::{
     IpCareDnsblItem, IpCareGeoCrossCheck, IpCareGoogleRadar, IpCareHistoryPoint,
@@ -128,23 +129,13 @@ pub async fn run_ip_care_check(
     let ip_str = ip.to_string();
     let expected_from_flag = flag_to_country_code(&node.flag);
 
-    let (ipquery, ipapi, geo_ipwho, geo_ipinfo, third_party, dnsbl_items, exit_data) = tokio::join!(
-        fetch_ipquery(&ip_str),
-        fetch_ipapi(&ip_str),
-        fetch_ipwho(&ip_str),
-        fetch_ipinfo(&ip_str),
+    let ((intel, geo_checks), third_party, dnsbl_items, exit_data) = tokio::join!(
+        fetch_ip_intel(&ip_str, None),
         fetch_third_party_intel(&ip_str, keys),
         query_all_dnsbl(ip),
         exit::probe_exit_perspective(node, &ip_str),
     );
-    let intel = merge_ip_intel(ipquery, ipapi);
-
-    let geo_checks = vec![intel.geo.clone(), geo_ipwho, geo_ipinfo];
-    let country_code = intel.country_code.or_else(|| geo_checks.iter().find_map(|g| g.country_code.clone()));
-    let city = intel.city.or_else(|| geo_checks.iter().find_map(|g| g.city.clone()));
-    let asn = intel.asn.or_else(|| geo_checks.iter().find_map(|g| g.asn.clone()));
-    let org = intel.org.or_else(|| geo_checks.iter().find_map(|g| g.org.clone()));
-    let expected_country = expected_from_flag.or_else(|| country_code.clone());
+    let expected_country = expected_from_flag.or_else(|| intel.country_code.clone());
     let geo_consistent = compute_geo_consistency(&geo_checks);
 
     let dnsbl_checked = dnsbl_items.iter().filter(|d| d.error.is_none()).count() as u32;
@@ -158,10 +149,10 @@ pub async fn run_ip_care_check(
         score: 100,
         risk_level: "clean".into(),
         expected_country,
-        asn,
-        org,
-        country_code,
-        city,
+        asn: intel.asn,
+        org: intel.org,
+        country_code: intel.country_code,
+        city: intel.city,
         asn_type: intel.asn_type,
         company_type: intel.company_type,
         is_dual_isp: intel.is_dual_isp,
@@ -244,7 +235,7 @@ async fn resolve_target_ipv4(host: &str) -> Option<Ipv4Addr> {
     })
 }
 
-pub(crate) fn merge_ip_intel(primary: IpapiData, supplemental: IpapiData) -> IpapiData {
+fn merge_ip_intel(primary: IpapiData, supplemental: IpapiData) -> IpapiData {
     IpapiData {
         asn: primary.asn.or(supplemental.asn),
         org: primary.org.or(supplemental.org),
@@ -269,7 +260,23 @@ pub(crate) fn merge_ip_intel(primary: IpapiData, supplemental: IpapiData) -> Ipa
     }
 }
 
-pub(crate) async fn fetch_ipquery(ip: &str) -> IpapiData {
+/// 并发查询四个 IP 库并投票；`ipquery` 传入已取得的结果可省一次请求。
+pub(crate) async fn fetch_ip_intel(ip: &str, ipquery: Option<IpapiData>) -> (IpapiData, Vec<IpCareGeoCrossCheck>) {
+    let (ipquery, ipapi, ipwho, ipinfo) = tokio::join!(
+        async {
+            match ipquery {
+                Some(data) => data,
+                None => fetch_ipquery(ip).await,
+            }
+        },
+        fetch_ipapi(ip),
+        fetch_ipwho(ip),
+        fetch_ipinfo(ip),
+    );
+    vote::resolve_ip_intel(ipquery, ipapi, ipwho, ipinfo)
+}
+
+async fn fetch_ipquery(ip: &str) -> IpapiData {
     let mut fallback = IpapiData::default();
     fallback.geo.provider = "ipquery.io".into();
     let Some(client) = http_client() else { return fallback };
@@ -282,7 +289,7 @@ pub(crate) async fn fetch_ipquery(ip: &str) -> IpapiData {
     read_bounded_json(resp).await.map(|v| parse_ipquery_json(&v)).unwrap_or(fallback)
 }
 
-pub(crate) async fn fetch_ipapi(ip: &str) -> IpapiData {
+async fn fetch_ipapi(ip: &str) -> IpapiData {
     let mut fallback = IpapiData::default();
     fallback.geo.provider = "ipapi.is".into();
     let Some(client) = http_client() else { return fallback };
