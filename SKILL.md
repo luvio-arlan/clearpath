@@ -58,7 +58,7 @@ ssh <host> 'sudo sh -s' < scripts/vps-watchdog-harden.sh   # 假死自愈 + 5 �
 2. 收到脱敏诊断包按归因分流：Wi-Fi 回落 / 网关抖动 `>= 5ms` → Stage 4；`qdisc` / `initcwnd` / `conntrack` / DNS 异常 → Stage 1–2；公网丢包或 IP 异常 → 双向 `mtr` + Stage 5。
 3. **自定义配置与入口/落地要点**：
    - 自由管理用户自有 Clash（Mihomo）/ Sing-box / V2Ray / Xray / Surge 订阅；Clearpath 合成引擎自动处理 DoH 引导 `hosts`、Fake-IP 白名单、AI 独立策略组、验证域对齐与 `DIRECT-V4` 防泄露。
-   - 入口机 Xray 保持 `streamSettings.sockopt.domainStrategy: "ForceIPv4"`、`fakedns`、`metrics`、与路由不冲突的 `dns.servers`、全热备一致的验证域/社交合流规则，以及与客户端对齐的 Reality MLKEM；入口→落地 `la-hy2` 按双向实测校准 `brutalUp/Down` 并配保活；纯 IPv4 落地机 `sing-box` 锁 `ipv4_only` 并封私网/保留网段/25 端口；透明订阅反代用 [vps-sub-dualstack.sh](./scripts/vps-sub-dualstack.sh)（队列 `64`、超时 `15s`、systemd 沙箱），上线双 UA 必测。
+   - 入口机 Xray 保持 `streamSettings.sockopt.domainStrategy: "ForceIPv4"`、`fakedns`、`metrics`、与路由不冲突的 `dns.servers`、全热备一致的验证域/社交合流规则，以及与客户端对齐的 Reality MLKEM；入口→落地 `la-hy2` 按双向实测校准 `brutalUp/Down` 并配保活；纯 IPv4 落地机 `sing-box` 锁 `ipv4_only` 并封私网/保留网段/25 端口；透明订阅反代用 [vps-sub-dualstack.sh](./scripts/vps-sub-dualstack.sh)（队列 `64`、超时 `15s`、systemd 沙箱），上线双 UA 必测；新增/更换双栈入口机时，若本机启用了 macOS PF 禁 IPv6 锚点，同步删除旧机 IPv6、写入新机公网 IPv6 并重载 PF，防止新机 IPv6 节点被 `block drop` 静默超时。
 
 ## Stage 4 · 本机 Wi-Fi 与路由器
 

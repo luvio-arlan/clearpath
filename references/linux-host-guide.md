@@ -145,7 +145,7 @@ ssh <host> 'sudo sh -s' < scripts/vps-watchdog-harden.sh   # 假死内核自愈 
 - **透明订阅反代（[`vps-sub-dualstack.sh`](../scripts/vps-sub-dualstack.sh)）**：面板订阅收口至 `127.0.0.1:2097`（清空面板 `subDomain` 校验防 `403`），公网 `:2096` 由该脚本代理（监听队列 `64`、请求超时 `15s`、systemd 沙箱加固且保留 `AF_NETLINK` 以便 `ip -6 addr` 探测公网 IPv6）：
   - 注入 `unified-delay: true` 与直接落到入口机的 204 探活地址 `http://cp.cloudflare.com/generate_204`（禁用 `https://` 与会二次入落地隧道的 `www.gstatic.com`）。
   - 自动精简冗长城市名与 `Profile-Title`；检测到公网 IPv6 时自动开启 `ipv6: true` + `dns.ipv6: false`、克隆 IPv6 节点、注入 `IP-CIDR6,<v6>/128,DIRECT,no-resolve` 与 `DIRECT-V4` 及 `v6/v4` `url-test`（`tolerance: 8`、`interval: 60`）；无公网 IPv6 主机自动退回 `ipv6: false`。
-- **双栈接入与 macOS PF 防泄露三件套**：客户端顶层 `ipv6: true` + `dns.ipv6: false`；所有非 `IP-CIDR6` 的直连规则（含国内应用进程直连与内网 Bypass）改走 `{ name: DIRECT-V4, type: direct, ip-version: ipv4 }`（Clearpath 合成引擎已自动处理），防止撞上 PF `block drop out quick inet6` 黑洞卡死 3–8 秒；PF 锚点仅对 `user root` 精确放行入口机公网 IPv6 代理端口（`443/8443`）。Windows Clash Verge 勿同时开系统代理与 TUN。
+- **双栈接入与 macOS PF 防泄露三件套**：客户端顶层 `ipv6: true` + `dns.ipv6: false`；所有非 `IP-CIDR6` 的直连规则（含国内应用进程直连与内网 Bypass）改走 `{ name: DIRECT-V4, type: direct, ip-version: ipv4 }`（Clearpath 合成引擎已自动处理），防止撞上 PF `block drop out quick inet6` 黑洞卡死 3–8 秒；PF 锚点仅对 `user root` 精确放行入口机公网 IPv6 代理端口（`443/8443`）。**新增、更换或下线双栈入口机时，必须同步更新本机 PF IPv6 白名单（删掉旧机 IPv6、补入新机公网 IPv6）并重载 PF 锚点**——订阅刷新不会联动改写内核防火墙，漏同步会被 `block drop` 静默丢包（不回 RST）导致新机 IPv6 节点与 `v6/v4` 自动选路持续超时；验证非 `root` 拦截时须测 IPv6 字面量地址（Fake-IP 下测域名会落到 IPv4 造成误判）。Windows Clash Verge 勿同时开系统代理与 TUN。
 - **上线前双 UA + 出口对照验收**：
   ```bash
   curl -sI -A "clash.meta" "http://<SERVER_IP>:<SUB_PORT><SUB_PATH>" | grep -iE "^(Profile-Title|Content-Disposition|Subscription-Userinfo):"
@@ -187,6 +187,7 @@ ssh <host> 'sudo sh -s' < scripts/vps-watchdog-harden.sh   # 假死内核自愈 
 | TCP 通但 TLS/Reality 握手 `EOF` 或 `CONNECT` 超时 | 服务端 DNS `SERVFAIL`；或 Reality MLKEM 两端版本未对齐 | `nslookup <TARGET>`、核对 Xray `>= 26.9.8` ⇔ `support-x25519mlkem768` · 见 [§四.1](#1-入口机-xray-四大核心基线) |
 | 主站与登录/验证域出口分裂，频繁触发二次验证 | 入口机 Xray 落地规则漏覆盖验证域或社交合流全系 | 本机 `trace_route` 定界 + 补全所有入口机 Xray 规则 · 见 [§四.2](#2-服务端分流验证域--社交合流全系) |
 | 客户端关了 IPv6 仍报「IPv6 泄露」（显示 VPS 自身 IPv6） | 入口机 `direct` 出站用 `UseIPv4` 而非 `ForceIPv4` | 改为 `streamSettings.sockopt.domainStrategy: "ForceIPv4"` · 见 [§四.1](#1-入口机-xray-四大核心基线) |
+| 更换/新增双栈入口机后 IPv6 节点全超时或选路卡顿，但同机 IPv4 正常 | 本机 macOS PF 锚点仍残留旧机 IPv6、未放行新机公网 IPv6，被 `block drop out quick inet6` 静默黑洞 | 清理旧机 IPv6、写入新机 IPv6 并重载 PF 锚点，核验非 `root` IPv6 字面量仍被阻断 · 见 [§四.4](#4-3x-ui-订阅出厂清单透明反代与双栈防泄露) |
 | 看板报面板失联（HTTP 403）或改 SSH 端口后失联 | `3x-ui >= 3.12` 缺 Bearer `apiToken`；云商外层安全组未放行新端口 | 签发 `apiToken` 验 `200`；先放云商安全组再改机内端口 · 见 [§三.3](#3-防火墙落地机隔离与-ssh--fail2ban) / [§四.4](#4-3x-ui-订阅出厂清单透明反代与双栈防泄露) |
 | 偶发重启、SSH 无响应或后台 `Online` 全端口超时 | OOM / 磁盘满 / 宿主机存储 I/O 僵死 | `dmesg -T \| grep -i oom`、`df -h`、同区测网关定界 · 见 [§三.2](#2-后台-online-但全端口超时假死自愈) |
 | `apt-get upgrade` 在 `grub-pc` 报错缺盘符 | 新镜像 debconf 未绑定根块设备 | `lsblk -no PKNAME "$(findmnt -no SOURCE /)"` + `dpkg-reconfigure grub-pc` · 见 [§三.1](#1-瘦身稳定与系统维护) |
