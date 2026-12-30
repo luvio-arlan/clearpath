@@ -3,6 +3,15 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the release version (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v11.1.2 — 2026-12-30
+
+### 主机体检
+- 内核合规体检原生支持纯 `sing-box` 落地机：同时识别 `3x-ui` 与 `sing-box` 守护进程，在无 Xray 配置时自动核验 `/etc/sing-box/config.json` 的 BitTorrent 拦截规则，并对纯 `sing-box` 主机明确标注 Reality MLKEM 不适用。
+
+### 安全与运维手册
+- 更新锁文件中的 `zbus`（`6.11.0`）与 `field-offset`（`0.3.8`），修复上游安全公告与撤回包告警。
+- 运维手册与排障速查表补充两项实操规范：Fail2ban 保持 `mode = normal` 避免误封看板周期性 TCP 探活，以及更换双栈入口机时同步更新 macOS PF IPv6 白名单。
+
 ## v11.1.1 — 2026-12-24
 
 ### 修复
