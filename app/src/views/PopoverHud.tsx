@@ -15,6 +15,12 @@ const LiquidTooltipLayer = lazy(() => import("../components/LiquidTooltipLayer")
 const loadMenu = () => import("./TrayContextMenu");
 const TrayContextMenu = lazy(() => loadMenu().then((m) => ({ default: m.TrayContextMenu })));
 
+const panelLoading = (
+  <div role="status" className="grid h-full place-items-center text-[13px] text-[var(--ink-secondary)]">
+    正在加载面板…
+  </div>
+);
+
 function useUpdateTag() {
   const [tag, setTag] = useState<string | null>(null);
   useEffect(() => {
@@ -57,7 +63,7 @@ export const PopoverHud: React.FC = () => {
         {phase === "idle" ? null : hover ? (
           <TrayHoverCard snapshot={t.snapshot} />
         ) : mode === "menu" ? (
-          <Suspense fallback={null}>
+          <Suspense fallback={panelLoading}>
             <TrayContextMenu
               nodes={t.nodes}
               activeNode={t.activeNode}
@@ -74,7 +80,7 @@ export const PopoverHud: React.FC = () => {
             />
           </Suspense>
         ) : (
-          <Suspense fallback={null}>
+          <Suspense fallback={panelLoading}>
             <HudPanel
               activeNode={t.activeNode}
               notice={t.toast}

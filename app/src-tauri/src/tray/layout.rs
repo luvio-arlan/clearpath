@@ -206,11 +206,12 @@ pub(super) fn is_toggle_edge(state: tauri::tray::MouseButtonState, macos: bool) 
 
 pub(super) fn should_suppress_on_down(
     is_open: bool,
+    visible: bool,
     just_blurred: bool,
     current_mode: PopoverMode,
     clicked_mode: PopoverMode,
 ) -> bool {
-    current_mode == clicked_mode && (is_open || just_blurred)
+    current_mode == clicked_mode && ((is_open && visible) || just_blurred)
 }
 
 pub fn format_compact_bps(bps: u64) -> String {
@@ -381,8 +382,8 @@ mod tests {
         assert!(!should_show_hover(true, PopoverMode::Hud, true));
         assert!(!should_show_hover(true, PopoverMode::Menu, true));
         assert!(!should_show_hover(false, PopoverMode::Hover, false));
-        assert!(!should_suppress_on_down(true, false, PopoverMode::Hover, PopoverMode::Hud));
-        assert!(!should_suppress_on_down(true, false, PopoverMode::Hover, PopoverMode::Menu));
+        assert!(!should_suppress_on_down(true, true, false, PopoverMode::Hover, PopoverMode::Hud));
+        assert!(!should_suppress_on_down(true, true, false, PopoverMode::Hover, PopoverMode::Menu));
     }
 
     #[test]
@@ -392,9 +393,16 @@ mod tests {
         assert!(!super::is_toggle_edge(Up, true));
         assert!(super::is_toggle_edge(Up, false));
         for target in [PopoverMode::Hud, PopoverMode::Menu] {
-            assert!(!should_suppress_on_down(true, true, PopoverMode::Hover, target));
+            assert!(!should_suppress_on_down(true, true, true, PopoverMode::Hover, target));
             assert!(!should_show_hover(true, target, true));
-            assert!(should_suppress_on_down(true, false, target, target));
+            assert!(should_suppress_on_down(true, true, false, target, target));
+        }
+    }
+
+    #[test]
+    fn hidden_window_reopens_even_when_marked_open() {
+        for mode in [PopoverMode::Hud, PopoverMode::Menu] {
+            assert!(!should_suppress_on_down(true, false, false, mode, mode));
         }
     }
 
@@ -402,6 +410,7 @@ mod tests {
     fn tray_click_down_suppresses_bounce_back_reopen() {
         assert!(should_suppress_on_down(
             true,
+            true,
             false,
             PopoverMode::Hud,
             PopoverMode::Hud
@@ -409,16 +418,19 @@ mod tests {
         assert!(should_suppress_on_down(
             false,
             true,
+            true,
             PopoverMode::Hud,
             PopoverMode::Hud
         ));
         assert!(!should_suppress_on_down(
             false,
+            true,
             false,
             PopoverMode::Hud,
             PopoverMode::Hud
         ));
         assert!(!should_suppress_on_down(
+            true,
             true,
             true,
             PopoverMode::Menu,

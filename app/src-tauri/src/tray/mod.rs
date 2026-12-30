@@ -39,10 +39,16 @@ fn last_blur_slot() -> &'static Mutex<Option<Instant>> {
     LAST_POPOVER_BLUR.get_or_init(|| Mutex::new(None))
 }
 
-pub fn record_popover_blur() {
+fn record_popover_blur(macos: bool) -> bool {
+    // 非激活 NSPanel 的失焦可能晚于下一次按下。由带序号的外部点击和工作区监听收起，
+    // 避免旧失焦关闭新面板，或把随后的独立点击当成同一次操作。
+    if macos {
+        return false;
+    }
     if let Ok(mut guard) = last_blur_slot().lock() {
         *guard = Some(Instant::now());
     }
+    true
 }
 
 pub fn clear_popover_blur() {
@@ -461,7 +467,8 @@ pub fn toggle_popover_at(
         let is_open = POPOVER_OPEN.load(Ordering::SeqCst);
         let current_mode = PopoverMode::from_u8(POPOVER_MODE.load(Ordering::SeqCst));
 
-        let suppress = should_suppress_on_down(is_open, was_just_blurred(), current_mode, mode);
+        let visible = is_open && pop.is_visible().unwrap_or(false);
+        let suppress = should_suppress_on_down(is_open, visible, was_just_blurred(), current_mode, mode);
         clear_popover_blur();
         if suppress {
             if is_open {
@@ -623,8 +630,8 @@ pub fn setup_tray_and_windows(app: &App, state: Arc<CockpitState>) -> tauri::Res
             if let WindowEvent::Focused(false) = event {
                 if POPOVER_OPEN.load(Ordering::SeqCst)
                     && PopoverMode::from_u8(POPOVER_MODE.load(Ordering::SeqCst)) != PopoverMode::Hover
+                    && record_popover_blur(cfg!(target_os = "macos"))
                 {
-                    record_popover_blur();
                     hide_popover_animated(&handle);
                 }
             }
@@ -632,4 +639,18 @@ pub fn setup_tray_and_windows(app: &App, state: Arc<CockpitState>) -> tauri::Res
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mac_blur_does_not_swallow_the_next_press() {
+        assert!(!record_popover_blur(true));
+        for mode in [PopoverMode::Hud, PopoverMode::Menu] {
+            assert!(!should_suppress_on_down(false, true, was_just_blurred(), mode, mode));
+        }
+        clear_popover_blur();
+    }
 }

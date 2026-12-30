@@ -3,6 +3,13 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the release version (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v11.1.3 — 2026-12-30
+
+### 菜单栏浮窗
+- 修复 macOS 浮窗失焦后立即再次点击菜单栏图标，面板偶尔无法打开的问题。
+- 浮窗意外隐藏时，再次点击图标即可重新打开控制面板或快捷菜单。
+- 左键控制面板和右键快捷菜单加载较慢时显示提示，避免出现空白浮窗。
+
 ## v11.1.2 — 2026-12-30
 
 ### 主机体检
