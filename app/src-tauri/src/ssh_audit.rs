@@ -20,6 +20,7 @@ echo "MEM_KB=$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo 2>/dev/null)"
 echo "RMEM_MAX=$(sysctl -n net.core.rmem_max 2>/dev/null)"
 echo "WMEM_MAX=$(sysctl -n net.core.wmem_max 2>/dev/null)"
 echo "XUI=$(systemctl is-active x-ui 2>/dev/null)"
+echo "SINGBOX=$(systemctl is-active sing-box 2>/dev/null)"
 echo "UFW=$(ufw status 2>/dev/null | head -n 1)"
 # Inspect effective root policy for this connection, including Match rules.
 set -- $SSH_CONNECTION
@@ -69,16 +70,24 @@ echo "DNS_ROTATE=$(grep -c '^options.*rotate' /etc/resolv.conf 2>/dev/null)"
 BT_BLOCK=unknown
 if command -v python3 >/dev/null 2>&1; then
   BT_BLOCK=$(python3 -I -c '
-import json, sqlite3
-try:
-    with open("/usr/local/x-ui/bin/config.json") as f:
-        cfg = json.load(f)
-except FileNotFoundError:
-    with sqlite3.connect("file:/etc/x-ui/x-ui.db?mode=ro", uri=True) as con:
-        row = con.execute("SELECT value FROM settings WHERE key=? LIMIT 1", ("xrayTemplateConfig",)).fetchone()
-        cfg = json.loads(row[0])
-blocked = {o["tag"] for o in cfg.get("outbounds", []) if o.get("protocol") == "blackhole" and o.get("tag")}
-print(int(any(isinstance(r.get("protocol"), list) and "bittorrent" in r["protocol"] and r.get("outboundTag") in blocked for r in cfg.get("routing", {}).get("rules", []))))
+import json, sqlite3, subprocess
+has_bt = lambda v: v == "bittorrent" or (isinstance(v, list) and "bittorrent" in v)
+def check_xray():
+    try: cfg = json.load(open("/usr/local/x-ui/bin/config.json"))
+    except FileNotFoundError:
+        with sqlite3.connect("file:/etc/x-ui/x-ui.db?mode=ro", uri=True) as con:
+            row = con.execute("SELECT value FROM settings WHERE key=? LIMIT 1", ("xrayTemplateConfig",)).fetchone()
+            cfg = json.loads(row[0])
+    blocked = {o["tag"] for o in cfg.get("outbounds", []) if o.get("protocol") == "blackhole" and o.get("tag")}
+    return int(any(has_bt(r.get("protocol")) and r.get("outboundTag") in blocked for r in cfg.get("routing", {}).get("rules", []) if isinstance(r, dict)))
+def check_singbox():
+    cfg = json.load(open("/etc/sing-box/config.json"))
+    blocked = {o["tag"] for o in cfg.get("outbounds", []) if o.get("type") == "block" and o.get("tag")}
+    return int(any(has_bt(r.get("protocol")) and (r.get("action") == "reject" or r.get("outbound") in blocked) for r in cfg.get("route", {}).get("rules", []) if isinstance(r, dict)))
+xui_up = subprocess.run(["systemctl", "is-active", "--quiet", "x-ui"]).returncode == 0
+for fn in ((check_xray, check_singbox) if xui_up else (check_singbox, check_xray)):
+    try: print(fn()); break
+    except Exception: pass
 ' 2>/dev/null)
 fi
 echo "BT_BLOCK=${BT_BLOCK:-unknown}"
@@ -194,11 +203,27 @@ fn parse_xray_version(raw: &str) -> Option<(u32, u32, u32)> {
     Some((parts.next()??, parts.next()??, parts.next().flatten().unwrap_or(0)))
 }
 
+fn daemon_health(kv: &HashMap<String, String>) -> (bool, &'static str, Option<bool>, String) {
+    let xui = kv.get("XUI").map(|s| s.trim()).unwrap_or_default();
+    let sb = kv.get("SINGBOX").map(|s| s.trim()).unwrap_or_default();
+    match (xui == "active", sb == "active") {
+        (true, true) => (false, "3x-ui / Xray 守护进程", Some(true), "3x-ui + sing-box (active)".into()),
+        (true, false) => (false, "3x-ui / Xray 守护进程", Some(true), "active".into()),
+        (false, true) => (true, "sing-box 守护进程", Some(true), "sing-box (active)".into()),
+        (false, false) => (false, "3x-ui / Xray 守护进程", Some(false), [xui, sb, "inactive"].into_iter().find(|s| !s.is_empty()).unwrap_or("inactive").into()),
+    }
+}
+
 /// 服务端 Xray 版本与本机订阅 `support-x25519mlkem768` 是否对齐；只改一端（如单独降级 Xray）即握手静默失败。
 fn reality_pq_health(kv: &HashMap<String, String>) -> (Option<bool>, String) {
     let raw = kv.get("XRAY_VER").map(|s| s.trim()).unwrap_or_default();
     let Some(ver) = parse_xray_version(raw) else {
-        return (None, "未识别 Xray 版本".into());
+        let msg = if kv.get("XUI").map(|s| s.trim()) != Some("active") && kv.get("SINGBOX").map(|s| s.trim()) == Some("active") {
+            "纯 sing-box 落地，不适用 Reality MLKEM"
+        } else {
+            "未识别 Xray 版本"
+        };
+        return (None, msg.into());
     };
     let count = |k: &str| kv.get(k).and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
     let (on, off) = (count("CLIENT_PQ_ON"), count("CLIENT_PQ_OFF"));
@@ -255,6 +280,7 @@ fn build_items(kv: &HashMap<String, String>) -> Vec<AuditItem> {
         "0" => (Some(false), "未配置"),
         _ => (None, "无法核验"),
     };
+    let (pure_singbox, daemon_label, daemon_ok, daemon_actual) = daemon_health(kv);
     let (auth_ok, auth_actual) = ssh_auth_health(&get("SSH_AUTH"));
     let (dns_ok, dns_actual) = dns_health(kv);
     let (initcwnd_ok, initcwnd_actual) = initcwnd_health(&get("INITCWND"));
@@ -342,9 +368,9 @@ fn build_items(kv: &HashMap<String, String>) -> Vec<AuditItem> {
         ),
         item(
             "xui",
-            "3x-ui / Xray 守护进程",
-            get("XUI") == "active",
-            get("XUI"),
+            daemon_label,
+            daemon_ok,
+            daemon_actual,
             "active",
             "critical",
         ),
@@ -405,10 +431,10 @@ fn build_items(kv: &HashMap<String, String>) -> Vec<AuditItem> {
         ),
         item(
             "bt_block",
-            "Xray 路由防 BT 污染",
+            if pure_singbox { "sing-box 路由防 BT 污染" } else { "Xray 路由防 BT 污染" },
             bt_block,
             bt_actual.into(),
-            "bittorrent -> blocked",
+            if pure_singbox { "bittorrent -> reject" } else { "bittorrent -> blocked" },
             "warn",
         ),
     ]
@@ -455,6 +481,7 @@ pub async fn run_ssh_audit(node: &NodeConfig, client_pq: (usize, usize)) -> Audi
             "RMEM_MAX",
             "WMEM_MAX",
             "XUI",
+            "SINGBOX",
             "UFW",
             "SSH_AUTH",
             "SWAP",
@@ -535,34 +562,25 @@ mod tests {
         assert!(parse_probe_fields(b"CC=bbr", required).is_none());
     }
 
+    fn baseline_kv(overrides: &[(&str, &str)]) -> HashMap<String, String> {
+        let mut map = kv(&[
+            ("QDISC", "qdisc fq 8001: root;"), ("QDISC_SVC", "enabled"), ("CC", "bbr"),
+            ("TFO", "0"), ("ECN", "0"), ("KEEPALIVE", "120"), ("INITCWND", ""),
+            ("CT_LOOSE", "1"), ("REORDER", "3"), ("MEM_KB", "996000"),
+            ("RMEM_MAX", "16777216"), ("WMEM_MAX", "16777216"), ("XUI", "active"),
+            ("UFW", "Status: active"), ("SSH_AUTH", "no,no,without-password"), ("SWAP", "1"),
+            ("F2B_CUR", "0"), ("F2B_TOT", "12"), ("DNS_TOTAL", "2"), ("DNS_BAD", ""),
+            ("BT_BLOCK", "1"), ("XRAY_VER", "26.11.9"), ("CLIENT_PQ_ON", "2"), ("CLIENT_PQ_OFF", "0"),
+        ]);
+        for (k, v) in overrides {
+            map.insert((*k).to_string(), (*v).to_string());
+        }
+        map
+    }
+
     #[test]
     fn audit_items_cover_kernel_firewall_and_dns_baseline() {
-        let items = build_items(&kv(&[
-            ("QDISC", "qdisc fq 8001: root;"),
-            ("QDISC_SVC", "enabled"),
-            ("CC", "bbr"),
-            ("TFO", "0"),
-            ("ECN", "0"),
-            ("KEEPALIVE", "120"),
-            ("INITCWND", ""),
-            ("CT_LOOSE", "1"),
-            ("REORDER", "3"),
-            ("MEM_KB", "996000"),
-            ("RMEM_MAX", "16777216"),
-            ("WMEM_MAX", "16777216"),
-            ("XUI", "active"),
-            ("UFW", "Status: active"),
-            ("SSH_AUTH", "no,no,without-password"),
-            ("SWAP", "1"),
-            ("F2B_CUR", "0"),
-            ("F2B_TOT", "12"),
-            ("DNS_TOTAL", "2"),
-            ("DNS_BAD", ""),
-            ("BT_BLOCK", "1"),
-            ("XRAY_VER", "26.11.9"),
-            ("CLIENT_PQ_ON", "2"),
-            ("CLIENT_PQ_OFF", "0"),
-        ]));
+        let items = build_items(&baseline_kv(&[]));
         assert_eq!(items.len(), 17);
         assert!(items.iter().all(|i| i.passed == Some(true)), "{items:?}");
         assert_eq!(items[0].actual, "fq (已持久化)");
@@ -638,5 +656,22 @@ mod tests {
             ["conntrack_loose", "tcp_reordering", "socket_buf", "reality_pq", "ssh_auth", "dns", "bt_block"]
         );
         assert_eq!(audit_score(&items), 20);
+    }
+
+    #[test]
+    fn pure_singbox_landing_host_scores_full_marks_and_fails_when_stopped() {
+        let items = build_items(&baseline_kv(&[
+            ("XUI", "inactive"), ("SINGBOX", "active"), ("XRAY_VER", ""), ("CLIENT_PQ_ON", "0"),
+        ]));
+        assert_eq!(audit_score(&items), 100);
+        let by_key = |k: &str| items.iter().find(|i| i.key == k).unwrap();
+        assert_eq!((by_key("xui").passed, by_key("xui").actual.as_str()), (Some(true), "sing-box (active)"));
+        assert_eq!((by_key("bt_block").passed, by_key("bt_block").expected.as_str()), (Some(true), "bittorrent -> reject"));
+        assert_eq!(by_key("reality_pq").passed, None);
+        assert!(by_key("reality_pq").actual.contains("sing-box"));
+
+        let broken = build_items(&kv(&[("XUI", "inactive"), ("SINGBOX", "inactive"), ("BT_BLOCK", "0")]));
+        assert_eq!(broken.iter().find(|i| i.key == "xui").unwrap().passed, Some(false));
+        assert_eq!(broken.iter().find(|i| i.key == "bt_block").unwrap().passed, Some(false));
     }
 }
