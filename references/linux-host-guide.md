@@ -109,7 +109,7 @@ ssh <host> 'sudo sh -s' < scripts/vps-watchdog-harden.sh   # 假死内核自愈 
     sshd -t && sshd -T -C "user=root,addr=$peer,host=$peer,laddr=$local_ip,lport=$local_port" |
       grep -E '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin|pubkeyauthentication|clientaliveinterval) '
     ```
-- **Fail2ban 递增封禁**：`sshd` jail 绑定实际 SSH 端口并采用 `backend = systemd`，追加 `/etc/fail2ban/jail.d/99-clearpath-increment.local`（`ignoreip = 127.0.0.1/8 ::1`、`bantime.increment = true`、`bantime.factor = 2`、`bantime.maxtime = 1w`），累犯封禁指数升级。
+- **Fail2ban 递增封禁（严禁 `mode = aggressive`）**：`sshd` jail 绑定实际 SSH 端口、采用 `backend = systemd` 并保持 **`mode = normal`**，追加 `/etc/fail2ban/jail.d/99-clearpath-increment.local`（`ignoreip = 127.0.0.1/8 ::1 <可信入口IP>`、`bantime.increment = true`、`bantime.factor = 2`、`bantime.maxtime = 1w`），累犯封禁指数升级。**切勿开启 `mode = aggressive`**：该模式会把 Clearpath 看板的周期性 TCP 端口探活（`kex_exchange_identification: Connection closed by remote host`）当成暴力扫描累计封禁，导致客户端出口 IP 或探针 IP 被锁死、SSH 深度体检超时。
 
 ## 四、入口 → 落地与双栈接入规范
 
@@ -189,5 +189,6 @@ ssh <host> 'sudo sh -s' < scripts/vps-watchdog-harden.sh   # 假死内核自愈 
 | 客户端关了 IPv6 仍报「IPv6 泄露」（显示 VPS 自身 IPv6） | 入口机 `direct` 出站用 `UseIPv4` 而非 `ForceIPv4` | 改为 `streamSettings.sockopt.domainStrategy: "ForceIPv4"` · 见 [§四.1](#1-入口机-xray-四大核心基线) |
 | 更换/新增双栈入口机后 IPv6 节点全超时或选路卡顿，但同机 IPv4 正常 | 本机 macOS PF 锚点仍残留旧机 IPv6、未放行新机公网 IPv6，被 `block drop out quick inet6` 静默黑洞 | 清理旧机 IPv6、写入新机 IPv6 并重载 PF 锚点，核验非 `root` IPv6 字面量仍被阻断 · 见 [§四.4](#4-3x-ui-订阅出厂清单透明反代与双栈防泄露) |
 | 看板报面板失联（HTTP 403）或改 SSH 端口后失联 | `3x-ui >= 3.12` 缺 Bearer `apiToken`；云商外层安全组未放行新端口 | 签发 `apiToken` 验 `200`；先放云商安全组再改机内端口 · 见 [§三.3](#3-防火墙落地机隔离与-ssh--fail2ban) / [§四.4](#4-3x-ui-订阅出厂清单透明反代与双栈防泄露) |
+| 看板 SSH 深度体检超时，但节点业务正常、经跳板机 SSH 可连 | Fail2ban `sshd` 开了 `mode = aggressive`，把看板周期性 TCP 探活断开（`kex_exchange_identification`）误封 | 经跳板机查 `fail2ban-client status sshd`，改为 `mode = normal`、`ignoreip` 加可信入口 IP 并 `fail2ban-client unban --all` · 见 [§三.3](#3-防火墙落地机隔离与-ssh--fail2ban) |
 | 偶发重启、SSH 无响应或后台 `Online` 全端口超时 | OOM / 磁盘满 / 宿主机存储 I/O 僵死 | `dmesg -T \| grep -i oom`、`df -h`、同区测网关定界 · 见 [§三.2](#2-后台-online-但全端口超时假死自愈) |
 | `apt-get upgrade` 在 `grub-pc` 报错缺盘符 | 新镜像 debconf 未绑定根块设备 | `lsblk -no PKNAME "$(findmnt -no SOURCE /)"` + `dpkg-reconfigure grub-pc` · 见 [§三.1](#1-瘦身稳定与系统维护) |

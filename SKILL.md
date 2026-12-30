@@ -48,7 +48,7 @@ ssh <host> 'sudo sh -s' < scripts/vps-watchdog-harden.sh   # 假死自愈 + 5 �
 
 1. **瘦身与自动安全更新**：按需停用 `snapd`、`multipathd`、`exim4`（LSB 需 `stop + update-rc.d disable + mask`）及错误 `tuned` 覆盖；`journald` 限 `SystemMaxUse=200M`；装 `vnstat`；启用仅安全补丁且 `Automatic-Reboot "false"` 的 `unattended-upgrades`。
 2. **防火墙与落地隔离（严禁远程 `ufw reset`）**：先放行云商外层安全组再改端口；机内先放行 `<SSH_PORT>/tcp` 与业务端口，封禁出站 `25/tcp`，再 `default deny incoming` → `--force enable`。落地机业务端口仅对入口 IP 放行，测端口封闭须绕开本机 TUN 绑定物理网卡。
-3. **SSH 与 Fail2ban**：独立公钥会话验通后关密码与键盘交互认证，备份移除镜像遗留的 `PermitRootLogin yes` / `PasswordAuthentication yes` 片段，用 `sshd -T -C` 核验连接态生效值；Fail2ban 守护实际 SSH 端口并启用递增封禁（`bantime.increment = true`、`maxtime = 1w`）。
+3. **SSH 与 Fail2ban**：独立公钥会话验通后关密码与键盘交互认证，备份移除镜像遗留的 `PermitRootLogin yes` / `PasswordAuthentication yes` 片段，用 `sshd -T -C` 核验连接态生效值；Fail2ban 守护实际 SSH 端口，保持 `mode = normal`（严禁 `aggressive`，避免把看板周期性 TCP 探活误判为暴力扫描封禁出口 IP）并启用递增封禁（`bantime.increment = true`、`maxtime = 1w`）。
 
 ## Stage 3 · 看板接入、入口落地与双栈规范
 
