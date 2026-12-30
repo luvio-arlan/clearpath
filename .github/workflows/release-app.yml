@@ -97,6 +97,8 @@ jobs:
   # 推 tag 触发时缓存只属于该 tag，每次都从零编译。
   build-bundles:
     needs: preflight
+    outputs:
+      dmg_sha256: ${{ steps.smoke.outputs.dmg_sha256 }}
     strategy:
       fail-fast: false
       matrix:
@@ -182,7 +184,9 @@ jobs:
           for target in $TARGETS; do
             node scripts/verify-bundle.mjs "$target" "app/src-tauri/target/$target/release/bundle/macos/Clearpath.app.tar.gz"
           done
-      - name: Check installer size budget
+      - name: Check installer size and smoke-test the staged DMG
+        id: smoke
+        timeout-minutes: 15
         shell: bash
         run: |
           set -euo pipefail
@@ -191,6 +195,17 @@ jobs:
           [[ ${#installers[@]} -eq 1 ]] || { echo "::error::expected one installer in dist-release/${{ matrix.name }}, found ${#installers[@]}"; exit 1; }
           file="${installers[0]}"
           node scripts/smoke.mjs --size-only "${{ matrix.name }}" "$file"
+          sums="$RUNNER_TEMP/installer.sha256"
+          (cd "$(dirname "$file")" && shasum -a 256 "$(basename "$file")") > "$sums"
+          node scripts/smoke.mjs --runs 3 --verify-sums "$sums" "$file" --out "smoke-${{ matrix.name }}.json"
+          echo "dmg_sha256=$(cut -d ' ' -f 1 "$sums")" >> "$GITHUB_OUTPUT"
+      - if: always() && steps.smoke.outcome != 'skipped'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: smoke-${{ matrix.name }}
+          path: smoke-${{ matrix.name }}.json
+          overwrite: true
+          if-no-files-found: warn
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: bundles-${{ matrix.name }}
@@ -198,7 +213,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # 先建草稿：校验更新签名、生成 latest.json / SHA256SUMS 并上传到草稿 Release（草稿不创建 tag）。
+  # 冒烟通过后建草稿：校验更新签名、生成 latest.json / SHA256SUMS 并上传到草稿 Release（草稿不创建 tag）。
   draft-release:
     needs: [preflight, ci-wait, quality-gate, build-bundles]
     if: >-
@@ -223,15 +238,21 @@ jobs:
           pattern: bundles-*
           path: all-bundles/
       - name: Assemble manifest, checksums and notes
+        env:
+          DMG_SHA256: ${{ needs.build-bundles.outputs.dmg_sha256 }}
         shell: bash
         run: |
           set -euo pipefail
           flag=""
           if [[ -n "$(find all-bundles -name notarized.flag)" ]]; then flag="--notarized"; fi
           node scripts/release-manifest.mjs assemble --version "$VERSION" --repo "${{ github.repository }}" --bundles all-bundles --out release-out $flag
+          grep -Fxq "$DMG_SHA256  Clearpath_${VERSION}_aarch64.dmg" release-out/SHA256SUMS.txt || {
+            echo "::error::Release DMG does not match the smoke-tested installer"; exit 1;
+          }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-manifest
+          overwrite: true
           path: |
             release-out/latest.json
             release-out/SHA256SUMS.txt
@@ -261,51 +282,10 @@ jobs:
           retry ensure_draft
           retry gh release upload "$tag" release-out/*.dmg release-out/*.tar.gz release-out/*.sig release-out/latest.json release-out/SHA256SUMS.txt --clobber
 
-  # 冒烟：在干净机器上核对与草稿相同的安装包（SHA256SUMS），安装并以 --smoke 启动，卡 app/budget.json 运行时预算。
-  smoke:
-    needs: [preflight, draft-release]
-    if: ${{ !cancelled() && needs.draft-release.result == 'success' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: darwin-aarch64
-            os: macos-15
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version-file: .node-version
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: bundles-${{ matrix.name }}
-          path: smoke-in/
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: release-manifest
-          path: smoke-in/
-      - name: Verify checksum and run the installer smoke test
-        shell: bash
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          installers=(smoke-in/${{ matrix.name }}/*.dmg)
-          [[ ${#installers[@]} -eq 1 ]] || { echo "::error::expected one installer in smoke-in/${{ matrix.name }}, found ${#installers[@]}"; exit 1; }
-          file="${installers[0]}"
-          node scripts/smoke.mjs --runs 3 --verify-sums smoke-in/SHA256SUMS.txt "$file" --out "smoke-${{ matrix.name }}.json"
-      - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: smoke-${{ matrix.name }}
-          path: smoke-${{ matrix.name }}.json
-          if-no-files-found: warn
-
   # 安装包冒烟通过才转正；转正时 GitHub 创建 vX.Y.Z tag（ADR-0002）。
   publish-release:
-    needs: [preflight, draft-release, smoke]
-    if: ${{ !cancelled() && !inputs.dry_run && needs.draft-release.result == 'success' && needs.smoke.result == 'success' }}
+    needs: [preflight, draft-release]
+    if: ${{ !cancelled() && !inputs.dry_run && needs.draft-release.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

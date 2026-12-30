@@ -462,7 +462,7 @@ const preflight = releaseJobs["preflight"] ?? "";
 const ciWait = releaseJobs["ci-wait"] ?? "";
 const build = releaseJobs["build-bundles"] ?? "";
 const draft = releaseJobs["draft-release"] ?? "";
-const smoke = releaseJobs["smoke"] ?? "";
+
 const publish = releaseJobs["publish-release"] ?? "";
 const buildRows = build.split(/^\s*- name: /m).slice(1);
 const macArmRow = buildRows.find((row) => row.startsWith("darwin-aarch64\n")) ?? "";
@@ -484,6 +484,9 @@ const releaseBuildOk =
   build.includes("codesign --verify --deep --strict") &&
   build.includes("node scripts/verify-bundle.mjs") &&
   build.includes("node scripts/smoke.mjs --size-only") &&
+  !releaseJobs.smoke &&
+  build.includes("node scripts/smoke.mjs --runs 3 --verify-sums") &&
+  build.includes("dmg_sha256:") &&
   /tauri build [^\n]*--target "\$target"/.test(build);
 const releasePublishOk =
   draft.includes("needs: [preflight, ci-wait, quality-gate, build-bundles]") &&
@@ -492,16 +495,16 @@ const releasePublishOk =
   draft.includes("node scripts/release-manifest.mjs assemble") &&
   draft.includes("--draft") &&
   !/--draft=false/.test(draft) &&
-  smoke.includes("name: darwin-aarch64") &&
-  smoke.includes("os: macos-15") &&
-  smoke.includes("node scripts/smoke.mjs --runs 3 --verify-sums") &&
-  publish.includes("needs: [preflight, draft-release, smoke]") &&
-  publish.includes("needs.smoke.result == 'success'") &&
+  draft.includes("needs.build-bundles.outputs.dmg_sha256") &&
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: 匹配工作流中的 Bash 变量。
+  draft.includes('grep -Fxq "$DMG_SHA256  Clearpath_${VERSION}_aarch64.dmg" release-out/SHA256SUMS.txt') &&
+  publish.includes("needs: [preflight, draft-release]") &&
+  publish.includes("needs.draft-release.result == 'success'") &&
   publish.includes("--draft=false") &&
   publish.includes("run: node scripts/release-manifest.mjs verify-live");
 if (!releaseGateOk || !releaseBuildOk || !releasePublishOk || /releaseDraft:\s*["']?false/i.test(releaseText)) {
   failures.push(
-    `[RELEASE_WORKFLOW_PARITY] .github/workflows/release-app.yml must gate Apple Silicon (reuse main CI, wait for it, or run the gate) and verify the macOS arm64 build, upload it to a draft, smoke-test every installer and only then publish.\n` +
+    `[RELEASE_WORKFLOW_PARITY] .github/workflows/release-app.yml must gate Apple Silicon (reuse main CI, wait for it, or run the gate) and smoke-test the Apple Silicon installer on its build runner, match its checksum before drafting and only then publish.\n` +
       `  Fix: Keep preflight CI lookup + ci-wait/quality-gate fallback, only the darwin-aarch64 build, and centralized manifest assembly/live check; remove parallel releaseDraft: false.`,
   );
 }

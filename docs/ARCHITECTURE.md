@@ -80,7 +80,7 @@ Clearpath 是 Tauri v2 桌面应用：React 前端运行在系统 WebView 里，
 仍然生效的架构取舍（ADR），决定作废时直接删除，编号不复用。
 
 - <a id="adr-0001"></a>**ADR-0001 · 按切片演进与棘轮冻结**：新规则零违规接入，存量用只降不升棘轮冻结；重构与行为修改不混在同一提交。
-- <a id="adr-0002"></a>**ADR-0002 · tag 由发布流水线在验证后创建**：`pnpm release` 从 `main` 触发流水线以复用 Actions 缓存；先建草稿 Release，Apple Silicon 安装包冒烟通过转正时才创建 `vX.Y.Z` tag。
+- <a id="adr-0002"></a>**ADR-0002 · tag 由发布流水线在验证后创建**：`pnpm release` 从 `main` 触发流水线以复用 Actions 缓存；Apple Silicon 安装包在构建机上冒烟通过后才建草稿 Release，转正时才创建 `vX.Y.Z` tag。
 - <a id="adr-0003"></a>**ADR-0003 · 单一静态工具链**：前端统一用 Biome（`lineWidth: 160`）与 knip，分层方向、循环依赖与平台棘轮统一收口至 `scripts/lint-arch.mjs`。
 - <a id="adr-0004"></a>**ADR-0004 · 本机 0600 凭据存储**：`secrets.json` / `intel_keys.json` 采用 `0600` 私有文件与内存缓存，避免未公证/ad-hoc 签名更新时触发 macOS 钥匙串重复授权弹窗。
 - <a id="adr-0005"></a>**ADR-0005 · macOS 签名与公证按凭据条件执行**：CI 配齐 Apple 证书凭据时自动签名、公证并 `spctl` 复核；缺省保持 ad-hoc 签名并在发布页如实标注。自动更新完整性由 Ed25519 验签独立保证。

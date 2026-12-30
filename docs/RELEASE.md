@@ -37,9 +37,8 @@ pnpm release patch      # 也可指定 minor、major 或明确的新版本号
 | --- | --- | --- |
 | `preflight` | 核对版本号与 CHANGELOG 段，查询 `main` 上同一提交的 CI | 不发布 |
 | `ci-wait` / `quality-gate` | 复用或等待 `main` 的 CI；没有则在 Apple Silicon Mac 自跑 `node scripts/check.mjs` | 不发布 |
-| `build-bundles` | 只构建 `aarch64-apple-darwin`；可选公证；按 `app/budget.json` 的 `installers` 检查安装包体积 | 不发布 |
-| `draft-release` | 验证唯一更新包签名（`darwin-aarch64` 与 `darwin-aarch64-app` 指向同一文件），生成 `latest.json` 与 `SHA256SUMS.txt`，上传到**草稿** Release | 草稿留在原处，用户不可见 |
-| `smoke` | 在 Apple Silicon Mac 上按 `SHA256SUMS.txt` 校验 DMG，只读挂载并验签后以 `--smoke` 启动三次，取中位数检查首屏时间、常驻内存和空闲 CPU（`budget.json` 的 `runtime`） | 草稿不转正 |
+| `build-bundles` | 只构建 `aarch64-apple-darwin`；可选公证；按 `app/budget.json` 的 `installers` 检查安装包体积。同一台 Mac 计算 DMG 的 SHA-256，只读挂载并验签，连续启动三次，取中位数检查首屏时间、常驻内存和空闲 CPU（`budget.json` 的 `runtime`） | 不创建新草稿，不发布 |
+| `draft-release` | 验证唯一更新包签名（`darwin-aarch64` 与 `darwin-aarch64-app` 指向同一文件），生成 `latest.json` 与 `SHA256SUMS.txt`，核对下载到的 DMG 摘要与冒烟通过的文件一致后上传到**草稿** Release | 草稿留在原处，用户不可见 |
 | `publish-release` | 草稿一次性转为 Latest（此刻创建 tag），在线复核 `latest.json` 与下载（CDN 刷新慢时退避重试约 5 分钟） | 见下文回滚 |
 
 `draft-release` 与 `publish-release` 对 GitHub 的写操作都是幂等的，遇到临时拒绝（如 `HTTP 403: Resource not accessible by integration`）会退避重试约 3 分钟；仍失败就过几分钟 `gh run rerun <run-id> --failed`，草稿会被复用，不必重新构建。若转正已成功、只有在线复核失败（Release 已是 Latest），版本其实已经上线：本地 `verify-live` 通过后再 `gh run rerun <run-id> --failed` 让记录转绿。
@@ -58,7 +57,7 @@ node scripts/smoke.mjs --runs 3 /Applications/Clearpath.app
 
 客户端只升级到更高版本，不会自动降级。回滚的目标是**让还没升级的用户不再收到坏版本**，再用更高版本号修复已升级的用户。
 
-1. **草稿或冒烟失败**：什么都不用做，用户看不到草稿。修复后重新运行流水线会复用并覆盖同一草稿；放弃该版本则 `gh release delete vX.Y.Z --yes`（草稿没有 tag）。
+1. **冒烟或草稿失败**：冒烟失败时不会创建新草稿，已有草稿对用户不可见。修复后重新运行流水线会复用并覆盖同一草稿；放弃该版本则 `gh release delete vX.Y.Z --yes`（草稿没有 tag）。
 2. **已转正后发现问题**：
    ```bash
    gh release edit vX.Y.Z --prerelease          # 坏版本退出 Latest；更新检查跳过 prerelease
