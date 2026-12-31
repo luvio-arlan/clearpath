@@ -523,7 +523,8 @@ if (!fs.existsSync(budgetPath)) {
 }
 
 const guide = path.join(ROOT, "llms.txt");
-const links = fs.existsSync(guide) ? [...fs.readFileSync(guide, "utf8").matchAll(/\]\(([^)]+)\)/g)].map((m) => m[1]) : [];
+// Local fragments are checked against the actual handbook headings in docs.test.mjs.
+const links = fs.existsSync(guide) ? [...fs.readFileSync(guide, "utf8").matchAll(/\]\(([^)]+)\)/g)].map((m) => m[1].split("#", 1)[0]) : [];
 for (const entry of new Set(["AGENTS.md", ...links])) {
   if (!links.includes(entry) || !fs.existsSync(path.join(ROOT, entry))) {
     failures.push(`[AGENT_LINK] llms.txt: missing local reference '${entry}'. Fix the path or update the task map.`);

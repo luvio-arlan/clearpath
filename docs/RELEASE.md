@@ -78,7 +78,9 @@ node scripts/smoke.mjs --runs 3 /Applications/Clearpath.app
 
 ## 兼容性
 
-- 更新检查优先走 GitHub Releases API，限流时回退 CDN `latest.json`，跳过 draft / prerelease，并校验本平台签名包已就绪；安装前落盘历史并关闭隧道子进程。
+- 优先查询 GitHub Releases API，跳过草稿和预发布。查询失败时回退到 CDN 的 `latest.json`。只向用户提示更高的正式版本。
+- Apple Silicon 更新包、同名 `.sig` 和 `latest.json` 都应已上传且非空。清单回退路径要求目标平台有 HTTPS 下载地址和非空签名。文件不齐时显示发布页入口，安装时仍由更新插件验签。
+- 安装前保存历史并关闭隧道子进程。检查版本、安装应用和同步网络服务是分开的操作。
 - 仓库由 `native-isp-vps` 更名为 `clearpath`，GitHub 301 重定向保证老客户端平滑升级；`identifier` 保持 `dev.luvio.native-isp-cockpit`。
 
 ## macOS 应用签名与更新签名
