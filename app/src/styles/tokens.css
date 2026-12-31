@@ -40,7 +40,7 @@
     --stability-outage-band: rgba(244, 63, 94, 0.24);
     --stability-degraded-band: rgba(245, 158, 11, 0.16);
     --stability-outage-stroke: #fb7185;
-    --update-canvas-bg: rgb(9 12 20 / calc(0.92 - var(--glass-t) * 0.48));
+    --update-canvas-bg: #0d1220;
     --update-surface-btn: rgba(255, 255, 255, 0.065);
     --update-surface-btn-hover: rgba(255, 255, 255, 0.12);
     --update-surface-border: rgba(255, 255, 255, 0.11);

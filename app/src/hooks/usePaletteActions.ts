@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import type { PaletteAction } from "../lib/commands";
+import { useMemo } from "react";
+import type { PaletteAction, PaletteCommand } from "../lib/commands";
 import { api } from "../lib/tauri";
 import type { NavKey } from "../lib/workspace";
 import type { AppSettingsPatch } from "../types/telemetry";
@@ -12,18 +12,15 @@ interface PaletteOptions {
   onProbe: () => Promise<void> | void;
   onCheckUpdate: () => void;
   onToast: (msg: string) => void;
-  pages: ReadonlyArray<{ id: string; title: string; keywords?: string }>;
+  pages: ReadonlyArray<PaletteCommand & { id: NavKey }>;
 }
 
 /** 主窗口命令面板：页面跳转与高频操作；打开快捷键由 useAppShortcuts 统一分发。 */
 export function usePaletteActions({ theme, onNavigate, onSaveSettings, onProbe, onCheckUpdate, onToast, pages: pageDefs }: PaletteOptions) {
-  const [open, setOpen] = useState(false);
-
-  const actions = useMemo<PaletteAction[]>(() => {
+  return useMemo<PaletteAction[]>(() => {
     const pages: PaletteAction[] = pageDefs.map((item) => ({
       ...item,
-      group: "页面",
-      run: () => onNavigate(item.id as NavKey),
+      run: () => onNavigate(item.id),
     }));
     return [
       ...pages,
@@ -59,6 +56,4 @@ export function usePaletteActions({ theme, onNavigate, onSaveSettings, onProbe, 
       },
     ];
   }, [onCheckUpdate, onNavigate, onProbe, onSaveSettings, onToast, pageDefs, theme]);
-
-  return { open, setOpen, actions };
 }

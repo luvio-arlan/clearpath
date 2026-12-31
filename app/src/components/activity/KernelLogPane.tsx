@@ -5,6 +5,7 @@ import { IconButton } from "../ui/Primitives";
 import { filterLogs, formatClock } from "../../lib/activity";
 import { stripPictos } from "../../lib/display";
 import { useKernelLogs } from "../../hooks/useActivity";
+import { ActivityList } from "./ActivityList";
 import type { KernelLogEntry, KernelLogLevel } from "../../types/activity";
 import { PaneHeader, type ActivityPane } from "./PaneHeader";
 
@@ -22,7 +23,6 @@ const LEVEL_STYLE: Record<KernelLogLevel, string> = {
   error: "bg-rose-500/12 text-rose-300",
 };
 const LEVEL_NAME: Record<KernelLogLevel, string> = { debug: "调试", info: "信息", warning: "警告", error: "错误" };
-const ROW_LIMIT = 500;
 
 const LogRow = React.memo(function LogRow({ entry: e }: { entry: KernelLogEntry }) {
   const text = stripPictos(e.message);
@@ -45,7 +45,7 @@ export const KernelLogPane: React.FC<{ pane: ActivityPane; onPane: (p: ActivityP
   const [level, setLevel] = useState<KernelLogLevel>("info");
   const [query, setQuery] = useState("");
   const { entries, connected, paused, togglePause, clear } = useKernelLogs(level);
-  const visible = useMemo(() => filterLogs(entries, query, level).slice(-ROW_LIMIT).reverse(), [entries, query, level]);
+  const visible = useMemo(() => filterLogs(entries, query, level).reverse(), [entries, query, level]);
 
   return (
     <>
@@ -60,9 +60,9 @@ export const KernelLogPane: React.FC<{ pane: ActivityPane; onPane: (p: ActivityP
       </PaneHeader>
 
       <div className="ui-group flex min-h-[140px] flex-1 flex-col">
-        {paused && (
-          <div className="flex h-9 shrink-0 items-center px-3.5 text-[12px] text-amber-300">
-            <span className="truncate">已暂停 · 新日志仍在后台收集，继续后显示</span>
+        {(paused || (!connected && entries.length > 0)) && (
+          <div role="status" className="flex h-9 shrink-0 items-center px-3.5 text-[12px] text-amber-300">
+            <span className="truncate">{!connected ? `${paused ? "已暂停 · " : ""}日志流未连接，正在重试` : "已暂停 · 新日志仍在后台收集，继续后显示"}</span>
           </div>
         )}
         {visible.length === 0 ? (
@@ -72,11 +72,9 @@ export const KernelLogPane: React.FC<{ pane: ActivityPane; onPane: (p: ActivityP
             <span className="text-[12px] text-zinc-500">{connected ? "链接、IP 与本机路径已自动脱敏" : "开启代理后，内核日志会实时出现在这里"}</span>
           </div>
         ) : (
-          <div className="min-h-0 flex-1 divide-y divide-hairline overflow-y-auto">
-            {visible.map((e) => (
-              <LogRow key={e.seq} entry={e} />
-            ))}
-          </div>
+          <ActivityList key={JSON.stringify([query, level])} rows={visible}>
+            {(e) => <LogRow key={e.seq} entry={e} />}
+          </ActivityList>
         )}
       </div>
     </>

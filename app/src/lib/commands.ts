@@ -1,15 +1,42 @@
+import { HOST_ONLY, type NavKey } from "./workspace.ts";
+
 export interface PaletteCommand {
   id: string;
   title: string;
   /** 补充说明或分组提示，显示在标题右侧。 */
   hint?: string;
   group: string;
+  shortcut?: string;
   /** 额外检索词：同义词、英文名、字母缩写。 */
   keywords?: string;
 }
 
 export interface PaletteAction extends PaletteCommand {
   run: () => void;
+}
+
+const PAGE_TERMS: Record<NavKey, string> = {
+  proxy: "首页 开启 断开 切换线路 网速 延迟 流量 出口 dashboard home latency",
+  profiles: "导入 更新 订阅链接 校准 用量 subscription import quota",
+  rules: "分流 匹配 路由 routing trace",
+  activity: "实时连接 进程 应用 日志 connections logs",
+  config: "DNS 覆写 白名单 端口 链式代理 TUN fake-ip mihomo",
+  compose: "导出 YAML",
+  shield: "防泄露 防泄漏 DNS IPv6 QUIC leak",
+  wifi: "wifi 无线网络 信号 抖动 PMTU",
+  overview: "主机 负载 监控 server",
+  users: "链接 二维码 客户端 分享 share",
+  network: "三网 回程 稳定性 测速 speed",
+  ipcare: "信誉 地区 黑名单 DNSBL",
+  audit: "体检 防火墙 内核参数 SSH",
+  settings: "偏好设置 主题 音效 快捷键 网络服务 备份 恢复 WebDAV MCP preferences backup",
+};
+
+export function pageCommand(id: NavKey, title: string, visible: readonly NavKey[]) {
+  const index = visible.indexOf(id);
+  const group = id === "settings" ? "通用" : HOST_ONLY.has(id) ? "VPS 管理" : "订阅管理";
+  const shortcut = id === "settings" ? "⌘," : index >= 0 && index < 9 ? `⌘${index + 1}` : undefined;
+  return { id, title, group, shortcut, keywords: `${id} ${group} ${PAGE_TERMS[id]}` };
 }
 
 const NEEDLE_SPLIT = /\s+/;
@@ -47,7 +74,7 @@ export function rankCommands<T extends PaletteCommand>(commands: readonly T[], q
   return scored.map((entry) => entry.cmd);
 }
 
-/** 列表键盘移动：首尾不循环；无结果时返回 -1。 */
+/** 列表键盘移动：首尾不循环；无结果时不移动。 */
 export function movePaletteCursor(key: string, current: number, count: number): number | null {
   if (count < 1) return null;
   if (key === "ArrowDown") return current < 0 ? 0 : Math.min(count - 1, current + 1);

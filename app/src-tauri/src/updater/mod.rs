@@ -89,20 +89,27 @@ fn parse_release_info_for(current: &str, json: &Value, os: &str, arch: &str) -> 
         .map(str::to_string);
 
     if let Some(assets) = json.get("assets").and_then(Value::as_array) {
-        let mut names = assets.iter().filter_map(|asset| asset["name"].as_str());
-        info.updater_ready = names.clone().any(|name| name == "latest.json")
-            && target_sig_suffix(os, arch).is_some_and(|suffix| {
-                names.any(|name| name.to_ascii_lowercase().ends_with(suffix))
-            });
+        let uploaded = || assets.iter().filter(|asset| {
+            asset["size"].as_u64().is_some_and(|size| size > 0)
+                && asset.get("state").is_none_or(|state| state == "uploaded")
+        });
+        let names = || uploaded().filter_map(|asset| asset["name"].as_str());
         info.download_size = target_sig_suffix(os, arch).and_then(|sig| {
-            let bundle = sig.trim_end_matches(".sig");
-            assets.iter().find_map(|asset| {
-                let name = asset["name"].as_str()?.to_ascii_lowercase();
-                name.ends_with(bundle)
-                    .then(|| asset["size"].as_u64())
-                    .flatten()
+            let suffix = sig.trim_end_matches(".sig");
+            uploaded().find_map(|asset| {
+                let name = asset["name"].as_str()?;
+                let size = asset["size"].as_u64()?;
+                if !name.to_ascii_lowercase().ends_with(suffix) {
+                    return None;
+                }
+                let signature = format!("{name}.sig");
+                names()
+                    .any(|file| file.eq_ignore_ascii_case(&signature))
+                    .then_some(size)
             })
         });
+        info.updater_ready =
+            info.download_size.is_some() && names().any(|name| name == "latest.json");
     }
 
     info
@@ -133,6 +140,7 @@ fn parse_manifest_info_for(current: &str, json: &Value, os: &str, arch: &str) ->
 fn should_run_periodic_check(enabled: bool, last_checked_secs: i64, now_secs: i64) -> bool {
     enabled
         && (last_checked_secs == 0
+            || now_secs < last_checked_secs
             || now_secs.saturating_sub(last_checked_secs) >= PERIODIC_CHECK_INTERVAL_SECS)
 }
 
@@ -208,7 +216,7 @@ pub fn spawn_periodic_check(app: AppHandle, state: Arc<CockpitState>) {
             let _ = app.emit("cockpit://update-available", &info);
             if let Some(latest) = info.latest_version.as_deref() {
                 let already_notified = last_notified_version.as_deref() == Some(latest);
-                if !already_notified && !state::any_window_visible(&app) {
+                if info.updater_ready && !already_notified && !state::any_window_visible(&app) {
                     let _ = app
                         .notification()
                         .builder()
@@ -237,8 +245,8 @@ mod tests {
             "draft": false,
             "prerelease": false,
             "assets": [
-                { "name": "Clearpath_0.6.0_aarch64.app.tar.gz.SIG" },
-                { "name": "latest.json" },
+                { "name": "Clearpath_0.6.0_aarch64.app.tar.gz.SIG", "size": 428 },
+                { "name": "latest.json", "size": 950 },
                 { "name": "Clearpath_0.6.0_aarch64.app.tar.gz", "size": 13_841_203 },
                 { "name": "Clearpath_0.6.0_aarch64.dmg", "size": 20_000_000 }
             ]
@@ -277,6 +285,37 @@ mod tests {
         }
         payload["assets"][1] = Value::Null;
         assert!(!parse_release_info_for("0.5.4", &payload, "macos", "aarch64").updater_ready);
+    }
+
+    #[test]
+    fn incomplete_or_mismatched_bundles_do_not_offer_installation() {
+        let mut payload = json!({
+            "tag_name": "v1.0.1",
+            "assets": [
+                {"name":"latest.json","size":950},
+                {"name":"Clearpath_aarch64.app.tar.gz.sig","size":428}
+            ]
+        });
+        let parse = |p: &Value| parse_release_info_for("1.0.0", p, "macos", "aarch64");
+        assert!(parse(&payload).has_update);
+        assert!(!parse(&payload).updater_ready);
+        payload["assets"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"name":"Other_aarch64.app.tar.gz","size":123}));
+        assert!(!parse(&payload).updater_ready);
+        payload["assets"][2] = json!({"name":"Clearpath_aarch64.app.tar.gz","size":0});
+        assert!(!parse(&payload).updater_ready);
+        payload["assets"][2]["size"] = json!(123);
+        assert!(parse(&payload).updater_ready);
+        assert_eq!(parse(&payload).download_size, Some(123));
+        for index in 0..3 {
+            for invalid in [json!({"size":0}), json!({"size":null}), json!({"state":"starter"})] {
+                let mut partial = payload.clone();
+                partial["assets"][index].as_object_mut().unwrap().extend(invalid.as_object().unwrap().clone());
+                assert!(!parse(&partial).updater_ready, "incomplete asset {index}: {invalid}");
+            }
+        }
     }
 
     #[test]
@@ -330,6 +369,7 @@ mod tests {
     fn periodic_check_respects_toggle_and_six_hour_interval() {
         let base = 1_700_000_000_i64;
         assert!(should_run_periodic_check(true, 0, 45));
+        assert!(should_run_periodic_check(true, base, base - 1));
         assert!(!should_run_periodic_check(false, 0, 45));
         assert!(!should_run_periodic_check(
             false,

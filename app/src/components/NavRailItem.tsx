@@ -40,7 +40,7 @@ export const NavRailItem: React.FC<NavRailItemProps> = ({
       onClick={() => onNavigate(item.id)}
       aria-current={active ? "page" : undefined}
       title={showProxyMark ? proxyTitle : showIpCareMark ? ipTitle : undefined}
-      className={`flex h-[var(--rail-row)] w-full items-center justify-between gap-2 rounded-[10px] px-3 text-[13px] outline-none transition-colors ${
+      className={`flex h-[var(--rail-row)] w-full items-center justify-between gap-2 rounded-[10px] px-3 text-[13px] transition-colors duration-[var(--motion-hover)] ${
         active ? "lg-nav-active font-medium text-[var(--ink-primary)]" : "text-zinc-200 hover:bg-hover"
       }`}
     >

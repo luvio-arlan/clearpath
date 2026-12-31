@@ -93,11 +93,10 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
     vpsRefreshKey.current = activeNode.id;
     void onRefresh().catch(reportError("hud.refresh"));
   }, [vps, vpsInfo.configured, vpsInfo.connected, activeNode.id, onRefresh]);
-  const throughput = useThroughput(vps ? snapshot?.history : undefined, !vps && local.online);
-  const lastVpsSample = throughput.data[throughput.data.length - 1] ?? null;
+  const throughput = useThroughput(vps ? snapshot?.history : undefined, !vps && local.online, snapshot);
   const showTraffic = vps ? Boolean(vpsInfo.connected || throughput.data.length > 0) : local.online;
-  const down = vps ? (vpsInfo.connected ? xui?.netDownBps : (lastVpsSample?.down ?? null)) : (throughput.tip?.down ?? local.down);
-  const up = vps ? (vpsInfo.connected ? xui?.netUpBps : (lastVpsSample?.up ?? null)) : (throughput.tip?.up ?? local.up);
+  const down = vps ? (vpsInfo.connected ? xui?.netDownBps : null) : throughput.tip?.down;
+  const up = vps ? (vpsInfo.connected ? xui?.netUpBps : null) : throughput.tip?.up;
   const url = vps ? activeNode.subUrl : null;
   const copy = async () => {
     if (url && (await copyText(url))) flashCopied();

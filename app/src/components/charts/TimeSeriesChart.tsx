@@ -324,7 +324,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
         } else {
           s.end = ease(s.end, target, dt, FOLLOW_MS);
         }
-        moving = Boolean(live) && (Math.abs(target - s.end) > 0.5 || now - s.lag < latest || Math.abs(s.lagTarget - s.lag) >= 1);
+        moving = !reduce && Boolean(live) && (Math.abs(target - s.end) > 0.5 || now - s.lag < latest || Math.abs(s.lagTarget - s.lag) >= 1);
         for (const g of groups) {
           const cur = s.max[g];
           const tgt = s.target[g] ?? 1;

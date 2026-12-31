@@ -20,7 +20,11 @@ export function nextPreviewVersion(currentVersion: string): string {
   return `${currentVersion.replace(/^[vV]/, "")}-next`;
 }
 
-export const CHECK_UNREACHABLE = "暂时连不上更新服务器，稍后会自动再试";
+export const CHECK_UNREACHABLE = "暂时连不上更新服务器，请稍后重试";
+
+export function installGuidance(hasNew: boolean, ready: boolean): string {
+  return hasNew && !ready ? "自动更新包尚未就绪，请稍后重新检测或前往发布页。" : "安装后应用会自动重启，请先保存修改。";
+}
 
 export function formatUpdateError(err: unknown): string {
   const raw = (err instanceof Error ? err.message : String(err ?? "")).trim();
@@ -52,7 +56,7 @@ export function formatUpdateError(err: unknown): string {
 }
 
 export function isPeriodicCheckDue(lastCheckedAt: number | null, nowMs: number, intervalMs = PERIODIC_UPDATE_CHECK_MS): boolean {
-  if (lastCheckedAt === null) return true;
+  if (lastCheckedAt === null || nowMs < lastCheckedAt) return true;
   return nowMs - lastCheckedAt >= intervalMs;
 }
 

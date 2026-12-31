@@ -106,7 +106,7 @@ const GroupMenu: React.FC<{ groups: ProxyGroup[]; active: ProxyGroup; onSelect: 
           value: g.name,
           label: copy.title,
           leading: <GroupGlyph intent={copy.intent} size="sm" active={active.name === g.name} />,
-          hint: <span className="block max-w-[115px] truncate">{g.leaf ? stripFlag(g.leaf) : "未选择"}</span>,
+          hint: <span className="block max-w-[115px] truncate">{lineSubtitle(g, false)}</span>,
         };
       })}
     />
@@ -123,8 +123,10 @@ const Empty: React.FC<{ icon: React.ReactNode; title: string; hint: string }> = 
 
 function lineSubtitle(group: ProxyGroup | null, direct: boolean): string {
   if (direct) return "直连中";
-  if (group?.leaf) return stripFlag(group.leaf);
-  return group?.now === "DIRECT" ? "直连" : "未选择线路";
+  const leaf = group?.leaf ?? group?.now;
+  if (leaf === "DIRECT" || leaf === "DIRECT-V4") return "直连";
+  if (leaf === "REJECT" || leaf === "REJECT-DROP") return "拦截";
+  return leaf ? stripFlag(leaf) : "未选择线路";
 }
 
 function Regions({ view, renderRow }: { view: ReturnType<typeof buildSections>; renderRow: (node: ProxyNode) => React.ReactNode }) {

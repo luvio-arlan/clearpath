@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
@@ -44,7 +44,7 @@ function buildPreviewRelease(): GitHubReleaseInfo {
       "- 后台检查更新失败时不再打断当前操作，下次唤醒或联网后自动重试。",
       "",
       "### 升级提示",
-      "- **零手工干预**：覆盖安装后自动生效，订阅、线路与设置全部保留。",
+      "- 安装后自动重启应用，保留已保存的订阅与设置。",
       "",
       "### 工程",
       "- 更新说明解析补充单元测试。",
@@ -55,34 +55,30 @@ function buildPreviewRelease(): GitHubReleaseInfo {
   };
 }
 
-export function useUpdater(autoCheck: boolean) {
+export function useUpdater(autoCheck: boolean, dirtyDraft: RefObject<boolean>) {
   const urlPreviewMode = useMemo(() => !isTauriRuntime() && isUpdatePreviewRequested(), []);
   const [previewMode, setPreviewMode] = useState<boolean>(urlPreviewMode);
   const [stage, setStage] = useState<UpdateStage>(() => (urlPreviewMode ? "downloading" : "idle"));
   const [releaseInfo, setReleaseInfo] = useState<GitHubReleaseInfo | null>(null);
   const previewRelease = useMemo(() => (previewMode ? buildPreviewRelease() : null), [previewMode]);
-  const [tauriUpdate, setTauriUpdate] = useState<Update | null>(null);
   const [progressPct, setProgressPct] = useState<number>(() => (urlPreviewMode ? 24 : 0));
   const [downloadedBytes, setDownloadedBytes] = useState<number>(0);
   const [totalBytes, setTotalBytes] = useState<number>(() => (urlPreviewMode ? 28_600_000 : 0));
   const [bytesPerSec, setBytesPerSec] = useState<number>(0);
   const [stageDetail, setStageDetail] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [lastCheckedAt, setLastCheckedAt] = useState<number | null>(null);
   const [overlayOpen, setOverlayOpen] = useState<boolean>(urlPreviewMode);
 
   const requestSeqRef = useRef(0);
-  const stageRef = useRef<UpdateStage>(stage);
   const lastCheckedAtRef = useRef<number | null>(null);
   const tauriUpdateRef = useRef<Update | null>(null);
   const releaseInfoRef = useRef<GitHubReleaseInfo | null>(null);
   const installingRef = useRef(false);
-  const checkRef = useRef<number | null>(null);
+  const checkRef = useRef<{ silent: boolean } | null>(null);
   const mountedRef = useRef(false);
 
-  stageRef.current = stage;
-
   const publishRelease = useCallback((info: GitHubReleaseInfo) => {
+    lastCheckedAtRef.current = Date.now();
     releaseInfoRef.current = info;
     setReleaseInfo(info);
   }, []);
@@ -90,7 +86,6 @@ export function useUpdater(autoCheck: boolean) {
   const replaceTauriUpdate = useCallback((next: Update | null) => {
     const prev = tauriUpdateRef.current;
     tauriUpdateRef.current = next;
-    setTauriUpdate(next);
     if (prev && prev !== next) {
       void prev.close().catch(reportError("updater.close-handle"));
     }
@@ -151,23 +146,24 @@ export function useUpdater(autoCheck: boolean) {
   const checkForUpdates = useCallback(
     async (silent = false) => {
       if (!isTauriRuntime()) return simulatePreviewCheck(silent);
-      if (!mountedRef.current || installingRef.current || checkRef.current !== null) return;
-
-      const seq = ++requestSeqRef.current;
-      checkRef.current = seq;
+      if (!mountedRef.current || installingRef.current) return;
       if (!silent) {
         setStage("checking");
-        setStageDetail("正在通过加密通道核对官方签名发布清单…");
+        setStageDetail(null);
+        setErrorMsg(null);
       }
-      setErrorMsg(null);
+      // 用户主动检查时接管已有的后台请求，避免重复下载清单或静默丢掉失败反馈。
+      if (checkRef.current) {
+        if (!silent) checkRef.current.silent = false;
+        return;
+      }
+      const seq = ++requestSeqRef.current;
+      const request = { silent };
+      checkRef.current = request;
 
       try {
         const gh = await api.checkGitHubRelease();
         if (seq !== requestSeqRef.current) return;
-
-        const now = Date.now();
-        lastCheckedAtRef.current = now;
-        setLastCheckedAt(now);
 
         if (gh.latestVersion && !gh.hasUpdate) {
           publishRelease(gh);
@@ -188,50 +184,35 @@ export function useUpdater(autoCheck: boolean) {
           return;
         }
 
-        try {
-          const upd = await check({ timeout: UPDATER_CHECK_TIMEOUT_MS });
-          if (seq !== requestSeqRef.current) {
-            if (upd) void upd.close().catch(reportError("updater.close-handle"));
-            return;
-          }
-          if (upd) {
-            replaceTauriUpdate(upd);
-            publishRelease({
-              ...gh,
-              latestVersion: upd.version,
-              hasUpdate: true,
-              releaseNotes: upd.body ?? gh.releaseNotes ?? null,
-              publishedAt: upd.date ?? gh.publishedAt ?? null,
-              updaterReady: true,
-            });
-            setStage("available");
-            setStageDetail(null);
-          } else {
-            replaceTauriUpdate(null);
-            publishRelease({
-              ...gh,
-              latestVersion: gh.currentVersion,
-              hasUpdate: false,
-            });
-            setStage("up-to-date");
-            setStageDetail(null);
-          }
-        } catch (err) {
-          if (seq !== requestSeqRef.current) return;
-          publishRelease(gh);
-          replaceTauriUpdate(null);
-          if (!silent) markUnreachable(err);
-          else if (stageRef.current === "checking") setStage("idle");
+        const upd = await check({ timeout: UPDATER_CHECK_TIMEOUT_MS });
+        if (seq !== requestSeqRef.current) {
+          if (upd) void upd.close().catch(reportError("updater.close-handle"));
+          return;
         }
+        replaceTauriUpdate(upd);
+        publishRelease({
+          ...gh,
+          latestVersion: upd?.version ?? gh.currentVersion,
+          hasUpdate: Boolean(upd),
+          releaseNotes: upd?.body ?? gh.releaseNotes ?? null,
+          publishedAt: upd?.date ?? gh.publishedAt ?? null,
+          updaterReady: Boolean(upd),
+        });
+        setStage(upd ? "available" : "up-to-date");
+        setStageDetail(null);
       } catch (err) {
-        if (seq !== requestSeqRef.current) return;
-        if (!silent) markUnreachable(err);
+        if (seq === requestSeqRef.current && !request.silent) markUnreachable(err);
       } finally {
-        if (checkRef.current === seq) checkRef.current = null;
+        if (checkRef.current === request) checkRef.current = null;
       }
     },
     [hydrateTauriHandle, markUnreachable, publishRelease, replaceTauriUpdate, simulatePreviewCheck],
   );
+
+  const checkInOverlay = useCallback(() => {
+    setOverlayOpen(true);
+    if (!installingRef.current && !previewMode) void checkForUpdates();
+  }, [checkForUpdates, previewMode]);
 
   useEffect(() => {
     if (!autoCheck || !isTauriRuntime()) return;
@@ -270,9 +251,6 @@ export function useUpdater(autoCheck: boolean) {
       if (!active || !info.hasUpdate || installingRef.current) return;
       const seq = ++requestSeqRef.current;
       checkRef.current = null;
-      const now = Date.now();
-      lastCheckedAtRef.current = now;
-      setLastCheckedAt(now);
       publishRelease(info);
       if (tauriUpdateRef.current?.version !== info.latestVersion || !info.updaterReady) replaceTauriUpdate(null);
       setStage("available");
@@ -305,7 +283,7 @@ export function useUpdater(autoCheck: boolean) {
     setBytesPerSec(Math.round((total * 0.035) / 0.15));
     setProgressPct(pct);
     setStage("downloading");
-    setStageDetail("更新期间您的 VPS 节点与本地代理连接不会中断");
+    setStageDetail("下载完成后会校验签名、安装并重启应用");
 
     const timer = window.setInterval(() => {
       if (phase === "downloading") {
@@ -333,7 +311,7 @@ export function useUpdater(autoCheck: boolean) {
           setStage("downloading");
           setProgressPct(pct);
           setDownloadedBytes(Math.round((pct / 100) * total));
-          setStageDetail("更新期间您的 VPS 节点与本地代理连接不会中断");
+          setStageDetail("下载完成后会校验签名、安装并重启应用");
         }
       }
     }, 150);
@@ -341,18 +319,29 @@ export function useUpdater(autoCheck: boolean) {
     return () => window.clearInterval(timer);
   }, [previewMode, overlayOpen]);
 
+  // 下载可在后台进行。用户返回编辑器后写下的新内容也要在安装前再次检查。
+  const protectDraft = useCallback(() => {
+    if (!dirtyDraft.current) return false;
+    setStage("error");
+    setStageDetail(null);
+    setErrorMsg("代理配置尚未保存，已暂停更新。请先保存或撤销修改，再重试更新。");
+    setOverlayOpen(true);
+    return true;
+  }, [dirtyDraft]);
+
   const installUpdate = useCallback(async () => {
     if (installingRef.current) {
       setOverlayOpen(true);
       return;
     }
 
+    if (protectDraft()) return;
     if (!isTauriRuntime()) {
       setPreviewMode(true);
       setOverlayOpen(true);
       return;
     }
-    if (!mountedRef.current) return;
+    if (!mountedRef.current || !releaseInfoRef.current?.updaterReady) return;
     installingRef.current = true;
     const seq = ++requestSeqRef.current;
     checkRef.current = null;
@@ -364,7 +353,6 @@ export function useUpdater(autoCheck: boolean) {
       upd = null;
     } else if (upd) {
       tauriUpdateRef.current = null;
-      setTauriUpdate(null);
     }
 
     setOverlayOpen(true);
@@ -385,20 +373,17 @@ export function useUpdater(autoCheck: boolean) {
       if (!upd || !expectedVersion || upd.version !== expectedVersion) {
         setStage("error");
         setStageDetail(null);
-        setErrorMsg(
-          info?.updaterReady === false
-            ? "该版本暂未附带应用内自动更新包，请点击下方手动下载最新版本"
-            : "当前构建未匹配到签名更新包，请点击下方手动下载最新版本",
-        );
+        setErrorMsg("当前版本未匹配到签名更新包，请重新检查更新或手动下载");
         return;
       }
 
       let downloaded = 0;
       let total = 0;
+      let renderAt = 0;
       let sampleAt = 0;
       let sampleBytes = 0;
       let rate = 0;
-      setStageDetail("更新期间您的 VPS 节点与本地代理连接不会中断");
+      setStageDetail("下载完成后会校验签名、安装并重启应用");
 
       await upd.download(
         (event) => {
@@ -407,14 +392,18 @@ export function useUpdater(autoCheck: boolean) {
             total = event.data.contentLength ?? 0;
             downloaded = 0;
             sampleAt = performance.now();
+            renderAt = sampleAt;
             sampleBytes = 0;
             rate = 0;
             setTotalBytes(total);
             setDownloadedBytes(0);
           } else if (event.event === "Progress") {
             downloaded += event.data.chunkLength;
-            setDownloadedBytes(downloaded);
             const now = performance.now();
+            // Count every chunk, but avoid rendering the whole cockpit for every network callback.
+            if (now - renderAt < 100) return;
+            renderAt = now;
+            setDownloadedBytes(downloaded);
             if (now - sampleAt >= 500) {
               const inst = ((downloaded - sampleBytes) * 1000) / (now - sampleAt);
               rate = rate > 0 ? rate * 0.6 + inst * 0.4 : inst;
@@ -426,6 +415,7 @@ export function useUpdater(autoCheck: boolean) {
               setProgressPct(Math.min(99, Math.round((downloaded / total) * 100)));
             }
           } else if (event.event === "Finished") {
+            setDownloadedBytes(downloaded);
             setBytesPerSec(0);
             setProgressPct(100);
             setStage("installing");
@@ -439,7 +429,9 @@ export function useUpdater(autoCheck: boolean) {
       setProgressPct(100);
       setStage("installing");
       setStageDetail("正在保存历史记录并安装更新…");
-      await api.prepareForUpdate().catch(reportError("updater.prepare"));
+      if (protectDraft()) return;
+      await api.prepareForUpdate();
+      if (seq !== requestSeqRef.current || protectDraft()) return;
       await upd.install({ restartAfterInstall: true });
       setStageDetail("安装完成，正在自动重启 Clearpath…");
       await relaunch();
@@ -452,16 +444,16 @@ export function useUpdater(autoCheck: boolean) {
       if (upd) await upd.close().catch(reportError("updater.close-handle"));
       installingRef.current = false;
     }
-  }, [replaceTauriUpdate]);
+  }, [replaceTauriUpdate, protectDraft]);
 
   const retryUpdate = useCallback(() => {
-    if (releaseInfo?.hasUpdate) {
+    if (stage === "error" && releaseInfo?.hasUpdate) {
       void installUpdate();
     } else {
       setOverlayOpen(true);
       void checkForUpdates(false);
     }
-  }, [checkForUpdates, installUpdate, releaseInfo?.hasUpdate]);
+  }, [checkForUpdates, installUpdate, releaseInfo?.hasUpdate, stage]);
 
   const dismissError = useCallback(() => {
     setErrorMsg(null);
@@ -490,19 +482,18 @@ export function useUpdater(autoCheck: boolean) {
   return {
     stage,
     releaseInfo: previewRelease ?? releaseInfo,
-    hasNativeUpdater: Boolean(tauriUpdate || releaseInfo?.updaterReady),
     progressPct,
     downloadedBytes,
     totalBytes,
     bytesPerSec,
     stageDetail,
     errorMsg,
-    lastCheckedAt,
     overlayOpen,
     previewMode,
     openOverlay,
     closeOverlay,
     checkForUpdates,
+    checkInOverlay,
     installUpdate,
     retryUpdate,
     dismissError,

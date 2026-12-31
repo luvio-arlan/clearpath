@@ -1,7 +1,17 @@
+import type { TelemetryPoint, TelemetrySnapshot } from "../types/telemetry.ts";
+
 export interface TrafficPoint {
   ts: number;
   down: number;
   up: number;
+}
+
+export type ChartTrafficPoint = TrafficPoint | { ts: number; down: null; up: null };
+
+/** 保留未连通采样的时间戳，避免曲线把短暂断流连接成连续流量。旧历史没有连接标志，沿用原读数。 */
+export function vpsTraffic(history: ReadonlyArray<Pick<TelemetryPoint, "ts" | "xuiConnected" | "vpsDownBps" | "vpsUpBps">>): ChartTrafficPoint[] {
+  if (!history.some((p) => p.xuiConnected !== false)) return [];
+  return history.map((p) => (p.xuiConnected === false ? { ts: p.ts, down: null, up: null } : { ts: p.ts, down: p.vpsDownBps, up: p.vpsUpBps }));
 }
 
 /** 空闲噪声的刻度下限：几 KB/s 的心跳不该画成满幅山峰。 */
@@ -13,6 +23,15 @@ const CLOCK_RESET_MS = 10_000;
 export function isFreshSample(ts: number, now: number) {
   return now >= ts && now - ts <= LIVE_GAP_MS;
 }
+
+export function localRate(live: TrafficPoint | undefined, snapshot: TelemetrySnapshot | null, now: number): TrafficPoint | null {
+  if (live && isFreshSample(live.ts, now)) return live;
+  if (!snapshot?.localShield.mihomoConnected || !isFreshSample(snapshot.timestamp, now)) return null;
+  const { localDownBps: down, localUpBps: up } = snapshot.localShield;
+  if (![down, up].every((value) => Number.isFinite(value) && value >= 0)) return null;
+  return { ts: snapshot.timestamp, down, up };
+}
+
 /** 断流超过该时长视为内核重启后的新一次连接：实时图只画本次连接，从左侧重新生长。 */
 export const SESSION_GAP_MS = 15_000;
 

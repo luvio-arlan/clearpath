@@ -6,7 +6,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { isTauriRuntime } from "../../lib/tauri";
 import { copyText } from "../../lib/clipboard";
 import { useTransientFlag } from "../../hooks/useTransientFlag";
-import { FALLBACK_RELEASES_URL, formatByteSize, formatTagVersion, formatTransferProgress, formatTransferRate } from "../../lib/updater";
+import { FALLBACK_RELEASES_URL, formatByteSize, formatTagVersion, formatTransferProgress, formatTransferRate, installGuidance } from "../../lib/updater";
 import { UpdateMeterBar } from "../UpdatePrimitives";
 import { ReleaseNotesList } from "../ReleaseNotesList";
 import { FormRow, FormSection, Switch } from "../ui/Controls";
@@ -50,7 +50,7 @@ function stageHeadline(stage: UpdateStage, currentTag: string, hasNew: boolean, 
     return t.stageDetail || "正在连接更新服务器…";
   }
   if (stage === "installing") return t.stageDetail || "正在校验 Ed25519 签名并安装，完成后自动重启";
-  if (stage === "checking") return "正在核对官方签名发布清单…";
+  if (stage === "checking") return "正在检查新版本…";
   if (stage === "error") return "更新检查或安装未完成，请重试或手动下载";
   if (stage === "idle" && t.stageDetail) return t.stageDetail;
   return hasNew ? `当前版本 ${currentTag}` : null;
@@ -103,11 +103,12 @@ const UpdateTitle: React.FC<{ stage: UpdateStage; currentTag: string; latestTag:
 const UpdateActions: React.FC<{
   stage: UpdateStage;
   hasNew: boolean;
+  canInstall: boolean;
   onCheck: () => void;
   onOpenLog: () => void;
   onInstall: () => void;
   onOpenOverlay: () => void;
-}> = ({ stage, hasNew, onCheck, onOpenLog, onInstall, onOpenOverlay }) => {
+}> = ({ stage, hasNew, canInstall, onCheck, onOpenLog, onInstall, onOpenOverlay }) => {
   const busy = stage === "downloading" || stage === "installing";
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -117,17 +118,24 @@ const UpdateActions: React.FC<{
           {checkLabel(stage, hasNew)}
         </button>
       )}
-      <button type="button" onClick={onOpenLog} title="在浏览器中查看 GitHub 完整更新日志与历史安装包" className={BTN_GLASS}>
-        <ScrollText className="h-3.5 w-3.5" />
-        完整日志
-      </button>
+      {stage === "available" && !canInstall ? (
+        <button type="button" onClick={onOpenLog} className={BTN_CTA}>
+          <ExternalLink className="h-3.5 w-3.5" />
+          查看发布页
+        </button>
+      ) : (
+        <button type="button" onClick={onOpenLog} title="在浏览器中查看 GitHub 完整更新日志与历史安装包" className={BTN_GLASS}>
+          <ScrollText className="h-3.5 w-3.5" />
+          完整日志
+        </button>
+      )}
       {busy && (
         <button type="button" onClick={onOpenOverlay} className={BTN_GLASS}>
           <Maximize2 className="h-3.5 w-3.5" />
           查看进度
         </button>
       )}
-      {stage === "available" && (
+      {stage === "available" && canInstall && (
         <button type="button" onClick={onInstall} title="下载并校验签名后自动重启，订阅、线路与设置全部保留" className={BTN_CTA}>
           <ArrowDownToLine className="h-3.5 w-3.5" />
           立即更新
@@ -207,6 +215,7 @@ export const SoftwareUpdateSection: React.FC<SoftwareUpdateSectionProps> = ({
   const latestTag = releaseInfo?.hasUpdate ? formatTagVersion(releaseInfo.latestVersion) : null;
   const hasNew = Boolean(latestTag) && (stage === "available" || stage === "downloading" || stage === "installing");
   const busy = stage === "downloading" || stage === "installing";
+  const canInstall = releaseInfo?.updaterReady === true;
   const sizeText = formatByteSize(releaseInfo?.downloadSize ?? (totalBytes > 0 ? totalBytes : null));
   const releaseUrl = releaseInfo?.releaseUrl || FALLBACK_RELEASES_URL;
   const transfer = { progressPct, downloadedBytes, totalBytes, bytesPerSec, stageDetail };
@@ -252,12 +261,18 @@ export const SoftwareUpdateSection: React.FC<SoftwareUpdateSectionProps> = ({
               {stage === "downloading" ? "正在下载更新" : stage === "installing" ? "正在安装更新" : ""}
             </span>
             {transferText && <p className="font-mono-num mt-0.5 break-words text-[12px] leading-[17px] text-[var(--ink-muted)]">{transferText}</p>}
-            {!busy && stage !== "error" && (
-              <p className="mt-0.5 text-[12px] leading-[17px] text-[var(--ink-muted)]">安装完成后自动重启应用，订阅、线路与设置全部保留。</p>
-            )}
+            {!busy && stage !== "error" && <p className="mt-0.5 text-[12px] leading-[17px] text-[var(--ink-muted)]">{installGuidance(hasNew, canInstall)}</p>}
           </div>
 
-          <UpdateActions stage={stage} hasNew={hasNew} onCheck={onCheck} onOpenLog={openReleasePage} onInstall={onInstall} onOpenOverlay={onOpenOverlay} />
+          <UpdateActions
+            stage={stage}
+            hasNew={hasNew}
+            canInstall={canInstall}
+            onCheck={onCheck}
+            onOpenLog={openReleasePage}
+            onInstall={onInstall}
+            onOpenOverlay={onOpenOverlay}
+          />
         </div>
 
         {busy && (

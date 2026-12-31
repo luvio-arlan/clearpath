@@ -15,8 +15,10 @@ import {
   type StabilitySlot,
   type TelemetrySnapshot,
 } from "../types/telemetry.ts";
-import type { ExitProfileSnapshot, ProxyCatalog, ProxyNode } from "../types/engine.ts";
-import type { SubscriptionLive } from "../types/subscription.ts";
+import type { ExitProfileSnapshot } from "../types/engine.ts";
+import { previewSubscriptionLive } from "./previewProfiles.ts";
+
+export { buildPreviewSubscriptions, buildPreviewCatalog } from "./previewProfiles.ts";
 
 export const DEMO_NODE: NodeConfig = {
   id: DEMO_NODE_ID,
@@ -214,7 +216,7 @@ export function buildBrowserPreviewData() {
       {
         key: "ct",
         label: "电信",
-        target: "202.96.209.133",
+        target: "192.0.2.81",
         latestRttMs: 127,
         lossPct: 0.0,
         samples: Array.from({ length: 24 }, (_, i) => ({
@@ -226,7 +228,7 @@ export function buildBrowserPreviewData() {
       {
         key: "cu",
         label: "联通",
-        target: "119.6.6.6",
+        target: "192.0.2.82",
         latestRttMs: 135,
         lossPct: 0.0,
         samples: Array.from({ length: 24 }, (_, i) => ({
@@ -238,7 +240,7 @@ export function buildBrowserPreviewData() {
       {
         key: "cm",
         label: "移动",
-        target: "211.136.112.50",
+        target: "192.0.2.83",
         latestRttMs: 130,
         lossPct: 1.4,
         samples: Array.from({ length: 24 }, (_, i) => ({
@@ -282,8 +284,19 @@ export function buildBrowserPreviewData() {
     recommendedChannel: "52 (DFS · 160MHz)",
     hops: [
       { key: "gateway", label: "路由器网关", target: "192.168.0.1", sent: 10, received: 10, lossPct: 0, minMs: 1.4, avgMs: 2.3, maxMs: 4.1, jitterMs: 0.6 },
-      { key: "cn_dns", label: "国内基准", target: "223.5.5.5", sent: 8, received: 8, lossPct: 0, minMs: 10.2, avgMs: 11.8, maxMs: 14.1, jitterMs: 1.1 },
-      { key: "intl_dns", label: "海外基准", target: "1.1.1.1:443", sent: 6, received: 6, lossPct: 0, minMs: 132.0, avgMs: 135.4, maxMs: 141.2, jitterMs: 2.4 },
+      { key: "cn_dns", label: "国内基准", target: "192.0.2.84", sent: 8, received: 8, lossPct: 0, minMs: 10.2, avgMs: 11.8, maxMs: 14.1, jitterMs: 1.1 },
+      {
+        key: "intl_dns",
+        label: "海外基准",
+        target: "192.0.2.85:443",
+        sent: 6,
+        received: 6,
+        lossPct: 0,
+        minMs: 132.0,
+        avgMs: 135.4,
+        maxMs: 141.2,
+        jitterMs: 2.4,
+      },
     ],
     bufferbloat: {
       downlinkMbps: 786.4,
@@ -417,7 +430,7 @@ export function buildBrowserPreviewData() {
     checkedAt: new Date().toISOString(),
   };
   const sub = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("sub");
-  if (sub !== "empty") snapshot.subscription = previewSubscriptionLive(sub !== "off", now);
+  if (sub !== "empty") snapshot.subscription = previewSubscriptionLive(sub !== "off");
   if (sub === "off" || sub === "empty") snapshot.localShield.mihomoConnected = false;
   return { snapshot, probes, audit, history24h, carrierQuality, wifiReport, ipCareState, leakResult };
 }
@@ -512,69 +525,6 @@ export function buildPreviewStabilityReport(nodeId: string, range: StabilityRang
   };
 }
 
-function previewSubscriptionLive(connected: boolean, now: number): SubscriptionLive {
-  return {
-    profileId: "preview-clash-1",
-    delayMs: connected ? 68 : null,
-    profileName: "自有订阅",
-    nodeCount: PREVIEW_LINES.length - 2,
-    userInfo: { upload: 9.6e9, download: 118.4e9, total: 400e9, expire: Math.round(now / 1000) + 86_400 * 23 },
-    mihomoConnected: connected,
-    selected: connected ? "⚡ 自动测速" : null,
-    proxyName: connected ? "🇯🇵 东京 03 | IPLC" : null,
-    proxyFlag: connected ? "🇯🇵" : "🌐",
-  };
-}
-
-const line = (name: string, flag: string, region: string, delayMs: number | null): ProxyNode => ({
-  name,
-  kind: region ? "Vless" : "group",
-  delayMs,
-  flag,
-  region,
-});
-
-const PREVIEW_LINES: ProxyNode[] = [
-  line("⚡ 自动测速", "🌐", "", null),
-  line("♻️ 故障转移", "🌐", "", null),
-  line("🇭🇰 香港 01 | IPLC", "🇭🇰", "香港", 48),
-  line("🇭🇰 香港 02", "🇭🇰", "香港", 61),
-  line("🇭🇰 香港 03 | 家宽", "🇭🇰", "香港", 0),
-  line("🇯🇵 东京 01", "🇯🇵", "日本", 92),
-  line("🇯🇵 东京 03 | IPLC", "🇯🇵", "日本", 74),
-  line("🇯🇵 大阪 02", "🇯🇵", "日本", 286),
-  line("🇸🇬 新加坡 01", "🇸🇬", "新加坡", 136),
-  line("🇸🇬 新加坡 02 | 原生", "🇸🇬", "新加坡", 151),
-  line("🇺🇸 洛杉矶 01", "🇺🇸", "美国", 172),
-  line("🇺🇸 圣何塞 02 | 原生", "🇺🇸", "美国", 189),
-  line("🇺🇸 纽约 01", "🇺🇸", "美国", 236),
-  line("🇹🇼 台北 01", "🇹🇼", "台湾", 83),
-  line("🇬🇧 伦敦 01", "🇬🇧", "英国", 268),
-  line("🇩🇪 法兰克福 01", "🇩🇪", "德国", 422),
-];
-
-export function buildPreviewCatalog(): ProxyCatalog {
-  const mainNodes = PREVIEW_LINES.map((n) => ({ ...n }));
-  const aiNodes: ProxyNode[] = [
-    { name: "🇺🇸 洛杉矶 01", kind: "Vless", delayMs: 172, flag: "🇺🇸", region: "美国" },
-    { name: "🇺🇸 圣何塞 02 | 原生", kind: "Vless", delayMs: 189, flag: "🇺🇸", region: "美国" },
-    { name: "🇯🇵 东京 03 | IPLC", kind: "Vless", delayMs: 74, flag: "🇯🇵", region: "日本" },
-    { name: "DIRECT", kind: "direct", delayMs: null, flag: "🌐", region: "" },
-  ];
-  return {
-    connected: true,
-    group: "🚀 节点选择",
-    now: "⚡ 自动测速",
-    leaf: "🇯🇵 东京 03 | IPLC",
-    nodes: mainNodes,
-    groups: [
-      { name: "🚀 节点选择", now: "⚡ 自动测速", leaf: "🇯🇵 东京 03 | IPLC", nodes: mainNodes },
-      { name: "🤖 AI 专线", now: "🇺🇸 圣何塞 02 | 原生", leaf: "🇺🇸 圣何塞 02 | 原生", nodes: aiNodes },
-      { name: "🎬 流媒体", now: "🇭🇰 香港 01 | IPLC", leaf: "🇭🇰 香港 01 | IPLC", nodes: mainNodes.slice(2, 8) },
-    ],
-  };
-}
-
 export function buildPreviewExitProfile(): ExitProfileSnapshot {
   const now = Date.now();
   return {
@@ -660,7 +610,7 @@ export function buildPreviewExitProfile(): ExitProfileSnapshot {
       { key: "github", name: "GitHub", ok: true, region: "US", latencyMs: 166, detail: "连通正常" },
     ],
     direct: {
-      ip: "116.228.0.1",
+      ip: "192.0.2.86",
       location: "上海 · 电信",
       isp: "电信",
       latencyMs: 18,

@@ -3,8 +3,11 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAnimatedPresence } from "../hooks/useAnimatedPresence";
 
-export { useAnimatedPresence };
 import { AlertTriangle, X } from "lucide-react";
+
+export { useAnimatedPresence };
+
+const dialogStack: HTMLElement[] = [];
 
 /** 模态内可聚焦元素：排除禁用、负 tabIndex、隐藏与 inert 子树。 */
 function focusableWithin(panel: HTMLElement): HTMLElement[] {
@@ -53,6 +56,8 @@ export function useModalFocus({
   respectOpenPopover = true,
   autoFocus = true,
 }: ModalFocusOptions): void {
+  const initial = useRef(initialFocusRef);
+  initial.current = initialFocusRef;
   const onEscapeRef = useRef(onEscape);
   onEscapeRef.current = onEscape;
   const returnFocusRefRef = useRef(returnFocusRef);
@@ -62,10 +67,11 @@ export function useModalFocus({
     if (!active) return;
     const panel = panelRef.current;
     if (!panel) return;
+    dialogStack.push(panel);
     const previous = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
     if (autoFocus) {
       const items = focusableWithin(panel);
-      const preferred = initialFocusRef?.current;
+      const preferred = initial.current?.current;
       const target =
         preferred && panel.contains(preferred) && !preferred.matches(":disabled") && preferred.getClientRects().length > 0
           ? preferred
@@ -73,7 +79,7 @@ export function useModalFocus({
       target.focus({ preventScroll: true });
     }
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.isComposing) return;
+      if (e.isComposing || e.keyCode === 229 || dialogStack[dialogStack.length - 1] !== panel) return;
       if (e.key === "Escape") {
         if (!onEscapeRef.current) return;
         if (respectOpenPopover && document.querySelector('.float-motion[data-state="open"]')) return;
@@ -86,11 +92,15 @@ export function useModalFocus({
     window.addEventListener("keydown", onKeyDown, true);
     return () => {
       window.removeEventListener("keydown", onKeyDown, true);
+      const index = dialogStack.lastIndexOf(panel);
+      if (index < 0) return;
+      dialogStack.splice(index, 1);
+      if (index !== dialogStack.length) return;
       const fallback = returnFocusRefRef.current?.current;
       if (previous?.isConnected) previous.focus({ preventScroll: true });
       else if (fallback?.isConnected) fallback.focus({ preventScroll: true });
     };
-  }, [active, panelRef, initialFocusRef, respectOpenPopover, autoFocus]);
+  }, [active, panelRef, respectOpenPopover, autoFocus]);
 }
 
 interface AnimatedModalProps {
@@ -116,7 +126,7 @@ export const AnimatedModal: React.FC<AnimatedModalProps> = ({
   returnFocusRef,
   children,
 }) => {
-  const { mounted, phase } = useAnimatedPresence(open, 150);
+  const { mounted, phase } = useAnimatedPresence(open, 140);
   const panelRef = useRef<HTMLDivElement>(null);
   useModalFocus({
     active: open,

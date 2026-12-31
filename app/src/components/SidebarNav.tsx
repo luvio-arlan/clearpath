@@ -1,6 +1,6 @@
 import brandIcon from "../../src-tauri/icons/128x128.png";
 import type React from "react";
-import { Suspense, lazy } from "react";
+import { Suspense, lazy, memo } from "react";
 import { DIAGNOSTICS, PROXY_NAV, SETTINGS, VPS_NAV, type NavItem } from "./navigation";
 import { NavRailItem } from "./NavRailItem";
 import { SegmentedControl } from "./ui/Controls";
@@ -59,7 +59,7 @@ interface SidebarNavProps {
 }
 
 /** 左侧导航栏：工作区切换、页面入口与 VPS 节点列表；与页面数据区分离，避免高频遥测刷新整条侧栏重绘。 */
-export const SidebarNav: React.FC<SidebarNavProps> = (props) => {
+export const SidebarNav = memo(function SidebarNav(props: SidebarNavProps) {
   const {
     workspace,
     onSwitchMode,
@@ -183,4 +183,4 @@ export const SidebarNav: React.FC<SidebarNavProps> = (props) => {
       </nav>
     </aside>
   );
-};
+});

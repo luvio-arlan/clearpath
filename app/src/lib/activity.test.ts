@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  activityPage,
   connTone,
   filterConnections,
   filterLogs,
@@ -34,28 +35,34 @@ const conn = (patch: Partial<LiveConnection>): LiveConnection => ({
 
 const log = (seq: number, level: KernelLogEntry["level"], message = `m${seq}`): KernelLogEntry => ({ seq, ts: 0, level, message });
 
-test("speeds come from per-id byte deltas and new connections start at zero", () => {
+test("unknown rates stay distinct from idle traffic and counter resets", () => {
   const first = withSpeeds([], [conn({ download: 1000, upload: 100 })], 0);
-  assert.deepEqual([first[0]?.downBps, first[0]?.upBps], [0, 0]);
+  assert.deepEqual([first[0]?.downBps, first[0]?.upBps], [null, null]);
+  assert.equal(summarizeConnections(first).downBps, null);
+  assert.equal(groupByProcess(first)[0]?.upBps, null);
+  const idle = withSpeeds(first, [conn({ download: 1000, upload: 100 })], 1000);
+  assert.equal(summarizeConnections(idle).downBps, 0);
+  assert.equal(groupByProcess(idle)[0]?.upBps, 0);
   const next = withSpeeds(first, [conn({ download: 3000, upload: 50 }), conn({ id: "b", download: 900 })], 500);
   assert.deepEqual(
     next.map((r) => [r.id, r.downBps, r.upBps]),
     [
-      ["a", 4000, 0],
-      ["b", 0, 0],
+      ["a", 4000, null],
+      ["b", null, null],
     ],
   );
 });
 
-test("reused connection ids and nonpositive intervals start with zero rates", () => {
+test("reused ids, clock changes and long sampling gaps have unknown rates", () => {
   const prev = withSpeeds([], [conn({ startMs: 1 })], 0);
   for (const [startMs, elapsed] of [
     [2, 1000],
     [1, 0],
     [1, -1],
+    [1, 60_000],
   ] as const) {
     const [row] = withSpeeds(prev, [conn({ startMs, download: 100, upload: 50 })], elapsed);
-    assert.deepEqual([row?.downBps, row?.upBps], [0, 0]);
+    assert.deepEqual([row?.downBps, row?.upBps], [null, null]);
   }
 });
 
@@ -69,6 +76,34 @@ test("tone, route path and rule text read like the rest of the proxy page", () =
   assert.equal(ruleText({ rule: "DomainSuffix", rulePayload: "google.com" }), "DomainSuffix(google.com)");
   assert.equal(ruleText({ rule: "Match", rulePayload: "" }), "兜底规则");
   assert.equal(ruleText({ rule: "", rulePayload: "" }), "未匹配规则");
+});
+
+test("IPv4-only direct routes have the same counts, labels and filters as DIRECT", () => {
+  const chains = [" direct-v4 ", "Local"];
+  const rows = withSpeeds([], [conn({ chains, network: "udp" })], 0);
+  assert.equal(connTone(chains), "direct");
+  assert.equal(connTone(["Indirect relay"]), "proxy");
+  assert.equal(connTone(["Reject-US"]), "proxy");
+  assert.equal(routePath(chains), "Local → 直连");
+  assert.equal(summarizeConnections(rows).direct, 1);
+  assert.equal(groupByProcess(rows)[0]?.direct, 1);
+  assert.equal(filterConnections(rows, "UDP", "direct").length, 1);
+  assert.equal(filterConnections(rows, "直连", "direct").length, 1);
+  assert.equal(filterConnections(rows, "兜底规则", null).length, 1);
+});
+
+test("all activity rows remain reachable with bounded pages, even after the results shrink", () => {
+  const rows = Array.from({ length: 5001 }, (_, i) => i);
+  const seen: number[] = [];
+  for (let index = 0; seen.length < rows.length; index++) {
+    const { page, start, end } = activityPage(rows.length, index);
+    assert.equal(page, index);
+    assert.ok(start < end && end - start <= 100);
+    seen.push(...rows.slice(start, end));
+  }
+  assert.deepEqual(seen, rows);
+  assert.deepEqual(activityPage(7, 42), { page: 0, start: 0, end: 7 });
+  assert.deepEqual(activityPage(0, 1), { page: 0, start: 0, end: 0 });
 });
 
 test("filter matches host, process, rule and chain; tone narrows; sorts are stable", () => {

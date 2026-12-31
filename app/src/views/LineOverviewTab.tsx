@@ -12,12 +12,11 @@ import { useElementHeight } from "../hooks/useElementHeight";
 import { useEngine } from "../hooks/useEngine";
 import { useExitProfile } from "../hooks/useExitProfile";
 import { useCurrentLineDelay } from "../hooks/useLines";
-import { useLiveTraffic } from "../hooks/useLiveTraffic";
+import { useThroughput } from "../hooks/useLiveTraffic";
 import { isEngineOn, normalizeMode } from "../lib/engine";
 import { describeShieldTile } from "../lib/exitProfile";
 import { LATENCY_DOT, latencyGrade } from "../lib/latency";
 import { formatBytes, formatCheckedAt, formatSpeed } from "../lib/format";
-import { isFreshSample } from "../lib/trafficChart";
 import type { SubscriptionLive, SubscriptionProfile } from "../types/subscription";
 import type { TelemetrySnapshot } from "../types/telemetry";
 
@@ -34,14 +33,13 @@ const Metric: React.FC<{ label: string; mark: React.ReactNode; value: string; un
 );
 
 // 本机代理视角：速率来自 Mihomo 1Hz 流（后端环形缓冲回填），延迟取当前出站线路实测，均与左侧 VPS 节点选择无关。
-const TrafficCard: React.FC<{ shield?: TelemetrySnapshot["localShield"]; isDirect: boolean; live: SubscriptionLive | null }> = ({ shield, isDirect, live }) => {
+const TrafficCard: React.FC<{ snapshot: TelemetrySnapshot | null; isDirect: boolean; live: SubscriptionLive | null }> = ({ snapshot, isDirect, live }) => {
   const [chartRef, chartHeight] = useElementHeight<HTMLDivElement>(96);
-  const data = useLiveTraffic();
+  const shield = snapshot?.localShield;
+  const { data, tip } = useThroughput(undefined, true, snapshot);
   const lineDelay = useCurrentLineDelay(live);
-  const tip = data[data.length - 1];
-  const fresh = tip && isFreshSample(tip.ts, Date.now()) ? tip : null;
-  const down = formatSpeed(fresh ? fresh.down : shield?.mihomoConnected ? shield.localDownBps : 0);
-  const up = formatSpeed(fresh ? fresh.up : shield?.mihomoConnected ? shield.localUpBps : 0);
+  const down = tip ? formatSpeed(tip.down) : { value: "—", unit: "" };
+  const up = tip ? formatSpeed(tip.up) : { value: "—", unit: "" };
   const session =
     shield && (shield.localDownTotal > 0 || shield.localUpTotal > 0)
       ? `本次累计 ↓${formatBytes(shield.localDownTotal)} · ↑${formatBytes(shield.localUpTotal)}`
@@ -185,7 +183,7 @@ export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({ loading, profi
         <LinePicker direct={isDirect} footer={live ? <SubscriptionFooter live={live} /> : null} />
       </section>
     );
-  const traffic = showLive ? <TrafficCard shield={shield} isDirect={isDirect} live={live} /> : null;
+  const traffic = showLive ? <TrafficCard snapshot={snapshot} isDirect={isDirect} live={live} /> : null;
   return (
     <div className="dashboard flex min-h-0 flex-1 flex-col">
       <EngineToggleRow engine={engine} variant="hero" verifying={busy && running} onProfiles={onProfiles} />

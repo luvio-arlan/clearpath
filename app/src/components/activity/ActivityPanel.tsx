@@ -1,6 +1,6 @@
 import type React from "react";
 import { useMemo, useState } from "react";
-import { Cable, ChevronRight, Unplug, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Cable, ChevronRight, Unplug, X } from "lucide-react";
 import { ConfirmModal } from "../AnimatedModal";
 import { SegmentedControl } from "../ui/Controls";
 import { PillButton, StatusDot, type Tone } from "../ui/Primitives";
@@ -19,6 +19,7 @@ import {
   type ConnTone,
 } from "../../lib/activity";
 import { useConnections } from "../../hooks/useActivity";
+import { ActivityList } from "./ActivityList";
 import { KernelLogPane } from "./KernelLogPane";
 import { PaneHeader, type ActivityPane } from "./PaneHeader";
 
@@ -28,10 +29,11 @@ const SORTS = [
   { id: "traffic", label: "流量" },
 ] as const;
 
-const ROW_LIMIT = 300;
-const TONE_DOT: Record<ConnTone, Tone> = { proxy: "sky", direct: "emerald", reject: "zinc" };
+const TONE_DOT: Record<ConnTone, Tone> = { proxy: "sky", direct: "emerald", reject: "rose" };
 
-const Stat: React.FC<{ label: string; value: React.ReactNode; active?: boolean; onClick?: () => void }> = ({ label, value, active, onClick }) => {
+const rateText = (bps: number | null) => (bps === null ? "—" : formatSpeedInline(bps));
+
+const Stat: React.FC<{ label: string; value: React.ReactNode; active: boolean; onClick: () => void }> = ({ label, value, active, onClick }) => {
   const body = (
     <>
       <span className="truncate text-[11px] text-zinc-500">{label}</span>
@@ -39,7 +41,7 @@ const Stat: React.FC<{ label: string; value: React.ReactNode; active?: boolean; 
     </>
   );
   const cls = "glass-card flex h-[72px] min-w-0 flex-col justify-center gap-[5px] rounded-2xl px-4 text-left";
-  return onClick ? (
+  return (
     <button
       type="button"
       aria-pressed={active}
@@ -48,8 +50,6 @@ const Stat: React.FC<{ label: string; value: React.ReactNode; active?: boolean; 
     >
       {body}
     </button>
-  ) : (
-    <div className={cls}>{body}</div>
   );
 };
 
@@ -66,15 +66,19 @@ const ConnectionRow: React.FC<{ row: ConnRow; now: number; onClose: () => void }
             {row.host || "未知目标"}
             <span className="text-zinc-500">:{row.port}</span>
           </span>
-          {row.process && <span className="max-w-[140px] shrink-0 truncate text-[11.5px] text-zinc-500">{row.process}</span>}
+          {row.process && (
+            <span data-tip-overflow="" className="max-w-[140px] shrink-0 truncate text-[11.5px] text-zinc-500">
+              {row.process}
+            </span>
+          )}
         </div>
         <span className="truncate text-[11.5px] text-zinc-500" title={meta}>
           {meta}
         </span>
       </div>
       <div className="flex w-[84px] shrink-0 flex-col items-end font-mono-num text-[11.5px]">
-        <span className="whitespace-nowrap text-zinc-200">↓ {formatSpeedInline(row.downBps)}</span>
-        <span className="whitespace-nowrap text-zinc-500">↑ {formatSpeedInline(row.upBps)}</span>
+        <span className="whitespace-nowrap text-zinc-200">↓ {rateText(row.downBps)}</span>
+        <span className="whitespace-nowrap text-zinc-500">↑ {rateText(row.upBps)}</span>
       </div>
       <div className="flex w-[68px] shrink-0 flex-col items-end font-mono-num text-[11.5px] text-zinc-400">
         <span className="whitespace-nowrap">{formatBytes(row.download)}</span>
@@ -85,7 +89,7 @@ const ConnectionRow: React.FC<{ row: ConnRow; now: number; onClose: () => void }
       </span>
       <button
         type="button"
-        aria-label={`断开 ${row.host}`}
+        aria-label={`断开 ${row.host || "未知目标"}:${row.port} ${row.process}`}
         title="断开这条连接"
         onClick={onClose}
         className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-zinc-500 transition hover:bg-hover hover:text-rose-300"
@@ -104,6 +108,25 @@ const Empty: React.FC<{ title: string; hint?: string }> = ({ title, hint }) => (
   </div>
 );
 
+function ConnectionStats({
+  stats,
+  tone,
+  onPick,
+}: {
+  stats: ReturnType<typeof summarizeConnections> | null;
+  tone: ConnTone | null;
+  onPick: (tone: ConnTone | null) => void;
+}) {
+  return (
+    <div className="grid shrink-0 grid-cols-4 gap-3">
+      <Stat label="活动连接" value={stats ? stats.total : "—"} active={tone === null} onClick={() => onPick(null)} />
+      <Stat label="代理连接" value={stats ? stats.proxy : "—"} active={tone === "proxy"} onClick={() => onPick("proxy")} />
+      <Stat label="直连" value={stats ? stats.direct : "—"} active={tone === "direct"} onClick={() => onPick("direct")} />
+      <Stat label="拦截" value={stats ? stats.reject : "—"} active={tone === "reject"} onClick={() => onPick("reject")} />
+    </div>
+  );
+}
+
 const ConnectionsPane: React.FC<{ pane: ActivityPane; onPane: (p: ActivityPane) => void; onToast: (msg: string) => void }> = ({ pane, onPane, onToast }) => {
   const { rows, error, loaded, close, closeAll } = useConnections();
   const [query, setQuery] = useState("");
@@ -121,6 +144,8 @@ const ConnectionsPane: React.FC<{ pane: ActivityPane; onPane: (p: ActivityPane) 
   }, [matches, process, sort, grouped]);
   const apps = useMemo(() => (grouped ? sortConnections(groupByProcess(matches), sort) : []), [matches, grouped, sort]);
   const count = grouped ? apps.length : visible.length;
+  const listKey = JSON.stringify([pane, query, tone, sort, process]);
+  const ready = loaded && !error;
   const now = Date.now();
   const pick = (next: ConnTone | null) => setTone((t) => (t === next ? null : next));
   const fail = (e: unknown) => onToast(typeof e === "string" ? e : "断开失败");
@@ -148,22 +173,23 @@ const ConnectionsPane: React.FC<{ pane: ActivityPane; onPane: (p: ActivityPane) 
         </PillButton>
       </PaneHeader>
 
-      <div className="grid shrink-0 grid-cols-4 gap-3">
-        <Stat label="活动连接" value={stats.total} active={tone === null} onClick={() => setTone(null)} />
-        <Stat label="代理连接" value={stats.proxy} active={tone === "proxy"} onClick={() => pick("proxy")} />
-        <Stat label="直连" value={stats.direct} active={tone === "direct"} onClick={() => pick("direct")} />
-        <Stat label="下载速率" value={formatSpeedInline(stats.downBps)} />
-      </div>
-
+      <ConnectionStats stats={ready ? stats : null} tone={tone} onPick={pick} />
       <div className="flex shrink-0 items-center gap-2 px-1 text-[12px] text-zinc-400">
-        <span>{grouped ? `${count} 个应用 · ${matches.length} 条连接` : `${count} 条连接`}</span>
+        {ready && <span className="shrink-0">{grouped ? `${count} 个应用 · ${matches.length} 条连接` : `${count} 条连接`}</span>}
         {process !== null && (
           <button type="button" className="lg-glass-pill flex min-w-0 items-center gap-1 px-2 py-1" onClick={() => setProcess(null)}>
             <span className="truncate">{process || "未知应用"}</span>
             <X size={13} />
           </button>
         )}
-        <span className="ml-auto shrink-0 font-mono-num">上传 {formatSpeedInline(stats.upBps)}</span>
+        <span className="ml-auto flex shrink-0 items-center gap-1 font-mono-num" title="所有活动连接的下载和上传速率">
+          <ArrowDown size={13} className="text-emerald-400" aria-hidden />
+          <span className="sr-only">下载</span>
+          {ready ? rateText(stats.downBps) : "—"}
+          <ArrowUp size={13} className="ml-2 text-sky-400" aria-hidden />
+          <span className="sr-only">上传</span>
+          {ready ? rateText(stats.upBps) : "—"}
+        </span>
       </div>
 
       <ConfirmModal
@@ -185,14 +211,14 @@ const ConnectionsPane: React.FC<{ pane: ActivityPane; onPane: (p: ActivityPane) 
 
       <div className="ui-group flex min-h-[140px] flex-1 flex-col">
         {error ? (
-          <Empty title="代理内核未连接" hint="开启代理后，这里实时列出每条连接" />
+          <Empty title="暂时无法读取连接" hint="请检查代理是否已开启，稍后会自动重试" />
         ) : !loaded ? (
           <Empty title="正在读取连接…" />
         ) : count === 0 ? (
           <Empty title={rows.length === 0 ? "暂无活动连接" : "没有符合条件的连接"} />
-        ) : (
-          <div className="min-h-0 flex-1 divide-y divide-hairline overflow-y-auto">
-            {apps.slice(0, ROW_LIMIT).map((group) => (
+        ) : grouped ? (
+          <ActivityList key={listKey} rows={apps}>
+            {(group) => (
               <button
                 key={group.id}
                 type="button"
@@ -203,23 +229,25 @@ const ConnectionsPane: React.FC<{ pane: ActivityPane; onPane: (p: ActivityPane) 
                 }}
               >
                 <span className="flex min-w-0 flex-1 flex-col gap-[4px]">
-                  <span className="truncate text-[13px] font-semibold">{group.id || "未知应用"}</span>
+                  <span data-tip-overflow="" className="truncate text-[13px] font-semibold">
+                    {group.id || "未知应用"}
+                  </span>
                   <span className="truncate text-[11.5px] text-zinc-400">
                     {group.count} 条连接 · 代理 {group.proxy} · 直连 {group.direct}
                     {group.count > group.proxy + group.direct && ` · 拦截 ${group.count - group.proxy - group.direct}`}
                   </span>
                 </span>
-                <span className="w-[100px] shrink-0 text-right font-mono-num text-[12px] text-zinc-300">↓ {formatSpeedInline(group.downBps)}</span>
-                <span className="w-[100px] shrink-0 text-right font-mono-num text-[12px] text-zinc-300">↑ {formatSpeedInline(group.upBps)}</span>
+                <span className="w-[100px] shrink-0 text-right font-mono-num text-[12px] text-zinc-300">↓ {rateText(group.downBps)}</span>
+                <span className="w-[100px] shrink-0 text-right font-mono-num text-[12px] text-zinc-300">↑ {rateText(group.upBps)}</span>
                 <span className="w-[84px] shrink-0 text-right font-mono-num text-[12px] text-zinc-400">{formatBytes(group.download + group.upload)}</span>
                 <ChevronRight size={15} className="shrink-0 text-zinc-400" />
               </button>
-            ))}
-            {visible.slice(0, ROW_LIMIT).map((r) => (
-              <ConnectionRow key={r.id} row={r} now={now} onClose={() => void close(r.id).catch(fail)} />
-            ))}
-            {count > ROW_LIMIT && <div className="px-3.5 py-3 text-center text-[12px] text-zinc-500">仅显示前 {ROW_LIMIT} 条，输入关键词定位</div>}
-          </div>
+            )}
+          </ActivityList>
+        ) : (
+          <ActivityList key={listKey} rows={visible}>
+            {(r) => <ConnectionRow key={r.id} row={r} now={now} onClose={() => void close(r.id).catch(fail)} />}
+          </ActivityList>
         )}
       </div>
     </>

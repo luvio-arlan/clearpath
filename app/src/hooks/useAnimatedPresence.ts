@@ -15,13 +15,15 @@ export function useAnimatedPresence(
 
   useEffect(() => subscribeReducedMotion(setReduced), []);
 
+  const closed = phase === "closed";
   useLayoutEffect(() => {
+    if (!open && closed) return;
     if (reduced) {
       setPhase(open ? "entered" : "closed");
       return;
     }
     if (!open) {
-      setPhase((prev) => (prev === "closed" ? prev : "exiting"));
+      setPhase("exiting");
       const timeout = window.setTimeout(() => setPhase("closed"), exitDurationMs);
       return () => window.clearTimeout(timeout);
     }
@@ -38,7 +40,7 @@ export function useAnimatedPresence(
       window.cancelAnimationFrame(second);
       window.clearTimeout(fallback);
     };
-  }, [open, exitDurationMs, reduced]);
+  }, [open, closed, exitDurationMs, reduced]);
 
   return { mounted: reduced ? open : open || phase !== "closed", phase: reduced ? (open ? "entered" : "closed") : phase };
 }

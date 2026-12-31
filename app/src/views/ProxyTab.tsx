@@ -50,9 +50,9 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({
 }) => {
   const studio = useProfileStudio(onToast, view);
   useLayoutEffect(() => {
-    onDraftChange(studio.dirty);
+    onDraftChange(studio.dirty || studio.savingConfig);
     return () => onDraftChange(false);
-  }, [onDraftChange, studio.dirty]);
+  }, [onDraftChange, studio.dirty, studio.savingConfig]);
   const [importOpen, setImportOpen] = useState(false);
   const [prefill, setPrefill] = useState<DeepLinkImport | null>(null);
   useEffect(() => {
@@ -115,7 +115,7 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({
                 <Loader2 className="h-3 w-3 animate-spin text-emerald-400" />
                 正在保存
               </>
-            ) : studio.savedFlash ? (
+            ) : !studio.dirty && studio.savedFlash ? (
               <>
                 <Check className="h-3 w-3 text-emerald-400" />
                 已保存

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { movePaletteCursor, rankCommands, type PaletteCommand } from "./commands.ts";
+import { movePaletteCursor, pageCommand, rankCommands, type PaletteCommand } from "./commands.ts";
 
 const COMMANDS: PaletteCommand[] = [
   { id: "proxy", title: "连接概览", group: "页面", keywords: "overview home dashboard" },
@@ -14,6 +14,21 @@ test("empty query keeps the original order", () => {
     rankCommands(COMMANDS, "   ").map((c) => c.id),
     ["proxy", "profiles", "shield", "settings"],
   );
+});
+
+test("real page commands search by task and only show shortcuts for the current workspace", () => {
+  const pages = ["proxy", "profiles", "rules", "activity", "config", "shield", "wifi"] as const;
+  const commands = [
+    pageCommand("profiles", "我的订阅", pages),
+    pageCommand("overview", "节点总览", pages),
+    pageCommand("settings", "系统设置", pages),
+    pageCommand("shield", "泄露检测", pages),
+  ];
+  assert.equal(rankCommands(commands, "导入 订阅")[0]?.shortcut, "⌘2");
+  assert.equal(rankCommands(commands, "DNS ipv6")[0]?.shortcut, "⌘6");
+  assert.equal(rankCommands(commands, "VPS")[0]?.shortcut, undefined);
+  assert.equal(rankCommands(commands, "备份")[0]?.shortcut, "⌘,");
+  assert.equal(pageCommand("overview", "节点总览", ["overview"]).shortcut, "⌘1");
 });
 
 test("title prefix beats substring and keyword hits", () => {

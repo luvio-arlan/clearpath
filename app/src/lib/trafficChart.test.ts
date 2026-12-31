@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendSample, currentSession, isFreshSample, MIN_SCALE_BPS, mergeTrafficSeries, SESSION_GAP_MS } from "./trafficChart.ts";
+import { appendSample, currentSession, isFreshSample, MIN_SCALE_BPS, mergeTrafficSeries, SESSION_GAP_MS, vpsTraffic } from "./trafficChart.ts";
 import {
   axisValue,
   binPairs,
@@ -225,4 +225,12 @@ test("a future or expired throughput sample cannot appear as the current speed",
   assert.equal(isFreshSample(8_000, 1_000), false);
   assert.equal(isFreshSample(1_000, 4_500), true);
   assert.equal(isFreshSample(1_000, 4_501), false);
+});
+
+test("a missed panel reading breaks the graph even for a single poll and preserves true zero speeds", () => {
+  const sample = (ts: number, xuiConnected?: boolean) => ({ ts, xuiConnected, vpsDownBps: 0, vpsUpBps: 50 });
+  const rows = vpsTraffic([sample(0), sample(1000, false), sample(2000, true)]);
+  assert.deepEqual(rows, [pt(0, 0, 50), { ts: 1000, down: null, up: null }, pt(2000, 0, 50)]);
+  assert.equal(buildRuns(rows, (r) => r.down, 3500).length, 2);
+  assert.deepEqual(vpsTraffic([sample(5000, false)]), []);
 });

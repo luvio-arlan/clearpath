@@ -39,7 +39,7 @@ const NODES = [
 ];
 
 test("delays read as short labels", () => {
-  assert.deepEqual([null, 0, 86.4].map(formatDelay), ["—", "超时", "86ms"]);
+  assert.deepEqual([null, Number.NaN, Infinity, 0, 86.4].map(formatDelay), ["—", "—", "—", "超时", "86ms"]);
   assert.equal(stripFlag("🇯🇵 东京 01"), "东京 01");
   assert.equal(stripFlag("🇺🇸"), "🇺🇸");
 });

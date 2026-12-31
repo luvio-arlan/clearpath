@@ -1,19 +1,27 @@
-import { useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useReducer, useSyncExternalStore } from "react";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
-import { appendSample, currentSession, isFreshSample, LIVE_GAP_MS, mergeTrafficSeries, type TrafficPoint } from "../lib/trafficChart";
-import type { LiveTrafficEvent, TelemetryPoint } from "../types/telemetry";
+import {
+  appendSample,
+  currentSession,
+  isFreshSample,
+  LIVE_GAP_MS,
+  localRate,
+  mergeTrafficSeries,
+  vpsTraffic,
+  type ChartTrafficPoint,
+  type TrafficPoint,
+} from "../lib/trafficChart";
+import type { LiveTrafficEvent, TelemetryPoint, TelemetrySnapshot } from "../types/telemetry";
 import { reportError } from "../lib/report";
 
 const KEEP_MS = 10 * 60_000;
 const BACKFILL_COOLDOWN_MS = 500;
-const MAX_PENDING = KEEP_MS / 1000;
 const EMPTY: TrafficPoint[] = [];
 
 let series: TrafficPoint[] = EMPTY;
 let stop: (() => void) | null = null;
-let backfilling = false;
+let backfillId = 0;
 let lastBackfillAt = 0;
-let pendingPts: TrafficPoint[] = [];
 const listeners = new Set<() => void>();
 
 const notify = () => {
@@ -29,48 +37,31 @@ function appendNow(pt: TrafficPoint) {
 }
 
 function backfill(force = false) {
-  if (!isTauriRuntime() || backfilling) return;
+  if (!isTauriRuntime()) return;
   const now = Date.now();
-  if (!force && now - lastBackfillAt < BACKFILL_COOLDOWN_MS) return;
-  backfilling = true;
+  if (!force && now >= lastBackfillAt && now - lastBackfillAt < BACKFILL_COOLDOWN_MS) return;
+  const id = ++backfillId;
   lastBackfillAt = now;
   void api
     .getLiveTrafficHistory()
     .then((events) => {
-      let merged = events.length > 0 ? mergeTrafficSeries(events.map(toPoint), series) : series;
-      for (const pt of pendingPts) merged = appendSample(merged, pt, KEEP_MS);
-      pendingPts = [];
-      const tip = merged[merged.length - 1]?.ts;
-      if (tip !== undefined) merged = merged.filter((p) => p.ts >= tip - KEEP_MS);
-      backfilling = false;
+      if (id !== backfillId || !listeners.size || !events.length) return;
+      // Live samples keep flowing during a slow IPC read. Only use history to fill gaps.
+      const end = Date.now();
+      const history = events.filter((ev) => ev.ts <= end && ev.ts >= end - KEEP_MS).map(toPoint);
+      const merged = mergeTrafficSeries(history, series);
       if (merged !== series) {
-        series = merged;
+        series = merged.filter((pt) => pt.ts >= end - KEEP_MS && pt.ts <= end);
         notify();
       }
     })
-    .catch(() => {
-      const queued = pendingPts;
-      pendingPts = [];
-      backfilling = false;
-      for (const pt of queued) appendNow(pt);
-    });
+    .catch(reportError("traffic.backfill"));
 }
 
 function ingest(pt: TrafficPoint) {
-  if (isTauriRuntime()) {
-    if (backfilling) {
-      if (pendingPts.length === MAX_PENDING) pendingPts.shift();
-      pendingPts.push(pt);
-      return;
-    }
-    const last = series[series.length - 1];
-    if (last && pt.ts - last.ts > LIVE_GAP_MS) {
-      pendingPts.push(pt);
-      backfill(true);
-      return;
-    }
-  }
+  const last = series[series.length - 1];
   appendNow(pt);
+  if (last && pt.ts - last.ts > LIVE_GAP_MS) backfill(true);
 }
 
 function previewSample(ts: number): TrafficPoint {
@@ -150,7 +141,7 @@ const read = () => series;
 const skip = () => () => {};
 const readEmpty = () => EMPTY;
 
-export function useLiveTraffic(enabled = true): TrafficPoint[] {
+function useLiveTraffic(enabled: boolean): TrafficPoint[] {
   const all = useSyncExternalStore(enabled ? subscribe : skip, enabled ? read : readEmpty, readEmpty);
   return useMemo(() => currentSession(all), [all]);
 }
@@ -159,14 +150,20 @@ export function useLiveTraffic(enabled = true): TrafficPoint[] {
 export function useThroughput(
   history: TelemetryPoint[] | undefined,
   local: boolean,
-): { data: TrafficPoint[]; spanMs: number; grow: boolean; tip: TrafficPoint | null } {
+  snapshot: TelemetrySnapshot | null,
+): { data: ChartTrafficPoint[]; spanMs: number; grow: boolean; tip: TrafficPoint | null } {
   const live = useLiveTraffic(local);
-  return useMemo(() => {
-    if (local) {
-      const last = live[live.length - 1];
-      return { data: live, spanMs: 60_000, grow: true, tip: last && isFreshSample(last.ts, Date.now()) ? last : null };
-    }
-    const data = (history ?? []).flatMap((pt) => (pt.xuiConnected === false ? [] : [{ ts: pt.ts, down: pt.vpsDownBps, up: pt.vpsUpBps }]));
-    return { data, spanMs: data.length > 1 ? Math.max(60_000, (data[data.length - 1]?.ts ?? 0) - (data[0]?.ts ?? 0)) : 60_000, grow: false, tip: null };
-  }, [history, live, local]);
+  const data = useMemo(() => (local ? live : vpsTraffic(history ?? [])), [history, live, local]);
+  const last = live[live.length - 1];
+  const tip = local ? localRate(last, snapshot, Date.now()) : null;
+  const stamp = tip?.ts;
+  const [, expire] = useReducer((v: number) => v + 1, 0);
+  // The last reading must expire even if both the stream and polling stop together.
+  useEffect(() => {
+    if (stamp == null) return;
+    const timer = window.setTimeout(expire, Math.max(0, stamp + LIVE_GAP_MS + 1 - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [stamp]);
+  const spanMs = local ? 60_000 : Math.max(60_000, (data[data.length - 1]?.ts ?? 0) - (data[0]?.ts ?? 0));
+  return { data, spanMs, grow: local, tip };
 }

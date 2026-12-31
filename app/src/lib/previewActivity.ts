@@ -10,7 +10,7 @@ const SEEDS: Array<[string, string, string, string, string[], string, number]> =
   ["dns.weixin.qq.com", "443", "GeoSite", "cn", ["DIRECT", "🎯 全球直连"], "WeChat", 7_000],
   ["mesu.apple.com", "443", "DomainSuffix", "apple.com", ["DIRECT"], "softwareupdated", 3_000],
   ["ad.doubleclick.net", "443", "GeoSite", "category-ads-all", ["REJECT"], "Google Chrome", 0],
-  ["149.154.167.51", "443", "IPCIDR", "149.154.160.0/20", ["🇸🇬 新加坡 01", "🚀 节点选择"], "Telegram", 8_000],
+  ["192.0.2.41", "443", "IPCIDR", "192.0.2.0/24", ["🇸🇬 新加坡 01", "🚀 节点选择"], "Telegram", 8_000],
 ];
 
 const BOOT = Date.now();
@@ -59,7 +59,7 @@ const LINES: Array<[KernelLogLevel, string]> = [
   ["warning", "[TCP] dial 🚀 节点选择 (match Match/) 127.x.x.x:52130(git-remote-https) --> github.com:443 error: i/o timeout"],
   ["debug", "[Sniffer] Sniff TCP [198.x.x.x:443]-->[rr3---sn-a5mekn7s.googlevideo.com] success"],
   ["error", '[Provider] 主订阅 pull error: Get "https://sub.example.com/•••": context deadline exceeded'],
-  ["info", "[UDP] 127.x.x.x:61022(Telegram) --> 149.x.x.x:443 match IPCIDR(149.154.160.0/20) using 🚀 节点选择[🇸🇬 新加坡 01]"],
+  ["info", "[UDP] 127.x.x.x:61022(Telegram) --> 192.x.x.x:443 match IPCIDR(192.0.2.0/24) using 🚀 节点选择[🇸🇬 新加坡 01]"],
 ];
 
 export function previewKernelLogs(after: number, level: KernelLogLevel, now: number): KernelLogBatch {

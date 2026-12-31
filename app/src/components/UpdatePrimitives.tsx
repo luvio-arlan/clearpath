@@ -1,15 +1,16 @@
 import type React from "react";
 import { useId } from "react";
-import { AlertTriangle, Check } from "lucide-react";
+import { AlertTriangle, Check, ArrowDownToLine, WifiOff } from "lucide-react";
 
-export type OrbitalSpinnerStatus = "running" | "verifying" | "complete" | "failed";
+export type OrbitalSpinnerStatus = "running" | "offline" | "available" | "verifying" | "complete" | "failed";
 
 export const UpdateOrbitalSpinner: React.FC<{
   size?: number;
   status?: OrbitalSpinnerStatus;
-}> = ({ size = 56, status = "running" }) => {
+  spinning?: boolean;
+}> = ({ size = 56, status = "running", spinning = true }) => {
   const uid = useId();
-  const isSpinning = status === "running" || status === "verifying";
+  const isSpinning = spinning && (status === "running" || status === "verifying");
 
   const headColor =
     status === "complete" || status === "verifying" ? "var(--update-ring-verify)" : status === "failed" ? "var(--update-ring-fail)" : "var(--update-ring-head)";
@@ -58,6 +59,8 @@ export const UpdateOrbitalSpinner: React.FC<{
         {isSpinning && <circle cx="28" cy="28" r={status === "verifying" ? 7.2 : 6.6} fill={headColor} />}
       </svg>
 
+      {status === "available" && <ArrowDownToLine aria-hidden className="absolute h-5 w-5" style={{ color: headColor }} />}
+      {status === "offline" && <WifiOff aria-hidden className="absolute h-5 w-5" style={{ color: headColor }} />}
       {status === "complete" && (
         <Check className="absolute" style={{ width: size * 0.38, height: size * 0.38, color: "var(--update-ring-verify)" }} strokeWidth={2.5} />
       )}

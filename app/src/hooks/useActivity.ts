@@ -73,14 +73,16 @@ export function useKernelLogs(level: KernelLogLevel) {
   const [frozen, setFrozen] = useState<KernelLogEntry[]>([]);
   const cursor = useRef(0);
   const gate = useRef(requestGate());
+  // 后端默认收集 info 及以上。只在需要调试日志时扩大采集范围，筛选变化保留暂停快照和清空位置。
+  const streamLevel = level === "debug" ? "debug" : "info";
 
   const pull = useCallback(async () => {
     const request = gate.current.start();
     if (!request) return;
     try {
       const batch: KernelLogBatch = isTauriRuntime()
-        ? await api.proxyKernelLogs(cursor.current, level)
-        : (await preview()).previewKernelLogs(cursor.current, level, Date.now());
+        ? await api.proxyKernelLogs(cursor.current, streamLevel)
+        : (await preview()).previewKernelLogs(cursor.current, streamLevel, Date.now());
       if (!request.current()) return;
       const tail = batch.entries[batch.entries.length - 1];
       if (tail) cursor.current = Math.max(cursor.current, tail.seq);
@@ -91,15 +93,10 @@ export function useKernelLogs(level: KernelLogLevel) {
     } finally {
       request.finish();
     }
-  }, [level]);
+  }, [streamLevel]);
 
   useEffect(() => {
     const current = gate.current;
-    cursor.current = 0;
-    setEntries([]);
-    setFrozen([]);
-    setPaused(false);
-    setConnected(false);
     void pull();
     return current.invalidate;
   }, [pull]);

@@ -16,13 +16,13 @@ export const SubscriptionFooter: React.FC<{ live: SubscriptionLive }> = ({ live 
           className={`truncate font-mono-num ${low ? "text-amber-300" : "text-zinc-300"}`}
           title={`${cleanLabel(live.profileName) || "订阅"} · 已用 ${formatBytes(q.used)} / ${formatBytes(q.total)}`}
         >
-          剩余 {formatBytes(q.remaining)}
+          已用 {Number(q.pct.toFixed(1))}% · 剩余 {formatBytes(q.remaining)}
         </span>
         <span className={`shrink-0 font-mono-num ${soon ? "text-amber-300" : "text-zinc-500"}`}>{expireLabel(q.expireDays)}</span>
       </div>
-      <div className="mt-1.5 h-[3px] overflow-hidden rounded-full bg-track">
+      <div aria-hidden className="mt-1.5 h-[3px] overflow-hidden rounded-full bg-track">
         <div
-          className={`h-full rounded-full bg-gradient-to-r transition-all duration-500 ${low ? "from-amber-500 to-rose-400" : "from-emerald-500 to-sky-400"}`}
+          className={`h-full rounded-full bg-gradient-to-r transition-[width] duration-500 motion-reduce:transition-none ${low ? "from-amber-500 to-rose-400" : "from-emerald-500 to-sky-400"}`}
           style={{ width: `${q.pct}%` }}
         />
       </div>

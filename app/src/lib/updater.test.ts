@@ -31,6 +31,7 @@ describe("updater helpers", () => {
   it("gates periodic checks by 6-hour interval", () => {
     const base = 1_700_000_000_000;
     assert.equal(isPeriodicCheckDue(null, base), true);
+    assert.equal(isPeriodicCheckDue(base, base - 1), true);
     assert.equal(isPeriodicCheckDue(base, base + PERIODIC_UPDATE_CHECK_MS - 1), false);
     assert.equal(isPeriodicCheckDue(base, base + PERIODIC_UPDATE_CHECK_MS), true);
   });

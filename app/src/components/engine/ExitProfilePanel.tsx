@@ -4,6 +4,7 @@ import { AiBrandIcon } from "../AiBrandIcon";
 import { CardHeader, IconButton, RegionMark, TONE_TEXT as TEXT } from "../ui/Primitives";
 import { useTransientFlag } from "../../hooks/useTransientFlag";
 import { copyText } from "../../lib/clipboard";
+import { LATENCY_DOT, LATENCY_LABEL, latencyGrade } from "../../lib/latency";
 import {
   buildRiskBadges,
   describeAiStatus,
@@ -100,8 +101,10 @@ const PurityRing: React.FC<{ score: number | null | undefined; tone: Tone; label
 const AiCell: React.FC<{ svc: ExitAiService }> = ({ svc }) => {
   const st = describeAiStatus(svc.status);
   const ok = svc.status === "clean";
-  const measured = svc.latencyMs != null && svc.latencyMs > 0;
-  const title = [st.label, svc.exitIp ? `出口 ${svc.exitIp}` : null, describeExitSource(svc.exitSource, svc.exitIp), svc.detail].filter(Boolean).join("\n");
+  const measured = svc.latencyMs != null && Number.isFinite(svc.latencyMs) && svc.latencyMs > 0;
+  const grade = latencyGrade(measured ? svc.latencyMs : null);
+  const description = ok ? `${st.label} · 延迟${LATENCY_LABEL[grade]}` : st.label;
+  const title = [description, svc.exitIp ? `出口 ${svc.exitIp}` : null, describeExitSource(svc.exitSource, svc.exitIp), svc.detail].filter(Boolean).join("\n");
   return (
     <div title={title} className="flex min-w-0 flex-col gap-2">
       <span className="flex min-w-0 items-center gap-2">
@@ -111,8 +114,9 @@ const AiCell: React.FC<{ svc: ExitAiService }> = ({ svc }) => {
       <span className="flex min-w-0 items-baseline gap-1 whitespace-nowrap leading-6">
         {ok ? (
           <>
-            <span className="sr-only">{st.label}</span>
-            <span className="font-mono-num text-[20px] font-medium tracking-tight text-zinc-50">{measured ? svc.latencyMs : "--"}</span>
+            <span className="sr-only">{description}</span>
+            <span aria-hidden className={`mr-0.5 h-1.5 w-1.5 shrink-0 self-center rounded-full ${LATENCY_DOT[grade]}`} />
+            <span className="font-mono-num text-[20px] font-medium tracking-tight text-zinc-50">{measured ? svc.latencyMs : "—"}</span>
             {measured && <span className="text-[11px] text-zinc-500">ms</span>}
           </>
         ) : (

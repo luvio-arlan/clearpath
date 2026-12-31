@@ -1,5 +1,5 @@
 import type React from "react";
-import { ArrowDownCircle, Loader2 } from "lucide-react";
+import { AlertTriangle, ArrowDownCircle, Loader2 } from "lucide-react";
 import { formatTagVersion } from "../lib/updater";
 import type { GitHubReleaseInfo } from "../types/telemetry";
 import type { UpdateStage } from "../hooks/useUpdater";
@@ -13,15 +13,27 @@ interface UpdateBannerProps {
 }
 
 export const UpdateBanner: React.FC<UpdateBannerProps> = ({ stage, releaseInfo, progressPct, totalBytes, onOpenOverlay }) => {
-  if (stage !== "available" && stage !== "downloading" && stage !== "installing") {
+  if (stage !== "available" && stage !== "downloading" && stage !== "installing" && stage !== "error") {
     return null;
   }
 
+  if (stage === "error") {
+    return (
+      <button
+        type="button"
+        onClick={onOpenOverlay}
+        className="inline-flex h-8 items-center gap-1.5 rounded-full bg-fill px-3 text-[12px] font-medium text-[var(--state-warn)] hover:bg-hover"
+      >
+        <AlertTriangle aria-hidden size={14} />
+        更新未完成
+      </button>
+    );
+  }
   const isBusy = stage === "downloading" || stage === "installing";
   const latestTag = formatTagVersion(releaseInfo?.latestVersion) ?? "新版本";
   const pct = Math.max(0, Math.min(100, Math.round(progressPct)));
   const label = stage === "installing" ? "正在安装" : stage === "downloading" ? (totalBytes > 0 ? `正在下载 ${pct}%` : "正在更新…") : `查看更新 ${latestTag}`;
-  const title = stage === "installing" ? "点击查看安装进度" : stage === "downloading" ? "点击展开全屏更新进度" : "查看本次更新内容，确认后一键自动更新";
+  const title = stage === "installing" ? "点击查看安装进度" : stage === "downloading" ? "点击展开全屏更新进度" : "查看本次更新内容与安装方式";
 
   return (
     <button

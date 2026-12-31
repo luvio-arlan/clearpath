@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { api, browserPreview, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import { AUTO_PROBE_INTERVAL_MS, RESUME_PROBE_STALE_MS, catalogGroups, leafDelay, resolveActiveGroup, shouldAutoProbe } from "../lib/lines";
 import { requestGate } from "../lib/requestGate";
-import { reportError } from "../lib/report";
+import { recover, reportError } from "../lib/report";
 import type { ProxyCatalog } from "../types/engine";
 import type { SubscriptionLive } from "../types/subscription";
 
@@ -113,7 +113,7 @@ async function load(probeMode: "if-stale" | "force") {
 async function select(name: string, group?: string): Promise<boolean> {
   const prev = st.catalog;
   const target = resolveActiveGroup(prev, group ?? st.selectedGroup);
-  if (!prev || !target || st.switching || (group && target.name !== group)) return false;
+  if (!prev || !target || target.selectable === false || st.switching || (group && target.name !== group)) return false;
   if (target.now === name) return true;
   const picked = target.nodes.find((n) => n.name === name);
   if (!picked) return false;
@@ -132,7 +132,19 @@ async function select(name: string, group?: string): Promise<boolean> {
     },
   });
   try {
-    const next = isTauriRuntime() ? await api.proxySelect(target.name, name) : await wait(280).then(() => st.catalog ?? prev);
+    // 切换写入可能成功但回执丢失。只回读，不重发切换或重复关闭已有连接。
+    const next = isTauriRuntime()
+      ? await api.proxySelect(target.name, name).catch(async (err: unknown) => {
+          const observed = await api.proxyCatalog().catch(recover("lines.confirm-switch", null));
+          if (!observed?.connected) throw err;
+          if (!catalogGroups(observed).some((g) => g.name === target.name && g.now === name)) {
+            set({ catalog: observed, error: message(err), switching: null });
+            return null;
+          }
+          return observed;
+        })
+      : await wait(280).then(() => st.catalog ?? prev);
+    if (!next) return false;
     if (!catalogGroups(next).some((g) => g.name === target.name && g.now === name)) {
       set({ catalog: next, switching: null, error: "线路已变化，请重新选择" });
       return false;
@@ -143,7 +155,7 @@ async function select(name: string, group?: string): Promise<boolean> {
     return true;
   } catch (e) {
     lastLoadedAt = 0;
-    set({ catalog: prev, error: message(e), switching: null });
+    set({ catalog: null, error: message(e), switching: null });
     return false;
   } finally {
     if (refreshAfterSwitch) {
@@ -155,7 +167,7 @@ async function select(name: string, group?: string): Promise<boolean> {
 
 const onResume = () => {
   if (isDocHidden()) return;
-  if (!st.catalog?.connected || Date.now() - lastLoadedAt >= RESUME_PROBE_STALE_MS) void load("if-stale");
+  if (!st.catalog?.connected || Date.now() < lastLoadedAt || Date.now() - lastLoadedAt >= RESUME_PROBE_STALE_MS) void load("if-stale");
   else maybeAutoProbe(RESUME_PROBE_STALE_MS);
 };
 

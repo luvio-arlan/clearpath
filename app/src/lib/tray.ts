@@ -1,5 +1,6 @@
 import { describePanelTransport } from "./format.ts";
 import { lineHeadline } from "./lines.ts";
+import { localRate } from "./trafficChart.ts";
 import type { NodeConfig, TelemetrySnapshot } from "../types/telemetry.ts";
 
 export const TRAY_OPTIONS = [
@@ -27,8 +28,9 @@ export function vpsTray(node: NodeConfig, snapshot: TelemetrySnapshot | null) {
   return { connected, configured, subtitle, emptyTrafficText, quotaKnown };
 }
 
-export function localTray(snapshot: TelemetrySnapshot | null) {
+export function localTray(snapshot: TelemetrySnapshot | null, now = Date.now()) {
   const shield = snapshot?.localShield;
+  const rate = localRate(undefined, snapshot, now);
   const live = snapshot?.subscription;
   const online = Boolean(shield?.mihomoConnected);
   const direct = online && shield?.mode?.toLowerCase() === "direct";
@@ -49,8 +51,8 @@ export function localTray(snapshot: TelemetrySnapshot | null) {
     title: direct ? "本机直连" : line?.title || "澄径 Clearpath",
     subtitle: direct ? "当前流量不经过代理线路" : active && live.proxyName ? line?.subtitle : live ? `${live.nodeCount} 条线路` : "本机代理",
     cc: active ? line?.cc : null,
-    down: online ? shield?.localDownBps : null,
-    up: online ? shield?.localUpBps : null,
+    down: rate?.down ?? null,
+    up: rate?.up ?? null,
     delay: active ? (live.delayMs ?? null) : null,
     connections: online ? (shield?.activeConnections ?? null) : null,
     ipv6: online && !direct && shield?.ipv6Leak != null ? (shield.ipv6Leak ? "有泄露" : "未发现") : "—",

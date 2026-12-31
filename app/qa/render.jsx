@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 import { buildBrowserPreviewData, buildPreviewCatalog, DEMO_NODE, buildPreviewExitProfile } from "../src/lib/preview";
-import { buildPreviewSubscriptions } from "../src/lib/subscription";
+import { buildPreviewSubscriptions } from "../src/lib/preview";
 
 const state = process.argv[2];
 globalThis.window = { location: { search: `?sub=${state}` } };
@@ -20,6 +20,7 @@ const { TrayContextMenu } = await import("../src/views/TrayContextMenu");
 const { HudPanel } = await import("../src/views/HudPanel");
 const { TrayHoverCard } = await import("../src/views/TrayHoverCard");
 const { ShieldTab } = await import("../src/views/ShieldTab");
+const { SoftwareUpdateSection } = await import("../src/components/settings/SoftwareUpdateSection");
 const { ActivityPanel } = await import("../src/components/activity/ActivityPanel");
 const { NodeRailList } = await import("../src/components/NodeRailList");
 const { CarrierQualityCard } = await import("../src/components/CarrierQualityCard");
@@ -70,6 +71,10 @@ if (state === "off") {
 }
 if (state === "on") {
   const catalog = buildPreviewCatalog();
+  assert.equal(snapshot.subscription.profileName, profile.name);
+  assert.equal(snapshot.subscription.nodeCount, profile.nodes.length);
+  assert.deepEqual(snapshot.subscription.userInfo, profile.userInfo);
+  assert.deepEqual(new Set(catalog.nodes.filter((n) => n.region).map((n) => n.name)), new Set(profile.nodes.map((n) => n.name)));
   const lines = { catalog, groups: catalog.groups, activeGroup: catalog.groups[0] };
   const picker = render(<LinePickerContent lines={lines} />);
   assert.match(picker, /14 条/);
@@ -93,6 +98,8 @@ if (state === "on") {
   const directPicker = render(<LinePickerContent direct lines={lines} />);
   assert.doesNotMatch(directPicker, /使用中/);
   assert.match(directPicker, /直连/);
+  const directGroup = { ...catalog.groups[1], now: "DIRECT", leaf: "DIRECT" };
+  assert.doesNotMatch(render(<LinePickerContent lines={{ ...lines, activeGroup: directGroup }} />), /DIRECT/);
   const compact = render(<LinePickerContent lines={lines} />);
   assert.match(compact, /aria-label="策略组"/);
   assert.match(compact, /line-pair/);
@@ -137,6 +144,8 @@ if (state === "empty") {
 }
 const exit = render(<ExitProfilePanel profile={buildPreviewExitProfile()} />);
 assert.doesNotMatch(exit, /服务可达/);
+assert.match(exit, /延迟偏慢/);
+assert.match(exit, /延迟流畅/);
 for (const label of ["ChatGPT", "Claude", "Gemini", "GitHub 可达", "AI 出口", "重新检测"]) assert.ok(exit.includes(label), label);
 assert.match(exit, /检测于 \d{2}:\d{2}/);
 assert.match(render(<ExitProfilePanel profile={buildPreviewExitProfile()} error="请求超时" />), /更新失败 · 显示上次结果/);
@@ -275,6 +284,36 @@ if (state === "on") {
   assert.equal(tests, 1, "a fresh group test survives a line change");
   render(<Capture />);
   assert.equal(await lines.select(catalog.now), false, "a mismatched kernel reply cannot confirm the switch");
+  api.proxySelect = async () => {
+    throw new Error("切换已提交，无法确认当前线路，请刷新");
+  };
+  assert.equal(await lines.select(catalog.now), true, "a lost acknowledgement is resolved by re-reading the kernel");
+  render(<Capture />);
+  assert.equal(lines.activeGroup.now, catalog.now);
+  api.proxyCatalog = async () => ({ ...catalog, groups: [{ ...catalog.groups[0], selectable: false }] });
+  await lines.refresh();
+  render(<Capture />);
+  assert.equal(await lines.select(name), false, "automatic groups cannot be changed manually");
   delete window.__TAURI_INTERNALS__;
+}
+if (state === "on") {
+  const release = (updaterReady) =>
+    render(
+      <SoftwareUpdateSection
+        stage="available"
+        releaseInfo={{ hasUpdate: true, latestVersion: "99.0.1", updaterReady }}
+        autoCheck={true}
+        totalBytes={0}
+        progressPct={0}
+        downloadedBytes={0}
+        bytesPerSec={0}
+      />,
+    );
+  for (const ready of [undefined, false]) {
+    const unavailable = release(ready);
+    assert.doesNotMatch(unavailable, /立即更新/);
+    assert.match(unavailable, /查看发布页/);
+  }
+  assert.match(release(true), /立即更新/);
 }
 console.log(`Static demo render passed (${state})`);

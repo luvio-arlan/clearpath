@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, Clock3 } from "lucide-react";
 import { RegionMark } from "../components/ui/RegionMark";
 import { StatusBadge } from "../components/StatusBadge";
 import { formatSpeed } from "../lib/format";
-import { latencyGrade, LATENCY_LABEL } from "../lib/latency";
+import { latencyGrade, LATENCY_DOT, LATENCY_LABEL } from "../lib/latency";
 import { formatDelay } from "../lib/lines";
 import { localTray } from "../lib/tray";
 import type { TelemetrySnapshot } from "../types/telemetry";
@@ -88,7 +88,9 @@ export const TrayDelay: React.FC<{ delay: number | null; vps?: boolean; prominen
       title={grade === "unknown" ? undefined : LATENCY_LABEL[grade]}
       color={color}
     >
-      {formatDelay(grade === "unknown" ? null : delay)}
+      <span aria-hidden className={`mr-1.5 inline-block h-1.5 w-1.5 rounded-full align-middle ${LATENCY_DOT[grade]}`} />
+      <span className="sr-only">{LATENCY_LABEL[grade]}</span>
+      {formatDelay(delay)}
     </TrayMetric>
   );
 };

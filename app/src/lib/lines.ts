@@ -20,7 +20,7 @@ const INTENT_HINT: Partial<Record<GroupIntent, string>> = {
 export const stripFlag = cleanLabel;
 
 export function formatDelay(ms: number | null | undefined): string {
-  if (ms == null) return "—";
+  if (ms == null || !Number.isFinite(ms)) return "—";
   return ms <= 0 ? "超时" : `${Math.round(ms)}ms`;
 }
 

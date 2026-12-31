@@ -46,10 +46,10 @@ const COMPOSE_VISUAL = {
   managed: { tone: "bg-violet-500", icon: <Sparkles className="h-[18px] w-[18px]" /> },
 };
 
-const SAFE_VERDICT = { tone: "bg-emerald-500", title: "安心模式", note: "防泄露全开 · AI 友好 · 国内直连" } as const;
+const SAFE_VERDICT = { tone: "bg-emerald-500", title: "安心模式", note: "已配置防护与国内直连，实际效果请在「泄露检测」中核对" } as const;
 
 const VERDICT = {
-  all: { tone: "bg-emerald-500", title: "防泄露全开", note: "真实 IP、DNS 与 IPv6 都不会外泄" },
+  all: { tone: "bg-emerald-500", title: "防护配置已开启", note: "已配置防护，实际效果请在「泄露检测」中核对" },
   "quic-open": { tone: "bg-sky-500", title: "防泄露开启 · QUIC 放行", note: "音视频更顺滑，少数网站可能绕开分流" },
   exposed: { tone: "bg-amber-500", title: "部分防护已关闭", note: "可能暴露真实 IP，点「一键安心」恢复" },
 } as const;

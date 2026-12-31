@@ -132,10 +132,10 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ node, snapshot, ipCare
   const panel = vpsTray(node, snapshot);
   const xui = snapshot?.xui;
   const online = isLocal ? localOnline : panel.connected;
-  const throughput = useThroughput(isLocal ? undefined : snapshot?.history, isLocal && localOnline);
-  const unavailable = !snapshot ? "读取中" : isLocal ? "未开启" : panel.configured ? "离线" : "未接入";
-  const downBps = isLocal ? (throughput.tip?.down ?? snapshot?.localShield.localDownBps) : xui?.netDownBps;
-  const upBps = isLocal ? (throughput.tip?.up ?? snapshot?.localShield.localUpBps) : xui?.netUpBps;
+  const throughput = useThroughput(isLocal ? undefined : snapshot?.history, isLocal && localOnline, snapshot);
+  const unavailable = online ? "—" : !snapshot ? "读取中" : isLocal ? "未开启" : panel.configured ? "离线" : "未接入";
+  const downBps = isLocal ? throughput.tip?.down : xui?.netDownBps;
+  const upBps = isLocal ? throughput.tip?.up : xui?.netUpBps;
   const downFmt = online && downBps != null ? formatSpeed(downBps) : { value: unavailable, unit: "" };
   const upFmt = online && upBps != null ? formatSpeed(upBps) : { value: "—", unit: "" };
   const panelHint = !snapshot ? "正在读取主机数据…" : !panel.configured ? "未接入主机面板" : panel.subtitle;

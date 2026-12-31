@@ -26,8 +26,21 @@ test("local tray never substitutes a host score, delay or speed when the engine 
   assert.equal(off.down, null);
   assert.equal(off.connections, null);
   assert.equal(off.ipv6, "—");
-  assert.equal(off.title, "自有订阅");
+  assert.equal(off.title, snapshot.subscription.profileName);
   assert.equal(off.badge.label, "未开启");
+});
+
+test("local rate distinguishes a fresh zero from expired or future telemetry", () => {
+  const { snapshot } = buildBrowserPreviewData();
+  snapshot.localShield.mihomoConnected = true;
+  snapshot.localShield.localDownBps = 0;
+  snapshot.localShield.localUpBps = 400;
+  snapshot.timestamp = 1000;
+  assert.equal(localTray(snapshot, 4500).down, 0);
+  assert.equal(localTray(snapshot, 4500).up, 400);
+  assert.equal(localTray(snapshot, 4501).up, null);
+  assert.equal(localTray(snapshot, 900).down, null);
+  assert.equal(localTray(snapshot, 4501).online, true);
 });
 
 test("direct mode and unmeasured IPv6 remain distinguishable from leakage", () => {

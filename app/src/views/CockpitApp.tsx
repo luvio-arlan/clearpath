@@ -15,6 +15,7 @@ import { ErrorBoundary } from "../components/ErrorBoundary";
 import { CockpitHeader } from "../components/CockpitHeader";
 import { StatusBadge } from "../components/StatusBadge";
 import { SidebarNav } from "../components/SidebarNav";
+import { pageCommand } from "../lib/commands";
 import { usePaletteActions } from "../hooks/usePaletteActions";
 import { useAppShortcuts } from "../hooks/useAppShortcuts";
 import { WelcomeCard } from "../components/WelcomeCard";
@@ -94,25 +95,29 @@ export const CockpitApp: React.FC = () => {
     }
     setLocation((prev) => ({ page: key, workspace: workspaceFor(key, prev.workspace) }));
   }, []);
-  const switchMode = (mode: WorkspaceMode) => {
-    const nextPage = switchWorkspace(mode, page);
-    if (discardsProxyDraft(dirtyDraft.current, nextPage) && nextPage !== page) {
-      setLeaveFor({ page: nextPage, mode });
-      return;
-    }
-    setLocation({ workspace: mode, page: nextPage });
-    try {
-      localStorage.setItem(MODE_KEY, mode);
-    } catch (err) {
-      reportError("workspace.persist-mode")(err);
-    }
-  };
+  const switchMode = useCallback(
+    (mode: WorkspaceMode) => {
+      const nextPage = switchWorkspace(mode, page);
+      if (discardsProxyDraft(dirtyDraft.current, nextPage) && nextPage !== page) {
+        setLeaveFor({ page: nextPage, mode });
+        return;
+      }
+      setLocation({ workspace: mode, page: nextPage });
+      try {
+        localStorage.setItem(MODE_KEY, mode);
+      } catch (err) {
+        reportError("workspace.persist-mode")(err);
+      }
+    },
+    [page],
+  );
   const [addModalOpen, setAddModalOpenRaw] = useState(false);
   const [addModalLoaded, setAddModalLoaded] = useState(false);
   const setAddModalOpen = useCallback((open: boolean) => {
     if (open) setAddModalLoaded(true);
     setAddModalOpenRaw(open);
   }, []);
+  const openAddModal = useCallback(() => setAddModalOpen(true), [setAddModalOpen]);
   const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null);
   const [pendingDeleteNode, setPendingDeleteNode] = useState<{ id: string; name: string } | null>(null);
 
@@ -159,14 +164,12 @@ export const CockpitApp: React.FC = () => {
     runWifiSafeFix,
     saveSettings,
   } = useTelemetry();
-  const switchModeRef = useRef(switchMode);
-  switchModeRef.current = switchMode;
   const confirmLeave = useCallback(() => {
     dirtyDraft.current = false;
     if (!leaveFor) return;
-    if (leaveFor.mode) switchModeRef.current(leaveFor.mode);
+    if (leaveFor.mode) switchMode(leaveFor.mode);
     else setNav(leaveFor.page);
-  }, [leaveFor, setNav]);
+  }, [leaveFor, setNav, switchMode]);
   const closeLeave = useCallback(() => setLeaveFor(null), []);
   const confirmDeleteNode = useCallback(() => {
     if (pendingDeleteNode) void removeNode(pendingDeleteNode.id);
@@ -180,32 +183,37 @@ export const CockpitApp: React.FC = () => {
   const live = snapshot?.subscription ?? null;
   const hostless = nodes.length === 0;
   const nav = hostless && HOST_ONLY.has(page) ? "overview" : page;
-  const updater = useUpdater(settings?.autoCheckUpdates === true);
-  const palette = usePaletteActions({
-    theme,
-    onNavigate: setNav,
-    onSaveSettings: saveSettings,
-    onProbe: runFullProbe,
-    onCheckUpdate: () => updater.checkForUpdates(false),
-    onToast: showToast,
-    pages: ALL_ITEMS.filter((item) => !hostless || !HOST_ONLY.has(item.id) || item.id === "overview").map((item) => ({
-      id: item.id,
-      title: item.label,
-      keywords: `${item.id} ${item.label}`,
-    })),
-  });
-  const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
+  const updater = useUpdater(settings?.autoCheckUpdates === true, dirtyDraft);
   const visiblePages = useMemo<NavKey[]>(
     () => (vpsWorkspace ? (hostless ? VPS_NAV.filter((item) => item.id === "overview") : VPS_NAV) : [...PROXY_NAV, ...DIAGNOSTICS]).map((item) => item.id),
     [hostless, vpsWorkspace],
   );
+  const palettePages = useMemo(
+    () =>
+      ALL_ITEMS.filter((item) => !hostless || !HOST_ONLY.has(item.id) || item.id === "overview")
+        .map((item) => pageCommand(item.id, item.label, visiblePages))
+        .sort((a, b) => Number(visiblePages.includes(b.id)) - Number(visiblePages.includes(a.id))),
+    [hostless, visiblePages],
+  );
+  const [dialog, setDialog] = useState<{ kind: "palette" | "help"; open: boolean } | null>(null);
+  const openPalette = useCallback(() => setDialog({ kind: "palette", open: true }), []);
+  const closeDialog = useCallback(() => setDialog((prev) => prev && { ...prev, open: false }), []);
+  const actions = usePaletteActions({
+    theme,
+    onNavigate: setNav,
+    onSaveSettings: saveSettings,
+    onProbe: runFullProbe,
+    onCheckUpdate: updater.checkInOverlay,
+    onToast: showToast,
+    pages: palettePages,
+  });
   useAppShortcuts({
     pages: visiblePages,
     onNavigate: setNav,
-    onOpenPalette: () => palette.setOpen(true),
+    onOpenPalette: openPalette,
     onOpenSettings: () => setNav("settings"),
     onToggleWorkspace: () => switchMode(vpsWorkspace ? "proxy" : "vps"),
-    onShowHelp: () => setShortcutHelpOpen(true),
+    onShowHelp: () => setDialog({ kind: "help", open: true }),
   });
   const exit = useExitSnapshot();
   const exitIp = exit?.overseas?.ip ?? null;
@@ -279,7 +287,7 @@ export const CockpitApp: React.FC = () => {
         onSelectNode={selectNode}
         onReorderNodes={reorderNodes}
         onRenameNode={renameNode}
-        onRequestAdd={() => setAddModalOpen(true)}
+        onRequestAdd={openAddModal}
         onRequestDelete={setPendingDeleteNode}
         auditScore={auditSummary.score}
         auditAllPass={auditSummary.passed === auditSummary.checked}
@@ -310,7 +318,7 @@ export const CockpitApp: React.FC = () => {
           }
           toolbarSlot={setToolbarSlot}
           hasToolbarSlot={Boolean(proxyView)}
-          onOpenPalette={() => palette.setOpen(true)}
+          onOpenPalette={openPalette}
           stage={updater.stage}
           releaseInfo={updater.releaseInfo}
           progressPct={updater.progressPct}
@@ -478,14 +486,14 @@ export const CockpitApp: React.FC = () => {
         </Suspense>
       )}
 
-      {palette.open && (
+      {dialog?.kind === "palette" && (
         <Suspense fallback={null}>
-          <CommandPalette open actions={palette.actions} onClose={() => palette.setOpen(false)} />
+          <CommandPalette open={dialog.open} actions={actions} onClose={closeDialog} />
         </Suspense>
       )}
-      {shortcutHelpOpen && (
+      {dialog?.kind === "help" && (
         <Suspense fallback={null}>
-          <ShortcutHelp open onClose={() => setShortcutHelpOpen(false)} />
+          <ShortcutHelp open={dialog.open} onClose={closeDialog} />
         </Suspense>
       )}
 
