@@ -41,16 +41,29 @@ mtr -n -r -c 10 <SERVER_IP>   # 早晚各测一次；服务端亦应对三网同
 
 ## 二、内核网络调优与防重启回退
 
-### 1. 四条幂等基线命令（按顺序执行）
+### 1. 已接入主机先做只读检查
+
+从 Clearpath 的纳管清单核对主机角色和当前入口。使用已授权的 SSH 别名与固定主机指纹。遇到指纹变化先核对控制台，禁止跳过验证。先做备用机，每次只处理一台。下列模式自 v12.0.2 起支持，旧脚本会忽略参数，请先核对版本。
 
 ```bash
-ssh <host> 'sudo sh -s' < scripts/vps-kernel-tune.sh       # 按内存分级写 sysctl + 预加载模块 + 自检覆写与 initcwnd
-ssh <host> 'sudo sh -s' < scripts/vps-fq-persist.sh        # 主网卡热切 fq + 开机持久化（按 dev 关键字解析）
-ssh <host> 'sudo sh -s' < scripts/vps-dns-harden.sh        # 3/3 实测可达才保留，禁用 rotate，全失败不改动
-ssh <host> 'sudo sh -s' < scripts/vps-watchdog-harden.sh   # 假死内核自愈 + 5 分钟断网巡检（6h 防循环冷却）
+ssh "$HOST" 'sh -s -- --check' < scripts/vps-kernel-tune.sh
+ssh "$HOST" 'sh -s -- --check' < scripts/vps-fq-persist.sh
+ssh "$HOST" 'sh -s -- --check' < scripts/vps-dns-harden.sh
+ssh "$HOST" 'sh -s -- 60' < scripts/vps-transport-window.sh
 ```
 
-> 静态参考基线见 [`sysctl-bbr-tuning.conf`](./sysctl-bbr-tuning.conf)；生产主机优先跑 `scripts/vps-kernel-tune.sh`，自动适配内存档位、预加载内核模块并立即做冲突自检。
+- `baseline=review` 列出与模板不同的键。先查内存压力、实际连接数和业务需求。对已经运行平稳的机器，差异本身不构成调参理由。
+- `action=keep` 表示实际网卡已使用 `fq` 或 `mq` 下全为 `fq`。旧版持久化服务已启用时，可用 `ssh "$HOST" 'sudo -n sh -s -- --guard-only' < scripts/vps-fq-persist.sh` 更新启动脚本。它保留当前队列和服务状态，记录上版备份，重复执行会复用现有文件。多出口、虚拟隧道、自定义整形或无法确认队列时停止，逐接口复核。Linux 对物理多队列设备使用 `mq` 根队列，默认值只作用于叶队列。[内核队列说明](https://docs.kernel.org/admin-guide/sysctl/net.html)
+- 新机先用 `sh scripts/vps-kernel-tune.sh --print 1024` 在本地生成 1024 MiB 档配置。确认是 4 KiB 页、非路由用途的 Linux 主机，并留好另一条管理会话。明确需要写入时才执行以下命令。
+
+```bash
+ssh "$HOST" 'sudo -n sh -s -- --apply' < scripts/vps-kernel-tune.sh
+ssh "$HOST" 'sudo -n sh -s' < scripts/vps-fq-persist.sh
+```
+
+[内核脚本](../scripts/vps-kernel-tune.sh)只写有差异的参数，逐项回读，失败时尝试还原运行值、哈希桶数和三份配置文件。它不会重放系统其他配置或清空 TCP 目的地缓存。原有无参数调用仍会写入。DNS 和看门狗分别按[覆写源](#3-重启必查的四大静默覆写源)与[系统维护](#三系统瘦身自愈与安全加固)处理，不作为例行调优批量执行。
+
+**回滚**　保留脚本回显的 `backup` 目录。对比当前配置与该次的 `*.new`，有后续改动时逐项合并。内核变更用 `runtime.old` 恢复已变更的运行键，`buckets.old` 恢复原哈希桶数。`modules.old`、`hash.old`、`sysctl.old` 分别对应 `/etc/modules-load.d/99-vps-tuning.conf`、`/etc/modprobe.d/nf_conntrack.conf` 和 `/etc/sysctl.d/99-vps-tuning.conf`，没有旧文件时只移除本次新增且未再改过的文件。队列保护升级可从其独立备份目录将 `helper` 装回 `/usr/local/sbin/vps-fq-qdisc`，权限 `0755`。不需要重启服务。首次启用服务或已实际更改队列时按变更前记录恢复。复核 SSH、业务和完整采样窗口，重启验证留给维护窗口。
 
 ### 2. 按内存分级的参数基准
 
@@ -60,19 +73,31 @@ ssh <host> 'sudo sh -s' < scripts/vps-watchdog-harden.sh   # 假死内核自愈 
 | `851–1800 MB`（1GB 档） | `16 MB`（`16777216`） | `16384 24576 32768` | `131072` | `32768` |
 | `> 1800 MB`（2GB+ 档） | `32 MB`（`33554432`） | `32768 49152 65536` | `262144` | `65536` |
 
-通用核心项（全档位一致）：`default_qdisc=fq`、`tcp_congestion_control=bbr`、`netdev_budget=600`（把每轮软中断预算从内核默认 300 提到 600，配合 `netdev_budget_usecs=8000` 降低高包量下的 `time_squeeze` 丢包）、`netdev_budget_usecs=8000`（修复部分 Ubuntu 镜像默认 `2000` 导致单核 `softnet_stat` `time_squeeze` 飙升）、`tcp_fastopen=0`、`tcp_ecn=0`、`tcp_reordering=3`、`tcp_mtu_probing=2`、`tcp_no_metrics_save=1`、`tcp_slow_start_after_idle=0`、`tcp_notsent_lowat=16384`、`tcp_keepalive_time=120`、`nf_conntrack_tcp_loose=1`、`nf_conntrack_tcp_timeout_established=3600`（替代默认 5 天，快速回收僵尸表项）；默认收发缓冲按档位取 `rmem_default/wmem_default`：`<= 850 MB` 为 `262144`，`1 GB` 及以上为 `524288`（新建 socket 默认窗口翻倍，短连接首包更快进入窗口爬升）；非路由加固开启 `send_redirects=0`、`accept_source_route=0`、`rp_filter=2`、`icmp_ignore_bogus_error_responses=1`、`dmesg_restrict=1`。
+配置以 `--print` 生成为准。新模板不再写已弃用的 `tcp_adv_win_scale`，也不强制更改 `tcp_tw_reuse`。`tcp_mtu_probing=2` 时初始 MSS 由 `tcp_base_mss` 决定，后续仍可变化。详见 [Linux TCP 参数](https://docs.kernel.org/networking/ip-sysctl.html)。
 
 ### 3. 重启必查的四大静默覆写源
 
-1. **字典序更晚的 `sysctl` 覆盖**：镜像常预置 `999-*.conf` 或 `zz-*.conf`（静默改回 `tcp_fastopen=3`、`nf_conntrack_tcp_loose=0`、`tcp_reordering=300`、`64MB` 缓冲、`tcp_no_metrics_save=0`）。先 `ls /etc/sysctl.d/`，整文件备份移除冲突配置后再 `sysctl --system && ip tcp_metrics flush`。
-2. **`initcwnd 10000` 开机回写（两处都要清）**：云镜像可能在 `/etc/network/if-up.d/` **或** `/etc/networkd-dispatcher/routable.d/` 预置 `50-set-initcwnd`，把默认路由强设为 `initcwnd 10000 initrwnd 10000`（首 RTT 灌爆跨洋路由引发尾丢包与 `cwnd` 塌缩）。只删 `if-up.d` 会在重启后被 `networkd-dispatcher` 静默回写——必须两处全删，执行 `ip -4 route replace default via <GW> dev <DEV> proto static && ip tcp_metrics flush`，且**重启后必须复查**。
+1. **启动顺序**　比对 `/etc/sysctl.d/`、`/usr/lib/sysctl.d/` 和 `/etc/sysctl.conf` 中同名键，尤其是 `999-*`、`zz-*`。只处理确认冲突的设置，备份后复核运行值与下次开机加载顺序。
+2. **初始窗口**　核对实际默认路由和 `/etc/network/if-up.d/`、`/etc/networkd-dispatcher/routable.d/` 的启动钩子。发现异常大的 `initcwnd`、`initrwnd` 时先确认用途。避免直接删除整份网络脚本或在唯一的远程会话里重建默认路由。
 3. **`nf_conntrack` 模块加载晚于 `sysctl`**：若未在 `/etc/modules-load.d/` 预加载 `nf_conntrack`，开机 `sysctl --system` 会因 `-` 前缀静默跳过 `nf_conntrack_max`，等 UFW 触发加载后内核按小内存默认值初始化为 `5632` / `8192`。使用 `vps-kernel-tune.sh` 即可同步写入 `/etc/modules-load.d/99-vps-tuning.conf` 与 `/etc/modprobe.d/nf_conntrack.conf` 持久化。
-4. **不可达 DNS 与 `systemd-resolved`**：静态 `/etc/resolv.conf` 用 `vps-dns-harden.sh`；若 `/etc/resolv.conf` 为符号链接由 `systemd-resolved` 接管（如 `127.0.0.53` 报 `SERVFAIL`），先逐个 `dig` 实测上游，仅把全通节点写入 Netplan（`chmod 600`）与 `/etc/systemd/resolved.conf.d/*.conf`（`DNS=` / `FallbackDNS=` / `DNSSEC=no`），再 `netplan apply && systemctl restart systemd-resolved`。
+4. **不可达 DNS 与托管配置**　用 [DNS 检查脚本](../scripts/vps-dns-harden.sh) 的 `--check` 测试当前系统配置的解析器。每个地址连续查询 5 次，只报告序号和成功数，缺少 `dig` 时退出，不安装工具。若指向本地存根，还需通过实际的解析器管理工具确认上游。对于托管文件和符号链接，回到对应管理器排查，不要直接覆盖解析文件或关闭 DNSSEC。
+
+静态解析文件确需更换时，在主机上把审核过的候选地址列表放入 `CANDIDATES` 环境变量，先用 `--check` 验证，再显式调用 `--apply`。不带参数只检查。脚本按顺序选择最多三个全部通过的不同地址，保留搜索域和已有选项，记录改前副本。有其他进程改写时中止。变更后取消 `CANDIDATES` 再查一次，并验证业务域名。回退前确认文件没有后续改动，用备份恢复后再次验证。
 
 ### 4. 量化验收方法
 
-- **看计数器增量，不看开机累计值**：间隔 5–60 秒跑 `nstat -az TcpOutSegs TcpRetransSegs TcpExtTCPTimeouts TcpExtTCPAbortOnTimeout TcpExtTCPMemoryPressures TcpExtPruneCalled UdpRcvbufErrors`，结合 `ss -uanm` 队列与 `iptables -L ufw-before-input -n -v` 的 `ctstate INVALID` 增量核实（正常应为 `0`）。
-- **短传输实测验证 MSS**：启用 `tcp_mtu_probing=2` 时先记录 `tcp_base_mss` 与 `ss -ti` 实际 MSS；如需临时试验 `1200`，须在定时回滚保护下固定线路/文件大小、每轮新建连接串行测至少三次，按中位吞吐与重传增量决策，落在自然波动内则恢复原值。
+固定同一台主机、线路、协议和负载，记录变更前后相同长度的时间窗口。`vps-transport-window.sh` 默认 20 秒，可选 5–300 秒，`nstat -asz` 读取绝对值后相减，不改其他人的历史基点。缺失、重复或回退的计数会使检查失败。输出为全机计数，不能把 TCP 段重传直接当成某条线路的丢包率。
+
+| 现象 | 先核对 | 下一步 |
+| --- | --- | --- |
+| 重传或超时上升 | `TcpOutSegs`、`TCPOrigDataSent`、`TCPSynRetrans`、`TCPAbortOnTimeout` | 区分握手、业务数据与超时放弃。样本太少时补测一条独立连接 |
+| 排队或缓冲告警 | `ListenDrops`、`TCPBacklogDrop`、`TCPMemoryPressures`、`UdpRcvbufErrors`、`UdpSndbufErrors` | 同看流量、套接字队列和内存。先定界再改对应限制 |
+| 网卡丢弃数上升 | `rx_dropped`、`rx_missed_errors`、驱动统计、`softnet_stat`、`tc -s qdisc` 的增量 | `rx_dropped` 也可能包括未处理协议。不要凭此认定物理链路丢包或扩大所有缓冲区。[Linux 接口统计](https://docs.kernel.org/networking/statistics.html) |
+| 空闲后首次请求变慢 | [保活检查](../scripts/vps-tcp-keepalive.sh)与同一会话空闲至少 60 秒后的首字节和完整收包时间 | 将管理通道、业务通道、手机锁屏和切网分开记录 |
+
+**短传输对照**　只在可回退的窗口内改一个变量。以初始 MSS 为例，先读当前值，保留独立管理会话。新连接握手期间短暂使用候选值，设置超时和退出回滚，握手后立即复原并回读。原值和候选值交替，交换先后顺序，每组各 5 次，每次新建连接接收 1 MiB 固定内容。验证字节数，单独记握手、传输中位数、最慢样本、实际 MSS 和该连接的重传。收益不稳定就保留原值。不要把试验值写成全局开机配置。
+
+**交接**　私有主机档案记录时间、角色、样本量、前后指标、实际改动、回滚位置和未复核项。项目只沉淀方法、匿名样例和回归测试。已启用的服务可先验证服务状态、实际队列及重复执行，再在下个维护窗口核对重启结果。
 
 ## 三、系统瘦身、自愈与安全加固
 
@@ -167,8 +192,8 @@ ssh <host> 'sudo sh -s' < scripts/vps-watchdog-harden.sh   # 假死内核自愈 
 
 - 三网卡片每轮每个目标发 5 个 ICMP 包，单轮少一个回复就是 20%。先看本轮和最近 24 轮均值。缺少统计行先检查 `ping` 安装及权限。
 - **分段复核**：在各主机同一时段分别测试同运营商两个目标，再从主备入口分别执行 `ping -4 -n -M do -s 1252 -i 0.5 -c 40 -W 2 <落地地址>`，核对 1280 字节 IPv4 包是否能通过。一次实测中，落地直测两个目标都少了 3/20 个回复，两条入口到落地却各收齐 40/40。ICMP 往返无法判断单向丢包，也无法证明隧道或应用无损。核对实际出口和业务首包后再决定是否调整线路。
-- **业务对照**：在正常流量下运行 `ssh <主机别名> 'sh -s' < scripts/vps-transport-window.sh`，只读统计 20 秒内全机 TCP 发送段、重传、超时、UDP 缓冲区错误和 MTU 探测失败增量。无流量时不能判定健康，缺项或计数器回退时脚本报错。不要把全机重传归因到单条线路。跨运营商持续异常时，保留高峰与低峰的双向路径记录交给上游复核。
-- **参数取舍**：按[量化验收方法](#4-量化验收方法)交替测试原值和候选值。一次固定目标、每次上传 1 MiB 的实测中，初始 MSS 1024 与 1200 各测五次，中位吞吐分别为 8.59 和 7.86 MB/s。未观察到稳定收益，恢复原值并移除试验配置。不要将单机结果推广为默认参数。
+- 业务时段按[量化验收方法](#4-量化验收方法)采样。跨运营商持续异常时，保留高峰与低峰的双向路径记录交给上游复核。
+- 一次四台主机的交替对照中，初始 MSS 1024 与 1200 的 1 MiB 接收中位耗时差都小于 1.2%，方向不一致。四台均保留原值。该结论仅适用于当时的路径与负载。
 - 手机空闲后断流：保持测试连接双向空闲 60 秒，在主备入口分别执行 `ssh <HOST> 'sh -s -- <TCP_PORT>' < scripts/vps-tcp-keepalive.sh`。脚本仅输出计数。`idle_60s=0` 表示没有合格样本；`unknown` 是无法解析的连接。连续出现 `no_timer` 时核对服务是否为已接受连接启用了 `SO_KEEPALIVE`，仅调整内核定时参数无法替应用开启它。
 - 同一网络分别复测前台、锁屏、切网后的首个请求。仅锁屏失败先核对后台权限，切网后检查客户端重连。每次只改一项，保留原配置和另一台入口，首请求或重传恶化就回退。
 

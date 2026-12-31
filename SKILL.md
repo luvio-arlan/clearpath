@@ -14,7 +14,7 @@ description: >-
 | 用户意图 | 阶段 | 权威参考 |
 | :--- | :--- | :--- |
 | 新机验收 / 入口落地解耦 / 先归因再换机 | [Stage 0](#stage-0--本机归因与主机基线) | [linux-host-guide.md §一](./references/linux-host-guide.md#一基线验收与架构解耦) |
-| 内核 BBR/FQ 调优、Conntrack 持久化、可达 DNS、Swap | [Stage 1](#stage-1--内核调优与可达-dns) | [vps-kernel-tune.sh](./scripts/vps-kernel-tune.sh) · [sysctl-bbr-tuning.conf](./references/sysctl-bbr-tuning.conf) |
+| 内核 BBR/FQ 调优、Conntrack 持久化、可达 DNS、Swap | [Stage 1](#stage-1--内核调优与可达-dns) | [vps-kernel-tune.sh](./scripts/vps-kernel-tune.sh) · [主机调优与回滚](./references/linux-host-guide.md#二内核网络调优与防重启回退) |
 | 主机瘦身、看门狗自愈、UFW / SSH / Fail2ban / 自动安全更新 | [Stage 2](#stage-2--瘦身自愈与安全加固) | [linux-host-guide.md §三](./references/linux-host-guide.md#三系统瘦身自愈与安全加固) |
 | 看板接入、订阅导入、服务端分流、ForceIPv4、Hysteria2 限速、双栈防泄露 | [Stage 3](#stage-3--看板接入入口落地与双栈规范) | [linux-host-guide.md §四](./references/linux-host-guide.md#四入口--落地与双栈接入规范) · [compose/](./app/src-tauri/src/subscription/compose/mod.rs) |
 | Wi-Fi 慢、抖动、Bufferbloat、路由器 5GHz 调优 | [Stage 4](#stage-4--本机-wi-fi-与路由器) | [wifi-router-guide.md](./references/wifi-router-guide.md) |
@@ -30,17 +30,19 @@ description: >-
 
 ## Stage 1 · 内核调优与可达 DNS
 
-`apt-get` 统一加 `-o DPkg::Lock::Timeout=180`，**切勿 `kill -9 dpkg`**。
+先按[已有主机检查与回滚](./references/linux-host-guide.md#1-已接入主机先做只读检查)确认目标、权限、主机指纹和业务角色。从备用机开始，逐台串行，不使用未经核验的旧档案或历史节点。v12.0.2 以前的脚本会忽略参数，先确认版本。
 
 ```bash
-ssh <host> 'sudo sh -s' < scripts/vps-kernel-tune.sh       # 按内存分级(<=850MB/1GB/>=2GB) + 预加载模块 + 覆写自检
-ssh <host> 'sudo sh -s' < scripts/vps-fq-persist.sh        # fq 热切 + vps-fq-qdisc.service 持久化
-ssh <host> 'sudo sh -s' < scripts/vps-dns-harden.sh        # 3/3 可达才保留，禁用 rotate，全失败不改动
-ssh <host> 'sudo sh -s' < scripts/vps-watchdog-harden.sh   # 假死自愈 + 5 分钟断网巡检（6h 冷却）
+ssh "$HOST" 'sh -s -- --check' < scripts/vps-kernel-tune.sh
+ssh "$HOST" 'sh -s -- --check' < scripts/vps-fq-persist.sh
+ssh "$HOST" 'sh -s -- --check' < scripts/vps-dns-harden.sh
+ssh "$HOST" 'sh -s -- 60' < scripts/vps-transport-window.sh
 ```
 
-- **防重启回退必查**：按 `vps-kernel-tune.sh` 输出复查 `999-*.conf` / `zz-*.conf` 覆写，以及 `/etc/network/if-up.d/` **和** `/etc/networkd-dispatcher/routable.d/` 中的 `initcwnd 10000` 钩子；清理后执行 `sysctl --system && ip tcp_metrics flush`，并在重启后复验。
-- **Swap**：`<= 1GB`（含 `768MB`）或 `swapon --show` 为空时必配 `1GB` `/swapfile` 或 `512MB` `zstd` `zram`。
+- 先区分握手、业务重传、超时、内存压力及 UDP 缓冲错误。空闲或低流量时补测同一连接静置 60 秒后的首个请求。按[量化验收方法](./references/linux-host-guide.md#4-量化验收方法)记录改前、改后、保留或回退依据。
+- 已是 `fq` 且旧版服务已启用时，`--guard-only` 只升级队列保护，不热切网卡。出现多出口、自定义整形、管理权限不足或指纹不符就停止写入，记录具体原因。
+- 有证据需要变更时才按指南应用对应项。内核脚本不带参数会写入。保留独立 SSH 会话和回滚目录，核对实际队列、服务和业务。未经维护安排不重启主机，不改本机网络。`apt-get` 加 `-o DPkg::Lock::Timeout=180`，切勿 `kill -9 dpkg`。
+- 用户要求同步云端时，按原档案就地更新逐机结果并回读。项目仅保留通用流程，禁止写入连接信息。
 
 ## Stage 2 · 瘦身、自愈与安全加固
 

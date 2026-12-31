@@ -1,11 +1,24 @@
 #!/bin/sh
-# Idempotent RAM-tiered BBR + FQ + conntrack + non-router hardening installer for Linux VPS.
-# Adapts socket buffers, tcp_mem, and nf_conntrack sizing to host RAM, persists kernel modules
-# before sysctl runs at boot, and audits for silent override files or initcwnd boot hooks.
+# Linux non-router hosts. Preview, audit or apply only this managed network baseline.
 set -eu
-
-MEM_KB=$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo 2>/dev/null || echo 1048576)
-MEM_MB=$((MEM_KB / 1024))
+export LC_ALL=C
+usage() {
+  echo "Usage: sh vps-kernel-tune.sh [--check | --print [RAM_MiB] | --apply]" >&2
+  exit 2
+}
+mode=${1---apply}
+case "$mode" in
+  --print) [ "$#" -le 2 ] || usage ;;
+  --check|--apply) [ "$#" -le 1 ] || usage ;;
+  *) usage ;;
+esac
+if [ "$#" -eq 2 ]; then
+  MEM_MB=$2
+  case "$MEM_MB" in ''|0*|*[!0-9]*|?????????*) usage ;; esac
+else
+  MEM_MB=$(awk '/^MemTotal:/ {print int($2 / 1024); exit}' /proc/meminfo)
+  [ "${MEM_MB:-0}" -gt 0 ] || { echo "Cannot determine host RAM" >&2; exit 1; }
+fi
 
 if [ "$MEM_MB" -le 850 ]; then
   TIER="<=850MB"
@@ -30,39 +43,10 @@ else
   CT_HASH=65536
 fi
 
-MOD_FILE=/etc/modules-load.d/99-vps-tuning.conf
-MODPROBE_FILE=/etc/modprobe.d/nf_conntrack.conf
-SYSCTL_FILE=/etc/sysctl.d/99-vps-tuning.conf
-
-mkdir -p /etc/modules-load.d /etc/modprobe.d /etc/sysctl.d
-
-cat >"$MOD_FILE" <<'EOF'
-tcp_bbr
-nf_conntrack
-EOF
-chmod 0644 "$MOD_FILE"
-
-cat >"$MODPROBE_FILE" <<EOF
-options nf_conntrack hashsize=${CT_HASH}
-EOF
-chmod 0644 "$MODPROBE_FILE"
-
-modprobe tcp_bbr 2>/dev/null || true
-modprobe nf_conntrack 2>/dev/null || true
-if [ -w /sys/module/nf_conntrack/parameters/hashsize ]; then
-  printf '%s\n' "$CT_HASH" > /sys/module/nf_conntrack/parameters/hashsize 2>/dev/null || true
-fi
-
-if [ -f "$SYSCTL_FILE" ] && [ ! -f "${SYSCTL_FILE}.clearpath.bak" ]; then
-  cp -p "$SYSCTL_FILE" "${SYSCTL_FILE}.clearpath.bak"
-fi
-
-TMP=$(mktemp "${SYSCTL_FILE}.XXXXXX")
-trap 'rm -f "$TMP"' EXIT
-
-cat >"$TMP" <<EOF
+render() {
+  cat <<EOF
 # /etc/sysctl.d/99-vps-tuning.conf (Clearpath ${TIER} BBR + FQ + non-router hardening baseline)
-# Persist fq on the default-route interface via scripts/vps-fq-persist.sh.
+# Verify the live uplink with scripts/vps-fq-persist.sh --check.
 net.core.default_qdisc = fq
 net.ipv4.tcp_congestion_control = bbr
 net.core.rmem_default = ${BUF_DEFAULT}
@@ -89,8 +73,6 @@ net.ipv4.tcp_ecn = 0
 net.ipv4.tcp_reordering = 3
 net.ipv4.tcp_synack_retries = 5
 net.ipv4.tcp_no_metrics_save = 1
-net.ipv4.tcp_adv_win_scale = 1
-net.ipv4.tcp_tw_reuse = 1
 net.ipv4.tcp_fin_timeout = 15
 net.ipv4.tcp_keepalive_time = 120
 net.ipv4.tcp_keepalive_intvl = 15
@@ -115,53 +97,147 @@ kernel.dmesg_restrict = 1
 -net.netfilter.nf_conntrack_tcp_timeout_established = 3600
 vm.swappiness = 10
 EOF
+}
+if [ "$mode" = --print ]; then
+  render
+  exit 0
+fi
 
-chmod 0644 "$TMP"
-mv -f "$TMP" "$SYSCTL_FILE"
-TMP=""
-
-sysctl --system >/dev/null
-ip tcp_metrics flush 2>/dev/null || true
-
-echo "vps-kernel-tune: applied tier=${TIER} (mem=${MEM_MB}MB, buf_default=${BUF_DEFAULT}, buf_max=${BUF_MAX}, ct_max=${CT_MAX}, ct_hash=${CT_HASH})"
-
-# Mechanical post-check for silent lexicographical overrides or initcwnd hooks
-WARN=0
-check_eq() {
-  key="$1"
-  want="$2"
-  got=$(sysctl -n "$key" 2>/dev/null || echo "missing")
-  if [ "$got" != "$want" ]; then
-    echo "WARN: ${key}=${got} (expected ${want}) — check /etc/sysctl.d/999-*.conf or zz-*.conf" >&2
-    WARN=1
+# Match the kernel's whitespace-separated vectors without replaying any unrelated sysctl files.
+read_knob() {
+  raw=$(sysctl -n "$1" 2>/dev/null) || return 1
+  printf '%s\n' "$raw" | awk '{$1=$1;print}'
+}
+settings() {
+  render | awk -F' = ' '/^-?[a-z][a-z0-9_.]* = / {sub(/^-/,"",$1); print $1 " " $2}'
+}
+audit() {
+  warn=0
+  while read -r key want; do
+    current=$(read_knob "$key") || current=missing
+    if [ "$current" != "$want" ]; then
+      echo "drift=$key"
+      warn=1
+    fi
+  done <<VALUES
+$(settings)
+VALUES
+  if [ -r "$HASH" ] && [ "$(cat "$HASH")" != "$CT_HASH" ]; then
+    echo "drift=conntrack_hashsize"
+    warn=1
   fi
+  routes=$(ip -o -4 route show default) || return 1
+  if [ -z "$routes" ]; then
+    echo "route=unknown"
+    warn=1
+  elif printf '%s\n' "$routes" | awk '{for(i=1;i<NF;i++) if(($i=="initcwnd" || $i=="initrwnd") && $(i+1)>64) bad=1} END {exit !bad}'; then
+    echo "route=oversized_initial_window"
+    warn=1
+  fi
+  for dir in /etc/network/if-up.d /etc/networkd-dispatcher/routable.d; do
+    if [ -d "$dir" ] && grep -rqE 'initcwnd|initrwnd' "$dir" 2>/dev/null; then
+      echo "route=window_hook_found"
+      warn=1
+    fi
+  done
+  if [ "$warn" -eq 0 ]; then echo "baseline=matched"; else echo "baseline=review"; fi
 }
 
-check_eq net.core.default_qdisc fq
-check_eq net.ipv4.tcp_congestion_control bbr
-check_eq net.core.netdev_budget 600
-check_eq net.ipv4.tcp_fastopen 0
-check_eq net.ipv4.tcp_ecn 0
-check_eq net.ipv4.tcp_reordering 3
-check_eq net.ipv4.tcp_no_metrics_save 1
-check_eq net.ipv4.tcp_mtu_probing 2
-if [ -e /proc/sys/net/netfilter/nf_conntrack_max ]; then
-  check_eq net.netfilter.nf_conntrack_max "$CT_MAX"
-  check_eq net.netfilter.nf_conntrack_tcp_loose 1
+HASH=/sys/module/nf_conntrack/parameters/hashsize
+echo "ram_mib=$MEM_MB buffer_max=$BUF_MAX conntrack_max=$CT_MAX"
+if [ "$mode" = --check ]; then
+  audit
+  exit 0
 fi
-
-INITCWND=$(ip -o -4 route show default 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "initcwnd") { print $(i + 1); exit }}')
-if [ -n "$INITCWND" ] && [ "$INITCWND" -gt 64 ] 2>/dev/null; then
-  echo "WARN: default IPv4 route has initcwnd=${INITCWND} — remove hooks in /etc/network/if-up.d/ and /etc/networkd-dispatcher/routable.d/, then replace default route" >&2
-  WARN=1
-fi
-for dir in /etc/network/if-up.d /etc/networkd-dispatcher/routable.d; do
-  if [ -d "$dir" ] && grep -rqE 'initcwnd|initrwnd' "$dir" 2>/dev/null; then
-    echo "WARN: found initcwnd/initrwnd hook under ${dir} (will re-apply after reboot)" >&2
-    WARN=1
+[ "$(id -u)" = 0 ] || { echo "Applying a baseline requires root" >&2; exit 1; }
+[ "$(getconf PAGESIZE)" = 4096 ] || { echo "Review tcp_mem on non-4K-page hosts" >&2; exit 1; }
+MOD_FILE=/etc/modules-load.d/99-vps-tuning.conf
+MODPROBE_FILE=/etc/modprobe.d/nf_conntrack.conf
+SYSCTL_FILE=/etc/sysctl.d/99-vps-tuning.conf
+umask 077
+mkdir -p -m 0755 /etc/modules-load.d /etc/modprobe.d /etc/sysctl.d /var/backups
+exec 9</etc/sysctl.d
+flock -n 9 || { echo "Another tuning operation is in progress" >&2; exit 1; }
+for dest in "$MOD_FILE" "$MODPROBE_FILE" "$SYSCTL_FILE"; do
+  if [ -L "$dest" ] || { [ -e "$dest" ] && [ ! -f "$dest" ]; }; then
+    echo "Unsafe tuning target" >&2; exit 1
   fi
 done
+for mod in tcp_bbr sch_fq nf_conntrack; do
+  if [ ! -d "/sys/module/$mod" ]; then modprobe "$mod"; fi
+done
+[ -r "$HASH" ] || { echo "Cannot verify conntrack size" >&2; exit 1; }
+old_hash=$(cat "$HASH")
+active=$(read_knob net.netfilter.nf_conntrack_count)
+[ "$active" -lt "$CT_MAX" ] || { echo "Host already exceeds the proposed conntrack limit" >&2; exit 1; }
 
-if [ "$WARN" -eq 0 ]; then
-  echo "vps-kernel-tune: all post-checks passed"
+work=$(mktemp -d /var/backups/clearpath-kernel.XXXXXX)
+rollback=0
+keep=0
+tmp=""
+replace_file() {
+  tmp=$(mktemp "$2.XXXXXX")
+  cp -p "$1" "$tmp" && mv -f "$tmp" "$2" || return 1
+  tmp=""
+}
+undo_file() {
+  if [ -f "$work/$1.old" ]; then replace_file "$work/$1.old" "$2"; else rm -f "$2"; fi
+}
+finish() {
+  rm -f "$tmp"
+  if [ "$rollback" -eq 1 ]; then
+    echo "Baseline verification failed; restoring previous settings from $work" >&2
+    set +e
+    undo_file modules "$MOD_FILE" || echo "Check module list rollback" >&2
+    undo_file hash "$MODPROBE_FILE" || echo "Check module options rollback" >&2
+    undo_file sysctl "$SYSCTL_FILE" || echo "Check sysctl file rollback" >&2
+    if [ -s "$work/runtime.old" ]; then sysctl -p "$work/runtime.old" >/dev/null || echo "Verify sysctl rollback" >&2; fi
+    if [ "$(cat "$HASH")" != "$old_hash" ]; then printf '%s\n' "$old_hash" > "$HASH" || echo "Verify conntrack rollback" >&2; fi
+  fi
+  if [ "$keep" -eq 0 ]; then rm -rf "$work"; fi
+}
+trap finish EXIT
+trap 'exit 1' HUP INT TERM
+printf 'tcp_bbr\nsch_fq\nnf_conntrack\n' > "$work/modules.new"
+echo "options nf_conntrack hashsize=$CT_HASH" > "$work/hash.new"
+render > "$work/sysctl.new"
+chmod 0644 "$work/"*.new
+printf '%s\n' "$old_hash" > "$work/buckets.old"
+: > "$work/runtime.old"
+: > "$work/runtime.new"
+while read -r key want; do
+  current=$(read_knob "$key") || { echo "Unsupported kernel setting: $key" >&2; exit 1; }
+  if [ "$current" != "$want" ]; then
+    echo "$key = $current" >> "$work/runtime.old"
+    echo "$key = $want" >> "$work/runtime.new"
+  fi
+done <<VALUES
+$(settings)
+VALUES
+stage() {
+  if [ -f "$2" ]; then cp -p "$2" "$work/$1.old"; fi
+  if ! cmp -s "$work/$1.new" "$2"; then keep=1; fi
+}
+stage modules "$MOD_FILE"
+stage hash "$MODPROBE_FILE"
+stage sysctl "$SYSCTL_FILE"
+if [ "$keep" -eq 0 ] && [ ! -s "$work/runtime.new" ] && [ "$old_hash" = "$CT_HASH" ]; then
+  audit
+  exit 0
 fi
+keep=1
+echo "backup=$work"
+rollback=1
+if [ "$old_hash" != "$CT_HASH" ]; then printf '%s\n' "$CT_HASH" > "$HASH"; fi
+if [ -s "$work/runtime.new" ]; then sysctl -p "$work/runtime.new" >/dev/null; fi
+while read -r key want; do
+  [ "$(read_knob "$key")" = "$want" ] || { echo "Verification failed: $key" >&2; exit 1; }
+done <<VALUES
+$(settings)
+VALUES
+[ "$(cat "$HASH")" = "$CT_HASH" ] || exit 1
+replace_file "$work/modules.new" "$MOD_FILE"
+replace_file "$work/hash.new" "$MODPROBE_FILE"
+replace_file "$work/sysctl.new" "$SYSCTL_FILE"
+rollback=0
+audit
