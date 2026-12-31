@@ -1,3 +1,4 @@
+import { isImeKey } from "../../lib/shortcuts";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Apple, Ban, Check, Clapperboard, Gamepad2, ListTree, Play, Plus, RefreshCw, Search, Send, Wrench, X } from "lucide-react";
@@ -216,7 +217,7 @@ export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string
               <input
                 value={payload}
                 onChange={(e) => setPayload(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && add(candidate)}
+                onKeyDown={(e) => e.key === "Enter" && !isImeKey(e.nativeEvent) && add(candidate)}
                 placeholder={`如 ${meta.placeholder}`}
                 aria-label="匹配内容"
                 className="ui-field !h-9 min-w-0 !rounded-[10px] font-mono-num text-[13px]"

@@ -3,6 +3,14 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the release version (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v12.0.4 — 2027-01-01
+
+### 菜单栏与键盘
+- 从菜单栏打开「切换线路」后，长列表可直接搜索，短列表用方向键选择。加载途中也可返回，面板关闭后焦点回到原按钮。
+- 修复中文输入法选词时可能误触发确认、快捷键或关闭面板的问题。按 Esc 先收起下拉菜单，再清除搜索词，最后关闭线路面板。
+- 修复菜单刚展开时按 Esc 可能连同外层弹窗一起关闭的问题。开启「减少动态效果」后，退出线路面板无需等待动画。
+- 加深简洁白主题中的辅助文字和输入提示，提高菜单栏分段按钮和选中线路的可读性。
+
 ## v12.0.3 — 2027-01-01
 
 ### 大型订阅与分流

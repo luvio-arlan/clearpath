@@ -1,3 +1,4 @@
+import { isImeKey } from "../../lib/shortcuts";
 import type { FloatingPlacement } from "../../lib/floating";
 import type React from "react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -144,7 +145,7 @@ export function Select<T extends string>({
   }, [visible, active, listHeight]);
 
   const handleKey = (event: KeyboardEvent) => {
-    if (event.isComposing || event.keyCode === 229) return;
+    if (isImeKey(event)) return;
     const key = event.key;
     const editing = event.target === fieldRef.current;
     if (key === "Tab") {
@@ -191,7 +192,7 @@ export function Select<T extends string>({
   }, [open]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.nativeEvent.isComposing) return;
+    if (isImeKey(e.nativeEvent)) return;
     if (!open && ["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) {
       e.preventDefault();
       show();

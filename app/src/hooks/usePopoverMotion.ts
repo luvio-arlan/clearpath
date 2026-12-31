@@ -1,3 +1,4 @@
+import { isImeKey } from "../lib/shortcuts";
 import { useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
@@ -106,7 +107,7 @@ export function usePopoverMotion(defaultPlacement: PopoverPlacement) {
       .catch(reportError("popover.motion"));
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
+      if (e.key !== "Escape" || e.defaultPrevented || isImeKey(e)) return;
       received = true;
       exit();
       api.hidePopover().catch(reportError("popover.hide"));

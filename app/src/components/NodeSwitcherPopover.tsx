@@ -1,3 +1,4 @@
+import { isImeKey } from "../lib/shortcuts";
 import type React from "react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -67,7 +68,7 @@ export const NodeRenameEditor: React.FC<{ node: NodeConfig; onCommit: (id: strin
             onChange={(e) => setDraft(e.target.value)}
             onBlur={() => finish(true)}
             onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing || (e.key !== "Enter" && e.key !== "Escape")) return;
+              if (isImeKey(e.nativeEvent) || (e.key !== "Enter" && e.key !== "Escape")) return;
               e.preventDefault();
               e.stopPropagation();
               finish(e.key === "Enter");
@@ -233,7 +234,7 @@ export const NodeSwitcherPopover: React.FC<{
       "keydown",
       (e) => {
         const c = st.current;
-        if (e.isComposing || c.editingId !== null) return;
+        if (isImeKey(e) || c.editingId !== null) return;
         if (e.key === "Escape") {
           e.preventDefault();
           e.stopPropagation();
@@ -433,6 +434,7 @@ export const NodeSwitcherPopover: React.FC<{
       id={id}
       role="dialog"
       aria-label="切换 VPS 节点"
+      inert={!open}
       data-state={phase === "entered" ? "open" : "closed"}
       data-side={place.side}
       className="float-surface float-menu float-motion fixed z-[70] flex flex-col overflow-hidden rounded-2xl"

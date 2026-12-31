@@ -1,3 +1,4 @@
+import { isImeKey } from "../../lib/shortcuts";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { Plus, ShieldCheck, X } from "lucide-react";
@@ -69,7 +70,7 @@ export const FakeIpWhitelistSection: React.FC<FakeIpWhitelistSectionProps> = ({ 
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              if (e.key === "Enter" && !isImeKey(e.nativeEvent)) {
                 e.preventDefault();
                 commit();
               }

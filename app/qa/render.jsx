@@ -122,6 +122,12 @@ if (state === "on") {
   assert.doesNotMatch(compact, /正在使用/);
   const tray = render(<LinePickerContent lines={lines} onRequestClose={() => {}} />);
   assert.match(tray, /role="dialog"/);
+  assert.match(tray, /aria-modal="true"/);
+  assert.doesNotMatch(picker, /aria-modal|role="dialog"/);
+  const leaving = render(<LinePickerContent lines={lines} closing onRequestClose={() => {}} />);
+  assert.match(leaving, /data-state="closing"/);
+  assert.match(leaving, /inert=""/);
+  assert.doesNotMatch(leaving, /aria-modal="true"/);
   assert.match(tray, /line-pair/);
   assert.doesNotMatch(tray, /正在使用/);
   const custom = { ...lines.activeGroup, nodes: [...lines.activeGroup.nodes, { ...catalog.nodes[0], name: "自定义策略" }] };

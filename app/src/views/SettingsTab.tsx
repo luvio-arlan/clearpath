@@ -1,3 +1,4 @@
+import { isImeKey } from "../lib/shortcuts";
 import { TRAY_OPTIONS } from "../lib/tray";
 import type React from "react";
 import { Suspense, lazy, useCallback, useState } from "react";
@@ -299,7 +300,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 value={key.input}
                 onChange={(e) => key.setInput(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.nativeEvent.isComposing && key.input.trim()) void saveKey(key.id, key.input);
+                  if (e.key === "Enter" && !isImeKey(e.nativeEvent) && key.input.trim()) void saveKey(key.id, key.input);
                 }}
                 placeholder={key.configured ? "输入新 Key 覆盖" : "粘贴 Key"}
                 className="ui-field w-[200px] min-w-0 font-code text-[12px]"

@@ -1,10 +1,12 @@
-import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronLeft, Gauge, Layers, Loader2, PlugZap, RefreshCw, Search, X } from "lucide-react";
 import { Select } from "../ui/Select";
+import { useModalFocus } from "../../hooks/useModalFocus";
 import { SegmentedControl } from "../ui/Controls";
 import { CardHeader, GroupGlyph, IconButton, Latency, RegionMark } from "../ui/Primitives";
 import { useLines } from "../../hooks/useLines";
 import { useScrollFade } from "../../hooks/useScrollFade";
+import { isImeKey } from "../../lib/shortcuts";
 import { buildSections, groupCopy, LINE_SORT_OPTIONS, lineOffset, lineOrder, stepLine, stripFlag, visibleSections, type LineSort } from "../../lib/lines";
 import type { ProxyGroup, ProxyNode } from "../../types/engine";
 
@@ -221,7 +223,7 @@ function useLineCursor(view: ReturnType<typeof buildSections>, selected: string 
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.nativeEvent.isComposing || e.altKey || e.metaKey || e.ctrlKey) return;
+    if (isImeKey(e.nativeEvent) || e.altKey || e.metaKey || e.ctrlKey) return;
     const onList = e.target === e.currentTarget;
     const name = order[at];
     if (onList && (e.key === "Enter" || e.key === " ")) {
@@ -258,19 +260,6 @@ function useLineCursor(view: ReturnType<typeof buildSections>, selected: string 
   };
 }
 
-function useEscapeClose(close?: () => void) {
-  useEffect(() => {
-    if (!close) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      e.preventDefault();
-      close();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [close]);
-}
-
 const LineCount: React.FC<{ matched: number | null; total: number }> = ({ matched, total }) => (
   <span role="status" className={matched == null ? "sr-only" : "font-mono-num text-[12px] font-normal text-zinc-500"}>
     {matched == null ? `${total} 条` : `${matched} / ${total}`}
@@ -286,23 +275,23 @@ const LineSkeleton: React.FC = () => (
 );
 
 interface LineSearchProps {
+  fieldRef: React.RefObject<HTMLInputElement | null>;
   query: string;
   onChange: (query: string) => void;
   onBrowse: () => void;
   onSubmit: () => void;
 }
 
-const LineSearch: React.FC<LineSearchProps> = ({ query, onChange, onBrowse, onSubmit }) => {
-  const ref = useRef<HTMLInputElement>(null);
+const LineSearch: React.FC<LineSearchProps> = ({ fieldRef, query, onChange, onBrowse, onSubmit }) => {
   return (
     <div className="relative min-w-0 flex-1">
       <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
       <input
-        ref={ref}
+        ref={fieldRef}
         value={query}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return;
+          if (isImeKey(e.nativeEvent)) return;
           if (e.key === "Enter" && query.trim()) onSubmit();
           else if (e.key === "ArrowDown") {
             e.preventDefault();
@@ -324,7 +313,7 @@ const LineSearch: React.FC<LineSearchProps> = ({ query, onChange, onBrowse, onSu
           aria-label="清空搜索"
           onClick={() => {
             onChange("");
-            ref.current?.focus();
+            fieldRef.current?.focus();
           }}
           className="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-hover hover:text-zinc-100"
         >
@@ -414,8 +403,6 @@ export const LinePickerContent: React.FC<LinePickerProps & { lines: ReturnType<t
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<LineSort>("default");
 
-  useEscapeClose(close);
-
   const view = useMemo(() => buildSections(activeGroup?.nodes ?? [], query, sort), [activeGroup?.nodes, query, sort]);
   const pick = useCallback(
     async (name: string) => {
@@ -431,6 +418,24 @@ export const LinePickerContent: React.FC<LinePickerProps & { lines: ReturnType<t
     if (only) void pick(only.name);
   }, [view, pick]);
   const ready = Boolean(catalog?.connected && activeGroup);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const modal = !!close && !closing;
+  useModalFocus({
+    active: modal,
+    panelRef,
+    initialFocusRef: panelRef,
+    onEscape: () => {
+      if (!query) return close?.();
+      setQuery("");
+      searchRef.current?.focus({ preventScroll: true });
+    },
+  });
+  useLayoutEffect(() => {
+    // 异步加载期间先聚焦面板。用户已移到其他控件时不抢回焦点。
+    if (!modal || !ready || document.activeElement !== panelRef.current) return;
+    (searchRef.current ?? cursor.scrollRef.current)?.focus({ preventScroll: true });
+  }, [modal, ready, cursor.scrollRef]);
   const lineCount = useMemo(() => activeGroup?.nodes.filter((n) => n.kind !== "group" && n.kind !== "direct").length ?? 0, [activeGroup]);
 
   let body: React.ReactNode;
@@ -482,7 +487,11 @@ export const LinePickerContent: React.FC<LinePickerProps & { lines: ReturnType<t
   return (
     // biome-ignore lint/a11y/useAriaPropsSupportedByRole: role 在 dialog 与 region 间切换，两者都支持 aria-label
     <div
+      ref={panelRef}
       role={close ? "dialog" : "region"}
+      aria-modal={modal || undefined}
+      tabIndex={close ? -1 : undefined}
+      inert={closing}
       aria-label="选择线路"
       data-short-list={ready && lineCount <= 5 && !query.trim() ? "" : undefined}
       data-state={closing ? "closing" : "open"}
@@ -494,7 +503,7 @@ export const LinePickerContent: React.FC<LinePickerProps & { lines: ReturnType<t
 
       {ready && (lineCount > 5 || query.trim().length > 0) && (
         <div className="line-filters flex shrink-0 items-center gap-2">
-          <LineSearch query={query} onChange={setQuery} onBrowse={cursor.enter} onSubmit={pickOnly} />
+          <LineSearch fieldRef={searchRef} query={query} onChange={setQuery} onBrowse={cursor.enter} onSubmit={pickOnly} />
           <SegmentedControl label="排序" size="sm" value={sort} options={LINE_SORT_OPTIONS} onChange={setSort} />
         </div>
       )}

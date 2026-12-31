@@ -38,6 +38,24 @@ test("open dialogs or menus suppress app shortcuts", () => {
   assert.equal(hasOpenOverlay(doc(null)), false);
 });
 
+test("an entering menu owns keyboard events before its first animation frame", () => {
+  const menu = (inert: boolean) => ({
+    querySelector: (query: string) => {
+      if (!query.includes(".float-motion") || query.includes('[data-state="open"]')) return null;
+      return inert && query.includes(".float-motion:not([inert])") ? null : "menu";
+    },
+  });
+  assert.equal(hasOpenOverlay(menu(false)), true);
+  assert.equal(hasOpenOverlay(menu(true)), false);
+});
+
+test("a WebKit IME key stays with the input method even if isComposing is false", () => {
+  for (const key of ["?", "k", "1"]) {
+    const event = { key, keyCode: 229, isComposing: false, metaKey: key !== "?" };
+    assert.equal(resolveAppShortcut(event, ["proxy"], false), null);
+  }
+});
+
 test("resolveAppShortcut maps combos and respects overlays, typing and composition", () => {
   const pages = ["proxy", "profiles", "rules"];
   assert.deepEqual(resolveAppShortcut({ key: "k", metaKey: true }, pages, false), { kind: "palette" });

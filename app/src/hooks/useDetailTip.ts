@@ -1,3 +1,4 @@
+import { isImeKey } from "../lib/shortcuts";
 import { type FocusEvent, useEffect, useId, useRef, useState } from "react";
 
 // 悬停与键盘聚焦临时预览。点击可固定，第二次点击即使指针仍在按钮上也能关闭。
@@ -21,7 +22,7 @@ export function useDetailTip() {
     document.addEventListener(
       "keydown",
       (event) => {
-        if (event.key === "Escape" && !event.isComposing) setMode(null);
+        if (event.key === "Escape" && !isImeKey(event)) setMode(null);
       },
       options,
     );

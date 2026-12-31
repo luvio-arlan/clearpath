@@ -1,3 +1,4 @@
+import { isImeKey } from "../../lib/shortcuts";
 import type React from "react";
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Plus, Router, Wifi, X } from "lucide-react";
@@ -120,7 +121,7 @@ const EntryDns: React.FC<EntryDnsProps> = ({ entry, direct, onSave }) => {
               else if (!ev.relatedTarget?.closest("button")) void save(dns);
             }}
             onKeyDown={(ev) => {
-              if (ev.nativeEvent.isComposing || ev.keyCode === 229) return;
+              if (isImeKey(ev.nativeEvent)) return;
               if (ev.key === "Escape") {
                 ev.preventDefault();
                 ev.stopPropagation();
@@ -207,7 +208,7 @@ export const BypassSection: React.FC<BypassSectionProps> = ({ config, onChange, 
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              if (e.key === "Enter" && !isImeKey(e.nativeEvent)) {
                 e.preventDefault();
                 commit(valid);
               }

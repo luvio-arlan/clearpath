@@ -64,6 +64,17 @@ test("obsidian text tokens keep >= 4.5:1 on the dark window tint", () => {
   }
 });
 
+test("tray secondary text remains readable over the segmented control and selected route", () => {
+  const light = block('[data-theme="titanium"]');
+  for (const key of ["c-label-4", "c-label-5"]) {
+    const color = light.get(key);
+    assert.ok(color);
+    for (const surface of ["#dddfee", "#cee5e1"]) {
+      assert.ok(contrast(color, surface) >= 4.5, `${key} on ${surface}: ${contrast(color, surface).toFixed(2)}`);
+    }
+  }
+});
+
 test("primary action label has sufficient contrast on both themes", () => {
   for (const theme of ["titanium", "obsidian"]) {
     const palette = block(`[data-theme="${theme}"]`);

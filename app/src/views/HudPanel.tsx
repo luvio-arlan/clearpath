@@ -1,11 +1,13 @@
 import type React from "react";
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Activity, ArrowUpRight, Check, Copy, ListPlus, Route, Zap } from "lucide-react";
 import { EngineToggleRow } from "../components/engine/EngineToggleRow";
 import { TrafficChart } from "../components/charts/TrafficChart";
 import { SegmentedControl } from "../components/ui/Controls";
 import { StatusBadge } from "../components/StatusBadge";
 import { useElementHeight } from "../hooks/useElementHeight";
+import { useAnimatedPresence } from "../hooks/useAnimatedPresence";
+import { useModalFocus } from "../hooks/useModalFocus";
 import { useThroughput } from "../hooks/useLiveTraffic";
 import { useEngine } from "../hooks/useEngine";
 import { useTransientFlag } from "../hooks/useTransientFlag";
@@ -21,6 +23,24 @@ import { TrayDelay, TrayIdentity, TrayMetric, TraySpeed } from "./TrayHoverCard"
 import { reportError } from "../lib/report";
 
 const LinePicker = lazy(() => import("../components/engine/LinePicker").then((m) => ({ default: m.LinePicker })));
+
+const PickerLoading: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+  const panelRef = useRef<HTMLDivElement>(null);
+  useModalFocus({ active: true, panelRef, onEscape: onClose });
+  return (
+    <div ref={panelRef} role="dialog" aria-modal="true" aria-label="选择线路" className="line-sheet absolute inset-0 grid place-items-center">
+      <div className="grid justify-items-center gap-3">
+        <span role="status" className="text-[13px] text-zinc-300">
+          正在读取线路…
+        </span>
+        <button type="button" className="lg-glass-pill h-8 px-4" onClick={onClose}>
+          返回
+        </button>
+      </div>
+    </div>
+  );
+};
+
 const CHANNEL_OPTIONS = [
   { id: "local", label: "本机" },
   { id: "vps", label: "VPS" },
@@ -70,13 +90,15 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
   const [copied, flashCopied] = useTransientFlag(1800, activeNode.id);
   const [chartRef, chartHeight] = useElementHeight<HTMLDivElement>(92);
   const engine = useEngine(onProbe);
-  const [picker, setPicker] = useState<"open" | "closing" | null>(null);
-  const closePicker = useCallback(() => setPicker("closing"), []);
-  useEffect(() => {
-    if (picker !== "closing") return;
-    const timer = window.setTimeout(() => setPicker(null), 170);
-    return () => window.clearTimeout(timer);
-  }, [picker]);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const { mounted: pickerMounted } = useAnimatedPresence(pickerOpen, 150);
+  const launcher = useRef<HTMLButtonElement | null>(null);
+  const closePicker = useCallback(() => setPickerOpen(false), []);
+  useLayoutEffect(() => {
+    if (pickerOpen || !launcher.current) return;
+    launcher.current.focus({ preventScroll: true });
+    launcher.current = null;
+  }, [pickerOpen]);
 
   const local = localTray(snapshot);
   const vps = !isDemo && channel === "vps";
@@ -103,8 +125,8 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
     else flashFailure();
   };
   return (
-    <div data-picker={picker === "open"} className="hud-stack relative flex h-full flex-col gap-[12px]">
-      <div inert={!!picker} className="flex h-full flex-col gap-[12px]">
+    <div data-picker={pickerOpen} className="hud-stack relative flex h-full flex-col gap-[12px]">
+      <div inert={pickerOpen} className="flex h-full flex-col gap-[12px]">
         <header className="flex h-[44px] shrink-0 items-center gap-2 px-1">
           {vps ? (
             <TrayIdentity
@@ -172,7 +194,16 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
             {isProbing ? "检测中" : "检测网络"}
           </button>
           {!vps && local.online ? (
-            <button type="button" className="lg-glass-pill" onClick={() => setPicker("open")}>
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              aria-expanded={pickerOpen}
+              className="lg-glass-pill"
+              onClick={(event) => {
+                launcher.current = event.currentTarget;
+                setPickerOpen(true);
+              }}
+            >
               <Route className="h-4 w-4" />
               切换线路
             </button>
@@ -194,9 +225,9 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
         </footer>
       </div>
 
-      {picker && (
-        <Suspense fallback={<div className="line-sheet absolute inset-0 grid place-items-center">正在读取线路…</div>}>
-          <LinePicker direct={engine.status.mode === "direct"} closing={picker === "closing"} onRequestClose={closePicker} />
+      {pickerMounted && (
+        <Suspense fallback={pickerOpen ? <PickerLoading onClose={closePicker} /> : null}>
+          <LinePicker direct={engine.status.mode === "direct"} closing={!pickerOpen} onRequestClose={closePicker} />
         </Suspense>
       )}
     </div>

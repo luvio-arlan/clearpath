@@ -16,7 +16,7 @@ import {
 import { ReleaseNotesList } from "./ReleaseNotesList";
 import type { GitHubReleaseInfo } from "../types/telemetry";
 import type { UpdateStage } from "../hooks/useUpdater";
-import { useModalFocus } from "./AnimatedModal";
+import { useModalFocus } from "../hooks/useModalFocus";
 import { UpdateMeterBar, UpdateOrbitalSpinner, type OrbitalSpinnerStatus } from "./UpdatePrimitives";
 import pkg from "../../package.json";
 import { reportError } from "../lib/report";

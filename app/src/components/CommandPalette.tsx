@@ -1,3 +1,4 @@
+import { isImeKey } from "../lib/shortcuts";
 import type React from "react";
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownCircle, Contrast, Minimize2, Radar, Search, X, type LucideIcon } from "lucide-react";
@@ -72,7 +73,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, actions, o
             setCursor(0);
           }}
           onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229 || e.altKey || e.metaKey || e.ctrlKey) return;
+            if (isImeKey(e.nativeEvent) || e.altKey || e.metaKey || e.ctrlKey) return;
             if (e.key === "Enter") {
               e.preventDefault();
               if (!e.repeat) run(results[active]);

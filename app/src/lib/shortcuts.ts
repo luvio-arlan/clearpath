@@ -37,9 +37,14 @@ export function digitIndex(key: string): number | null {
   return code >= 49 && code <= 57 ? code - 49 : null;
 }
 
+/** 交互从挂载开始，到 inert 结束。动画用的 data-state 会比键盘事件晚一帧。 */
+export function hasOpenPopover(root: Pick<Document, "querySelector">): boolean {
+  return root.querySelector(".float-motion:not([inert])") !== null;
+}
+
 /** 是否有模态 / 菜单浮层正打开：此时不响应应用级快捷键，避免把按键送到被遮住的页面。 */
 export function hasOpenOverlay(root: Pick<Document, "querySelector">): boolean {
-  return root.querySelector('[role="dialog"][aria-modal="true"]:not([inert]), .float-motion[data-state="open"]') !== null;
+  return root.querySelector('[role="dialog"][aria-modal="true"]:not([inert])') !== null || hasOpenPopover(root);
 }
 
 export type AppShortcutAction = { kind: "palette" } | { kind: "settings" } | { kind: "workspace" } | { kind: "page"; page: string } | { kind: "help" };
@@ -51,8 +56,14 @@ interface KeyLike {
   altKey?: boolean;
   shiftKey?: boolean;
   isComposing?: boolean;
+  keyCode?: number;
   defaultPrevented?: boolean;
   target?: EventTarget | null;
+}
+
+/** WebKit 在选词结束的按键上可能只留下 229，不能把它当作确认或取消操作。 */
+export function isImeKey(event: Pick<KeyLike, "isComposing" | "keyCode">): boolean {
+  return event.isComposing === true || event.keyCode === 229;
 }
 
 function modAction(key: string, pages: readonly string[]): AppShortcutAction | null {
@@ -67,7 +78,7 @@ function modAction(key: string, pages: readonly string[]): AppShortcutAction | n
 
 /** 纯函数按键分发：返回动作或 null；模态 / 输入框 / 输入法组合期间的边界都在这里判定。 */
 export function resolveAppShortcut(e: KeyLike, pages: readonly string[], overlayOpen: boolean): AppShortcutAction | null {
-  if (e.defaultPrevented || e.isComposing || e.altKey || overlayOpen || isTypingTarget(e.target ?? null)) return null;
+  if (e.defaultPrevented || isImeKey(e) || e.altKey || overlayOpen || isTypingTarget(e.target ?? null)) return null;
   if (e.metaKey || e.ctrlKey) return e.shiftKey ? null : modAction(e.key, pages);
   return e.key === "?" ? { kind: "help" } : null;
 }
