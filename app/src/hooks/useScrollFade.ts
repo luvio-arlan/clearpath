@@ -28,6 +28,7 @@ export function useScrollFade<T extends HTMLElement>(resetKey?: string) {
     el.addEventListener("scroll", schedule, { passive: true });
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
     ro?.observe(el);
+    // 只关心增删节点；遥测文字（characterData）与属性变化不改变滚动高度，避免每秒无谓重算。
     const mo = new MutationObserver(schedule);
     mo.observe(el, { childList: true, subtree: true });
     return () => {

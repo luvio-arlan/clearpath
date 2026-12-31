@@ -109,6 +109,18 @@ if (state === "on") {
   assert.match(single, /直连/);
   assert.doesNotMatch(single, /line-pair|搜索线路/);
 }
+if (state === "on") {
+  const { ToastLayer } = await import("../src/components/ToastLayer");
+  const { ErrorBoundary } = await import("../src/components/ErrorBoundary");
+  assert.equal(render(<ToastLayer toast={null} />), "");
+  assert.match(render(<ToastLayer toast="已完成检测" />), /已完成检测/);
+  const healthy = render(
+    <ErrorBoundary>
+      <span>正常内容</span>
+    </ErrorBoundary>,
+  );
+  assert.equal(healthy, "<span>正常内容</span>");
+}
 const overview = render(<LineOverviewTab {...common} />);
 if (state === "empty") {
   assert.equal(overview.match(/导入订阅/g)?.length, 1, "first run has one import action");
