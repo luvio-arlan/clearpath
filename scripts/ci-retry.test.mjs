@@ -26,3 +26,10 @@ test("retry delay grows and stays bounded", () => {
   assert.equal(backoffMs(1), 120_000);
   assert.equal(backoffMs(MAX_ATTEMPTS), 900_000);
 });
+
+test("jobs killed by their own timeout are retried like unassigned runners, real failures are not", () => {
+  const timedOut = { conclusion: "timed_out", runner_id: 12, steps: [{ conclusion: "success" }, { conclusion: "failure" }] };
+  assert.equal(classifyRun(run(), [passed, timedOut]), "retry");
+  assert.equal(classifyRun(run(), [timedOut, broken]), "failed");
+  assert.equal(classifyRun(run({ run_attempt: MAX_ATTEMPTS }), [timedOut]), "failed");
+});

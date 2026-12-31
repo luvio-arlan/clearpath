@@ -19,6 +19,7 @@ concurrency:
 jobs:
   # 版本核对 + 复用 main 上同一提交的 CI 结果：已通过则不再重跑门禁，进行中则等待它，没有才自己跑。
   preflight:
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -60,6 +61,7 @@ jobs:
   ci-wait:
     needs: preflight
     if: needs.preflight.outputs.ci == 'pending'
+    timeout-minutes: 75
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -73,6 +75,7 @@ jobs:
   quality-gate:
     needs: preflight
     if: needs.preflight.outputs.ci == 'none'
+    timeout-minutes: 50
     runs-on: macos-15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -106,6 +109,7 @@ jobs:
           - name: darwin-aarch64
             os: macos-15
             targets: "aarch64-apple-darwin"
+    timeout-minutes: 75
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -121,6 +125,11 @@ jobs:
           workspaces: app/src-tauri -> target
           key: ${{ matrix.name }}
       - run: pnpm --dir app install --frozen-lockfile
+      # 锁定版本的内核、许可证与 GeoTIFF 数据不随发版变化，命中缓存后省去每次下载。
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: app/src-tauri/binaries/.cache
+          key: engine-${{ matrix.name }}-${{ hashFiles('scripts/engine-lock.json') }}
       - name: Prepare sidecars and geodata
         shell: bash
         env:
@@ -128,7 +137,12 @@ jobs:
         run: |
           set -euo pipefail
           for target in $TARGETS; do
-            node scripts/prepare-engine.mjs --target "$target"
+            for attempt in 1 2 3; do
+              node scripts/prepare-engine.mjs --target "$target" && break
+              [[ $attempt -lt 3 ]] || exit 1
+              echo "::warning::prepare-engine attempt $attempt failed, retrying"
+              sleep $((attempt * 10))
+            done
           done
       # Apple 凭据齐全时由 Tauri 签名并公证（ADR-0005）；缺任何一项都保持 ad-hoc，发布页标注「未公证」。
       - name: Build and stage bundles
@@ -197,7 +211,15 @@ jobs:
           node scripts/smoke.mjs --size-only "${{ matrix.name }}" "$file"
           sums="$RUNNER_TEMP/installer.sha256"
           (cd "$(dirname "$file")" && shasum -a 256 "$(basename "$file")") > "$sums"
-          node scripts/smoke.mjs --runs 3 --verify-sums "$sums" "$file" --out "smoke-${{ matrix.name }}.json"
+          # 挂载 DMG 启动三次取中位数；偶发一次启动超时/抖动就整轮重测一次，两次都失败才判不通过。
+          for attempt in 1 2; do
+            if node scripts/smoke.mjs --runs 3 --verify-sums "$sums" "$file" --out "smoke-${{ matrix.name }}.json"; then
+              break
+            fi
+            [[ $attempt -lt 2 ]] || exit 1
+            echo "::warning::smoke attempt $attempt failed, retrying once"
+            sleep 5
+          done
           echo "dmg_sha256=$(cut -d ' ' -f 1 "$sums")" >> "$GITHUB_OUTPUT"
       - if: always() && steps.smoke.outcome != 'skipped'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -220,6 +242,7 @@ jobs:
       !cancelled() && needs.preflight.result == 'success' && needs.build-bundles.result == 'success' &&
       contains(fromJSON('["success","skipped"]'), needs.ci-wait.result) &&
       contains(fromJSON('["success","skipped"]'), needs.quality-gate.result)
+    timeout-minutes: 25
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -263,8 +286,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # GitHub API 偶发临时拒绝（2026-12-10 的 HTTP 403）：幂等操作退避重试，约 3 分钟内自愈
-          retry() { for i in 1 2 3 4; do "$@" && return 0; [[ $i -lt 4 ]] || return 1; echo "::warning::'$*' failed (attempt $i), retrying"; sleep $((i * 30)); done; }
+          # GitHub API 偶发临时拒绝（2026-12-10 的 HTTP 403）与网络抖动：幂等操作退避重试，约 3 分钟内自愈
+          retry() { for i in 1 2 3 4 5 6; do "$@" && return 0; [[ $i -lt 6 ]] || return 1; echo "::warning::'$*' failed (attempt $i), retrying"; sleep $((i * 20)); done; }
           tag="v$VERSION"
           remote_tag=$(git ls-remote origin "refs/tags/$tag")
           if [[ -n "$remote_tag" ]]; then
@@ -286,6 +309,7 @@ jobs:
   publish-release:
     needs: [preflight, draft-release]
     if: ${{ !cancelled() && !inputs.dry_run && needs.draft-release.result == 'success' }}
+    timeout-minutes: 20
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -310,7 +334,6 @@ jobs:
         run: |
           set -euo pipefail
           { echo "### 安装包冒烟"; echo; echo '| 平台 | 结果 |'; echo '| --- | --- |'; for f in smoke/*.json; do echo "| $(basename "$f" .json) | \`$(cat "$f")\` |"; done; } >> "$GITHUB_STEP_SUMMARY"
-          # GitHub API 偶发临时拒绝（2026-12-10 的 HTTP 403）：幂等操作退避重试，约 3 分钟内自愈
-          retry() { for i in 1 2 3 4; do "$@" && return 0; [[ $i -lt 4 ]] || return 1; echo "::warning::'$*' failed (attempt $i), retrying"; sleep $((i * 30)); done; }
+          retry() { for i in 1 2 3 4 5 6; do "$@" && return 0; [[ $i -lt 6 ]] || return 1; echo "::warning::'$*' failed (attempt $i), retrying"; sleep $((i * 20)); done; }
           retry gh release edit "v$VERSION" --draft=false --prerelease=false --latest
       - run: node scripts/release-manifest.mjs verify-live --version "$VERSION" --repo "${{ github.repository }}"

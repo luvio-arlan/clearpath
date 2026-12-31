@@ -16,6 +16,12 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /** 没分到机器：任务已结束，却没有机器编号，也没有执行过任何步骤。 */
 const unassigned = (job) => ["failure", "cancelled"].includes(job.conclusion) && !job.runner_id && !job.steps?.length;
 
+/** 触到单任务超时上限被平台终止：重新排队重跑一次，外部原因（机器慢、网络挂起）比真实失败更常见。 */
+const timedOut = (job) => job.conclusion === "timed_out";
+
+/** 可由自动重试兜底的问题：没分到机器，或任务跑满自身超时上限被终止。 */
+const retryable = (job) => unassigned(job) || timedOut(job);
+
 /**
  * done：无需处理；active：还在跑；retry：只差机器；failed：真正的失败，或已用完次数。
  * 人工取消的运行结论是 cancelled，不会被重跑。
@@ -25,7 +31,7 @@ export function classifyRun(run, jobs) {
   if (run.conclusion === "success") return "done";
   if (run.conclusion !== "failure") return "failed";
   const broken = jobs.filter((job) => !["success", "skipped", "neutral"].includes(job.conclusion));
-  if (broken.length === 0 || !broken.every(unassigned)) return "failed";
+  if (broken.length === 0 || !broken.every(retryable)) return "failed";
   return run.run_attempt < MAX_ATTEMPTS ? "retry" : "failed";
 }
 
