@@ -7,20 +7,22 @@ import { FormSection, IconTile } from "../ui/Controls";
 
 interface FakeIpWhitelistSectionProps {
   config: CustomConfig;
-  onChange: (partial: Partial<CustomConfig>) => void;
+  onChange: (partial: Partial<CustomConfig>) => Promise<boolean>;
   onToast?: (msg: string) => void;
 }
 
 export const FakeIpWhitelistSection: React.FC<FakeIpWhitelistSectionProps> = ({ config, onChange, onToast }) => {
   const [draft, setDraft] = useState("");
+  const [adding, setAdding] = useState(false);
   const parsed = useMemo(() => parseFakeIpInput(draft), [draft]);
   const validFilters = parsed.flatMap((r) => (r.filter ? [r.filter] : []));
   const validCidrs = parsed.flatMap((r) => (r.cidrBypass ? [r.cidrBypass] : []));
   const errors = parsed.filter((r) => r.error);
+  const preview = parsed.slice(0, 20);
   const validTotal = validFilters.length + validCidrs.length;
 
-  const commit = () => {
-    if (validTotal === 0) return;
+  const commit = async () => {
+    if (!validTotal || adding) return;
     const patch: Partial<CustomConfig> = {};
     if (validFilters.length > 0) {
       patch.fakeIpFilter = mergeFakeIpFilter(config.fakeIpFilter, validFilters);
@@ -28,12 +30,19 @@ export const FakeIpWhitelistSection: React.FC<FakeIpWhitelistSectionProps> = ({ 
     if (validCidrs.length > 0) {
       patch.bypass = mergeBypass(config.bypass, validCidrs);
     }
-    onChange(patch);
-    setDraft("");
-    if (validCidrs.length > 0 && validFilters.length === 0) {
-      onToast?.(`已将 ${validCidrs.length} 条 IP/网段加入下方 TUN 绕过白名单（免经 Fake-IP）`);
-    } else if (validCidrs.length > 0) {
-      onToast?.(`已添加 ${validFilters.length} 条域名至 Fake-IP 白名单，${validCidrs.length} 条 IP/网段自动走 TUN 绕过`);
+    const addedFilters = (patch.fakeIpFilter ?? config.fakeIpFilter).length - config.fakeIpFilter.length;
+    const addedCidrs = (patch.bypass ?? config.bypass).length - config.bypass.length;
+    if (!addedFilters && !addedCidrs) return onToast?.("条目已在白名单中");
+    setAdding(true);
+    try {
+      if (!(await onChange(patch))) return;
+      setDraft((current) => (current === draft ? errors.map((r) => r.raw).join(" ") : current));
+      if (addedCidrs) {
+        const hint = addedFilters ? `已添加 ${addedFilters} 条域名，` : "";
+        onToast?.(`${hint}${addedCidrs} 条 IP 或网段已加入 TUN 绕过白名单`);
+      }
+    } finally {
+      setAdding(false);
     }
   };
 
@@ -70,7 +79,7 @@ export const FakeIpWhitelistSection: React.FC<FakeIpWhitelistSectionProps> = ({ 
           />
           <button
             type="button"
-            disabled={validTotal === 0}
+            disabled={!validTotal || adding}
             onClick={commit}
             className="lg-glass-pill inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-4 text-[13px] font-medium text-zinc-100 disabled:opacity-40"
           >
@@ -81,7 +90,7 @@ export const FakeIpWhitelistSection: React.FC<FakeIpWhitelistSectionProps> = ({ 
 
         {parsed.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
-            {parsed.map((r, i) => (
+            {preview.map((r, i) => (
               <span
                 // biome-ignore lint/suspicious/noArrayIndexKey: 按位置渲染（时间槽、日志行、可重复的输入），位置就是身份
                 key={`${r.raw}-${i}`}
@@ -93,9 +102,12 @@ export const FakeIpWhitelistSection: React.FC<FakeIpWhitelistSectionProps> = ({ 
                 <span className="text-zinc-400">{r.filter ? "跳过 Fake-IP" : r.cidrBypass ? "IP 段 → 自动加入 TUN 绕过" : r.error}</span>
               </span>
             ))}
+            {parsed.length > preview.length && (
+              <span className="self-center text-[11.5px] text-zinc-400">另有 {parsed.length - preview.length} 条，将一并校验</span>
+            )}
           </div>
         )}
-        {errors.length > 0 && validTotal > 0 && <div className="text-[11.5px] text-zinc-500">已忽略 {errors.length} 条格式不完整的输入</div>}
+        {errors.length > 0 && validTotal > 0 && <div className="text-[11.5px] text-zinc-500">{errors.length} 条格式不完整，添加后会保留以便修改</div>}
       </div>
 
       {config.fakeIpFilter.length > 0 && (

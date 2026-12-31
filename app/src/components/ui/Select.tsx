@@ -1,7 +1,9 @@
+import type { FloatingPlacement } from "../../lib/floating";
 import type React from "react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { OPTION_HEIGHT, menuIndices, nextEnabled, optionRows, resolveActive } from "../../lib/select";
 import { createPortal } from "react-dom";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, Search } from "lucide-react";
 import { useAnimatedPresence } from "../AnimatedModal";
 import { useAnchoredPosition } from "../../hooks/useAnchoredPosition";
 
@@ -22,9 +24,22 @@ const TRIGGER: Record<Size, string> = {
   md: "h-9 gap-2 rounded-[10px] pl-3 pr-2.5 text-[12.5px]",
   lg: "h-10 gap-2 rounded-xl pl-3.5 pr-3 text-[13.5px]",
 };
-const ITEM_H = 32;
+const SEARCH_HEIGHT = 40;
 const PAD = 5;
-const CLEAR_KEY = "\u0000clear";
+
+// Keep the filter at the trigger while the result list grows and shrinks.
+function menuStyle(place: FloatingPlacement, canSearch: boolean, contentHeight: number): React.CSSProperties {
+  const above = canSearch && place.side === "top";
+  return {
+    top: place.top + (above ? Math.max(0, place.maxHeight - contentHeight) : 0),
+    left: place.left,
+    width: place.width,
+    maxHeight: place.maxHeight,
+    padding: PAD,
+    display: "flex",
+    flexDirection: above ? "column-reverse" : "column",
+  };
+}
 
 interface SelectProps<T extends string> {
   value: T;
@@ -34,81 +49,12 @@ interface SelectProps<T extends string> {
   size?: Size;
   className?: string;
   menuMinWidth?: number;
+  searchable?: boolean;
   prefix?: React.ReactNode;
   disabled?: boolean;
   /** 传入后，已选中时菜单顶部多一项「清除选择」。 */
   onClear?: () => void;
   "aria-label": string;
-}
-
-interface Row {
-  key: string;
-  kind: "clear" | "option";
-  /** 在 options 中的下标；清除行为 -1。 */
-  optionIndex: number;
-  disabled: boolean;
-}
-
-function stableKeys(options: ReadonlyArray<{ value: string }>): Map<string, string> {
-  const counts = new Map<string, number>();
-  for (const o of options) counts.set(o.value, (counts.get(o.value) ?? 0) + 1);
-  const seen = new Map<string, number>();
-  const keys = new Map<string, string>();
-  options.forEach((o, i) => {
-    const total = counts.get(o.value) ?? 1;
-    const n = (seen.get(o.value) ?? 0) + 1;
-    seen.set(o.value, n);
-    keys.set(`i:${i}`, total > 1 ? `opt:${o.value}#${n}` : `opt:${o.value}`);
-  });
-  return keys;
-}
-
-function nextEnabledRow(rows: Row[], from: number, dir: 1 | -1, current: string | null): string | null {
-  if (rows.length === 0) return null;
-  const curIdx = current == null ? -1 : rows.findIndex((r) => r.key === current);
-  const start = curIdx >= 0 ? curIdx : from;
-  for (let step = 1; step <= rows.length; step++) {
-    const idx = (((start + dir * step) % rows.length) + rows.length) % rows.length;
-    const row = rows[idx];
-    if (row && !row.disabled) return row.key;
-  }
-  return current;
-}
-
-interface SelectState {
-  activeKey: string | null;
-  rows: Row[];
-  commit: (key: string | null) => void;
-  close: (refocus?: boolean) => void;
-  setActiveKey: (key: string | null) => void;
-}
-
-function handleSelectKey(e: KeyboardEvent, s: SelectState): void {
-  if (e.isComposing) return;
-  if (e.key === "Escape") {
-    e.preventDefault();
-    e.stopPropagation();
-    s.close();
-    return;
-  }
-  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-    e.preventDefault();
-    const next = nextEnabledRow(s.rows, -1, e.key === "ArrowDown" ? 1 : -1, s.activeKey);
-    if (next != null) s.setActiveKey(next);
-    return;
-  }
-  if (e.key === "Home" || e.key === "End") {
-    e.preventDefault();
-    const next = e.key === "Home" ? nextEnabledRow(s.rows, -1, 1, null) : nextEnabledRow(s.rows, s.rows.length, -1, null);
-    if (next != null) s.setActiveKey(next);
-    return;
-  }
-  if (e.key === "Enter" || e.key === " ") {
-    e.preventDefault();
-    s.commit(s.activeKey);
-    return;
-  }
-  if (e.key === "Tab") s.close(false);
 }
 
 export function Select<T extends string>({
@@ -119,6 +65,7 @@ export function Select<T extends string>({
   size = "md",
   className = "",
   menuMinWidth = 180,
+  searchable = false,
   prefix,
   disabled,
   onClear,
@@ -134,78 +81,107 @@ export function Select<T extends string>({
   const selected = selectedIdx >= 0 ? options[selectedIdx] : null;
   const hasClear = Boolean(onClear && selected);
 
-  // 清除动作与普通选项进入同一逻辑行数组：方向键、Home/End 与 Enter 都按这张表计算。
-  const optionKeys = stableKeys(options);
-  const rows: Row[] = hasClear ? [{ key: CLEAR_KEY, kind: "clear", optionIndex: -1, disabled: false }] : [];
-  const optionRows: Row[] = options.map((o, i) => ({
-    key: optionKeys.get(`i:${i}`) ?? `opt:${o.value}`,
-    kind: "option",
-    optionIndex: i,
-    disabled: !!o.disabled,
-  }));
-  rows.push(...optionRows);
-  const rowHeight = rows.length * ITEM_H + PAD * 2;
-
+  const canSearch = searchable && options.length > 12;
+  const [query, setQuery] = useState("");
+  const [scrollTop, setScrollTop] = useState(0);
+  const filter = canSearch ? query : "";
+  const listRef = useRef<HTMLDivElement>(null);
+  const fieldRef = useRef<HTMLInputElement>(null);
+  const followKey = useRef(true);
+  const rows = useMemo(() => (mounted ? optionRows(options, hasClear, filter) : []), [mounted, options, hasClear, filter]);
+  const active = resolveActive(rows, activeKey, filter.trim() ? -1 : selectedIdx);
+  const extra = PAD * 2 + (canSearch ? SEARCH_HEIGHT : 0);
+  const contentHeight = Math.max(1, rows.length) * OPTION_HEIGHT + extra;
   const place = useAnchoredPosition(triggerRef.current, mounted, {
     minWidth: menuMinWidth,
     maxHeight: 320,
-    contentHeight: Math.max(ITEM_H + PAD * 2, rowHeight),
+    contentHeight: canSearch ? 320 : contentHeight,
   });
-
-  const initialKey = (): string | null => {
-    const selectedRow = rows.find((r) => r.kind === "option" && r.optionIndex === selectedIdx && !r.disabled);
-    if (selectedRow) return selectedRow.key;
-    return rows.find((r) => !r.disabled)?.key ?? null;
-  };
+  const visible = open && place !== null;
+  const listHeight = Math.max(0, (place?.maxHeight ?? 320) - extra);
 
   const show = () => {
     if (disabled) return;
     triggerRef.current?.focus();
-    setActiveKey(initialKey());
+    followKey.current = true;
+    setQuery("");
+    setActiveKey(null);
+    setScrollTop(0);
     setOpen(true);
   };
   const close = (refocus = true) => {
     setOpen(false);
-    setActiveKey(null);
-    if (refocus) triggerRef.current?.focus();
+    if (refocus) triggerRef.current?.focus({ preventScroll: true });
   };
-  const commit = (key: string | null) => {
-    if (key == null) return;
-    const row = rows.find((r) => r.key === key);
+  const commit = (index: number) => {
+    const row = rows[index];
     if (!row || row.disabled) return;
-    if (row.kind === "clear") {
-      onClear?.();
-      close();
-      return;
+    if (row.optionIndex === -1) onClear?.();
+    else {
+      const opt = options[row.optionIndex];
+      if (!opt || opt.disabled) return;
+      if (opt.value !== value) onChange(opt.value);
     }
-    const opt = row.optionIndex >= 0 ? options[row.optionIndex] : undefined;
-    if (!opt || opt.disabled) return;
-    if (opt.value !== value) onChange(opt.value);
     close();
   };
+  const search = (text: string) => {
+    followKey.current = true;
+    setQuery(text);
+    setActiveKey(null);
+    if (listRef.current) listRef.current.scrollTop = 0;
+    setScrollTop(0);
+  };
+  useLayoutEffect(() => {
+    if (visible && canSearch) fieldRef.current?.focus({ preventScroll: true });
+  }, [visible, canSearch]);
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!visible || !list || active < 0 || !followKey.current || listHeight <= 0) return;
+    const y = active * OPTION_HEIGHT;
+    if (y < list.scrollTop) list.scrollTop = y;
+    else if (y + OPTION_HEIGHT > list.scrollTop + list.clientHeight) list.scrollTop = y + OPTION_HEIGHT - list.clientHeight;
+    setScrollTop(list.scrollTop);
+  }, [visible, active, listHeight]);
 
-  const stateRef = useRef<SelectState>({ activeKey, rows, commit, close, setActiveKey });
-  stateRef.current = { activeKey, rows, commit, close, setActiveKey };
-
-  // 选项异步重排或已选项被禁用后，活动行必须落在第一个可用行。
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在打开时与行集合变化时校验活动项
-  useEffect(() => {
-    if (!open) return;
-    const s = stateRef.current;
-    const current = s.activeKey;
-    const row = current == null ? undefined : s.rows.find((r) => r.key === current);
-    if (!row || row.disabled) {
-      setActiveKey(initialKey() ?? nextEnabledRow(rows, -1, 1, null));
+  const handleKey = (event: KeyboardEvent) => {
+    if (event.isComposing || event.keyCode === 229) return;
+    const key = event.key;
+    const editing = event.target === fieldRef.current;
+    if (key === "Tab") {
+      close(editing);
+      return;
     }
-  }, [open, value, options.length, hasClear]);
-
+    if (key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      if (filter) search("");
+      else close();
+      return;
+    }
+    if (key === "Enter" || (!editing && key === " ")) {
+      event.preventDefault();
+      event.stopPropagation();
+      commit(active);
+      return;
+    }
+    if (editing && filter && (key === "Home" || key === "End")) return;
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    followKey.current = true;
+    const from = key === "Home" || key === "End" ? -1 : active;
+    const next = nextEnabled(rows, from, key === "ArrowDown" || key === "Home" ? 1 : -1);
+    setActiveKey(rows[next]?.key ?? null);
+  };
+  const handler = useRef(handleKey);
+  handler.current = handleKey;
   useEffect(() => {
     if (!open) return;
-    const onDown = (e: PointerEvent) => {
-      const t = e.target as Node;
-      if (!triggerRef.current?.contains(t) && !menuRef.current?.contains(t)) stateRef.current.close(false);
+    const onDown = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (!triggerRef.current?.contains(target) && !menuRef.current?.contains(target)) setOpen(false);
     };
-    const onDocKey = (e: KeyboardEvent) => handleSelectKey(e, stateRef.current);
+    const onDocKey = (event: KeyboardEvent) => handler.current(event);
     document.addEventListener("pointerdown", onDown, true);
     document.addEventListener("keydown", onDocKey, true);
     return () => {
@@ -213,14 +189,6 @@ export function Select<T extends string>({
       document.removeEventListener("keydown", onDocKey, true);
     };
   }, [open]);
-
-  const activeRowIdx = rows.findIndex((r) => r.key === activeKey);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 菜单高度变化后重新把活动项滚入视野
-  useEffect(() => {
-    if (!open || activeRowIdx < 0) return;
-    menuRef.current?.querySelector<HTMLElement>(`[data-row="${activeRowIdx}"]`)?.scrollIntoView({ block: "nearest" });
-  }, [open, activeRowIdx, place?.maxHeight]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.nativeEvent.isComposing) return;
@@ -230,7 +198,7 @@ export function Select<T extends string>({
     }
   };
 
-  const activeId = open && activeRowIdx >= 0 ? `${id}-row-${activeRowIdx}` : undefined;
+  const activeId = open && active >= 0 ? `${id}-row-${active}` : undefined;
 
   return (
     <>
@@ -242,9 +210,10 @@ export function Select<T extends string>({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? `${id}-list` : undefined}
-        aria-activedescendant={activeId}
+        aria-activedescendant={canSearch ? undefined : activeId}
         disabled={disabled}
         data-open={open || undefined}
+        data-searchable={canSearch || undefined}
         onClick={() => (open ? close(false) : show())}
         onKeyDown={onKeyDown}
         className={`ui-select flex min-w-0 items-center text-left ${TRIGGER[size]} ${className}`}
@@ -261,51 +230,96 @@ export function Select<T extends string>({
         createPortal(
           <div
             ref={menuRef}
-            id={`${id}-list`}
-            role="listbox"
-            aria-label={ariaLabel}
             data-state={phase === "entered" ? "open" : "closed"}
             data-side={place.side}
-            onPointerDown={(e) => e.preventDefault()}
-            className="float-surface float-menu float-motion fixed z-[70] overflow-y-auto overscroll-contain rounded-[12px]"
-            style={{ top: place.top, left: place.left, width: place.width, maxHeight: place.maxHeight, padding: PAD }}
+            onPointerDown={(e) => {
+              if (e.target !== fieldRef.current) e.preventDefault();
+            }}
+            className="float-surface float-menu float-motion fixed z-[70] overflow-hidden rounded-[12px]"
+            inert={!open}
+            style={menuStyle(place, canSearch, contentHeight)}
           >
-            {rows.map((row, i) => {
-              const active = row.key === activeKey;
-              const common = {
-                id: `${id}-row-${i}`,
-                "data-row": i,
-                role: "option" as const,
-                "aria-selected": row.kind === "option" && row.optionIndex === selectedIdx,
-                "aria-disabled": row.disabled || undefined,
-                "aria-label": row.kind === "clear" ? "清除选择" : undefined,
-                "data-active": active || undefined,
-                "data-clear": row.kind === "clear" || undefined,
-                onPointerMove: () => !row.disabled && row.key !== activeKey && setActiveKey(row.key),
-                onClick: () => commit(row.key),
-                className:
-                  "float-item flex cursor-default items-center gap-2 rounded-[8px] px-2.5 transition-colors duration-[var(--motion-hover)] data-[active]:bg-[var(--sys-fill)] aria-disabled:opacity-40",
-                style: { height: ITEM_H },
-              };
-              if (row.kind === "clear") {
-                return (
-                  <div key={row.key} {...common}>
-                    <span className="float-item-hint min-w-0 flex-1 truncate text-[13px]">清除选择</span>
-                  </div>
-                );
-              }
-              const o = row.optionIndex >= 0 ? options[row.optionIndex] : undefined;
-              if (!o) return null;
-              const isSel = row.optionIndex === selectedIdx;
-              return (
-                <div key={row.key} {...common}>
-                  {o.leading && <span className="flex shrink-0 items-center">{o.leading}</span>}
-                  <span className={`min-w-0 flex-1 truncate text-[13px] text-[var(--ink-primary)] ${isSel ? "font-medium" : ""}`}>{o.label}</span>
-                  {o.hint && <span className="float-item-hint shrink-0 whitespace-nowrap text-[11.5px]">{o.hint}</span>}
-                  <Check className={`h-3.5 w-3.5 shrink-0 text-[var(--ink-secondary)] ${isSel ? "opacity-100" : "opacity-0"}`} strokeWidth={2.6} />
-                </div>
-              );
-            })}
+            {canSearch && (
+              <div className="relative shrink-0 px-1 pt-0.5" style={{ height: SEARCH_HEIGHT }}>
+                <Search size={14} aria-hidden className="pointer-events-none absolute left-3 top-3 text-zinc-500" />
+                <input
+                  ref={fieldRef}
+                  role="combobox"
+                  aria-autocomplete="list"
+                  aria-expanded={open}
+                  aria-controls={`${id}-list`}
+                  aria-activedescendant={activeId}
+                  aria-label={`搜索${ariaLabel}`}
+                  placeholder={`搜索${ariaLabel}`}
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={filter}
+                  onChange={(e) => search(e.target.value)}
+                  className="ui-field h-8 w-full text-[12px]"
+                  style={{ paddingLeft: 28 }}
+                />
+              </div>
+            )}
+            <div
+              ref={listRef}
+              id={`${id}-list`}
+              role="listbox"
+              aria-label={ariaLabel}
+              className="overflow-y-auto overscroll-contain"
+              style={{ maxHeight: listHeight }}
+              onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+            >
+              {rows.length === 0 && <div className="py-2 text-center text-[12px] text-zinc-500">无匹配选项</div>}
+              <div role="presentation" className="relative" style={{ height: rows.length * OPTION_HEIGHT }}>
+                {menuIndices(rows.length, scrollTop, listHeight, active).map((i) => {
+                  const row = rows[i];
+                  if (!row) return null;
+                  const opt = options[row.optionIndex];
+                  const isSel = row.optionIndex >= 0 && row.optionIndex === selectedIdx;
+                  return (
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      disabled={row.disabled}
+                      key={row.key}
+                      id={`${id}-row-${i}`}
+                      role="option"
+                      data-row={i}
+                      aria-posinset={i + 1}
+                      aria-setsize={rows.length}
+                      aria-selected={isSel}
+                      aria-disabled={row.disabled || undefined}
+                      data-active={active === i || undefined}
+                      data-clear={!opt || undefined}
+                      onPointerMove={() => {
+                        if (row.disabled || i === active) return;
+                        followKey.current = false;
+                        setActiveKey(row.key);
+                      }}
+                      onClick={() => commit(i)}
+                      className="float-item absolute inset-x-0 flex cursor-default text-left items-center gap-2 rounded-[8px] px-2.5 transition-colors duration-[var(--motion-hover)] data-[active]:bg-[var(--sys-fill)] aria-disabled:opacity-40"
+                      style={{ height: OPTION_HEIGHT, top: i * OPTION_HEIGHT }}
+                    >
+                      {opt ? (
+                        <>
+                          {opt.leading && <span className="flex shrink-0 items-center">{opt.leading}</span>}
+                          <span
+                            className={`min-w-0 flex-1 truncate text-[13px] text-[var(--ink-primary)] ${isSel ? "font-medium" : ""}`}
+                            title={opt.text ?? (typeof opt.label === "string" ? opt.label : undefined)}
+                          >
+                            {opt.label}
+                          </span>
+                          {opt.hint && <span className="float-item-hint max-w-[42%] truncate text-[11.5px]">{opt.hint}</span>}
+                          <Check className={`h-3.5 w-3.5 shrink-0 text-[var(--ink-secondary)] ${isSel ? "opacity-100" : "opacity-0"}`} strokeWidth={2.6} />
+                        </>
+                      ) : (
+                        <span className="float-item-hint min-w-0 flex-1 truncate text-[13px]">清除选择</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>,
           document.body,
         )}

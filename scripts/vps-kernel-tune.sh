@@ -6,7 +6,7 @@ usage() {
   echo "Usage: sh vps-kernel-tune.sh [--check | --print [RAM_MiB] | --apply]" >&2
   exit 2
 }
-mode=${1---apply}
+mode=${1:---check}
 case "$mode" in
   --print) [ "$#" -le 2 ] || usage ;;
   --check|--apply) [ "$#" -le 1 ] || usage ;;

@@ -9,7 +9,7 @@ use crate::storage;
 use crate::subscription::{
     compose,
     models::{BypassEntry, CustomConfig, StoredSubscriptionMeta, ALLOWED_MODES},
-    parser::parse_subscription_content,
+    parser::parse_saved_profile,
 };
 
 fn sys_proxy_bypass(entries: &[BypassEntry]) -> Vec<String> {
@@ -62,7 +62,7 @@ fn compose_candidate(
     let id = storage::validate_profile_id(&profile.id)?.to_owned();
     let (current, raw) = storage::load_profile_revision(&id, &profile.updated_at)?;
     let name = current.name;
-    let parsed = parse_subscription_content(&raw)?;
+    let parsed = parse_saved_profile(&raw)?;
     if parsed.proxies.is_empty() && parsed.provider_count == 0 {
         return Err(format!("订阅「{name}」中没有可用节点或代理集合"));
     }

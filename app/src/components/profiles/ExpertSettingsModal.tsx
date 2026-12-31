@@ -1,3 +1,4 @@
+import { configLimitError } from "../../lib/configLimits";
 import type React from "react";
 import { useEffect, useState } from "react";
 import { Cable, FileCode2, Network, Save, ShieldCheck, Waypoints, X } from "lucide-react";
@@ -60,6 +61,7 @@ export const ExpertSettingsModal: React.FC<ExpertSettingsModalProps> = ({
       setDnsText({ directDns: config.directDns.join("\n"), proxyDns: config.proxyDns.join("\n") });
     }
   }, [open, dirty, config.mixedPort, config.directDns, config.proxyDns]);
+  const limitError = configLimitError(config);
   const invalidPort = parseMixedPort(portText) === null;
   const draft = (partial: Partial<CustomConfig>) => onChange({ ...config, ...partial });
   const live = (partial: Partial<CustomConfig>) => {
@@ -237,6 +239,9 @@ export const ExpertSettingsModal: React.FC<ExpertSettingsModalProps> = ({
                   <span className="mb-1.5 block px-1 text-[11.5px] text-zinc-400">按 Mihomo 语法追加或覆盖顶层字段，例如 hosts、rule-providers。</span>
                   <textarea
                     rows={12}
+                    aria-label="附加 YAML"
+                    aria-invalid={!!limitError?.includes("YAML")}
+                    aria-describedby={!invalidPort && limitError?.includes("YAML") ? "limit-error" : undefined}
                     value={config.extraYaml}
                     onChange={(e) => draft({ extraYaml: e.target.value })}
                     placeholder={"hosts:\n  my.local: 192.168.1.10"}
@@ -248,9 +253,9 @@ export const ExpertSettingsModal: React.FC<ExpertSettingsModalProps> = ({
 
             {(dirty || invalidPort || saving) && (
               <div className="flex h-14 shrink-0 items-center justify-end gap-2 border-t border-hairline px-4">
-                {invalidPort && (
-                  <span id="port-error" role="alert" className="mr-auto text-[12px] text-[var(--state-error)]">
-                    混合端口应为 1 到 65535 的十进制整数
+                {(invalidPort || limitError) && (
+                  <span id={invalidPort ? "port-error" : "limit-error"} role="alert" className="mr-auto text-[12px] text-[var(--state-error)]">
+                    {invalidPort ? "混合端口应为 1 到 65535 的十进制整数" : limitError}
                   </span>
                 )}
                 <button
@@ -267,7 +272,7 @@ export const ExpertSettingsModal: React.FC<ExpertSettingsModalProps> = ({
                 <button
                   type="button"
                   onClick={() => void onSave()}
-                  disabled={saving || invalidPort || !dirty}
+                  disabled={saving || invalidPort || !!limitError || !dirty}
                   className="lg-cta inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-medium disabled:opacity-40"
                 >
                   <Save className="h-3.5 w-3.5" />

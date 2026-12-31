@@ -5,7 +5,7 @@ import {
   checkFrontendGraph,
   checkNavTabsParity,
   checkNoTodoMarkers,
-  checkPlatformCfgRatchet,
+  checkPlatformBoundaries,
   checkPopoverHardening,
   checkRuntimeBaseline,
   checkRustSafetyAndHygiene,
@@ -140,24 +140,24 @@ test("T2 negative-control: frontend layer direction and import cycles are reject
   assert.deepEqual(good, []);
 });
 
-test("T2 negative-control: platform cfg outside platform/ is frozen by the ratchet", () => {
-  const sources = [
-    { rel: "app/src-tauri/src/engine/a.rs", text: '#[cfg(target_os = "macos")]\nfn a() {}\n#[cfg(windows)]\nfn b() {}' },
-    { rel: "app/src-tauri/src/wifi/b.rs", text: "#[cfg(unix)]\nfn c() {}" },
-    { rel: "app/src-tauri/src/platform/c.rs", text: "#[cfg(windows)]\nfn d() {}\n#[cfg(unix)]\nfn e() {}" },
-    { rel: "app/src-tauri/src/mihomo/d.rs", text: "fn f() {}\n#[cfg(test)]\nmod tests {\n  #[cfg(windows)]\n  fn g() {}\n}" },
-  ];
-  const bad = checkPlatformCfgRatchet(sources, { "app/src-tauri/src/engine/a.rs": 1, "app/src-tauri/src/gone.rs": 2 });
-  assert.ok(bad.some((m) => m.includes("engine/a.rs: 2 platform #[cfg] attributes, frozen at 1")));
-  assert.ok(bad.some((m) => m.includes("wifi/b.rs: 1 platform #[cfg] attributes, frozen at 0")));
-  assert.ok(bad.some((m) => m.includes("gone.rs: listed")));
-  assert.equal(bad.length, 3);
-
-  const loosened = checkPlatformCfgRatchet(sources, { "app/src-tauri/src/engine/a.rs": 3, "app/src-tauri/src/wifi/b.rs": 1 });
-  assert.ok(loosened.some((m) => m.includes("engine/a.rs: down to 2 from 3")));
-
-  const good = checkPlatformCfgRatchet(sources, { "app/src-tauri/src/engine/a.rs": 2, "app/src-tauri/src/wifi/b.rs": 1 });
-  assert.deepEqual(good, []);
+test("platform-specific code stays in adapters regardless of branch count", () => {
+  const attr = '#[cfg(target_os = "macos")]\nfn a() {}\n';
+  assert.deepEqual(
+    checkPlatformBoundaries([
+      { rel: "app/src-tauri/src/platform/c.rs", text: attr },
+      { rel: "app/helper/src/sys.rs", text: attr.repeat(20) },
+      { rel: "app/src-tauri/src/wifi/tune.rs", text: "" },
+      { rel: "app/src-tauri/src/subscription/d.rs", text: "fn f() {}\n#[cfg(test)]\nmod tests {\n  #[cfg(unix)]\n  fn g() {}\n}" },
+    ]),
+    [],
+  );
+  const bad = checkPlatformBoundaries([
+    { rel: "app/src-tauri/src/engine/a.rs", text: attr },
+    { rel: "app/src-tauri/src/wifi/b.rs", text: "#[cfg(any(debug_assertions,\n unix))]\nfn c() {}" },
+  ]);
+  assert.equal(bad.length, 2);
+  assert.ok(bad[0].includes("engine/a.rs"));
+  assert.ok(bad[1].includes("wifi/b.rs"));
 });
 
 test("T2 negative-control: CI may not carry its own toolchain versions", () => {

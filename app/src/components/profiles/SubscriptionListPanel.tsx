@@ -6,6 +6,7 @@ import { stripFlag } from "../../lib/lines";
 import { billingModeTag, formatAutoRefresh, formatSubscriptionFormat, isQuotaOverrideEmpty, summarizeUserInfo } from "../../lib/subscription";
 import { FirstSubscription } from "./FirstSubscription";
 import { Select } from "../ui/Select";
+import { PagedList } from "../ui/PagedList";
 import { CardHeader, IconButton, PillButton, RegionMark, StatusDot } from "../ui/Primitives";
 import { cleanLabel, flagToCc } from "../../lib/display";
 
@@ -255,7 +256,11 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
               </div>
 
               {profile.lastError && (
-                <div role="status" title={profile.lastError} className="relative z-10 truncate rounded-xl bg-amber-500/10 px-3 py-2 text-[12px] text-amber-300">
+                <div
+                  role="status"
+                  title={profile.lastError}
+                  className="relative z-10 rounded-xl bg-amber-500/10 px-3 py-2 text-[12px] leading-5 text-amber-300 [overflow-wrap:anywhere]"
+                >
                   {profile.lastError}
                 </div>
               )}
@@ -317,51 +322,60 @@ export const SubscriptionListPanel: React.FC<SubscriptionListPanelProps> = ({
             </div>
           )}
 
-          <div className="max-h-[360px] overflow-y-auto rounded-[14px] bg-well shadow-[inset_0_0_0_0.5px_var(--sys-hairline)]">
+          <div className="flex max-h-[360px] flex-col overflow-hidden rounded-[14px] bg-well shadow-[inset_0_0_0_0.5px_var(--sys-hairline)]">
             {filteredNodes.length === 0 ? (
               <div className="py-8 text-center text-[12px] text-zinc-500">无匹配线路</div>
             ) : (
-              filteredNodes.map((node, idx) => {
-                const checked = selectedIndices.has(node.index);
-                return (
-                  // biome-ignore lint/a11y/noLabelWithoutControl: 已在库中的节点不渲染复选框，其余分支 label 内含 input
-                  <label
-                    key={`${node.index}-${node.server}:${node.port}`}
-                    title={`${node.server}:${node.port}`}
-                    className={`relative grid h-[44px] grid-cols-[18px_26px_minmax(0,1fr)_auto_72px] items-center gap-3 px-3.5 transition-colors ${
-                      node.alreadyInFleet ? "cursor-default" : "cursor-pointer hover:bg-hover"
-                    } ${idx > 0 ? "before:absolute before:inset-x-0 before:left-[47px] before:top-0 before:h-px before:scale-y-50 before:bg-hairline" : ""}`}
-                  >
-                    {node.alreadyInFleet ? (
-                      <span className="h-[18px] w-[18px]" />
-                    ) : (
-                      <span
-                        className={`flex h-[18px] w-[18px] items-center justify-center rounded-full transition-colors ${
-                          checked ? "bg-[var(--sys-accent)] text-[var(--sys-accent-ink)]" : "shadow-[inset_0_0_0_1.5px_var(--c-label-5)]"
-                        }`}
-                      >
-                        <input type="checkbox" disabled={importingNodes} checked={checked} onChange={() => onToggleNode(node.index)} className="sr-only" />
-                        {checked && <Check className="h-3 w-3" strokeWidth={3} />}
-                      </span>
-                    )}
-                    <RegionMark flag={node.flag} cc={flagToCc(node.name)} />
-                    <span className="truncate text-[13px] text-zinc-100">{stripFlag(node.name)}</span>
-                    <span className="truncate font-mono-num text-[11.5px] text-zinc-500">
-                      {node.server}:{node.port}
-                    </span>
-                    <span className="flex items-center justify-end gap-1.5 whitespace-nowrap text-[11.5px]">
+              <PagedList key={JSON.stringify([activeProfile.id, activeProfile.updatedAt, nodeQuery, protoFilter])} rows={filteredNodes} divided={false}>
+                {(node, idx) => {
+                  const checked = selectedIndices.has(node.index);
+                  return (
+                    // biome-ignore lint/a11y/noLabelWithoutControl: 已在库中的节点不渲染复选框，其余分支 label 内含 input
+                    <label
+                      key={`${node.index}-${node.server}:${node.port}`}
+                      title={`${node.server}:${node.port}`}
+                      className={`relative grid h-[44px] grid-cols-[18px_26px_minmax(0,1fr)_auto_72px] items-center gap-3 px-3.5 transition-colors ${
+                        node.alreadyInFleet ? "cursor-default" : "cursor-pointer focus-within:bg-hover hover:bg-hover"
+                      } ${idx > 0 ? "before:absolute before:inset-x-0 before:left-[47px] before:top-0 before:h-px before:scale-y-50 before:bg-hairline" : ""}`}
+                    >
                       {node.alreadyInFleet ? (
-                        <>
-                          <StatusDot tone="emerald" />
-                          <span className="text-zinc-300">已监控</span>
-                        </>
+                        <span className="h-[18px] w-[18px]" />
                       ) : (
-                        <span className="text-zinc-400">{protoLabel(node.ispTag)}</span>
+                        <span
+                          className={`flex h-[18px] w-[18px] items-center justify-center rounded-full transition-colors ${
+                            checked ? "bg-[var(--sys-accent)] text-[var(--sys-accent-ink)]" : "shadow-[inset_0_0_0_1.5px_var(--c-label-5)]"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            disabled={importingNodes}
+                            checked={checked}
+                            onChange={() => onToggleNode(node.index)}
+                            className="sr-only"
+                            aria-label={stripFlag(node.name) || `线路 ${node.index + 1}`}
+                          />
+                          {checked && <Check className="h-3 w-3" strokeWidth={3} />}
+                        </span>
                       )}
-                    </span>
-                  </label>
-                );
-              })
+                      <RegionMark flag={node.flag} cc={flagToCc(node.name)} />
+                      <span className="truncate text-[13px] text-zinc-100">{stripFlag(node.name)}</span>
+                      <span className="truncate font-mono-num text-[11.5px] text-zinc-500">
+                        {node.server}:{node.port}
+                      </span>
+                      <span className="flex items-center justify-end gap-1.5 whitespace-nowrap text-[11.5px]">
+                        {node.alreadyInFleet ? (
+                          <>
+                            <StatusDot tone="emerald" />
+                            <span className="text-zinc-300">已监控</span>
+                          </>
+                        ) : (
+                          <span className="text-zinc-400">{protoLabel(node.ispTag)}</span>
+                        )}
+                      </span>
+                    </label>
+                  );
+                }}
+              </PagedList>
             )}
           </div>
         </section>

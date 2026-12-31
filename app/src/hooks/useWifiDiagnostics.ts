@@ -5,6 +5,11 @@ import type { LocalWifiReport, WifiDiagProgress, WifiFixAction, WifiQuickFixResu
 
 const finishProgress = (prev: WifiDiagProgress | null) => (prev ? { ...prev, running: false, percent: 100 } : null);
 
+function fixFailureMessage(completed: boolean, error: unknown): string {
+  if (completed) return "操作已结束，复测失败。请重新体检。";
+  return typeof error === "string" ? error : "快捷修复执行失败";
+}
+
 /** 本机 Wi-Fi 体检与安全调优。revision 防止启动回填覆盖期间推送的新报告。 */
 export function useWifiDiagnostics(jobs: MutableRefObject<Map<string, symbol>>, showToast: (msg: string) => void) {
   const revision = useRef(0);
@@ -37,6 +42,8 @@ export function useWifiDiagnostics(jobs: MutableRefObject<Map<string, symbol>>, 
       const job = startPendingJob(jobs.current, "wifi");
       if (!job) return;
       const since = revision.current;
+      setLastFix(null);
+      setPrevReport(null);
       setIsRunningDiag(true);
       setProgress({
         running: true,
@@ -44,14 +51,14 @@ export function useWifiDiagnostics(jobs: MutableRefObject<Map<string, symbol>>, 
         stepIndex: 1,
         totalSteps: includeSpeedTest ? 5 : 4,
         percent: 8,
-        stageLabel: "正在初始化严格串行 Wi-Fi 诊断引擎...",
-        detail: "保证单通道串行采样，零并发互扰 · 不改代理与出口",
+        stageLabel: "准备检测 Wi-Fi…",
+        detail: "依次检查无线信号和连接状态，保留当前网络设置",
       });
       try {
         const next = await api.runLocalWifiDiag(includeSpeedTest);
         if (!job.current()) return;
         if (since === revision.current) receive(next);
-        showToast(next.error ? "Wi-Fi 体检遇到异常，请查看提示" : `本机 Wi-Fi 串行体检完成：${next.score}/100 分（TUN 零改动）`);
+        showToast(next.score == null ? "Wi-Fi 样本不足，暂不评分" : next.error ? "Wi-Fi 体检完成，部分指标未测得" : `Wi-Fi 体检完成，${next.score}/100 分`);
       } catch {
         if (job.current()) showToast("本机 Wi-Fi 体检调用失败");
       } finally {
@@ -73,7 +80,9 @@ export function useWifiDiagnostics(jobs: MutableRefObject<Map<string, symbol>>, 
       const job = startPendingJob(jobs.current, "wifi");
       if (!job) return;
       setIsRunningFix(true);
-      if (report) setPrevReport(report);
+      setPrevReport(null);
+      setLastFix(null);
+      let completed = false;
       setProgress({
         running: true,
         mode: "tune",
@@ -81,18 +90,24 @@ export function useWifiDiagnostics(jobs: MutableRefObject<Map<string, symbol>>, 
         totalSteps: action === "auto_tune_all" ? 4 : 1,
         percent: 12,
         stageLabel: action === "auto_tune_all" ? "正在启动一键自动调优..." : "正在执行单项优化...",
-        detail: "全程不关 TUN、不改代理节点与系统 DNS",
+        detail: "保留代理规则和 DNS 服务器设置，网络连接可能短暂中断",
       });
       try {
         const res = await api.runWifiSafeFix(action);
         if (!job.current()) return;
+        completed = true;
         setLastFix(res);
         showToast(res.message);
+        if (!res.ok && res.steps[0]?.status === "failed") return;
         const since = revision.current;
         const fresh = await api.runLocalWifiDiag(false);
-        if (job.current() && since === revision.current) receive(fresh);
+        if (!job.current()) return;
+        if (since === revision.current) receive(fresh);
+        setPrevReport(report);
+        if (fresh.score == null) showToast("复测样本不足，请检查当前网络连接");
       } catch (err) {
-        if (job.current()) showToast(typeof err === "string" ? err : "快捷修复执行失败");
+        if (!job.current()) return;
+        showToast(fixFailureMessage(completed, err));
       } finally {
         if (job.finish()) {
           setIsRunningFix(false);

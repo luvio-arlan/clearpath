@@ -11,7 +11,7 @@ import {
   partitionAudit,
   summarizeAudit,
 } from "./diagnostic.ts";
-import type { IpCareReport, NodeConfig } from "../types/telemetry";
+import type { IpCareReport, LocalWifiReport, NodeConfig } from "../types/telemetry";
 import { withNodeResult } from "./nodeResults.ts";
 
 const SAMPLE_NODE: NodeConfig = {
@@ -331,4 +331,34 @@ test("buildAiRepairPrompt includes sanitized stability outage summary and strips
 
   const wrongNode = buildAiRepairPrompt({ ...SAMPLE_NODE, id: "other" }, null, null, null, null, [], stability);
   assert.doesNotMatch(wrongNode, /节点稳定性与近期断线记录/);
+});
+
+test("diagnostic guidance avoids requesting passwords and strips non-HTTP links and session headers", () => {
+  const wifi = buildWifiOptimizePrompt(null, null, "macos");
+  assert.doesNotMatch(wifi, /提供网关密码|海外 AI 工具/);
+  assert.match(wifi, /--quick/);
+  const logs = ["ss", "vmess", "trojan", "hysteria2", "tuic", "socks5", "wireguard", "ssh", "ftp"].map((scheme) => `[warn] ${scheme}://PRIVATE_INPUT`);
+  logs.push("[warn] Cookie: id=PRIVATE_SESSION", "[warn] Set-Cookie: id=PRIVATE_SESSION", "[warn] uuid: PRIVATE_ID", "[warn] /x?access_token=PRIVATE_QUERY");
+  assert.doesNotMatch(buildAiRepairPrompt(SAMPLE_NODE, null, null, null, null, logs), /PRIVATE/);
+});
+
+test("missing Wi-Fi measurements do not create a numeric score or expose raw errors", () => {
+  const radio: LocalWifiReport = {
+    checkedAt: "",
+    platform: "macos",
+    serviceOrder: [],
+    tunActive: false,
+    radio: { interface: "", connected: false, band: "unknown", isDfs: false },
+    congestion5ghz: [],
+    hops: [],
+    score: null,
+    attribution: "样本不足",
+    attributionSource: "unknown",
+    findings: [],
+    error: "PRIVATE_ERROR",
+  };
+  for (const prompt of [buildWifiOptimizePrompt(radio, null), buildAiRepairPrompt(SAMPLE_NODE, null, null, radio)]) {
+    assert.match(prompt, /未测得/);
+    assert.doesNotMatch(prompt, /null\/100|0\/100|PRIVATE_ERROR/);
+  }
 });

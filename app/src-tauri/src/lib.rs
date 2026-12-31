@@ -95,12 +95,12 @@ pub fn run() {
         ai_bridge::mcp::run_stdio();
         return;
     }
-    if let Some(out) = smoke::requested() {
-        if let Err(e) = smoke::enable(out) {
-            eprintln!("smoke: cannot prepare isolated data dir: {e}");
+    let mut smoke_home = smoke::requested().map(|out| {
+        smoke::enable(out).unwrap_or_else(|err| {
+            eprintln!("smoke: cannot prepare isolated data dir: {err}");
             std::process::exit(2);
-        }
-    }
+        })
+    });
     storage::log::install_panic_hook();
     storage::log::record(
         "info",
@@ -260,6 +260,7 @@ pub fn run() {
         Err(err) => {
             storage::log::record("panic", &format!("tauri build failed: {err}"));
             eprintln!("error while building Clearpath: {err}");
+            drop(smoke_home);
             std::process::exit(1);
         }
     };
@@ -271,6 +272,10 @@ pub fn run() {
             }
         }
         tauri::RunEvent::Exit => {
+            if smoke::active() {
+                drop(smoke_home.take());
+                return;
+            }
             if let Some(state) = _app_handle.try_state::<Arc<CockpitState>>() {
                 persist_on_exit(&state);
                 if write_on_exit(&state.settings).is_some_and(|s| s.engine_stop_on_quit) {

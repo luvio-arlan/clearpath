@@ -563,7 +563,7 @@ pub struct LocalWifiReport {
     pub recommended_channel: Option<String>,
     pub hops: Vec<PingHopStats>,
     pub bufferbloat: Option<BufferbloatStats>,
-    pub score: u32,
+    pub score: Option<u32>,
     pub attribution: String,
     pub attribution_source: String,
     pub findings: Vec<WifiFinding>,

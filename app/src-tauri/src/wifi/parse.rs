@@ -1,6 +1,4 @@
-use crate::models::{
-    BufferbloatStats, ChannelBandCongestion, PingHopStats, WifiFinding, WifiRadioInfo,
-};
+use crate::models::{BufferbloatStats, ChannelBandCongestion, PingHopStats, WifiFinding, WifiRadioInfo};
 
 #[derive(Debug, Clone)]
 pub(crate) struct NeighborAp {
@@ -25,80 +23,64 @@ pub(crate) fn build_5ghz_congestion(
     radio: &WifiRadioInfo,
     neighbors: &[NeighborAp],
 ) -> (Vec<ChannelBandCongestion>, Option<String>) {
-    let mut blocks = vec![
-        ChannelBandCongestion {
-            band_label: "36–48 低频".to_string(),
-            channels: "36, 40, 44, 48".to_string(),
-            neighbor_count: 0,
-            co_channel_strong: 0,
-            is_current: radio.band == "5GHz" && matches!(radio.channel, Some(36..=48)),
-            recommended: false,
-        },
-        ChannelBandCongestion {
-            band_label: "52–64 DFS".to_string(),
-            channels: "52, 56, 60, 64".to_string(),
-            neighbor_count: 0,
-            co_channel_strong: 0,
-            is_current: radio.band == "5GHz" && matches!(radio.channel, Some(52..=64)),
-            recommended: false,
-        },
-        ChannelBandCongestion {
-            band_label: "149–161 高频".to_string(),
-            channels: "149, 153, 157, 161".to_string(),
-            neighbor_count: 0,
-            co_channel_strong: 0,
-            is_current: radio.band == "5GHz" && matches!(radio.channel, Some(149..=165)),
-            recommended: false,
-        },
+    // 只展示当前或确实观察到的 DFS 高频信道。缺失扫描数据不代表其他信道空闲。
+    let mut ranges = vec![
+        (36..=48, "36–48 低频", "36, 40, 44, 48"),
+        (52..=64, "52–64 DFS", "52, 56, 60, 64"),
+        (149..=165, "149–165 高频", "149, 153, 157, 161, 165"),
     ];
-
-    for ap in neighbors {
-        if ap.band != "5GHz" {
-            continue;
-        }
-        let idx = match ap.channel {
-            36..=48 => 0,
-            52..=64 => 1,
-            149..=165 => 2,
-            _ => continue,
-        };
-        blocks[idx].neighbor_count += 1;
-        if ap.rssi_dbm.map(|r| r >= -55).unwrap_or(false) {
-            blocks[idx].co_channel_strong += 1;
-        }
+    if (radio.band == "5GHz" && matches!(radio.channel, Some(100..=144)))
+        || neighbors
+            .iter()
+            .any(|ap| ap.band == "5GHz" && (100..=144).contains(&ap.channel))
+    {
+        ranges.insert(
+            2,
+            (
+                100..=144,
+                "100–144 DFS",
+                "100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 144",
+            ),
+        );
     }
 
-    let strong_signal = radio.rssi_dbm.map(|r| r >= -58).unwrap_or(false)
-        && radio.snr_db.map(|s| s >= 35).unwrap_or(true);
-    let wifi6_plus = radio
-        .phy_mode
-        .as_deref()
-        .map(|p| p.contains("ax") || p.contains("be"))
-        .unwrap_or(false);
-
-    let best_idx = if strong_signal && wifi6_plus && blocks[1].neighbor_count == 0 {
-        1
-    } else {
-        blocks
+    let mut blocks = Vec::with_capacity(ranges.len());
+    for (range, name, channels) in ranges {
+        let mut item = ChannelBandCongestion {
+            band_label: name.into(),
+            channels: channels.into(),
+            is_current: radio.band == "5GHz" && radio.channel.is_some_and(|ch| range.contains(&ch)),
+            neighbor_count: 0,
+            co_channel_strong: 0,
+            recommended: false,
+        };
+        for ap in neighbors
             .iter()
-            .enumerate()
-            .min_by_key(|(idx, b)| {
-                let dfs_tie = if *idx == 1 && !strong_signal { 1 } else { 0 };
-                (b.co_channel_strong * 3 + b.neighbor_count, dfs_tie)
-            })
-            .map(|(i, _)| i)
-            .unwrap_or(1)
-    };
-    blocks[best_idx].recommended = true;
-
-    let rec_str = match best_idx {
-        1 if strong_signal && wifi6_plus => Some("52 (DFS · 160MHz)".to_string()),
-        1 => Some("52 (DFS · 80MHz)".to_string()),
-        0 => Some("36 (非 DFS · 80MHz)".to_string()),
-        _ => Some("149 (非 DFS · 80MHz)".to_string()),
-    };
-
-    (blocks, rec_str)
+            .filter(|ap| ap.band == "5GHz" && range.contains(&ap.channel))
+        {
+            item.neighbor_count += 1;
+            if ap.rssi_dbm.is_some_and(|r| r >= -55) {
+                item.co_channel_strong += 1;
+            }
+        }
+        blocks.push(item);
+    }
+    if blocks.iter().all(|b| b.neighbor_count == 0) {
+        return (Vec::new(), None);
+    }
+    // 相同观测结果下优先保留现用信道。邻居数量不能判断设备支持的频宽。
+    let mut recommendation = None;
+    if let Some(best) = blocks.iter_mut().min_by_key(|b| {
+        (
+            b.co_channel_strong * 3 + b.neighbor_count,
+            !b.is_current,
+            b.band_label.contains("DFS"),
+        )
+    }) {
+        best.recommended = true;
+        recommendation = Some(best.band_label.clone());
+    }
+    (blocks, recommendation)
 }
 
 pub(crate) fn analyze_findings_and_score(
@@ -123,24 +105,19 @@ pub(crate) fn analyze_findings_and_score(
         .unwrap_or(false);
 
     if radio.connected && radio.band == "2.4GHz" {
-        score -= 35;
-        local_wifi_issue = true;
         findings.push(WifiFinding {
-            severity: "P0".to_string(),
+            severity: "P2".to_string(),
             code: "BAND_24GHZ_FALLBACK".to_string(),
-            title: "已回落至 2.4GHz 频段".to_string(),
+            title: "当前连接 2.4 GHz".to_string(),
             evidence: format!(
                 "CH {}{}",
-                radio
-                    .channel
-                    .map(|c| c.to_string())
-                    .unwrap_or_else(|| "--".into()),
+                radio.channel.map(|c| c.to_string()).unwrap_or_else(|| "--".into()),
                 radio
                     .tx_rate_mbps
                     .map(|r| format!(" · {r:.0} Mbps"))
                     .unwrap_or_default()
             ),
-            action: "点击右侧拉回 5GHz，或在路由器关闭双频合一".to_string(),
+            action: "远距离使用时可保持当前频段。近距离速度偏低时再比较 5 GHz".to_string(),
             ai_risk_safe: true,
         });
     }
@@ -154,51 +131,39 @@ pub(crate) fn analyze_findings_and_score(
                 code: "WEAK_SNR".to_string(),
                 title: "信号信噪比偏低".to_string(),
                 evidence: format!("SNR {snr} dB"),
-                action: "靠近路由器并将 5GHz 锁定 80MHz".to_string(),
+                action: "靠近路由器后复测，并比较不同位置的信噪比".to_string(),
                 ai_risk_safe: true,
             });
         }
     }
 
     if let Some(gw) = gw_hop {
-        if gw.received == 0 && cn_ok {
+        if gw.received == 0 || gw.avg_ms.is_none() {
             findings.push(WifiFinding {
                 severity: "P2".to_string(),
-                code: "LAN_PRIVACY_BLOCKED".to_string(),
-                title: "局域网网关探测受系统权限限制".to_string(),
-                evidence: format!("外网正常，系统拦截了对 {} 的直连", gw.target),
-                action: if cfg!(windows) {
-                    "检查 Windows 防火墙与路由器局域网 ICMP 设置"
+                code: "GATEWAY_UNVERIFIED".to_string(),
+                title: "未测得网关延迟".to_string(),
+                evidence: if cn_ok {
+                    "外部基准可达，网关未返回有效样本"
                 } else {
-                    "在「系统设置 → 隐私与安全性 → 本地网络」允许本应用即可恢复网关测速"
+                    "网关没有返回有效样本"
                 }
                 .to_string(),
+                action: "检查当前连接、本地网络权限及网关的响应策略".to_string(),
                 ai_risk_safe: true,
             });
         } else {
             let jitter = gw.jitter_ms.unwrap_or(0.0);
             let avg = gw.avg_ms.unwrap_or(0.0);
             if gw.loss_pct > 0.0 || avg > 15.0 || jitter > 8.0 {
-                score -= if gw.loss_pct > 5.0 || jitter > 20.0 {
-                    28
-                } else {
-                    16
-                };
+                score -= if gw.loss_pct > 5.0 || jitter > 20.0 { 28 } else { 16 };
                 local_wifi_issue = true;
                 findings.push(WifiFinding {
-                    severity: if gw.loss_pct > 0.0 || jitter > 15.0 {
-                        "P0"
-                    } else {
-                        "P1"
-                    }
-                    .to_string(),
+                    severity: if gw.loss_pct > 0.0 || jitter > 15.0 { "P0" } else { "P1" }.to_string(),
                     code: "GW_HIGH_JITTER".to_string(),
-                    title: "路由器第一跳抖动偏高".to_string(),
-                    evidence: format!(
-                        "均值 {avg:.1}ms · 抖动 ±{jitter:.1}ms · 丢包 {:.0}%",
-                        gw.loss_pct
-                    ),
-                    action: "切干净 5GHz 信道、开 OFDMA，关闭光猫自带 Wi-Fi".to_string(),
+                    title: "网关响应不稳定或延迟偏高".to_string(),
+                    evidence: format!("均值 {avg:.1}ms · 抖动 ±{jitter:.1}ms · 丢包 {:.0}%", gw.loss_pct),
+                    action: "与有线连接交替复测，确认异常是否集中在无线链路".to_string(),
                     ai_risk_safe: true,
                 });
             }
@@ -207,73 +172,30 @@ pub(crate) fn analyze_findings_and_score(
 
     if let Some(cur) = congestion.iter().find(|b| b.is_current) {
         if cur.co_channel_strong > 0 || cur.neighbor_count >= 3 {
-            score -= if cur.co_channel_strong > 0 { 14 } else { 10 };
-            local_wifi_issue = true;
+            // 同一信道组内的主信道可能并不重叠。扫描邻居数也不能代表空口利用率。
             findings.push(WifiFinding {
-                severity: "P1".to_string(),
-                code: "CO_CHANNEL_CONGESTION".to_string(),
-                title: format!(
-                    "{} 有同频干扰（{} 邻居）",
-                    cur.band_label, cur.neighbor_count
-                ),
-                evidence: if cur.co_channel_strong > 0 {
-                    format!(
-                        "含 {} 个近距离强信号源（疑为光猫或副路由）",
-                        cur.co_channel_strong
-                    )
-                } else {
-                    format!("当前块 {} 个邻居竞争空口", cur.neighbor_count)
+                severity: "P2".to_string(),
+                code: "CHANNEL_NEIGHBORS".to_string(),
+                title: format!("{} 检测到 {} 个邻居", cur.band_label, cur.neighbor_count),
+                evidence: format!("同组强信号 {} 个，实际干扰程度尚未确认", cur.co_channel_strong),
+                action: match recommended_channel.filter(|other| *other != cur.band_label) {
+                    Some(other) => format!("若连接卡顿，可在维护时段与 {other} 对比网关延迟和实际吞吐"),
+                    None => "若连接卡顿，先比较忙闲时段的网关延迟和实际吞吐".into(),
                 },
-                action: format!(
-                    "建议切至 {} 并开启 OFDMA（不影响出口）",
-                    recommended_channel.unwrap_or("干净信道")
-                ),
                 ai_risk_safe: true,
             });
         }
     }
 
-    let strong_close = radio.rssi_dbm.map(|r| r >= -55).unwrap_or(false);
-    let wifi6_plus = radio
-        .phy_mode
-        .as_deref()
-        .map(|p| p.contains("ax") || p.contains("be"))
-        .unwrap_or(false);
-    if radio.band == "5GHz"
-        && strong_close
-        && wifi6_plus
-        && matches!(radio.channel_width_mhz, Some(w) if w <= 80)
-    {
-        score -= 8;
-        findings.push(WifiFinding {
-            severity: "P1".to_string(),
-            code: "WIDTH_80_CAP".to_string(),
-            title: "近距离未释放 160MHz 频宽".to_string(),
-            evidence: format!(
-                "{}MHz · 协商 {}",
-                radio.channel_width_mhz.unwrap_or(80),
-                radio
-                    .tx_rate_mbps
-                    .map(|r| format!("{r:.0} Mbps"))
-                    .unwrap_or_else(|| "--".into())
-            ),
-            action: format!(
-                "路由器改 {} + 开启 OFDMA 释放千兆速度",
-                recommended_channel.unwrap_or("52 DFS")
-            ),
-            ai_risk_safe: true,
-        });
-    }
-
+    // 频宽与服务顺位取决于环境，不能单独证明链路异常。
     if let Some(rank) = wifi_service_rank {
         if rank > 1 {
-            score -= 6;
             findings.push(WifiFinding {
                 severity: "P2".to_string(),
                 code: "SERVICE_ORDER".to_string(),
                 title: format!("Wi-Fi 服务优先级排第 {} 位", rank),
-                evidence: "被其他网卡排在前面".to_string(),
-                action: "点击「一键置顶」立即生效，不影响 TUN".to_string(),
+                evidence: "其他网络服务排在 Wi-Fi 之前".to_string(),
+                action: "若有线网络优先是预期行为，请保留现有顺序".to_string(),
                 ai_risk_safe: true,
             });
         }
@@ -298,15 +220,19 @@ pub(crate) fn analyze_findings_and_score(
                     code: "BUFFERBLOAT_LOW_RPM".to_string(),
                     title: format!("满载响应偏低（{} RPM）", rpm),
                     evidence: format!(
-                        "{:.0}ms → {:.0}ms{}",
-                        bb.idle_latency_ms.unwrap_or(0.0),
-                        bb.loaded_latency_ms.unwrap_or(0.0),
-                        if via_tun { " · 经 TUN 跨洋" } else { "" }
+                        "空闲 {} · 负载 {}{}",
+                        bb.idle_latency_ms
+                            .map(|v| format!("{v:.0}ms"))
+                            .unwrap_or_else(|| "未测得".into()),
+                        bb.loaded_latency_ms
+                            .map(|v| format!("{v:.0}ms"))
+                            .unwrap_or_else(|| "未测得".into()),
+                        if via_tun { " · 经 TUN" } else { "" }
                     ),
                     action: if via_tun {
-                        "含跨洋往返延迟，确认路由器关闭低端软 QoS 并开 OFDMA".to_string()
+                        "包含隧道往返延迟，请先核对测速路径".to_string()
                     } else {
-                        "关闭低端软 QoS，或在高阶路由启用 SQM CAKE".to_string()
+                        "分别测量上传、下载和空闲时的响应，再判断拥塞位置".to_string()
                     },
                     ai_risk_safe: true,
                 });
@@ -318,12 +244,12 @@ pub(crate) fn analyze_findings_and_score(
     let (attribution_source, attribution) = if local_wifi_issue {
         (
             "local_wifi".to_string(),
-            "存在本机 Wi-Fi 物理层优化空间，优先处理下方建议（不影响出口）".to_string(),
+            "检测到无线信号或第一跳异常，请查看下方建议".to_string(),
         )
     } else if bufferbloat_issue {
         (
             "local_bufferbloat".to_string(),
-            "空载射频正常，满载存在缓冲膨胀，建议优化路由器 QoS / OFDMA".to_string(),
+            "满载响应偏低，建议分别复测上行和下行".to_string(),
         )
     } else if let Some(vps_rtt) = vps_rtt_ms {
         let gw_avg = gw_hop.and_then(|h| h.avg_ms);
@@ -331,10 +257,8 @@ pub(crate) fn analyze_findings_and_score(
             (
                 "wan_or_proxy".to_string(),
                 format!(
-                    "本机 Wi-Fi 正常{} · 当前延迟主要来自跨洋 VPS（{:.0}ms）",
-                    gw_avg
-                        .map(|g| format!("（网关 {g:.1}ms）"))
-                        .unwrap_or_default(),
+                    "本机无线链路未见明显异常{} · VPS 延迟较高（{:.0}ms）",
+                    gw_avg.map(|g| format!("（网关 {g:.1}ms）")).unwrap_or_default(),
                     vps_rtt
                 ),
             )
@@ -342,41 +266,30 @@ pub(crate) fn analyze_findings_and_score(
             (
                 "optimal".to_string(),
                 format!(
-                    "全链路状态极佳{} · 跨洋 VPS {:.0}ms",
-                    gw_avg
-                        .map(|g| format!(" · 网关 {g:.1}ms"))
-                        .unwrap_or_default(),
+                    "无线链路已测{} · VPS {:.0}ms",
+                    gw_avg.map(|g| format!(" · 网关 {g:.1}ms")).unwrap_or_default(),
                     vps_rtt
                 ),
             )
         }
     } else {
-        (
-            "optimal".to_string(),
-            "本机 Wi-Fi 与代理通道状态良好（出口不受影响）".to_string(),
-        )
+        ("optimal".to_string(), "已测项目未发现明显的无线链路异常".to_string())
     };
 
     if findings.is_empty() {
         findings.push(WifiFinding {
             severity: "OK".to_string(),
             code: "ALL_OPTIMAL".to_string(),
-            title: "本机 Wi-Fi 状态极佳".to_string(),
+            title: "已测项目未见明显异常".to_string(),
             evidence: format!(
                 "{} · CH {}{} · SNR {} dB",
                 radio.band,
-                radio
-                    .channel
-                    .map(|c| c.to_string())
-                    .unwrap_or_else(|| "--".into()),
+                radio.channel.map(|c| c.to_string()).unwrap_or_else(|| "--".into()),
                 radio
                     .channel_width_mhz
                     .map(|w| format!(" ({w}MHz)"))
                     .unwrap_or_default(),
-                radio
-                    .snr_db
-                    .map(|s| s.to_string())
-                    .unwrap_or_else(|| "--".into())
+                radio.snr_db.map(|s| s.to_string()).unwrap_or_else(|| "--".into())
             ),
             action: "无需改动，保持当前配置即可".to_string(),
             ai_risk_safe: true,
@@ -411,15 +324,76 @@ mod tests {
               Network Type: Infrastructure\r\n";
 
     #[test]
+    fn no_scan_is_not_an_empty_channel_and_mid_band_neighbors_are_counted() {
+        let wifi = WifiRadioInfo {
+            band: "5GHz".into(),
+            channel: Some(116),
+            ..Default::default()
+        };
+        let (blocks, rec) = build_5ghz_congestion(&wifi, &[]);
+        assert!(blocks.is_empty() && rec.is_none());
+        let ap = NeighborAp {
+            channel: 116,
+            band: "5GHz".into(),
+            rssi_dbm: Some(-35),
+        };
+        let (blocks, rec) = build_5ghz_congestion(&wifi, &[ap]);
+        assert!(blocks
+            .iter()
+            .any(|b| b.is_current && b.neighbor_count == 1 && b.co_channel_strong == 1));
+        assert!(!rec.unwrap().contains("MHz"));
+    }
+
+    #[test]
+    fn neighbor_count_does_not_prove_interference() {
+        let radio = WifiRadioInfo {
+            channel: Some(36),
+            band: "5GHz".into(),
+            ..Default::default()
+        };
+        let neighbor = NeighborAp {
+            channel: 48,
+            band: "5GHz".into(),
+            rssi_dbm: Some(-41),
+        };
+        let (blocks, rec) = build_5ghz_congestion(&radio, &[neighbor]);
+        let (score, source, _, findings) =
+            analyze_findings_and_score(&radio, &blocks, rec.as_deref(), None, &[], None, None);
+        assert_eq!(score, 100);
+        assert_ne!(source, "local_wifi");
+        assert!(findings
+            .iter()
+            .any(|f| f.code == "CHANNEL_NEIGHBORS" && f.severity == "P2"));
+    }
+
+    #[test]
+    fn incomplete_ping_is_not_loss_and_invalid_times_do_not_score() {
+        let parse = |text: &str| parse_macos_ping_output("gateway", "", "", text);
+        assert_eq!(parse("2 packets transmitted,").sent, 0);
+        assert_eq!(parse("2 packets transmitted, 3 packets received").sent, 0);
+        assert_eq!(parse("2 packets transmitted, 1 packets received").loss_pct, 50.0);
+        for times in ["1/NaN/3/0", "1/2/3/-1", "1/4/3/1", "1/bad/2/3/4"] {
+            let hop = parse(&format!(
+                "2 packets transmitted, 2 packets received\nround-trip min/avg/max/stddev = {times} ms"
+            ));
+            assert!(hop.avg_ms.is_none());
+        }
+    }
+
+    #[test]
+    fn size_probe_prompts_for_validation_without_changing_device_settings() {
+        let finding = pmtu_probe_finding("en0", 1500);
+        assert_eq!(finding.code, "PMTU_PROBE");
+        assert_eq!(finding.severity, "P2");
+        assert!(!finding.action.contains("sudo"));
+    }
+
+    #[test]
     fn parses_macos_airport_radio_and_neighbors() {
         let (radio, neighbors) = parse_macos_airport_output(SAMPLE_AIRPORT);
         assert!(radio.connected && radio.is_dfs && radio.band == "5GHz");
         assert_eq!(
-            (
-                radio.phy_mode.as_deref(),
-                radio.channel,
-                radio.channel_width_mhz
-            ),
+            (radio.phy_mode.as_deref(), radio.channel, radio.channel_width_mhz),
             (Some("802.11ax"), Some(52), Some(160))
         );
         assert_eq!(
@@ -432,15 +406,11 @@ mod tests {
         );
         let (cong, rec) = build_5ghz_congestion(&radio, &neighbors);
         assert_eq!(
-            (
-                cong[0].neighbor_count,
-                cong[1].neighbor_count,
-                cong[2].neighbor_count
-            ),
+            (cong[0].neighbor_count, cong[1].neighbor_count, cong[2].neighbor_count),
             (1, 0, 2)
         );
         assert!(cong[1].is_current && cong[1].recommended && cong[2].co_channel_strong == 1);
-        assert_eq!(rec.as_deref(), Some("52 (DFS · 160MHz)"));
+        assert_eq!(rec.as_deref(), Some("52–64 DFS"));
     }
 
     #[test]
@@ -463,6 +433,22 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_network_quality_is_not_a_successful_zero_result() {
+        for raw in [
+            "{}",
+            r#"{"error":"not available"}"#,
+            r#"{"dl_throughput":-1,"base_rtt":0,"responsiveness":0}"#,
+        ] {
+            assert!(parse_network_quality_json(raw).is_none());
+        }
+        let partial =
+            parse_network_quality_json(r#"{"dl_responsiveness":0,"ul_responsiveness":450,"ul_throughput":-100}"#)
+                .unwrap();
+        assert_eq!(partial.rpm, Some(450));
+        assert_eq!(partial.uplink_mbps, None);
+    }
+
+    #[test]
     fn parses_network_quality_json_metrics() {
         let raw = r#"{"base_rtt":14.25,"dl_throughput":854200000,"ul_throughput":142500000,"responsiveness":942.4,"interface_name":"en0","test_endpoint":"uslax1-edge.aaplimg.com"}"#;
         let bb = parse_network_quality_json(raw).expect("should parse");
@@ -471,17 +457,37 @@ mod tests {
             (Some(854.2), Some(142.5), Some(14.3))
         );
         assert_eq!(
-            (
-                bb.rpm,
-                bb.responsiveness_grade.as_deref(),
-                bb.loaded_latency_ms
-            ),
+            (bb.rpm, bb.responsiveness_grade.as_deref(), bb.loaded_latency_ms),
             (Some(942), Some("High"), Some(63.7))
         );
     }
 
     #[test]
-    fn flags_24ghz_fallback_as_p0_local_wifi_bottleneck() {
+    fn weak_signal_matters_but_an_eighty_mhz_channel_is_not_a_fault() {
+        let mut radio = WifiRadioInfo {
+            interface: "en0".into(),
+            connected: true,
+            band: "5GHz".into(),
+            channel: Some(36),
+            phy_mode: Some("802.11ax".into()),
+            channel_width_mhz: Some(80),
+            rssi_dbm: Some(-50),
+            snr_db: Some(40),
+            ..Default::default()
+        };
+        let evaluate = |r: &WifiRadioInfo| analyze_findings_and_score(r, &[], None, Some(2), &[], None, None);
+        let (healthy, _, _, findings) = evaluate(&radio);
+        assert_eq!(healthy, 100);
+        assert!(!findings.iter().any(|f| f.code == "WIDTH_80_CAP"));
+        radio.snr_db = Some(11);
+        let (weak, kind, _, findings) = evaluate(&radio);
+        assert!(weak < healthy);
+        assert_eq!(kind, "local_wifi");
+        assert!(findings.iter().any(|f| f.code == "WEAK_SNR"));
+    }
+
+    #[test]
+    fn frequency_and_service_order_alone_do_not_indicate_a_fault() {
         let radio = WifiRadioInfo {
             interface: "en0".into(),
             connected: true,
@@ -498,25 +504,18 @@ mod tests {
             security: None,
             ..Default::default()
         };
-        let (score, src, _, findings) = analyze_findings_and_score(
-            &radio,
-            &[],
-            Some("52 (DFS · 160MHz)"),
-            Some(2),
-            &[],
-            None,
-            Some(135.0),
+        let (score, src, _, findings) =
+            analyze_findings_and_score(&radio, &[], Some("52–64 DFS"), Some(2), &[], None, Some(135.0));
+        assert_eq!(score, 100);
+        assert_ne!(src, "local_wifi");
+        assert!(findings
+            .iter()
+            .any(|f| f.severity == "P2" && f.code == "BAND_24GHZ_FALLBACK"));
+        assert!(findings.iter().any(|f| f.severity == "P2" && f.code == "SERVICE_ORDER"));
+        assert_eq!(
+            crate::wifi::macos_parse::parse_macos_mtu("Active MTU: 1500 (Current Setting: 1500)\n"),
+            Some(1500)
         );
-        assert!(score < 70 && src == "local_wifi");
-        assert!(findings
-            .iter()
-            .any(|f| f.severity == "P0" && f.code == "BAND_24GHZ_FALLBACK"));
-        assert!(findings
-            .iter()
-            .any(|f| f.severity == "P2" && f.code == "SERVICE_ORDER"));
-        assert_eq!(crate::wifi::macos_parse::parse_macos_mtu("Active MTU: 1500 (Current Setting: 1500)\n"), Some(1500));
-        let pmtu = crate::wifi::macos_parse::pmtu_blackhole_finding("en0", 1500);
-        assert_eq!((pmtu.severity.as_str(), pmtu.code.as_str()), ("P0", "PMTU_BLACKHOLE"));
         let dup = crate::wifi::macos_parse::parse_macos_ping_output(
             "gw",
             "网关",

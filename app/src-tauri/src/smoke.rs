@@ -31,12 +31,10 @@ pub fn requested() -> Option<PathBuf> {
     Some(explicit.map_or_else(|| std::env::temp_dir().join("clearpath-smoke.json"), PathBuf::from))
 }
 
-pub fn enable(out: PathBuf) -> std::io::Result<()> {
-    crate::storage::isolate_home_in_temp(&format!("clearpath-smoke-{}", std::process::id()))?;
-    if OUT.set(out).is_err() {
-        crate::storage::log::record("warn", "smoke: output path set twice");
-    }
-    Ok(())
+pub fn enable(out: PathBuf) -> std::io::Result<crate::storage::SmokeHome> {
+    let home = crate::storage::isolate_home_in_temp()?;
+    OUT.set(out).map_err(|_| std::io::Error::other("smoke output already set"))?;
+    Ok(home)
 }
 
 pub fn active() -> bool {

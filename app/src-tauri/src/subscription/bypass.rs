@@ -1,9 +1,8 @@
 use super::compose::valid_dns_entry;
-use super::models::{BypassEntry, CustomConfig, MAX_BYPASS_ENTRIES, MAX_FAKE_IP_FILTERS};
+use super::models::{BypassEntry, CustomConfig, MAX_BYPASS_ENTRIES, MAX_ENTRY_DNS, MAX_FAKE_IP_FILTERS};
 use std::collections::HashSet;
 use std::net::IpAddr;
 
-const MAX_ENTRY_DNS: usize = 4;
 const MAX_NOTE_CHARS: usize = 40;
 
 pub const LAN_CIDRS: [&str; 7] = [

@@ -4,7 +4,10 @@ use super::uri::{decode_base64_lossy, parse_proxy_uri};
 use crate::validate;
 use std::collections::HashSet;
 
-pub const MAX_PARSED_PROXIES: usize = 2000;
+mod limits;
+pub use limits::{parse_subscription_content, MAX_PARSED_PROXIES};
+pub(crate) use limits::{legacy_count_matches, parse_saved_profile};
+pub(super) use limits::{preview_profile, LEGACY_LIMIT};
 
 #[derive(Debug, Clone)]
 pub struct InternalProxy {
@@ -388,8 +391,8 @@ fn assign_proxy_field(
     }
 }
 
-fn parse_clash_yaml(content: &str) -> Option<ParsedSubscription> {
-    if let Some(parsed) = parse_clash_yaml_structured(content) {
+fn parse_clash_yaml(content: &str, limit: usize) -> Option<ParsedSubscription> {
+    if let Some(parsed) = parse_clash_yaml_structured(content, limit) {
         return Some(parsed);
     }
     let mut section: Option<&str> = None;
@@ -401,7 +404,7 @@ fn parse_clash_yaml(content: &str) -> Option<ParsedSubscription> {
     let mut saw_proxies_header = false;
 
     let flush_block = |block: &mut Vec<String>, dash_indent: usize, out: &mut Vec<InternalProxy>| {
-        if block.is_empty() || out.len() >= MAX_PARSED_PROXIES {
+        if block.is_empty() || out.len() >= limit {
             block.clear();
             return;
         }
@@ -482,10 +485,10 @@ fn parse_clash_yaml(content: &str) -> Option<ParsedSubscription> {
     })
 }
 
-fn parse_uri_list(content: &str) -> Option<ParsedSubscription> {
+fn parse_uri_list(content: &str, limit: usize) -> Option<ParsedSubscription> {
     let mut proxies = Vec::new();
     for line in content.lines() {
-        if proxies.len() >= MAX_PARSED_PROXIES {
+        if proxies.len() >= limit {
             break;
         }
         if let Some(p) = parse_proxy_uri(line) {
@@ -501,10 +504,6 @@ fn parse_uri_list(content: &str) -> Option<ParsedSubscription> {
         rule_count: 0,
         provider_count: 0,
     })
-}
-
-pub fn parse_subscription_content(raw: &str) -> Result<ParsedSubscription, String> {
-    parse_raw(raw).map(drop_info_nodes)
 }
 
 const INFO_MARKERS: [&str; 14] = [
@@ -528,51 +527,29 @@ pub fn region_label(flag: &str) -> &'static str {
     REGION_HINTS.iter().find(|(f, _, _)| *f == flag).map_or("其他地区", |(_, cn, _)| cn)
 }
 
-fn parse_raw(raw: &str) -> Result<ParsedSubscription, String> {
+fn parse_plain(cleaned: &str, limit: usize) -> Option<ParsedSubscription> {
+    if cleaned.starts_with('{') {
+        if let Some(parsed) = parse_singbox_json(cleaned, limit).filter(|p| !p.proxies.is_empty()) {
+            return Some(parsed);
+        }
+    }
+    parse_clash_yaml(cleaned, limit)
+        .filter(|p| !p.proxies.is_empty() || p.provider_count > 0)
+        .or_else(|| parse_surge_conf(cleaned, limit).filter(|p| !p.proxies.is_empty()))
+        .or_else(|| parse_uri_list(cleaned, limit))
+}
+
+fn parse_raw(raw: &str, limit: usize) -> Result<ParsedSubscription, String> {
     let cleaned = raw.trim_start_matches('\u{feff}').trim();
     if cleaned.is_empty() {
         return Err("订阅或配置内容为空".to_string());
     }
-
-    if cleaned.starts_with('{') {
-        if let Some(parsed) = parse_singbox_json(cleaned) {
-            if !parsed.proxies.is_empty() {
-                return Ok(parsed);
-            }
-        }
-    }
-    if let Some(parsed) = parse_clash_yaml(cleaned) {
-        if !parsed.proxies.is_empty() || parsed.provider_count > 0 {
-            return Ok(parsed);
-        }
-    }
-    if let Some(parsed) = parse_surge_conf(cleaned) {
-        if !parsed.proxies.is_empty() {
-            return Ok(parsed);
-        }
-    }
-    if let Some(parsed) = parse_uri_list(cleaned) {
-        return Ok(parsed);
-    }
-    if let Some(decoded) = decode_base64_lossy(cleaned) {
-        let trimmed_dec = decoded.trim_start_matches('\u{feff}').trim();
-        if trimmed_dec.starts_with('{') {
-            if let Some(parsed) = parse_singbox_json(trimmed_dec) {
-                if !parsed.proxies.is_empty() {
-                    return Ok(parsed);
-                }
-            }
-        }
-        if let Some(parsed) = parse_clash_yaml(trimmed_dec) {
-            if !parsed.proxies.is_empty() || parsed.provider_count > 0 {
-                return Ok(parsed);
-            }
-        }
-        if let Some(parsed) = parse_uri_list(trimmed_dec) {
-            return Ok(parsed);
-        }
-    }
-    Err("未能识别有效节点：支持 Clash/Mihomo YAML、Sing-box JSON、Surge 配置及 V2Ray/VLESS/Trojan/SS/Hysteria2 订阅链接".to_string())
+    parse_plain(cleaned, limit)
+        .or_else(|| {
+            let decoded = decode_base64_lossy(cleaned)?;
+            parse_plain(decoded.trim_start_matches('\u{feff}').trim(), limit)
+        })
+        .ok_or_else(|| "未能识别有效节点：支持 Clash/Mihomo YAML、Sing-box JSON、Surge 配置及 V2Ray/VLESS/Trojan/SS/Hysteria2 订阅链接".to_string())
 }
 
 #[cfg(test)]
@@ -660,3 +637,6 @@ rules:
         assert_eq!(info.expire, Some(1_799_999_999));
     }
 }
+
+#[cfg(test)]
+mod limit_tests;

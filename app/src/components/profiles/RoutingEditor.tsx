@@ -9,7 +9,7 @@ import { FakeIpWhitelistSection } from "./FakeIpWhitelistSection";
 interface RoutingEditorProps {
   config: CustomConfig;
   profiles: SubscriptionProfile[];
-  onCommit: (next: CustomConfig) => void;
+  onCommit: (next: CustomConfig) => Promise<boolean>;
   onToast?: (msg: string) => void;
 }
 
@@ -28,7 +28,7 @@ export const RoutingEditor: React.FC<RoutingEditorProps> = ({ config, profiles, 
   return (
     <>
       <FakeIpWhitelistSection config={config} onChange={patch} onToast={onToast} />
-      <BypassSection config={config} onChange={patch} />
+      <BypassSection config={config} onChange={patch} onToast={onToast} />
       <ChainSection chains={config.chains} nodes={nodes} suggestions={suggestions} onChange={(chains) => patch({ chains })} />
     </>
   );

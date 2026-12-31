@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { performance } from "node:perf_hooks";
 import { filterConnections, groupByProcess, sortConnections, withSpeeds } from "../src/lib/activity.ts";
+import { matchHost, parseRuleLine } from "../src/lib/rules.ts";
+import { optionRows } from "../src/lib/select.ts";
 import { buildSections } from "../src/lib/lines.ts";
 
 const count = 5_000;
@@ -50,3 +52,8 @@ measure(
 );
 measure("Group and sort 5,000 lines", () => buildSections(lines, "", "delay").total, count);
 measure("Search 5,000 lines", () => buildSections(lines, "Region 12", "default").total, 156);
+
+const options = lines.map((line) => ({ value: line.name, hint: line.region }));
+const rules = lines.map((_, index) => parseRuleLine(`DOMAIN,route-${index}.example,DIRECT`));
+measure("Search 5,000 options by multiple terms", () => optionRows(options, false, "Line 4999").length, 1);
+measure("Locate the final rule in 5,000", () => matchHost(rules, "route-4999.example")?.hit?.index, count - 1);

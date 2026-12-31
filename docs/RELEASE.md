@@ -37,20 +37,27 @@ pnpm release patch      # 也可指定 minor、major 或明确的新版本号
 | --- | --- | --- |
 | `preflight` | 核对版本号与 CHANGELOG 段，查询 `main` 上同一提交的 CI | 不发布 |
 | `ci-wait` / `quality-gate` | 复用或等待 `main` 的 CI；没有则在 Apple Silicon Mac 自跑 `node scripts/check.mjs` | 不发布 |
-| `build-bundles` | 只构建 `aarch64-apple-darwin`；可选公证；按 `app/budget.json` 的 `installers` 检查安装包体积。同一台 Mac 计算 DMG 的 SHA-256，只读挂载并验签，连续启动三次，取中位数检查首屏时间、常驻内存和空闲 CPU（`budget.json` 的 `runtime`） | 不创建新草稿，不发布 |
+| `build-bundles` | 构建 `aarch64-apple-darwin`，按凭据决定是否公证。记录 DMG 大小和 SHA-256，在构建机只读挂载、验签并启动三次 | 不创建新草稿，不发布 |
 | `draft-release` | 验证唯一更新包签名（`darwin-aarch64` 与 `darwin-aarch64-app` 指向同一文件），生成 `latest.json` 与 `SHA256SUMS.txt`，核对下载到的 DMG 摘要与冒烟通过的文件一致后上传到**草稿** Release | 草稿留在原处，用户不可见 |
 | `publish-release` | 草稿一次性转为 Latest（此刻创建 tag），在线复核 `latest.json` 与下载（CDN 刷新慢时退避重试约 5 分钟） | 见下文回滚 |
 
 `draft-release` 与 `publish-release` 对 GitHub 的写操作都是幂等的，遇到临时拒绝（如 `HTTP 403: Resource not accessible by integration`）会退避重试约 3 分钟；仍失败就过几分钟 `gh run rerun <run-id> --failed`，草稿会被复用，不必重新构建。若转正已成功、只有在线复核失败（Release 已是 Latest），版本其实已经上线：本地 `verify-live` 通过后再 `gh run rerun <run-id> --failed` 让记录转绿。
 
-GitHub 的 Mac 机器紧张时，任务排队约 15 分钟会被直接判失败。[retry-runner.yml](../.github/workflows/retry-runner.yml) 只重跑这类没分到机器的任务，间隔 2 到 15 分钟，每次运行最多 8 次；代码、测试、签名失败和手动取消都不会重试。`ci-wait` 会一直等到 CI 重跑出结果。判定规则见 [ci-retry.mjs](../scripts/ci-retry.mjs)。用完次数仍未成功时，先 `gh run rerun <CI run-id> --failed`，通过后再重跑发布。
+GitHub 的 Mac 机器紧张时，任务排队约 15 分钟会被直接判失败。[retry-runner.yml](../.github/workflows/retry-runner.yml) 对未分配机器或任务超时的运行做有限重试，间隔 2 到 15 分钟，含首次运行最多 8 次；代码、测试、签名失败和手动取消都不会重试。`ci-wait` 会一直等到 CI 重跑出结果。判定规则见 [ci-retry.mjs](../scripts/ci-retry.mjs)。用完次数仍未成功时，先 `gh run rerun <CI run-id> --failed`，通过后再重跑发布。
 
 手动运行可选 `dry_run`：构建、校验和冒烟全部执行，只是不上传、不转正。发布后可用 `node scripts/release-manifest.mjs verify-live --version X.Y.Z --repo luvio-arlan/clearpath` 重跑线上检查。
 
-本地复现冒烟：
+### 如何判断性能回退
+
+- [桌面构建检查](../scripts/check-startup.mjs)验证两个窗口的启动依赖。体积变化保留在 CI 日志中，评审时区分首屏依赖、延迟加载的功能、随包内核和地理数据。若首屏体积突增，先查构建清单新增的静态导入。
+- [安装包测试](../scripts/smoke.mjs)记录首轮耗时，并对同版本的三次有效读数分别取中位数。主窗口首帧不超过 5 秒，应用主进程的常驻内存不超过 200,000,000 字节，空闲 CPU 不超过 3%。[原生采样](../app/src-tauri/src/smoke.rs)在首帧后静置 5 秒，再间隔 10 秒采样两次。用两次累计 CPU 时间的差值计算平均占用，常驻内存取第二次读数。该口径不含独立 WebView 和代理内核进程。
+- 缺少读数、进程异常退出、版本混用或指标超限都会使整轮失败。流水线允许重新测完整一轮。每次启动单独写入结果，避免旧文件干扰。还需核对实际下载的 DMG、更新签名和摘要。
+- 修改配置合成或内核时，用脱敏样本检查系统代理和 TUN、两种 DNS 模式、IPv6 开关及合成模式。使用锁定的内核在隔离目录执行配置校验。连接测试只用本地测试服务，验证重载期间已有请求能完成、无效配置被拒绝、空闲后首个请求成功。真实的 DNS 接管、网络切换和回滚需在独立测试机复核。
+
+对指定的应用副本复现启动测试，可将下方路径替换成待测 DMG。
 
 ```bash
-node scripts/smoke.mjs --runs 3 /Applications/Clearpath.app
+node scripts/smoke.mjs --runs 3 ./Clearpath.app
 ```
 
 ## 回滚

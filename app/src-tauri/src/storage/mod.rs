@@ -148,14 +148,33 @@ pub(crate) fn isolated_storage(test: impl FnOnce()) {
 
 static HOME_OVERRIDE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
-/// 冒烟模式：在系统临时目录下建独立 home，把全部持久化（配置、日志、收件箱）重定向过去，不读写用户数据。
-pub fn isolate_home_in_temp(name: &str) -> std::io::Result<()> {
-    let dir = std::env::temp_dir().join(name);
-    fs::create_dir_all(&dir)?;
-    if HOME_OVERRIDE.set(dir).is_err() {
-        log::record("warn", "storage: home override already set");
+/// 冒烟实例独占目录的生命周期。只允许删除本进程成功新建的目录。
+pub struct SmokeHome(PathBuf);
+
+impl SmokeHome {
+    fn new() -> std::io::Result<Self> {
+        let dir = std::env::temp_dir().join(format!("clearpath-smoke-{}", Uuid::new_v4()));
+        fs::create_dir(&dir)?;
+        let home = Self(dir);
+        crate::platform::fs_sec::ensure_dir_restricted(&home.0).map_err(std::io::Error::other)?;
+        Ok(home)
     }
-    Ok(())
+}
+
+impl Drop for SmokeHome {
+    fn drop(&mut self) {
+        if let Err(err) = fs::remove_dir_all(&self.0) {
+            eprintln!("smoke: cannot remove temporary home: {err}");
+        }
+    }
+}
+
+pub fn isolate_home_in_temp() -> std::io::Result<SmokeHome> {
+    let home = SmokeHome::new()?;
+    HOME_OVERRIDE
+        .set(home.0.clone())
+        .map_err(|_| std::io::Error::other("smoke home already set"))?;
+    Ok(home)
 }
 
 /// 写出不属于用户数据的结果文件（冒烟报告），路径由调用方给定。
@@ -437,6 +456,19 @@ use secrets::{intel_keys_cache, secrets_cache, update_secrets};
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn smoke_homes_are_fresh_and_cleanup_only_their_own_files() {
+        let first = SmokeHome::new().unwrap();
+        let second = SmokeHome::new().unwrap();
+        let dir = first.0.clone();
+        fs::write(dir.join("test"), b"data").unwrap();
+        assert_ne!(first.0, second.0);
+        assert!(!second.0.join("test").exists());
+        drop(first);
+        assert!(!dir.exists());
+        assert!(second.0.is_dir());
+    }
 
     #[test]
     fn tests_never_resolve_the_real_home_even_off_the_test_thread() {

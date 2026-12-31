@@ -5,7 +5,7 @@ import { IconButton } from "../ui/Primitives";
 import { filterLogs, formatClock } from "../../lib/activity";
 import { stripPictos } from "../../lib/display";
 import { useKernelLogs } from "../../hooks/useActivity";
-import { ActivityList } from "./ActivityList";
+import { PagedList } from "../ui/PagedList";
 import type { KernelLogEntry, KernelLogLevel } from "../../types/activity";
 import { PaneHeader, type ActivityPane } from "./PaneHeader";
 
@@ -72,9 +72,9 @@ export const KernelLogPane: React.FC<{ pane: ActivityPane; onPane: (p: ActivityP
             <span className="text-[12px] text-zinc-500">{connected ? "链接、IP 与本机路径已自动脱敏" : "开启代理后，内核日志会实时出现在这里"}</span>
           </div>
         ) : (
-          <ActivityList key={JSON.stringify([query, level])} rows={visible}>
+          <PagedList key={JSON.stringify([query, level])} rows={visible}>
             {(e) => <LogRow key={e.seq} entry={e} />}
-          </ActivityList>
+          </PagedList>
         )}
       </div>
     </>

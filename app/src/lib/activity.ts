@@ -11,14 +11,7 @@ export type ConnTone = "proxy" | "direct" | "reject";
 export type ConnSort = "recent" | "speed" | "traffic";
 
 const LOG_CAP = 1000;
-const PAGE_SIZE = 100;
 const LOG_RANK: Record<KernelLogLevel, number> = { debug: 0, info: 1, warning: 2, error: 3 };
-
-export function activityPage(count: number, requested: number) {
-  const page = Math.max(0, Math.min(requested, Math.ceil(count / PAGE_SIZE) - 1));
-  const start = page * PAGE_SIZE;
-  return { page, start, end: Math.min(count, start + PAGE_SIZE) };
-}
 
 function outboundTone(name: string): ConnTone {
   const leaf = name.trim().toUpperCase();

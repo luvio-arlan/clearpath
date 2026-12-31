@@ -178,7 +178,11 @@ pub fn upsert_batch_from_handoffs(
     let mut updated = 0usize;
     let mut skipped = 0usize;
     let mut touched: Vec<NodeConfig> = Vec::new();
-    let mut batch_hosts: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut batch_hosts = std::collections::HashSet::with_capacity(payloads.len());
+    let mut by_host = HashMap::with_capacity(nodes.len());
+    for (pos, node) in nodes.iter().enumerate() {
+        by_host.entry(node.host.clone()).or_insert(pos);
+    }
 
     for payload in payloads {
         let Ok(host) = validate::host(&payload.host) else {
@@ -189,7 +193,8 @@ pub fn upsert_batch_from_handoffs(
             skipped += 1;
             continue;
         }
-        let existing_pos = nodes.iter().position(|n| n.host == host);
+        // batch_hosts admits a host at most once. Only the pre-existing index is needed.
+        let existing_pos = by_host.get(&host).copied();
         let existing_ref = existing_pos.and_then(|pos| nodes.get(pos));
         let Ok(node) = merge_handoff(&payload, existing_ref) else {
             skipped += 1;

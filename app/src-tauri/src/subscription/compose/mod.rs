@@ -9,7 +9,7 @@ use super::bypass;
 use super::models::{ComposedConfigResult, ConfigValidationIssue, CustomConfig};
 use super::parser::InternalProxy;
 use rules::validate_rule_line;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 pub use ai_guard::{is_ai_session_host, AI_SESSION_HOSTS};
 pub use chain::{probe_candidates, probe_port, PROBE_GROUP, PROBE_LISTENER, RELAY_POOL};
@@ -303,13 +303,21 @@ fn snippet_uses_tls(protocol: &str, clash_yaml: &str) -> bool {
 
 fn deduplicate_proxies(proxies: &[InternalProxy], fingerprint: &str) -> Vec<(String, String)> {
     let mut seen: HashSet<String> = HashSet::with_capacity(proxies.len());
+    // Once a name is taken it stays taken. Resume at its next suffix even when the
+    // original source already uses numbered names, instead of scanning from #2.
+    let mut next: HashMap<&str, usize> = HashMap::new();
     let mut out = Vec::with_capacity(proxies.len());
     for proxy in proxies {
         let mut candidate = proxy.name.clone();
-        let mut seq = 2usize;
-        while !seen.insert(candidate.clone()) {
-            candidate = format!("{} #{seq}", proxy.name);
-            seq += 1;
+        if !seen.insert(candidate.clone()) {
+            let seq = next.entry(&proxy.name).or_insert(2);
+            loop {
+                candidate = format!("{} #{seq}", proxy.name);
+                *seq += 1;
+                if seen.insert(candidate.clone()) {
+                    break;
+                }
+            }
         }
         let mut yaml = if candidate == proxy.name {
             proxy.clash_yaml.clone()

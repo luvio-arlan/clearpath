@@ -46,8 +46,12 @@ async fn early_exit_signal_consumed_by_ready_check_can_still_be_stopped() {
     let (tx, mut done) = oneshot::channel();
     tx.send(()).unwrap();
     done.try_recv().unwrap();
-    let child = Running { gen: 1, pid: None, kill: None, done, since: Instant::now() };
+    let dir = std::env::temp_dir().join(format!("clearpath-exit-{}", sys::random_hex(8).unwrap()));
+    sys::ensure_private_dir(&dir).unwrap();
+    let log = output::Output::open(&dir.join("core.log")).unwrap();
+    let child = Running { gen: 1, pid: None, kill: None, done, since: Instant::now(), log };
     child.stop().await;
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

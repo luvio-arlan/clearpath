@@ -75,12 +75,17 @@ EOF
 
 HELPER=/usr/local/sbin/vps-fq-qdisc
 UNIT=/etc/systemd/system/vps-fq-qdisc.service
-case "${1-}" in
+usage() {
+  echo "Usage: sh vps-fq-persist.sh [--check|--guard-only|--apply]" >&2
+  exit 2
+}
+[ "$#" -le 1 ] || usage
+case "${1:---check}" in
   --check) payload | sh -s -- --check; exit ;;
-  --guard-only|"") ;;
-  *) echo "Usage: sh vps-fq-persist.sh [--check|--guard-only]" >&2; exit 2 ;;
+  --guard-only|--apply) ;;
+  *) usage ;;
 esac
-[ "$#" -le 1 ] && [ "$(id -u)" = 0 ] || { echo "Expected root and at most one mode" >&2; exit 2; }
+[ "$(id -u)" = 0 ] || { echo "Expected root for installation" >&2; exit 2; }
 umask 077
 for path in "$HELPER" "$UNIT"; do
   if [ -L "$path" ] || { [ -e "$path" ] && [ ! -f "$path" ]; }; then

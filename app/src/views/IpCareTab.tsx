@@ -1,5 +1,5 @@
 import type React from "react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   AlertTriangle,
@@ -24,11 +24,13 @@ import { GaugeRing } from "../components/GaugeRing";
 import { TimeSeriesChart, type ChartSeries } from "../components/charts/TimeSeriesChart";
 import { AiBrandIcon, AiMark } from "../components/AiBrandIcon";
 import { IpCareFindingList } from "../components/IpCareFindingList";
+import { useDetailTip } from "../hooks/useDetailTip";
 import { useTransientFlag } from "../hooks/useTransientFlag";
 import { useVisibleInterval } from "../hooks/useVisibleInterval";
 import { copyText } from "../lib/clipboard";
 import { buildIpCareAppealSummary, buildIpCarePrompt, ipCareScore } from "../lib/diagnostic";
 import { formatCheckedAt } from "../lib/format";
+import { prefersReducedMotion } from "../lib/motion";
 import { isTauriRuntime } from "../lib/tauri";
 
 interface IpCareTabProps {
@@ -84,31 +86,30 @@ const aiStatusMeta = (status: string) => {
 const port25BadgeMeta = (status?: string | null) => {
   if (status === "open") {
     return {
-      label: "发信端口未关",
+      label: "发信可达",
       cls: "border-amber-500/35 bg-amber-500/12 text-amber-300 hover:bg-amber-500/20",
       dotCls: "bg-amber-400",
-      heading: "邮件发信端口（SMTP 25）未关闭",
-      detail:
-        "服务器当前允许经 25 端口直接对外发邮件。若被误用发送垃圾邮件，容易连带 IP 进入反垃圾黑名单；独享节点可观察，或在防火墙禁 25 出站（不影响代理与正常收发邮件）。",
+      heading: "邮件发信端口（SMTP 25）可达",
+      detail: "服务器能连接到探测目标的 25 端口。如果没有直投邮件需求，可在核对邮件服务依赖后限制该端口的出站访问。",
       note: "不扣纯净分 · 预防性提示",
     };
   }
   if (status === "blocked") {
     return {
-      label: "发信探测不通",
+      label: "发信不可达",
       cls: "border-hairline bg-fill text-zinc-400 hover:bg-hover",
       dotCls: "bg-zinc-400",
       heading: "邮件发信端口（SMTP 25）探测不可达",
-      detail: "未能连通探测目标的 25 端口；可能被过滤，也可能是目标或链路不可达。",
+      detail: "未能连通探测目标的 25 端口。可能被过滤，也可能是目标或链路不可达。",
       note: "无法确认防火墙配置",
     };
   }
   return {
-    label: "发信端口未测",
+    label: "发信未测",
     cls: "border-hairline bg-fill text-zinc-400 hover:bg-hover",
     dotCls: "bg-zinc-400",
     heading: "邮件发信端口（SMTP 25）暂未探测",
-    detail: "仅在 SSH 出口实测时检测服务器是否关闭 25 端口直连发信；关闭该端口可降低 IP 因垃圾邮件进入黑名单的风险。",
+    detail: "仅在通过 SSH 实测服务器出口时检查 25 端口的连通性。",
     note: null,
   };
 };
@@ -127,35 +128,9 @@ const formatShortDate = (ts: number) => {
 export const IpCareTab: React.FC<IpCareTabProps> = ({ node, state, intelKeysStatus, isRunning, onRunCheck, onOpenSettings, onToast }) => {
   const [copiedPrompt, flashCopiedPrompt] = useTransientFlag(2000);
   const [copiedAppeal, flashCopiedAppeal] = useTransientFlag();
-  const [port25Hovered, setPort25Hovered] = useState(false);
-  const [port25Pinned, setPort25Pinned] = useState(false);
+  const tip = useDetailTip();
   const [nowTick, setNowTick] = useState(() => Date.now());
   const appealSectionRef = useRef<HTMLDivElement | null>(null);
-  const port25WrapRef = useRef<HTMLDivElement | null>(null);
-
-  const port25HelpId = useId();
-  const port25PopoverOpen = port25Hovered || port25Pinned;
-
-  useEffect(() => {
-    if (!port25PopoverOpen) return;
-    const onPointerDown = (ev: PointerEvent) => {
-      if (port25WrapRef.current && !port25WrapRef.current.contains(ev.target as Node)) {
-        setPort25Pinned(false);
-      }
-    };
-    const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape") {
-        setPort25Pinned(false);
-        setPort25Hovered(false);
-      }
-    };
-    window.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [port25PopoverOpen]);
 
   const report = state?.latest ?? null;
   const history = state?.history ?? [];
@@ -296,7 +271,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({ node, state, intelKeysStat
           </div>
           <button
             type="button"
-            onClick={() => appealSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" })}
+            onClick={() => appealSectionRef.current?.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "nearest" })}
             className="shrink-0 whitespace-nowrap rounded-lg border border-rose-400/35 bg-rose-500/15 px-3 py-1.5 text-[11.5px] font-medium text-rose-200 transition hover:bg-rose-500/25"
           >
             前往官方纠偏
@@ -318,11 +293,11 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({ node, state, intelKeysStat
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-[12px] font-medium text-zinc-400">
               <Server className="h-3.5 w-3.5 text-emerald-400" />
-              物理属性
+              网络属性
             </span>
             <span
               title={geoTooltip}
-              className={`shrink-0 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10.5px] font-medium ${
+              className={`shrink-0 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium ${
                 !geoVerified
                   ? "border-hairline bg-fill text-zinc-400"
                   : report.geoConsistent
@@ -353,7 +328,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({ node, state, intelKeysStat
               proxyFlags.map((flag) => (
                 <span
                   key={flag.label}
-                  className={`shrink-0 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${
+                  className={`shrink-0 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[11px] font-medium ${
                     flag.warn ? "border-rose-500/35 bg-rose-500/12 text-rose-300" : "border-hairline bg-well text-zinc-400"
                   }`}
                 >
@@ -370,9 +345,9 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({ node, state, intelKeysStat
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-[12px] font-medium text-zinc-400">
               <Globe className="h-3.5 w-3.5 text-sky-400" />
-              Google 地区判定
+              Google 地区
             </span>
-            <span className="shrink-0 whitespace-nowrap rounded-full border border-hairline bg-well px-2 py-0.5 font-mono-num text-[10.5px] text-zinc-400">
+            <span className="shrink-0 whitespace-nowrap rounded-full border border-hairline bg-well px-2 py-0.5 font-mono-num text-[11px] text-zinc-400">
               期望 {report?.expectedCountry ?? "--"}
             </span>
           </div>
@@ -391,7 +366,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({ node, state, intelKeysStat
                   <span
                     key={pill.label}
                     title={isJumpDirect ? "Google HTTP 200 直达，未重定向至其他国家域" : undefined}
-                    className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-0.5 font-mono-num text-[10.5px] font-medium ${
+                    className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-0.5 font-mono-num text-[11px] font-medium ${
                       isCn
                         ? "border-rose-500/35 bg-rose-500/12 text-rose-300"
                         : mismatch
@@ -415,22 +390,19 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({ node, state, intelKeysStat
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-[12px] font-medium text-zinc-400">
               <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
-              风险库与黑名单
+              风险情报
             </span>
-            {/* biome-ignore lint/a11y/noStaticElementInteractions: 悬停只追加提示，里面的按钮本身可聚焦、可点击 */}
-            <div ref={port25WrapRef} className="relative shrink-0" onMouseEnter={() => setPort25Hovered(true)} onMouseLeave={() => setPort25Hovered(false)}>
+            <div {...tip.wrapper} className="relative shrink-0">
               <button
                 type="button"
-                aria-expanded={port25PopoverOpen}
-                aria-controls={port25HelpId}
-                aria-label={`${port25Meta.heading}：点击查看说明`}
-                onClick={() => setPort25Pinned((v) => !v)}
-                className={`inline-flex shrink-0 cursor-help items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10.5px] font-medium transition ${port25Meta.cls}`}
+                {...tip.button}
+                aria-label={port25Meta.heading}
+                className={`inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium transition ${port25Meta.cls}`}
               >
                 <span>{port25Meta.label}</span>
                 <HelpCircle className="h-3 w-3 shrink-0 opacity-75" />
               </button>
-              <div id={port25HelpId} hidden={!port25PopoverOpen} className="absolute right-0 top-full z-30 pt-2">
+              <div {...tip.content} className="absolute right-0 top-full z-30 pt-2">
                 <div role="tooltip" className="w-[272px] rounded-xl border p-3 text-left shadow-xl backdrop-blur-md">
                   <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-zinc-100">
                     <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${port25Meta.dotCls}`} />
@@ -438,7 +410,7 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({ node, state, intelKeysStat
                   </div>
                   <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-300">{port25Meta.detail}</p>
                   {port25Meta.note && (
-                    <div className="mt-2 inline-flex items-center rounded-md border border-hairline bg-fill px-2 py-0.5 text-[10px] font-medium text-zinc-300">
+                    <div className="mt-2 inline-flex items-center rounded-md border border-hairline bg-fill px-2 py-0.5 text-[11px] font-medium text-zinc-300">
                       {port25Meta.note}
                     </div>
                   )}
@@ -465,14 +437,12 @@ export const IpCareTab: React.FC<IpCareTabProps> = ({ node, state, intelKeysStat
             </div>
           </div>
           <div className="flex items-center justify-between gap-2 border-t border-hairline pt-2.5 text-[11px] text-zinc-400">
-            <span className="truncate">
-              {intelKeysStatus.abuseipdbConfigured && intelKeysStatus.ipqsConfigured ? "三源威胁情报均已启用" : "免 Key 可用 · 可选补充深度分"}
-            </span>
+            <span className="truncate">{intelKeysStatus.abuseipdbConfigured && intelKeysStatus.ipqsConfigured ? "已配置全部密钥" : "可选增强检测"}</span>
             {(!intelKeysStatus.abuseipdbConfigured || !intelKeysStatus.ipqsConfigured) && (
               <button
                 type="button"
                 onClick={onOpenSettings}
-                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-hairline bg-fill px-2 py-0.5 text-[10.5px] font-medium text-zinc-200 transition hover:bg-hover"
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-hairline bg-fill px-2 py-0.5 text-[11px] font-medium text-zinc-200 transition hover:bg-hover"
               >
                 <KeyRound className="h-3 w-3 text-sky-400" />
                 配置 Key

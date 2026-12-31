@@ -1,3 +1,5 @@
+mod output;
+
 use crate::protocol::{CorePhase, CoreStatus};
 use crate::sanitize::{sanitize, Controller, Sanitized};
 use crate::{netrestore, paths, sys};
@@ -38,6 +40,7 @@ struct Running {
     kill: Option<oneshot::Sender<()>>,
     done: oneshot::Receiver<()>,
     since: Instant,
+    log: output::Output,
 }
 
 impl Running {
@@ -338,6 +341,10 @@ impl Actor {
     }
 
     async fn check_health(&mut self) {
+        if let Some(child) = &mut self.running {
+            // A diagnostic log failure must never take down a working network.
+            let _ = child.log.maintain();
+        }
         if self.network.retry_pending() && self.network.retry().await {
             self.set(|s| {
                 if s.last_error.as_deref() == Some(RESTORE_PENDING) {
@@ -515,15 +522,14 @@ fn clean_core_error(raw: &str, max_chars: usize) -> String {
 
 fn spawn_core(gen: u64, tx: mpsc::Sender<Msg>) -> Result<Running, String> {
     sys::verify_core(&paths::core_bin())?;
-    let log = std::fs::File::create(paths::core_log()).map_err(|e| e.to_string())?;
-    let log_err = log.try_clone().map_err(|e| e.to_string())?;
+    let log = output::Output::open(&paths::core_log()).map_err(|e| e.to_string())?;
     let mut child = core_command()
         .arg("-d")
         .arg(paths::state_dir())
         .arg("-f")
         .arg(paths::config_file())
-        .stdout(log)
-        .stderr(log_err)
+        .stdout(log.stream().map_err(|e| e.to_string())?)
+        .stderr(log.stream().map_err(|e| e.to_string())?)
         .spawn()
         .map_err(|e| format!("无法启动内核：{e}"))?;
     let pid = child.id();
@@ -542,7 +548,7 @@ fn spawn_core(gen: u64, tx: mpsc::Sender<Msg>) -> Result<Running, String> {
         }
         let _ = done_tx.send(());
     });
-    Ok(Running { gen, pid, kill: Some(kill_tx), done: done_rx, since: Instant::now() })
+    Ok(Running { gen, pid, kill: Some(kill_tx), done: done_rx, since: Instant::now(), log })
 }
 
 async fn terminate(child: &mut tokio::process::Child) {

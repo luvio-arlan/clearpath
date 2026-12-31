@@ -1,3 +1,4 @@
+import { CONFIG_LIMITS } from "./configLimits.ts";
 import type { BypassEntry, BypassKind, ParsedProxyPreview, ProxyChain } from "../types/subscription.ts";
 
 interface BypassParseResult {
@@ -25,16 +26,24 @@ function canonicalDomain(raw: string): string | null {
 
 function parseIpv4(s: string): number | null {
   const parts = s.split(".");
-  if (parts.length !== 4 || !parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255)) return null;
+  if (parts.length !== 4 || !parts.every((p) => /^(?:0|[1-9]\d{0,2})$/.test(p) && Number(p) <= 255)) return null;
   return parts.reduce((acc, p) => acc * 256 + Number(p), 0);
 }
 
-function expandIpv6(s: string): bigint | null {
+function expandIpv6(address: string): bigint | null {
+  let s = address;
+  if (address.includes(".")) {
+    const offset = address.lastIndexOf(":") + 1;
+    const v4 = parseIpv4(address.slice(offset));
+    if (!offset || v4 === null) return null;
+    s = `${address.slice(0, offset)}${(v4 >>> 16).toString(16)}:${(v4 & 0xffff).toString(16)}`;
+  }
   if (!/^[0-9a-f:]+$/i.test(s) || s.split("::").length > 2) return null;
   const [head, tail] = s.includes("::") ? s.split("::") : [s, null];
   const h = head ? head.split(":") : [];
   const t = tail ? tail.split(":") : [];
   const fill = tail === null ? 0 : 8 - h.length - t.length;
+  if (tail !== null && fill < 1) return null;
   const groups = [...h, ...Array<string>(Math.max(fill, 0)).fill("0"), ...t];
   if (groups.length !== 8 || fill < 0 || (tail === null && h.length !== 8)) return null;
   if (!groups.every((g) => /^[0-9a-f]{1,4}$/i.test(g))) return null;
@@ -70,12 +79,30 @@ export function canonicalCidr(raw: string): string | null {
     const masked = bits === 0 ? 0 : (v4 & (0xffffffff << (32 - bits))) >>> 0;
     return `${[24, 16, 8, 0].map((s) => (masked >>> s) & 255).join(".")}/${bits}`;
   }
+  if (ip.startsWith("[") !== ip.endsWith("]")) return null;
   const v6 = expandIpv6(ip.replace(/^\[|\]$/g, ""));
   if (v6 === null) return null;
   const bits = len ?? 128;
   if (!(bits >= 0 && bits <= 128)) return null;
   const mask = bits === 0 ? 0n : ((1n << 128n) - 1n) ^ ((1n << BigInt(128 - bits)) - 1n);
   return `${formatIpv6(v6 & mask)}/${bits}`;
+}
+
+// Equivalent to compose::valid_dns_entry for the custom domain resolver editor.
+function validEntryDns(value: string): boolean {
+  if (/[\s\p{Cc}]/u.test(value)) return false;
+  if (/^(https|tls|quic|udp|tcp|dhcp|rcode):\/\/.+$/i.test(value) || value.toLowerCase() === "system") return true;
+  if (parseIpv4(value) !== null || expandIpv6(value) !== null) return true;
+  const match = /^(?:\[([^\]]+)\]|([\d.]+)):(\d+)$/.exec(value);
+  if (!match || Number(match[3]) > 65535) return false;
+  return match[1] ? expandIpv6(match[1]) !== null : parseIpv4(match[2] ?? "") !== null;
+}
+
+export function parseEntryDns(raw: string): { dns: string[]; error: string | null } {
+  const dns = raw.split(/[,，\s]+/).filter(Boolean);
+  if (dns.length > CONFIG_LIMITS.entryDns) return { dns, error: `最多 ${CONFIG_LIMITS.entryDns} 个 DNS` };
+  if (!dns.every(validEntryDns)) return { dns, error: "DNS 地址格式无效" };
+  return { dns, error: null };
 }
 
 function make(kind: BypassKind, value: string): BypassEntry {
@@ -226,10 +253,15 @@ const normHost = (s = "") =>
     .replace(/\.$/, "")
     .toLowerCase();
 
-export function sharedEntryHost(relay: string, landing: string, nodes: ChainNode[]): string | null {
-  const host = (name: string) => normHost(nodes.find((n) => n.name === name)?.server);
-  const a = host(relay);
-  return a && a === host(landing) ? a : null;
+export function entryHosts(nodes: readonly ChainNode[]): Map<string, string> {
+  const index = new Map<string, string>();
+  for (const node of nodes) if (!index.has(node.name)) index.set(node.name, normHost(node.server));
+  return index;
+}
+
+export function sharedEntryHost(relay: string, landing: string, hosts: ReadonlyMap<string, string>): string | null {
+  const a = hosts.get(relay);
+  return a && a === hosts.get(landing) ? a : null;
 }
 
 /** 与后端 compose::RELAY_POOL 一致：链路中转取此值时由订阅节点组成测速择优组，单节点断线自动切换。 */
@@ -244,7 +276,10 @@ export function suggestCrossChains(profiles: { nodes: ChainNode[] }[]): ProxyCha
 }
 
 export function suggestChains(nodes: ChainNode[]): ProxyChain[] {
-  return rawSuggestions(nodes).filter((c) => !sharedEntryHost(c.relay, c.landing, nodes));
+  const suggestions = rawSuggestions(nodes);
+  if (!suggestions.length) return [];
+  const hosts = entryHosts(nodes);
+  return suggestions.filter((c) => !sharedEntryHost(c.relay, c.landing, hosts));
 }
 
 function rawSuggestions(nodes: ChainNode[]): ProxyChain[] {

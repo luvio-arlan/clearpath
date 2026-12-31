@@ -267,36 +267,36 @@ export function checkFrontendGraph(feSources) {
   return failures;
 }
 
-const PLATFORM_CFG = /#\[cfg\((?:target_os|windows|unix|(?:not|all|any)\(\s*(?:target_os|windows|unix))/g;
-const PLATFORM_ADAPTER_DIR = "app/src-tauri/src/platform/";
+const PLATFORM_CFG = /^\s*#\[cfg\([^;\]]*\b(?:target_os|windows|unix)\b[^\]]*\)\]/m;
+// 平台接口按职责集中，业务模块通过这些接口访问操作系统。
+const platformAdapters = new Set([
+  "app/helper/src/netrestore/mod.rs",
+  "app/helper/src/paths.rs",
+  "app/helper/src/protocol.rs",
+  "app/helper/src/server.rs",
+  "app/helper/src/service/mod.rs",
+  "app/helper/src/sys.rs",
+  "app/src-tauri/src/engine/helper_client.rs",
+  "app/src-tauri/src/lib.rs",
+  "app/src-tauri/src/local_probe.rs",
+  "app/src-tauri/src/storage/restore.rs",
+  "app/src-tauri/src/tray/indicator.rs",
+  "app/src-tauri/src/tray/mod.rs",
+  "app/src-tauri/src/wifi/mod.rs",
+  "app/src-tauri/src/wifi/parse.rs",
+  "app/src-tauri/src/wifi/speedtest.rs",
+  "app/src-tauri/src/wifi/tune.rs",
+]);
 
-/** 平台分支 `#[cfg(...)]` 只该长在 platform/ 适配层；其他文件按 ratchet 冻结数量，只降不升。 */
-export function checkPlatformCfgRatchet(rsSources, ratchet) {
+export function checkPlatformBoundaries(rsSources) {
   const failures = [];
-  const seen = new Set();
   for (const { rel, text } of rsSources) {
-    if (rel.startsWith(PLATFORM_ADAPTER_DIR)) continue;
-    const count = (prodRustBody(text).match(PLATFORM_CFG) ?? []).length;
-    if (count === 0) continue;
-    seen.add(rel);
-    const allowed = ratchet[rel] ?? 0;
-    if (count > allowed) {
+    if (rel.startsWith("app/src-tauri/src/platform/") || platformAdapters.has(rel)) continue;
+    if (PLATFORM_CFG.test(prodRustBody(text))) {
       failures.push(
-        `[PLATFORM_CFG_RATCHET] ${rel}: ${count} platform #[cfg] attributes, frozen at ${allowed}.\n` +
-          `  Why: OS branches scattered through domain code are how macOS/Windows drift apart unnoticed.\n` +
-          `  Fix: Put the OS-specific piece behind a function in ${PLATFORM_ADAPTER_DIR} and call it here.`,
+        `[PLATFORM_BOUNDARY] ${rel}: platform-specific code in a domain module.\n` +
+          "  Fix: Expose this operation through a platform adapter and call it here.",
       );
-    } else if (count < allowed) {
-      failures.push(
-        `[PLATFORM_CFG_RATCHET] ${rel}: down to ${count} from ${allowed}.\n` +
-          `  Why: The ratchet only tightens; a stale allowance lets new branches creep back in.\n` +
-          `  Fix: Set "${rel}": ${count} in scripts/platform-cfg-ratchet.json.`,
-      );
-    }
-  }
-  for (const rel of Object.keys(ratchet)) {
-    if (!seen.has(rel)) {
-      failures.push(`[PLATFORM_CFG_RATCHET] ${rel}: listed in scripts/platform-cfg-ratchet.json but has no platform #[cfg].\n  Fix: Remove the entry.`);
     }
   }
   return failures;

@@ -10,8 +10,8 @@
 | --- | --- |
 | `pnpm dev` / `pnpm dev:web` | 桌面端 / 浏览器预览（离线样本 `app/src/lib/preview.ts`） |
 | `pnpm check:fast` | 改代码内循环：lint-arch、Biome、knip、tsc、前端与脚本测试 |
-| `pnpm check` | 提交与 CI 门禁：再加构建、体积预算、clippy 零警告、Rust 测试。仅维护、验证和发布 Apple Silicon Mac 版本 |
-| `node --experimental-strip-types app/qa/bench.mjs` | 5,000 条连接与线路的计算基准，输出 p50 / p95，不计入门禁 |
+| `pnpm check` | 提交与 CI 门禁：再加桌面构建、启动依赖检查、clippy 零警告与 Rust 测试。仅维护、验证和发布 Apple Silicon Mac 版本 |
+| `node --experimental-strip-types app/qa/bench.mjs` | 5,000 条连接、线路、菜单选项与规则的计算基准，输出 p50 / p95 |
 | `pnpm test` / `pnpm lint` / `pnpm format` | 单独跑测试 / 静态检查 / 格式化 |
 | `pnpm release X.Y.Z` | 发版，流程与回滚见 [docs/RELEASE.md](./docs/RELEASE.md) |
 

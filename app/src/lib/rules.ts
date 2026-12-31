@@ -76,6 +76,14 @@ export function ruleTypeLabel(type: string): string {
   return TYPE_LABEL.get(upper) ?? type;
 }
 
+/** Keep the source index when comments are hidden or identical rules occur more than once. */
+export function indexedCustomRules(lines: string[]) {
+  return lines.flatMap((raw, index) => {
+    const rule = parseRuleLine(raw);
+    return rule ? [{ index, rule }] : [];
+  });
+}
+
 export function parseRuleLine(raw: string): ParsedRule | null {
   const line = raw.trim();
   if (!line || line.startsWith("#")) return null;

@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  activityPage,
   connTone,
   filterConnections,
   filterLogs,
@@ -90,20 +89,6 @@ test("IPv4-only direct routes have the same counts, labels and filters as DIRECT
   assert.equal(filterConnections(rows, "UDP", "direct").length, 1);
   assert.equal(filterConnections(rows, "直连", "direct").length, 1);
   assert.equal(filterConnections(rows, "兜底规则", null).length, 1);
-});
-
-test("all activity rows remain reachable with bounded pages, even after the results shrink", () => {
-  const rows = Array.from({ length: 5001 }, (_, i) => i);
-  const seen: number[] = [];
-  for (let index = 0; seen.length < rows.length; index++) {
-    const { page, start, end } = activityPage(rows.length, index);
-    assert.equal(page, index);
-    assert.ok(start < end && end - start <= 100);
-    seen.push(...rows.slice(start, end));
-  }
-  assert.deepEqual(seen, rows);
-  assert.deepEqual(activityPage(7, 42), { page: 0, start: 0, end: 7 });
-  assert.deepEqual(activityPage(0, 1), { page: 0, start: 0, end: 0 });
 });
 
 test("filter matches host, process, rule and chain; tone narrows; sorts are stable", () => {

@@ -1,7 +1,7 @@
 //! Reality 抗量子握手（X25519MLKEM768）两端对齐。
 //! 订阅里的 `support-x25519mlkem768` 决定客户端是否发送混合密钥，服务端 Xray 版本决定能否接受；
 //! 两端不一致时 Reality 鉴权会静默失败（端口有包、流量为 0），只改一端（如单独降级 Xray）正是常见误修。
-use super::parser::{parse_subscription_content, InternalProxy};
+use super::parser::{parse_saved_profile, InternalProxy};
 use crate::storage;
 use yaml_serde::Value;
 
@@ -29,7 +29,7 @@ pub fn count_for_host<'a>(host: &str, proxies: impl IntoIterator<Item = &'a Inte
 pub fn scan_host(host: &str) -> (usize, usize) {
     storage::load_subscriptions_meta()
         .iter()
-        .filter_map(|meta| storage::load_profile_raw(&meta.id).and_then(|raw| parse_subscription_content(&raw)).ok())
+        .filter_map(|meta| storage::load_profile_raw(&meta.id).and_then(|raw| parse_saved_profile(&raw)).ok())
         .map(|parsed| count_for_host(host, &parsed.proxies))
         .fold((0, 0), |(a, b), (on, off)| (a + on, b + off))
 }

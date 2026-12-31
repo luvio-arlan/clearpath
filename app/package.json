@@ -13,7 +13,7 @@
     "lint": "node ../scripts/lint-arch.mjs && biome check --error-on-warnings .. && knip",
     "format": "biome format --write ..",
     "check": "pnpm run lint && pnpm run typecheck && pnpm run test && node --test \"../scripts/*.test.mjs\" && node ../scripts/check-native.mjs",
-    "check:build": "vite build --mode desktop && node ../scripts/check-budget.mjs",
+    "check:build": "vite build --mode desktop && node ../scripts/check-startup.mjs",
     "check:rust": "cd src-tauri && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo test --locked --workspace",
     "preview": "vite preview",
     "tauri": "tauri",

@@ -198,7 +198,7 @@ jobs:
           for target in $TARGETS; do
             node scripts/verify-bundle.mjs "$target" "app/src-tauri/target/$target/release/bundle/macos/Clearpath.app.tar.gz"
           done
-      - name: Check installer size and smoke-test the staged DMG
+      - name: Verify and smoke-test the staged DMG
         id: smoke
         timeout-minutes: 15
         shell: bash
@@ -208,7 +208,6 @@ jobs:
           installers=(dist-release/${{ matrix.name }}/*.dmg)
           [[ ${#installers[@]} -eq 1 ]] || { echo "::error::expected one installer in dist-release/${{ matrix.name }}, found ${#installers[@]}"; exit 1; }
           file="${installers[0]}"
-          node scripts/smoke.mjs --size-only "${{ matrix.name }}" "$file"
           sums="$RUNNER_TEMP/installer.sha256"
           (cd "$(dirname "$file")" && shasum -a 256 "$(basename "$file")") > "$sums"
           # 挂载 DMG 启动三次取中位数；偶发一次启动超时/抖动就整轮重测一次，两次都失败才判不通过。

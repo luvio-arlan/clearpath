@@ -3,7 +3,6 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 pub const PROTOCOL_VERSION: u32 = 1;
 pub const MAX_FRAME: usize = 64 * 1024;
-#[allow(dead_code)] // helper 服务端解码大帧上限；app 端仅发送
 pub const MAX_START_FRAME: usize = 2 * 1024 * 1024;
 
 #[cfg(unix)]
@@ -110,6 +109,14 @@ pub fn decode_request(bytes: &[u8]) -> Result<Request, String> {
 
 pub async fn write_frame<W: AsyncWrite + Unpin, T: Serialize>(w: &mut W, value: &T) -> std::io::Result<()> {
     let body = serde_json::to_vec(value).map_err(std::io::Error::other)?;
+    // JSON escaping also counts towards the receiver's budget. Do not send a header
+    // for a request the helper would drop before reading the body.
+    if body.len() > MAX_START_FRAME {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "启动配置编码后超过 2 MiB，请拆分订阅或精简附加规则后重试",
+        ));
+    }
     let len = u32::try_from(body.len()).map_err(std::io::Error::other)?;
     w.write_all(&len.to_be_bytes()).await?;
     w.write_all(&body).await?;
@@ -164,5 +171,22 @@ mod tests {
 
         a.write_all(&(u32::MAX).to_be_bytes()).await.unwrap();
         assert!(read_frame(&mut b, MAX_FRAME).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn overlarge_start_command_is_rejected_before_any_bytes_are_sent() {
+        let config = "\n".repeat(MAX_START_FRAME / 2);
+        let req = Request { v: PROTOCOL_VERSION, command: Command::Start(StartArgs { config }) };
+        let mut wire = Vec::new();
+        let err = write_frame(&mut wire, &req).await.expect_err("escaped payload exceeded the frame budget");
+        assert!(wire.is_empty());
+        assert!(err.to_string().contains("2 MiB"));
+
+        let mut req = Request { v: PROTOCOL_VERSION, command: Command::Start(StartArgs { config: String::new() }) };
+        let overhead = serde_json::to_vec(&req).unwrap().len();
+        req.command = Command::Start(StartArgs { config: "a".repeat(MAX_START_FRAME - overhead) });
+        write_frame(&mut wire, &req).await.unwrap();
+        assert_eq!(wire.len(), MAX_START_FRAME + 4);
+        assert_eq!(decode_request(&wire[4..]).unwrap(), req);
     }
 }

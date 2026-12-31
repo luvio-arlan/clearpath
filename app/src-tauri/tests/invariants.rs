@@ -376,3 +376,24 @@ fn frontend_ai_suffixes_cover_backend_ai_session_hosts() {
         assert!(covered, "app/src/lib/ruleExits.ts AI_SUFFIXES 缺少 {host}，会导致规则走向真实出口误显示普通出海 IP");
     }
 }
+
+#[test]
+fn frontend_config_limits_match_native_preflight() {
+    use native_isp_cockpit_lib::subscription::models::{
+        MAX_BYPASS_ENTRIES, MAX_CHAINS, MAX_CUSTOM_RULES, MAX_DNS_SERVERS,
+        MAX_ENTRY_DNS, MAX_EXTRA_YAML_BYTES, MAX_FAKE_IP_FILTERS,
+    };
+    let ts = include_str!("../../src/lib/configLimits.ts");
+    for (name, limit) in [
+        ("customRules", MAX_CUSTOM_RULES),
+        ("dnsServers", MAX_DNS_SERVERS),
+        ("extraYamlBytes", MAX_EXTRA_YAML_BYTES),
+        ("bypass", MAX_BYPASS_ENTRIES),
+        ("fakeIpFilter", MAX_FAKE_IP_FILTERS),
+        ("chains", MAX_CHAINS),
+        ("entryDns", MAX_ENTRY_DNS),
+    ] {
+        let expected = format!("{name}: {limit},");
+        assert!(ts.lines().any(|line| line.trim() == expected), "frontend limit must be {expected}");
+    }
+}

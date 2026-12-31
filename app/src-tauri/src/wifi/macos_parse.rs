@@ -62,21 +62,19 @@ pub(crate) fn parse_macos_airport_output(text: &str) -> (WifiRadioInfo, Vec<Neig
     let mut pending_band = String::new();
     let mut pending_rssi: Option<i32> = None;
 
-    let flush_neighbor = |list: &mut Vec<NeighborAp>,
-                          ch: &mut Option<u32>,
-                          band: &mut String,
-                          rssi: &mut Option<i32>| {
-        if let Some(c) = ch.take() {
-            list.push(NeighborAp {
-                channel: c,
-                band: std::mem::take(band),
-                rssi_dbm: rssi.take(),
-            });
-        } else {
-            band.clear();
-            *rssi = None;
-        }
-    };
+    let flush_neighbor =
+        |list: &mut Vec<NeighborAp>, ch: &mut Option<u32>, band: &mut String, rssi: &mut Option<i32>| {
+            if let Some(c) = ch.take() {
+                list.push(NeighborAp {
+                    channel: c,
+                    band: std::mem::take(band),
+                    rssi_dbm: rssi.take(),
+                });
+            } else {
+                band.clear();
+                *rssi = None;
+            }
+        };
 
     for raw in text.lines() {
         let line = raw.trim_end_matches('\r');
@@ -85,12 +83,7 @@ pub(crate) fn parse_macos_airport_output(text: &str) -> (WifiRadioInfo, Vec<Neig
             continue;
         }
         if trimmed == "Current Network Information:" {
-            flush_neighbor(
-                &mut neighbors,
-                &mut pending_ch,
-                &mut pending_band,
-                &mut pending_rssi,
-            );
+            flush_neighbor(&mut neighbors, &mut pending_ch, &mut pending_band, &mut pending_rssi);
             section = if current_locked {
                 Section::None
             } else {
@@ -107,17 +100,10 @@ pub(crate) fn parse_macos_airport_output(text: &str) -> (WifiRadioInfo, Vec<Neig
         }
         if trimmed.ends_with(':') && !trimmed.contains(": ") {
             if section == Section::Other {
-                flush_neighbor(
-                    &mut neighbors,
-                    &mut pending_ch,
-                    &mut pending_band,
-                    &mut pending_rssi,
-                );
+                flush_neighbor(&mut neighbors, &mut pending_ch, &mut pending_band, &mut pending_rssi);
             } else if section == Section::None && trimmed.starts_with("en") {
                 let candidate = trimmed.trim_end_matches(':');
-                if (3..=6).contains(&candidate.len())
-                    && candidate[2..].chars().all(|c| c.is_ascii_digit())
-                {
+                if (3..=6).contains(&candidate.len()) && candidate[2..].chars().all(|c| c.is_ascii_digit()) {
                     radio.interface = candidate.to_string();
                 }
             }
@@ -154,10 +140,7 @@ pub(crate) fn parse_macos_airport_output(text: &str) -> (WifiRadioInfo, Vec<Neig
                     radio.connected = true;
                 }
                 "Transmit Rate" => {
-                    radio.tx_rate_mbps = val
-                        .split_whitespace()
-                        .next()
-                        .and_then(|n| n.parse::<f64>().ok());
+                    radio.tx_rate_mbps = val.split_whitespace().next().and_then(|n| n.parse::<f64>().ok());
                 }
                 "MCS Index" => {
                     radio.mcs_index = val.parse::<u32>().ok();
@@ -182,12 +165,7 @@ pub(crate) fn parse_macos_airport_output(text: &str) -> (WifiRadioInfo, Vec<Neig
             Section::None => {}
         }
     }
-    flush_neighbor(
-        &mut neighbors,
-        &mut pending_ch,
-        &mut pending_band,
-        &mut pending_rssi,
-    );
+    flush_neighbor(&mut neighbors, &mut pending_ch, &mut pending_band, &mut pending_rssi);
 
     (radio, neighbors)
 }
@@ -217,8 +195,7 @@ pub(crate) fn parse_macos_service_order(text: &str) -> (Vec<String>, Option<u32>
                         .strip_prefix("(Hardware Port: ")
                         .and_then(|v| v.split_once(", Device: "))
                         .is_some_and(|(port, _)| {
-                            port.eq_ignore_ascii_case("Wi-Fi")
-                                || port.eq_ignore_ascii_case("AirPort")
+                            port.eq_ignore_ascii_case("Wi-Fi") || port.eq_ignore_ascii_case("AirPort")
                         })
                 })
             {
@@ -232,72 +209,61 @@ pub(crate) fn parse_macos_service_order(text: &str) -> (Vec<String>, Option<u32>
 #[cfg(test)]
 #[test]
 fn renamed_wifi_service_uses_its_hardware_port() {
-    let (services, rank) = parse_macos_service_order("(1) Wi-Fi\n(Hardware Port: Ethernet, Device: en0)\n(2) Office\n(Hardware Port: Wi-Fi, Device: en7)");
+    let (services, rank) = parse_macos_service_order(
+        "(1) Wi-Fi\n(Hardware Port: Ethernet, Device: en0)\n(2) Office\n(Hardware Port: Wi-Fi, Device: en7)",
+    );
     assert_eq!(rank, Some(2));
     assert_eq!(services[1], "Office");
     assert!(parse_macos_airport_output("").0.interface.is_empty());
 }
 
-pub(crate) fn parse_macos_ping_output(
-    key: &str,
-    label: &str,
-    target: &str,
-    text: &str,
-) -> PingHopStats {
+fn parse_ping_times(text: &str) -> Option<[f64; 4]> {
+    let mut numbers = text.split('/');
+    let mut values = [0.0_f64; 4];
+    for value in &mut values {
+        *value = numbers
+            .next()?
+            .parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite() && *v >= 0.0)?;
+    }
+    (numbers.next().is_none() && values[0] <= values[1] && values[1] <= values[2]).then_some(values)
+}
+
+pub(crate) fn parse_macos_ping_output(key: &str, label: &str, target: &str, text: &str) -> PingHopStats {
     let mut sent = 0u32;
     let mut received = 0u32;
-    let mut loss_pct = 100.0f64;
-    let mut min_ms = None;
-    let mut avg_ms = None;
-    let mut max_ms = None;
-    let mut jitter_ms = None;
-
+    let mut timings = None;
     for raw in text.lines() {
         let line = raw.trim();
         if line.contains("packets transmitted") {
-            let parts: Vec<&str> = line.split(',').collect();
-            if let Some(p0) = parts.first() {
-                sent = p0
-                    .split_whitespace()
-                    .next()
-                    .and_then(|n| n.parse::<u32>().ok())
-                    .unwrap_or(0);
-            }
-            if let Some(p1) = parts.get(1) {
-                received = p1
-                    .split_whitespace()
-                    .next()
-                    .and_then(|n| n.parse::<u32>().ok())
-                    .unwrap_or(0);
-            }
-            if let Some(loss_part) = parts.iter().find(|p| p.contains("packet loss") || p.contains('%')) {
-                if let Some(pct) = loss_part
-                    .split('%')
-                    .next()
-                    .and_then(|s| s.split_whitespace().last())
-                    .and_then(|n| n.parse::<f64>().ok())
-                {
-                    loss_pct = round1(pct);
+            // 摘要缺列、数据倒置或重复回包都不能按丢包计入评分。
+            let mut parts = line.split(',').map(str::trim);
+            let count =
+                |field: Option<&str>, suffix: &str| field?.strip_suffix(suffix)?.trim().parse::<u32>().ok();
+            if let (Some(tx), Some(rx)) = (
+                count(parts.next(), "packets transmitted"),
+                count(parts.next(), "packets received"),
+            ) {
+                if tx > 0 && rx <= tx {
+                    (sent, received) = (tx, rx);
                 }
             }
-        } else if line.contains("round-trip") || line.contains("rtt ") {
+        } else if line.starts_with("round-trip") || line.starts_with("rtt ") {
             if let Some((_, rhs)) = line.split_once('=') {
-                let nums: Vec<f64> = rhs
-                    .split_whitespace()
-                    .next()
-                    .unwrap_or("")
-                    .split('/')
-                    .filter_map(|v| v.parse::<f64>().ok())
-                    .collect();
-                if nums.len() >= 4 {
-                    min_ms = Some(round1(nums[0]));
-                    avg_ms = Some(round1(nums[1]));
-                    max_ms = Some(round1(nums[2]));
-                    jitter_ms = Some(round1(nums[3]));
-                }
+                timings = rhs.split_whitespace().next().and_then(parse_ping_times);
             }
         }
     }
+    let loss_pct = if sent > 0 {
+        round1(100.0 * f64::from(sent - received) / f64::from(sent))
+    } else {
+        0.0 // 未获得完整摘要，调用方丢弃 sent == 0 的样本。
+    };
+    let [min_ms, avg_ms, max_ms, jitter_ms] = timings
+        .filter(|_| received > 0)
+        .map(|values| values.map(|value| Some(round1(value))))
+        .unwrap_or_default();
 
     PingHopStats {
         key: key.to_string(),
@@ -320,41 +286,29 @@ pub(crate) fn parse_network_quality_json(text: &str) -> Option<BufferbloatStats>
         return None;
     }
     let val: serde_json::Value = serde_json::from_str(&text[start..=end]).ok()?;
-    let dl_mbps = val
-        .get("dl_throughput")
-        .and_then(|v| v.as_f64())
-        .map(|bps| round1(bps / 1_000_000.0));
-    let ul_mbps = val
-        .get("ul_throughput")
-        .and_then(|v| v.as_f64())
-        .map(|bps| round1(bps / 1_000_000.0));
-    let idle_ms = val.get("base_rtt").and_then(|v| v.as_f64()).map(round1);
-
-    let rpm_f64 = val
-        .get("responsiveness")
-        .and_then(|v| v.as_f64())
-        .or_else(|| {
-            let dl_r = val.get("dl_responsiveness").and_then(|v| v.as_f64());
-            let ul_r = val.get("ul_responsiveness").and_then(|v| v.as_f64());
-            match (dl_r, ul_r) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (Some(a), None) | (None, Some(a)) => Some(a),
-                (None, None) => None,
-            }
-        });
-    let rpm = rpm_f64.map(|r| r.round().max(0.0) as u32);
-    let loaded_ms = rpm_f64
-        .filter(|r| *r > 0.0)
-        .map(|r| round1(60_000.0 / r))
-        .or_else(|| {
-            let arr = val.get("il_h2_req_resp")?.as_array()?;
-            let nums: Vec<f64> = arr.iter().filter_map(|x| x.as_f64()).collect();
-            if nums.is_empty() {
-                None
-            } else {
-                Some(round1(nums.iter().sum::<f64>() / nums.len() as f64))
-            }
-        });
+    let positive = |key: &str| val.get(key)?.as_f64().filter(|value| value.is_finite() && *value > 0.0);
+    let dl_mbps = positive("dl_throughput").map(|bps| round1(bps / 1_000_000.0));
+    let ul_mbps = positive("ul_throughput").map(|bps| round1(bps / 1_000_000.0));
+    let idle_ms = positive("base_rtt").map(round1);
+    let rpm_f64 = positive("responsiveness").or_else(|| {
+        [positive("dl_responsiveness"), positive("ul_responsiveness")]
+            .into_iter()
+            .flatten()
+            .reduce(f64::min)
+    });
+    if dl_mbps.is_none() && ul_mbps.is_none() && rpm_f64.is_none() {
+        return None;
+    }
+    let rpm = rpm_f64.map(|r| r.round().max(1.0) as u32);
+    let loaded_ms = rpm_f64.filter(|r| *r > 0.0).map(|r| round1(60_000.0 / r)).or_else(|| {
+        let arr = val.get("il_h2_req_resp")?.as_array()?;
+        let nums: Vec<f64> = arr.iter().filter_map(|x| x.as_f64()).filter(|v| *v > 0.0).collect();
+        if nums.is_empty() {
+            None
+        } else {
+            Some(round1(nums.iter().sum::<f64>() / nums.len() as f64))
+        }
+    });
     let grade = rpm.map(|r| {
         if r >= 800 {
             "High".to_string()
@@ -376,10 +330,7 @@ pub(crate) fn parse_network_quality_json(text: &str) -> Option<BufferbloatStats>
             .get("interface_name")
             .and_then(|v| v.as_str())
             .map(|s| s.to_string()),
-        test_endpoint: val
-            .get("test_endpoint")
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string()),
+        test_endpoint: val.get("test_endpoint").and_then(|v| v.as_str()).map(|s| s.to_string()),
     })
 }
 
@@ -388,15 +339,13 @@ pub(crate) fn parse_macos_mtu(text: &str) -> Option<u16> {
     rest.split_whitespace().next()?.parse::<u16>().ok()
 }
 
-pub(crate) fn pmtu_blackhole_finding(iface: &str, active_mtu: u16) -> crate::models::WifiFinding {
+pub(crate) fn pmtu_probe_finding(iface: &str, active_mtu: u16) -> crate::models::WifiFinding {
     crate::models::WifiFinding {
-        severity: "P0".to_string(),
-        code: "PMTU_BLACKHOLE".to_string(),
-        title: "当前网络存在 1400B PMTU 黑洞".to_string(),
-        evidence: format!("{iface} 网卡 MTU {active_mtu}，1372B 正常但 1400B 不分片全丢"),
-        action: format!(
-            "新建 Reality/TLS 连接会卡顿约 3 秒；可执行 sudo networksetup -setMTU {iface} 1400 或在系统网络设置将 Wi-Fi 硬件 MTU 改为 1400"
-        ),
+        severity: "P2".to_string(),
+        code: "PMTU_PROBE".to_string(),
+        title: "较大的不分片探测未收到回应".to_string(),
+        evidence: format!("{iface} MTU {active_mtu} · ICMP 载荷 1372 字节有响应，1400 字节两次均未响应"),
+        action: "换目标复测，并检查实际应用的大包传输。仅凭本次结果无法确定路径 MTU，请保留网卡设置".to_string(),
         ai_risk_safe: true,
     }
 }

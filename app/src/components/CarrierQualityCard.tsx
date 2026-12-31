@@ -84,7 +84,7 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
             三网回程探测
           </div>
           {lastSample ? (
-            <span className="shrink-0 whitespace-nowrap rounded-full border border-hairline bg-fill px-2 py-0.5 font-mono-num text-[10px] text-zinc-500">
+            <span className="shrink-0 whitespace-nowrap rounded-full border border-hairline bg-fill px-2 py-0.5 font-mono-num text-[11px] text-zinc-500">
               最近采样 {formatClock(lastSample)}
             </span>
           ) : null}
@@ -102,7 +102,7 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
         </button>
       </div>
 
-      <div className="mb-1.5 hidden grid-cols-2 gap-5 text-[10px] font-medium tracking-wide text-zinc-500 sm:grid">
+      <div className="mb-1.5 hidden grid-cols-2 gap-5 text-[11px] font-medium tracking-wide text-zinc-500 sm:grid">
         <div className="flex items-center justify-between">
           <span>运营商 · 本轮延迟</span>
           <span className="font-mono-num opacity-80">近 {SLOTS} 次采样</span>
@@ -127,13 +127,13 @@ export const CarrierQualityCard: React.FC<CarrierQualityCardProps> = React.memo(
                   <div className="flex min-w-0 items-center gap-2">
                     <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${rttBarColor(rtt, current?.lossPct)}`} />
                     <span className="shrink-0 whitespace-nowrap text-[12px] font-semibold text-zinc-100">{line.label}</span>
-                    <span className="truncate font-mono-num text-[10px] text-zinc-500">{line.target}</span>
+                    <span className="truncate font-mono-num text-[11px] text-zinc-500">{line.target}</span>
                   </div>
                   <div className="shrink-0 whitespace-nowrap font-mono-num text-[12.5px] font-semibold">
                     {rtt != null ? (
                       <>
                         <span className={rttTextColor(rtt)}>{Math.round(rtt)}</span>
-                        <span className="ml-0.5 text-[10px] font-normal text-zinc-500">ms</span>
+                        <span className="ml-0.5 text-[11px] font-normal text-zinc-500">ms</span>
                       </>
                     ) : (
                       <span className={current ? "text-rose-400" : "text-zinc-500"}>{current ? "超时" : "—"}</span>

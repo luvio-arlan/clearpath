@@ -60,7 +60,7 @@ test("audit is read-only, failed apply rolls back and subsequent runs converge",
   put("net.netfilter.nf_conntrack_count", "10");
   put("net.ipv4.tcp_congestion_control", "cubic");
   const run = (mode, fault = false) =>
-    spawnSync("sh", ["-s", "--", mode], {
+    spawnSync("sh", ["-s", "--", ...(mode ? [mode] : [])], {
       input: `
         id() { echo 0; }
         getconf() { echo 4096; }
@@ -82,6 +82,9 @@ test("audit is read-only, failed apply rolls back and subsequent runs converge",
     });
   const cc = () => readFileSync(join(knobs, "net.ipv4.tcp_congestion_control"), "utf8");
   const audit = run("--check");
+  const implicit = run();
+  assert.equal(implicit.status, 0, implicit.stderr);
+  assert.equal(implicit.stdout, audit.stdout);
   assert.equal(audit.status, 0, audit.stderr);
   assert.match(audit.stdout, /drift=net.ipv4.tcp_congestion_control/);
   assert.equal(cc(), "cubic");

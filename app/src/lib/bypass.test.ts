@@ -7,8 +7,10 @@ import {
   mergeFakeIpFilter,
   parseBypassInput,
   parseBypassLine,
+  parseEntryDns,
   parseFakeIpInput,
   sharedEntryHost,
+  entryHosts,
   suggestChains,
   suggestCrossChains,
   RELAY_POOL,
@@ -99,9 +101,9 @@ describe("relay → landing chain suggestion", () => {
       { name: "A→B 落地", server: "a.example.com." },
       { name: "B 落地", server: "198.51.100.9" },
     ];
-    assert.equal(sharedEntryHost("A→B 落地", "A 直出", nodes), "a.example.com");
-    assert.equal(sharedEntryHost("A 直出", "B 落地", nodes), null);
-    assert.equal(sharedEntryHost("A 直出", "gone", nodes), null);
+    assert.equal(sharedEntryHost("A→B 落地", "A 直出", entryHosts(nodes)), "a.example.com");
+    assert.equal(sharedEntryHost("A 直出", "B 落地", entryHosts(nodes)), null);
+    assert.equal(sharedEntryHost("A 直出", "gone", entryHosts(nodes)), null);
     assert.deepEqual(
       suggestChains([
         { name: "A 中转", server: "1.1.1.1" },
@@ -119,5 +121,21 @@ describe("cross-subscription static IP landing", () => {
     assert.deepEqual(suggestCrossChains([airport, staticIp]), [{ relay: RELAY_POOL, landing: "198.51.100.8:1080", enabled: true }]);
     assert.deepEqual(suggestCrossChains([staticIp]), []);
     assert.deepEqual(suggestCrossChains([airport, { nodes: [{ name: "HK 中转" }, { name: "US 落地" }] }]), []);
+  });
+});
+
+describe("manual DNS overrides", () => {
+  it("allows cancellation without fabricating a resolver", () => {
+    assert.deepEqual(parseEntryDns(" ,　"), { dns: [], error: null });
+  });
+
+  it("checks the whole list including IPv6, English and Chinese separators", () => {
+    const dns = ["192.0.2.1:53", "2001:db8::1", "[2001:db8::1]:53", "https://dns.invalid/query"];
+    assert.deepEqual(parseEntryDns(dns.join("， ")), { dns, error: null });
+    assert.equal(parseEntryDns("system tls://dns.invalid rcode://refused ::ffff:192.0.2.1").error, null);
+    assert.match(parseEntryDns("system ".repeat(5)).error ?? "", /4/);
+    for (const item of ["oops", "system,bad", "some://", "udp://", "http://dns.invalid", "192.0.2.1:65536", "192.0.02.1", "[2001:db8::1", "1:2:3:4::5:6:7:8"]) {
+      assert.ok(parseEntryDns(item).error);
+    }
   });
 });

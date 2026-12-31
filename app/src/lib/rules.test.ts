@@ -10,6 +10,7 @@ import {
   matchHost,
   normalizeHost,
   parseRuleLine,
+  indexedCustomRules,
   parseYamlGroupNames,
   parseYamlRules,
   QUICK_RULES,
@@ -133,4 +134,18 @@ test("locateTracedRule maps the kernel's matched rule back to its row", () => {
   assert.equal(locateTracedRule(rules, "DomainSuffix", "example.com", "Other"), 1);
   assert.equal(locateTracedRule(rules, "Match", "", "Proxy"), 3);
   assert.equal(locateTracedRule(rules, "", "", undefined), -1);
+});
+
+test("deleting one duplicate rule preserves comments and the other occurrence", () => {
+  const rule = "DOMAIN,app.example,DIRECT";
+  const source = ["# keep", rule, "", "MATCH,REJECT", rule];
+  const rows = indexedCustomRules(source);
+  assert.deepEqual(
+    rows.map((r) => r.index),
+    [1, 3, 4],
+  );
+  assert.deepEqual(
+    source.filter((_, i) => i !== rows[2]?.index),
+    ["# keep", rule, "", "MATCH,REJECT"],
+  );
 });

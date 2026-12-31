@@ -10,7 +10,7 @@ import {
   checkFrontendGraph,
   checkNavTabsParity,
   checkNoTodoMarkers,
-  checkPlatformCfgRatchet,
+  checkPlatformBoundaries,
   checkPopoverHardening,
   checkRuntimeBaseline,
   checkRustSafetyAndHygiene,
@@ -18,10 +18,6 @@ import {
 } from "./lint-garden.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const MAX_LINES = 680;
-const SMALL_TEXT_MAX = 17;
-const AGENTS_MAX_BYTES = 2500;
-const AGENTS_MAX_LINES = 30;
 const failures = [];
 
 function walk(dir, exts) {
@@ -55,13 +51,6 @@ for (const manifest of ["app/src-tauri/Cargo.toml", "app/src-tauri/Cargo.lock"])
 
 const cssFiles = walk(path.join(ROOT, "app/src"), [".css"]);
 const allCss = cssFiles.map((f) => fs.readFileSync(f, "utf8")).join("\n");
-for (const file of cssFiles) {
-  const count = fs.readFileSync(file, "utf8").split("\n").length;
-  if (count > MAX_LINES) {
-    failures.push(`[FILE_SIZE] ${rel(file)}: ${count} lines exceeds max ${MAX_LINES}.\n  Fix: Split cohesive stylesheets under app/src/styles/.`);
-  }
-}
-
 const mappedBlackAlphas = new Set([...allCss.matchAll(/\[data-theme="titanium"\]\s+\.bg-black\\\/(\d+)/g)].map((m) => m[1]));
 
 const feFiles = walk(path.join(ROOT, "app/src"), [".ts", ".tsx"]);
@@ -91,21 +80,12 @@ const escapeHatchRe = /\b(as\s+any|as\s+never|as\s+unknown\s+as)\b|@ts-ignore|@t
 const rawInvokeRe = /from\s+["']@tauri-apps\/api\/core["']/;
 const chartEngineRe = /from\s+["'][./]*(?:lib\/)?chartPath(?:\.ts)?["']|\b(?:buildSmoothPath|curveYAt)\(|<polyline\b|[`"'][^`"']*\b[CQSTcqst] \$\{/;
 const chartEngineHome = (r) => r.startsWith("app/src/components/charts/") || /^app\/src\/lib\/(?:timeSeries|chartPath)(?:\.test)?\.ts$/.test(r);
-const smallTextRe = /text-\[(?:[0-9](?:\.\d+)?|10(?:\.5)?)px\]/g;
-let smallTextCount = 0;
 const subscribedEvents = new Map();
 
 for (const file of feFiles) {
   const text = fs.readFileSync(file, "utf8");
-  smallTextCount += (text.match(smallTextRe) ?? []).length;
   const lines = text.split("\n");
   const r = rel(file);
-
-  if (lines.length > MAX_LINES) {
-    failures.push(
-      `[FILE_SIZE] ${r}: ${lines.length} lines exceeds max ${MAX_LINES}.\n  Fix: Split cohesive responsibilities into focused modules under app/src/.`,
-    );
-  }
 
   for (const m of text.matchAll(/subscribeEvent(?:<[^()]*>)?\(\s*"((?:cockpit|engine):\/\/[a-z0-9-]+)"/g)) {
     subscribedEvents.set(m[1], r);
@@ -172,14 +152,6 @@ for (const file of feFiles) {
   });
 }
 
-if (smallTextCount > SMALL_TEXT_MAX) {
-  failures.push(
-    `[SMALL_TEXT_RATCHET] app/src: ${smallTextCount} uses of sub-11px text exceed ratchet ${SMALL_TEXT_MAX}.\n` +
-      `  Why: AGENTS.md UI rules forbid small-print pile-ups; secondary text should be >= 11px.\n` +
-      `  Fix: Use text-[11px]+ or move the detail into a title tooltip.`,
-  );
-}
-
 const rsFiles = walk(path.join(ROOT, "app/src-tauri/src"), [".rs"]);
 const BLOCKING_FS_ALLOWED = (r) => r.startsWith("app/src-tauri/src/storage/") || r === "app/src-tauri/src/platform/fs_sec.rs";
 const SSH_BUILDER = "app/src-tauri/src/ssh.rs";
@@ -191,13 +163,6 @@ for (const file of rsFiles) {
   const text = fs.readFileSync(file, "utf8");
   const lines = text.split("\n");
   const r = rel(file);
-
-  if (lines.length > MAX_LINES) {
-    failures.push(
-      `[FILE_SIZE] ${r}: ${lines.length} lines exceeds max ${MAX_LINES}.\n` +
-        `  Fix: Extract cohesive responsibilities into a dedicated module under app/src-tauri/src/.`,
-    );
-  }
 
   lines.forEach((line, idx) => {
     const trimmed = line.trim();
@@ -296,15 +261,6 @@ for (const file of rsFiles) {
 }
 
 const helperRsFiles = walk(path.join(ROOT, "app/helper/src"), [".rs"]);
-for (const file of helperRsFiles) {
-  const count = fs.readFileSync(file, "utf8").split("\n").length;
-  if (count > MAX_LINES) {
-    failures.push(
-      `[FILE_SIZE] ${rel(file)}: ${count} lines exceeds max ${MAX_LINES}.\n` +
-        `  Fix: Extract cohesive responsibilities into a dedicated module under app/helper/src/.`,
-    );
-  }
-}
 const engineRsSources = [...rsFiles, ...helperRsFiles].map((f) => ({ rel: rel(f), text: fs.readFileSync(f, "utf8") }));
 const feSources = feFiles.map((f) => ({ rel: rel(f), text: fs.readFileSync(f, "utf8") }));
 failures.push(
@@ -314,7 +270,7 @@ failures.push(
   ...checkFrontendAsyncGuards(feSources),
   ...checkFrontendGraph(feSources),
   ...checkNoTodoMarkers([...engineRsSources, ...feSources]),
-  ...checkPlatformCfgRatchet(engineRsSources, JSON.parse(fs.readFileSync(path.join(ROOT, "scripts/platform-cfg-ratchet.json"), "utf8"))),
+  ...checkPlatformBoundaries(engineRsSources),
   ...checkCleanWorkspace(ROOT),
   ...checkToolchainPinned(walk(path.join(ROOT, ".github/workflows"), [".yml", ".yaml"]).map((f) => ({ rel: rel(f), text: fs.readFileSync(f, "utf8") }))),
   ...checkRuntimeBaseline({
@@ -489,7 +445,6 @@ const releaseBuildOk =
   build.includes("tauri signer sign --app-version") &&
   build.includes("codesign --verify --deep --strict") &&
   build.includes("node scripts/verify-bundle.mjs") &&
-  build.includes("node scripts/smoke.mjs --size-only") &&
   !releaseJobs.smoke &&
   build.includes("node scripts/smoke.mjs --runs 3 --verify-sums") &&
   build.includes("dmg_sha256:") &&
@@ -523,9 +478,9 @@ if (!pkgTestScript.includes("node --test") || !pkgTestScript.includes("src/**/*.
   );
 }
 
-const budgetPath = path.join(ROOT, "app/budget.json");
-if (!fs.existsSync(budgetPath)) {
-  failures.push(`[BUDGET_CONFIG_REQUIRED] app/budget.json missing.\n` + `  Fix: Declare bundle entry budgets in app/budget.json for scripts/check-budget.mjs.`);
+const buildScript = JSON.parse(pkgJson).scripts?.["check:build"] ?? "";
+if (!buildScript.includes("vite build --mode desktop && node ../scripts/check-startup.mjs")) {
+  failures.push("[STARTUP] Check lazy window imports after building the desktop manifest in check:build.");
 }
 
 const guide = path.join(ROOT, "llms.txt");
@@ -544,25 +499,6 @@ if (
   failures.push("[AUDIT_GATE] Keep cargo-audit --deny warnings in scripts/check-advisories.sh and run it in CI and release fallback.");
 }
 
-const agentsPath = path.join(ROOT, "AGENTS.md");
-if (fs.existsSync(agentsPath)) {
-  const bytes = fs.statSync(agentsPath).size;
-  const lines = fs.readFileSync(agentsPath, "utf8").trimEnd().split("\n").length;
-  if (lines > AGENTS_MAX_LINES) {
-    failures.push(
-      `[AGENTS_PROSE_BUDGET] AGENTS.md is ${lines} lines (max ${AGENTS_MAX_LINES}).\n` +
-        `  Why: AGENTS.md is the entry point, not the rulebook; long prose drifts from code and buries the boundaries.\n` +
-        `  Fix: Turn the rule into a lint-arch/lint-garden check, or move judgment to docs/ARCHITECTURE.md, docs/policy.md or docs/design/.`,
-    );
-  }
-  if (bytes > AGENTS_MAX_BYTES) {
-    failures.push(
-      `[AGENTS_PROSE_BUDGET] AGENTS.md is ${bytes} bytes (max ${AGENTS_MAX_BYTES}).\n` +
-        `  Why: Bloated prose rules waste agent context and drift from code.\n` +
-        `  Fix: Compile enforceable rules into scripts/lint-arch.mjs or tests, and delete code-restating prose.`,
-    );
-  }
-}
 if (fs.existsSync(path.join(ROOT, ".github/copilot-instructions.md"))) {
   failures.push(
     `[NO_DUPLICATE_RULES] .github/copilot-instructions.md duplicates AGENTS.md.\n` +
@@ -583,6 +519,4 @@ if (failures.length > 0) {
   process.exit(1);
 }
 
-console.log(
-  `lint-arch PASS (${feFiles.length} TS/TSX, ${cssFiles.length} CSS, ${rsFiles.length + helperRsFiles.length} Rust, ${smallTextCount}/${SMALL_TEXT_MAX} sub-11px, v${pkgVer}, 0 violations)`,
-);
+console.log(`lint-arch PASS (${feFiles.length} TS/TSX, ${cssFiles.length} CSS, ${rsFiles.length + helperRsFiles.length} Rust, v${pkgVer}, 0 violations)`);

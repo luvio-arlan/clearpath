@@ -388,7 +388,7 @@ export interface LocalWifiReport {
   recommendedChannel?: string | null;
   hops: PingHopStats[];
   bufferbloat?: BufferbloatStats | null;
-  score: number;
+  score: number | null;
   attribution: string;
   attributionSource: "optimal" | "local_wifi" | "local_bufferbloat" | "wan_or_proxy" | string;
   findings: WifiFinding[];

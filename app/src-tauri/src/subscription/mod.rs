@@ -24,7 +24,7 @@ use models::{
     StoredSubscriptionMeta, SubscriptionProfile, SubscriptionQuotaOverride, SubscriptionUserInfo,
     UpdateSubscriptionQuotaRequest, MAX_QUOTA_BYTES,
 };
-use parser::parse_subscription_content;
+use parser::parse_saved_profile;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -32,10 +32,16 @@ fn build_profile_dto(
     meta: StoredSubscriptionMeta,
     existing_hosts: &HashSet<String>,
 ) -> SubscriptionProfile {
-    let nodes = crate::storage::load_profile_raw(&meta.id)
-        .ok()
-        .map(|raw| preview_cache::nodes(&raw, existing_hosts))
-        .unwrap_or_default();
+    let preview = crate::storage::load_profile_revision(&meta.id, &meta.updated_at)
+        .and_then(|(_, raw)| preview_cache::nodes(&raw, existing_hosts));
+    let (nodes, notice) = match preview {
+        Ok(value) => value,
+        Err(_) => (Vec::new(), Some("无法读取此版本的线路，请刷新订阅或重新导入".into())),
+    };
+    let last_error = match (notice, meta.last_error) {
+        (Some(notice), Some(err)) => Some(format!("{notice}。{err}")),
+        (notice, err) => notice.or(err),
+    };
     let has_url = meta.url.as_deref().is_some_and(|u| !u.trim().is_empty());
     let url_preview = meta.url.as_deref().map(mask_url);
     let user_info = effective_user_info(meta.user_info.as_ref(), meta.quota_override.as_ref());
@@ -46,7 +52,7 @@ fn build_profile_dto(
         has_url,
         url_preview,
         format: meta.format,
-        node_count: meta.node_count,
+        node_count: nodes.len(),
         rule_count: meta.rule_count,
         group_count: meta.group_count,
         user_info,
@@ -54,7 +60,7 @@ fn build_profile_dto(
         quota_override: meta.quota_override,
         updated_at: meta.updated_at,
         update_interval_hours: meta.update_interval_hours,
-        last_error: meta.last_error,
+        last_error,
         nodes,
     }
 }
@@ -134,7 +140,7 @@ pub mod commands {
                 return Err("请填写订阅链接，或粘贴/选择本地配置文件".to_string());
             };
 
-        let parsed = parse_subscription_content(&raw_text)?;
+        let (raw_text, parsed) = preview_cache::parse_input(raw_text).await?;
         let id = match request.profile_id.as_deref() {
             Some(pid) if !pid.trim().is_empty() => storage::validate_profile_id(pid)?.to_string(),
             _ => Uuid::new_v4().to_string(),
@@ -199,9 +205,12 @@ pub mod commands {
         let Some(url) = existing.url.clone().filter(|u| !u.trim().is_empty()) else {
             return Err("本地导入的配置不包含远程订阅链接，请重新粘贴或导入文件更新".to_string());
         };
-        let fetched = fetch_subscription_url(&url)
-            .await
-            .and_then(|f| parse_subscription_content(&f.raw_text).map(|p| (f, p)));
+        let fetched = async {
+            let mut f = fetch_subscription_url(&url).await?;
+            let (raw, parsed) = preview_cache::parse_input(f.raw_text).await?;
+            f.raw_text = raw;
+            Ok::<_, String>((f, parsed))
+        }.await;
         let (fetched, parsed) = match fetched {
             Ok(ok) => ok,
             Err(err) => {
@@ -422,7 +431,7 @@ pub mod commands {
 
         let outcome = tokio::task::spawn_blocking(move || {
             let (meta, raw) = storage::load_profile_revision(&pid, &request.updated_at)?;
-            let parsed = parse_subscription_content(&raw)?;
+            let parsed = parse_saved_profile(&raw)?;
             if indices.iter().any(|&i| i >= parsed.proxies.len()) {
                 return Err("选择的节点已失效，请刷新后重新选择".into());
             }
@@ -528,10 +537,11 @@ pub mod commands {
         };
         tokio::task::spawn_blocking(move || {
             let cfg = config.map_or_else(storage::try_load_custom_config, Ok)?;
+            cfg.check_limits()?;
             match pid_opt {
                 Some(pid) => {
                     let raw = storage::load_profile_raw(&pid)?;
-                    let parsed = parse_subscription_content(&raw)?;
+                    let parsed = parse_saved_profile(&raw)?;
                     let pool = chain_pool::load_chain_pool(&cfg, Some(&pid), &parsed.proxies);
                     Ok(compose::compose_for_profile(&cfg, Some(&raw), Some(&parsed.format), &parsed.proxies, &pool))
                 }
@@ -555,10 +565,11 @@ pub mod commands {
         let cfg_override = request.config;
         let (composed, saved_path) = tokio::task::spawn_blocking(move || -> Result<_, String> {
             let cfg = cfg_override.map_or_else(storage::try_load_custom_config, Ok)?;
+            cfg.check_limits()?;
             let (slug, composed) = match pid_opt {
                 Some(pid) => {
                     let raw = storage::load_profile_raw(&pid)?;
-                    let parsed = parse_subscription_content(&raw)?;
+                    let parsed = parse_saved_profile(&raw)?;
                     let pool = chain_pool::load_chain_pool(&cfg, Some(&pid), &parsed.proxies);
                     let c = compose::compose_for_profile(&cfg, Some(&raw), Some(&parsed.format), &parsed.proxies, &pool);
                     (format!("clearpath-{pid}"), c)

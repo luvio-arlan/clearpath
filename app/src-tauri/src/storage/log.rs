@@ -34,7 +34,7 @@ fn format_line(level: &str, msg: &str) -> String {
     let stamp = crate::clock::local(time::OffsetDateTime::now_utc())
         .format(time::macros::format_description!("[year]-[month]-[day] [hour]:[minute]:[second]"))
         .unwrap_or_else(|_| crate::clock::now_rfc3339());
-    format!("{stamp} [{level}] {}", msg.replace('\n', " ⏎ "))
+    format!("{stamp} [{level}] {}", msg.replace(['\n', '\r'], " ⏎ "))
 }
 
 pub fn record(level: &str, msg: &str) {
@@ -98,12 +98,70 @@ fn redact_token(token: &str) -> Option<String> {
         .flatten()
 }
 
+fn mask_urls(msg: &str) -> String {
+    let mut out = String::with_capacity(msg.len());
+    let mut rest = msg;
+    while let Some(pos) = rest.find("://") {
+        let start = rest[..pos]
+            .char_indices()
+            .rfind(|&(_, c)| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
+            .map_or(0, |(i, c)| i + c.len_utf8());
+        let tail = &rest[pos + 3..];
+        let end = pos + 3 + tail.find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '`')).unwrap_or(tail.len());
+        let url = rest[start..end].trim_end_matches([')', ',', ';', ':', '.', ']']);
+        let scheme = &rest[start..pos];
+        out.push_str(&rest[..start]);
+        if start == pos {
+            out.push_str("://");
+            rest = tail;
+            continue;
+        }
+        if scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https") {
+            out.push_str(&crate::subscription::mask_url(url));
+        } else {
+            out.push_str(&format!("{scheme}://•••"));
+        }
+        rest = &rest[start + url.len()..];
+    }
+    out.push_str(rest);
+    out
+}
+
+// 先处理 URL，防止合法的查询参数掩盖排错所需的状态与错误类型。
+fn contains_credential(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    if lower.contains("bearer ") || lower.contains("private key-----") {
+        return true;
+    }
+    lower.split_inclusive([':', '=', '：']).any(|piece| {
+        let Some(key) = piece.strip_suffix([':', '=', '：']) else {
+            return false;
+        };
+        let key = key.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\''));
+        [
+            "authorization", "password", "passwd", "token", "secret", "cookie",
+            "apikey", "api_key", "api-key", "api key", "uuid", "privatekey", "private_key",
+            "private-key", "private key", "密码", "密钥", "?key", "&key"
+        ].iter().any(|suffix| key.ends_with(suffix))
+    })
+}
+
 pub fn redact(input: &str) -> String {
+    let masked = input.contains("://").then(|| mask_urls(input));
+    let input = masked.as_deref().unwrap_or(input);
+    if contains_credential(input) {
+        return "[含凭据信息，已隐藏]".to_string();
+    }
+
     let is_addr_char = |c: char| c.is_ascii_hexdigit() || c == '.' || c == ':';
     let mut out = String::with_capacity(input.len());
     let mut run = String::new();
     let flush = |run: &mut String, out: &mut String| {
-        let mut split = run.len();
+        if run.is_empty() {
+            return;
+        }
+        // 地址长度有界。先跳过大段尾部标点，避免异常日志导致反复解析越来越短的前缀。
+        let mut split = run.len().min(run.trim_end_matches(['.', ':']).len() + 2);
         let mut matched = None;
         loop {
             if let Some(masked) = redact_token(&run[..split]) {
@@ -146,6 +204,24 @@ mod tests {
             assert!(record_ui(bad, "msg").is_err(), "{bad:?}");
         }
         assert!(record_ui("stability.load-report_2", "msg").is_ok());
+    }
+
+    #[test]
+    fn persistent_and_live_logs_omit_links_headers_and_credentials() {
+        for msg in [
+            "failed to open ss://PRIVATE@demo.example",
+            "open https://user:PRIVATE@demo.example/path?q=PRIVATE",
+            "Cookie: session=PRIVATE",
+            "Set-Cookie: demo=PRIVATE",
+            r#"{"apiKey":"PRIVATE"}"#,
+            "panel authorization: Basic PRIVATE",
+            "Bearer PRIVATE", "user password = PRIVATE", "secret: PRIVATE",
+            "uuid: PRIVATE", "api_token=PRIVATE", "密钥：PRIVATE",
+            "-----BEGIN DEMO PRIVATE KEY-----\nPRIVATE\n-----END DEMO PRIVATE KEY-----",
+        ] {
+            assert!(!redact(msg).contains("PRIVATE"));
+        }
+        assert_eq!(redact("warn: auth failed at 09:52:02"), "warn: auth failed at 09:52:02");
     }
 
     #[test]

@@ -96,7 +96,7 @@ pub(crate) fn apply_anti_leak_patch(cfg: &mut CustomConfig, args: &Value) -> Res
     if changed.is_empty() {
         return Err("请至少提供一个防泄露参数（如 dnsAntiLeak、ipv6AntiLeak、blockQuic、restoreSafeMode）".into());
     }
-    cfg.normalize();
+    cfg.normalize_checked()?;
     Ok(changed)
 }
 
@@ -139,7 +139,7 @@ pub(crate) fn apply_add_fake_ip_filter(
         skipped.push(raw.clone());
     }
 
-    cfg.normalize();
+    cfg.normalize_checked()?;
     Ok(json!({
         "addedFakeIpFilters": added_filters,
         "addedCidrsToTunBypass": added_cidrs,
@@ -169,7 +169,7 @@ pub(crate) fn apply_remove_fake_ip_filter(cfg: &mut CustomConfig, entries: &[Str
     let before_b = cfg.bypass.len();
     cfg.fake_ip_filter.retain(|f| !drop_filters.contains(&f.to_ascii_lowercase()));
     cfg.bypass.retain(|b| !(b.kind == "cidr" && drop_cidrs.contains(&b.value)));
-    cfg.normalize();
+    cfg.normalize_checked()?;
     Ok(json!({
         "removedFakeIpFilters": before_f.saturating_sub(cfg.fake_ip_filter.len()),
         "removedCidrsFromBypass": before_b.saturating_sub(cfg.bypass.len()),
@@ -205,7 +205,7 @@ pub(crate) fn apply_add_bypass(
             cfg.bypass.push(item);
         }
     }
-    cfg.normalize();
+    cfg.normalize_checked()?;
     Ok(json!({
         "added": added,
         "skipped": skipped,
@@ -234,7 +234,7 @@ pub(crate) fn apply_remove_bypass(cfg: &mut CustomConfig, entries: &[String]) ->
     cfg.bypass.retain(|e| {
         !drop_keys.contains(&format!("{}:{}", e.kind, e.value)) && !drop_values.contains(&e.value)
     });
-    cfg.normalize();
+    cfg.normalize_checked()?;
     Ok(json!({
         "removed": before.saturating_sub(cfg.bypass.len()),
         "bypassCount": cfg.bypass.len(),

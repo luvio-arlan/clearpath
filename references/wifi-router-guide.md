@@ -2,7 +2,7 @@
 
 ## 一、诊断命令
 
-> **原则**：分步**串行**执行，禁止并发测速或同时 Ping 多个目标；全程只读，不改动虚拟网卡（TUN）、路由或系统 DNS。
+检查时保留现有 TUN、路由、无线和 DNS 设置。先读本机数据，按需串行测量。网关地址、无线网络名称、原始日志和登录凭据不进入共享报告。
 
 ### 多个应用同时断线又迅速恢复
 
@@ -18,89 +18,51 @@ bash scripts/mac-wifi-diag.sh --dns-timeline 6
 4. 如果重置集中在重关联之后，先看新连接能否马上恢复。对于延后出现的超时，用关闭时间减连接时长，核对是不是重关联前的旧连接。收到重置包本身无法定位发包设备。若新连接持续失败，再核对[入口和落地的分流](./linux-host-guide.md#出口探测不一致时如何复核)。
 5. 复测覆盖一次睡眠唤醒和原先的故障间隔，同时检查停止 TUN 后是否还原原来的 DNS。只记录次数、时间和是否命中预期出口，不分享原始系统日志。
 
-### macOS（14 / 15 / 26+，不依赖已废弃的 `airport`）
+### macOS 射频与负载
+
+项目使用的 Node.js 环境可直接运行[诊断脚本](../scripts/mac-wifi-diag.sh)。不带参数等同于 `--quick`。
 
 ```bash
-# 1. 射频参数与周边信道（复测时只看当前连接段）
-system_profiler SPAirPortDataType | sed -n '/Current Network Information:/,/Other Local Wi-Fi Networks:/p'
-
-# 2. 网卡、路由、DNS 与服务顺序
-ifconfig | grep -E "^(en|utun|bridge)|inet |status:"
-netstat -rn -f inet | head -n 40
-scutil --dns | head -n 40
-networksetup -listnetworkserviceorder
-
-# 3. 30 包串行 Ping 网关与公共解析器 + 5 跳追踪
-GW=$(route -n get default 2>/dev/null | awk '/gateway:/{print $2; exit}')
-for t in "$GW" 223.5.5.5 1.1.1.1; do echo "=== $t ==="; ping -c 30 -i 0.2 -W 1000 "$t" | tail -n 2; done
-traceroute -n -m 5 -w 1 -q 2 223.5.5.5
-
-# 4. 负载延迟（RPM）：绑定 Wi-Fi 物理网卡，排除虚拟网卡影响
-WIFI_DEV=$(networksetup -listallhardwareports | awk '/Wi-Fi|AirPort/{getline; print $2; exit}')
-networkQuality -I "$WIFI_DEV" -v
+bash scripts/mac-wifi-diag.sh --quick
 ```
 
-- 空载正常但满载延迟飙升到秒级、`RPM < 300` 即为严重上行 Bufferbloat（`300–400` 偏紧，处理见 [第二部分](#二路由器-5ghz-调优)）。
-- 切 DFS 后掉回 2.4GHz：`networksetup -setairportpower "$WIFI_DEV" off && sleep 2 && networksetup -setairportpower "$WIFI_DEV" on`，静待 10–15 秒再测。
-- 一键串行体检：[`scripts/mac-wifi-diag.sh`](../scripts/mac-wifi-diag.sh)。
+快检只读取 Wi-Fi 接口、当前信道、频段、频宽、接收信号强度和信噪比。接口或当前信道未确认时跳过测量。Mac 使用有线网络时，不能根据默认路由断言无线网络的质量。
 
-### Windows 10 / 11（PowerShell，零依赖）
-
-```powershell
-# 1. 射频参数与周边 BSSID（改完信道后重连 Wi-Fi 刷新缓存）
-netsh wlan show interfaces
-netsh wlan show networks mode=bssid
-
-# 2. 网卡、路由与 DNS
-Get-NetAdapter | Select-Object Name, InterfaceDescription, Status, LinkSpeed
-Get-NetRoute -AddressFamily IPv4 | Sort-Object RouteMetric | Select-Object -First 20 DestinationPrefix, NextHop, InterfaceAlias, RouteMetric
-Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object { $_.ServerAddresses.Count -gt 0 }
-
-# 3. 30 包串行 Ping + 5 跳追踪
-$gw = (Get-NetRoute -DestinationPrefix "0.0.0.0/0" | Sort-Object RouteMetric | Select-Object -First 1).NextHop
-foreach ($t in @($gw, "223.5.5.5", "1.1.1.1")) { Write-Host "=== $t ==="; ping -n 30 -w 1000 $t | Select-Object -Last 4 }
-tracert -d -h 5 -w 1000 223.5.5.5
-
-# 4. 下行吞吐（系统自带 curl.exe）
-curl.exe -s -w "%{speed_download} B/s | TTFB %{time_starttransfer}s\n" -o NUL "https://speed.cloudflare.com/__down?bytes=25000000"
+```bash
+bash scripts/mac-wifi-diag.sh --measure
 ```
 
-- Wi-Fi 优先级置顶（管理员）：`Set-NetIPInterface -InterfaceAlias "WLAN" -InterfaceMetric 5`，不触碰虚拟网卡路由。
+该模式在物理 Wi-Fi 接口上测网关并用 Apple `networkQuality` 依次测下载、上传，可能影响视频会议和下载。只在允许该网卡单独发起测试时使用。输出只有汇总读数。参数含义可用 `man networkQuality` 核对。
+
+应用内的「快速体检」还会探测网关和基准目标。「负载测速」使用系统当前路径。返回接口与当前 Wi-Fi 不一致或无法确认时，应用会提示并排除该次负载数据。信号或网关样本不足时不显示总分。网关未响应可能与本地权限、设备策略或网络状态有关，需单独核对。
+
+无线网关的 ICMP 探测和 TCP 备用测量都限定在该无线接口。基准目标的常规测量走系统路径。5 GHz 列表按主信道所在区间统计邻居，无法直接测得空口占用率。没有扫描数据时不推荐信道。
+
+大包对照使用同一接口和目标，比较禁止分片的 1372 与 1400 字节 ICMP 载荷。载荷长度不含协议头。较大的探测没有响应时，在多个时间段、不同可控目标上复测，并核对应用是否也有大包停滞。注意区分 ICMP 过滤、拥塞和路径 MTU 问题，避免凭一次结果修改整机 MTU。详见 [RFC 2923](https://www.rfc-editor.org/rfc/rfc2923.html#section-2.1) 和 [RFC 4821](https://www.rfc-editor.org/rfc/rfc4821.html#section-7)。
+
+「自动调优」会请求将 Wi-Fi 移到网络服务首位。确认仍在 2.4 GHz 时会尝试重连，系统决定最终频段。取消授权、调整失败或原有隧道消失后停止后续调整。已完成的步骤不会自动撤销。若想保留有线优先，可只做体检。复测默认不占满带宽，前后测速项目不一致时不比较评分。
 
 ## 二、路由器 5GHz 调优
 
 ### 1. 安全边界
 
-- **只调无线物理层**：5GHz 干净信道、频宽、OFDMA / MU-MIMO、Wi-Fi 服务优先级、关闭贴脸的光猫同频 Wi-Fi。
-- **不碰**：WAN / PPPoE / IPv6 / MAC、SSID 与密码、本机虚拟网卡与路由、系统 DNS；不重启或重置路由器与光猫。
-- 只改信道 / 频宽时射频重连 5–10 秒，拨号与公网 IP 不变；改完静待 10–15 秒再复测。
+- 在相同位置、相近时段和同一设备上对比，分别记录空闲、下载、上传时的响应。观察是否只影响无线终端，必要时与有线终端交叉验证。
+- 调整前记录原有频段、信道、频宽、网络服务顺序和可用的备用连接。切信道和重新连接可能打断远程会话。安排合适的时间，每轮只改一项。
+- 只使用管理界面允许的地区和信道。用户在可信的管理页面自行登录。无法确认回退路径时保留现状。
 
 ### 2. 信道与频宽决策
 
-| 场景 | 信道 | 频宽 | 说明 |
-| :--- | :--- | :--- | :--- |
-| 同室近距（RSSI ≥ -55 dBm、SNR ≥ 35 dB）+ Wi-Fi 6/7 + 千兆宽带，`52–64` 无邻居 | `52` DFS | `160 MHz` | 避开拥堵的 `149–161`，协商速率可翻倍；切换后有 60–90 秒 DFS 雷达检测（CAC） |
-| 隔墙远距（RSSI < -60 dBm）、频繁雷达避让或 160MHz 邻居重叠 | `36–48`（非 DFS） | `80 MHz` | 抗干扰更稳；Mac 偶发 `-3912` 握手超时时也选它 |
-| 扫描到 `-30 ~ -45 dBm` 贴脸同频源 | 先关掉干扰源（多为光猫 Wi-Fi） | — | 常见 MCS 从 7 回升到 11，网关抖动减半 |
-| 2.4GHz（IoT / 老设备） | `1 / 6 / 11` | `20 MHz` | 避免跨界信道叠加干扰 |
+| 现象 | 如何验证 | 调整与回退 |
+| --- | --- | --- |
+| 远处 2.4 GHz 稳定，近处速度较慢 | 在路由器附近复测信号、信噪比和网关延迟 | 近距离可试 5 GHz。远处覆盖变差时恢复原设置 |
+| 5 GHz 协商速率高，实际请求经常卡住 | 比较忙闲时段的信道占用、抖动与重传 | 尝试较空闲的信道或较窄的频宽，以实际请求决定是否保留 |
+| 切到 DFS 信道后短时搜不到网络 | 查看路由器的信道检测状态及终端支持情况 | 待路由器允许接入后复测，仍不稳定则恢复原信道 |
+| 有线与无线同时接入时测试结果不一致 | 核对实际接口、路由和工作所需的默认出口 | 仅在需要改变默认出口时调整顺序，切换后核对 TUN 和业务连接 |
 
-> [!IMPORTANT]
-> - **防回落**：CAC 期间 5GHz 短暂下线，开了「双频合一」的终端会掉到 2.4GHz 且不回漫游，复测前先核验频段，必要时重连。
-> - **防静默降级**：部分路由触发雷达避让后，后台仍显示原配置、实际已退回 `149 / 80MHz`，以终端实测信道与 MCS 为准。
-> - **空闲跳动不是拥塞**：macOS 空闲 Ping 网关出现 3 ms ↔ 9 ms 周期跳动属省电唤醒，拥塞以绑定物理网卡的满载 RPM 为准。
+### 3. 负载延迟
 
-### 3. Bufferbloat
+RPM 低时，先分别比较上行、下行和空载结果。只在上传时所有设备都变慢，可以在支持队列管理的路由器上试验 SQM。记录原参数，从实测稳定吞吐附近逐步调整，对比并发请求延迟、有效吞吐和设备 CPU。若影响其他业务、吞吐明显下降或延迟没有改善，恢复原参数。单次测速不能给出通用的整形比例。
 
-RPM < 300 且固件支持（OpenWrt / 梅林 / UniFi / pfSense）时启用 **SQM（CAKE / FQ-CoDel）**，整形上限设为实测速率的 85%–90%；非对称宽带只整形上行即可消除「上传时全家卡顿」。无硬件加速的中低端路由**不要**开传统 QoS，会掉速。
+### 4. 复测与交接
 
-### 4. 常见后台路径
-
-| 品牌（默认地址） | 信道与频宽 | 其他 |
-| :--- | :--- | :--- |
-| 腾达 `192.168.0.1` | 高级设置 → 无线设置 → 信道与频宽 | 同页开启 OFDMA |
-| 小米 / Redmi `192.168.31.1` | 常用设置 → Wi-Fi 设置 | 可关「双频合一」；QoS 智能限速建议关闭 |
-| TP-Link / 水星 `tplogin.cn` | 路由设置 → 无线设置 → 5G | 高级功能开启 OFDMA / MU-MIMO |
-| 华硕 / 梅林 `router.asus.com` | 无线网络 → 一般设置 → 5 GHz | 专业设置开启 OFDMA、MU-MIMO、波束成形 |
-| 运营商光猫 `192.168.1.1` | 仅关闭无线：长按机身 `WLAN` 键 3–5 秒，或后台取消「启用无线网络」 | 先确认无设备连在光猫 SSID；切勿改拨号、桥接或 TR069 |
-
-成品家用路由接口各异且需管理员密码，工具只做「只读诊断 + 网关 OUI 品牌识别 + 路径指引 + 改后复测」，不脚本化写配置；OpenWrt / 梅林等具备 SSH + `uci` 的固件才适合自动化。
+每次记录测量方法、实际接口类型、样本量、可用读数和未确认项。复现原先的触发场景，例如休眠唤醒、长连接空闲或上传。保留稳定且可重复的改动。把用户现场数据留在私有档案，项目文档只记录通用方法。

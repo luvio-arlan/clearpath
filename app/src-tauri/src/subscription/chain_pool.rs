@@ -1,6 +1,6 @@
 use super::compose::RELAY_POOL;
 use super::models::CustomConfig;
-use super::parser::{parse_subscription_content, InternalProxy};
+use super::parser::{parse_saved_profile, InternalProxy};
 use crate::storage;
 use std::collections::HashSet;
 
@@ -23,7 +23,7 @@ pub fn load_chain_pool(cfg: &CustomConfig, active_id: Option<&str>, active: &[In
         if Some(meta.id.as_str()) == active_id {
             continue;
         }
-        let Ok(parsed) = storage::load_profile_raw(&meta.id).and_then(|raw| parse_subscription_content(&raw)) else {
+        let Ok(parsed) = storage::load_profile_raw(&meta.id).and_then(|raw| parse_saved_profile(&raw)) else {
             continue;
         };
         for p in parsed.proxies {

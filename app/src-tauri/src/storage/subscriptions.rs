@@ -272,8 +272,7 @@ pub fn try_load_custom_config() -> Result<CustomConfig, String> {
     let _guard = lock_ignoring_poison(&CUSTOM_CONFIG_LOCK);
     restore::ensure_ready()?;
     read_cached(custom_config_file(), &CUSTOM_CONFIG_CACHE, "自定义配置", |cfg| {
-        cfg.normalize();
-        Ok(())
+        cfg.normalize_checked()
     })
 }
 
@@ -286,12 +285,12 @@ pub fn save_custom_config_checked(cfg: &CustomConfig, expected: &CustomConfig) -
     let _guard = lock_ignoring_poison(&CUSTOM_CONFIG_LOCK);
     ensure_dirs()?;
     let mut current: CustomConfig = load_json_for_write(&custom_config_file())?.unwrap_or_default();
-    current.normalize();
+    current.normalize_checked()?;
     if &current != expected {
         return Err("自定义配置已更改，请核对最新配置后重试".into());
     }
     let mut normalized = cfg.clone();
-    normalized.normalize();
+    normalized.normalize_checked()?;
     let json = serde_json::to_vec_pretty(&normalized).map_err(|e| e.to_string())?;
     write_atomic_file(&custom_config_file(), &json, true)?;
     if let Ok(mut cache) = CUSTOM_CONFIG_CACHE.lock() {

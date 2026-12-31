@@ -21,6 +21,7 @@ const { HudPanel } = await import("../src/views/HudPanel");
 const { TrayHoverCard } = await import("../src/views/TrayHoverCard");
 const { ShieldTab } = await import("../src/views/ShieldTab");
 const { SoftwareUpdateSection } = await import("../src/components/settings/SoftwareUpdateSection");
+const { WifiTuneDiffCard } = await import("../src/components/wifi/WifiTuneDiffCard");
 const { ActivityPanel } = await import("../src/components/activity/ActivityPanel");
 const { NodeRailList } = await import("../src/components/NodeRailList");
 const { CarrierQualityCard } = await import("../src/components/CarrierQualityCard");
@@ -35,6 +36,21 @@ const render = (node) => {
   return html;
 };
 if (state === "on") {
+  const { wifiReport } = buildBrowserPreviewData();
+  const retest = (report) =>
+    render(
+      <WifiTuneDiffCard
+        lastFix={{ ok: false, steps: [{ title: "服务顺序", status: "failed", detail: "系统未授权" }] }}
+        prevReport={wifiReport}
+        report={report}
+      />,
+    );
+  const quick = retest({ ...wifiReport, bufferbloat: null });
+  assert.match(quick, /前后测速项目不同/);
+  assert.match(quick, /未完成 · 系统未授权/);
+  assert.doesNotMatch(quick, /评分 100/);
+  assert.match(retest(wifiReport), /评分 100/);
+  assert.match(retest({ ...wifiReport, score: null }), /评分样本不足/);
   const card = (quality) => render(<CarrierQualityCard quality={quality} isProbing={false} onProbe={() => {}} />);
   assert.doesNotMatch(card(null), /0\.0%|超时/);
   assert.doesNotMatch(card(null), /ICMP 回包/);
@@ -198,6 +214,8 @@ const findingsHtml = render(
   />,
 );
 assert.match(findingsHtml, /机房数据中心属性/);
+assert.match(findingsHtml, /aria-expanded="false"/);
+assert.match(findingsHtml, /aria-controls="([^"]+)"[\s\S]*id="\1" hidden/);
 assert.doesNotMatch(findingsHtml, /asn_type=|company_type=/);
 const view = render(
   <SubscriptionListPanel
@@ -212,6 +230,23 @@ const view = render(
 );
 if (profile) {
   assert.match(view, /按协议筛选线路/);
+  const many = Array.from({ length: 5000 }, (_, index) => ({ ...profile.nodes[0], name: `演示 ${index}`, index, alreadyInFleet: false }));
+  const large = { ...profile, nodes: many, nodeCount: many.length };
+  const paged = render(
+    <SubscriptionListPanel
+      profiles={[large]}
+      activeProfile={large}
+      filteredNodes={many}
+      nodeQuery=""
+      protoFilter="all"
+      availableProtos={[]}
+      selectedIndices={new Set([4500])}
+    />,
+  );
+  assert.equal(paged.match(/type="checkbox"/g)?.length, 100);
+  assert.match(paged, /aria-label="末页"/);
+  assert.match(paged, /加入监控 · 1/);
+  assert.doesNotMatch(paged, /演示 4500/);
   const browsing = render(
     <SubscriptionListPanel
       profiles={[profile, { ...profile, id: "running", name: "当前订阅" }]}

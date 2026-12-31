@@ -15,26 +15,20 @@ mod windows_wlan;
 use crate::models::{LocalWifiReport, PingHopStats, WifiDiagProgress};
 use reqwest::Client;
 use std::net::IpAddr;
-use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 use tokio::net::TcpStream;
 pub use tune::run_safe_fix;
 
-static ROUTER_PROBE_CLIENT: OnceLock<Client> = OnceLock::new();
-
-fn router_probe_client() -> Option<&'static Client> {
-    if ROUTER_PROBE_CLIENT.get().is_none() {
-        if let Ok(c) = crate::platform::http::client_builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::limited(2))
-            .timeout(Duration::from_millis(1400))
-            .connect_timeout(Duration::from_millis(900))
-            .build()
-        {
-            let _ = ROUTER_PROBE_CLIENT.set(c);
-        }
-    }
-    ROUTER_PROBE_CLIENT.get()
+fn router_probe_client(_interface: Option<&str>) -> Option<Client> {
+    // 不跨网络复用路由器连接，也不跟随网关要求的跳转。
+    let builder = crate::platform::http::client_builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_millis(1400))
+        .connect_timeout(Duration::from_millis(900));
+    #[cfg(target_os = "macos")]
+    let builder = builder.interface(_interface?);
+    builder.build().ok()
 }
 
 pub(crate) fn emit_step<F>(
@@ -66,44 +60,47 @@ pub(crate) async fn serial_tcp_probe(
     ports: &[u16],
     count: u32,
 ) -> Option<PingHopStats> {
+    collect_tcp_samples(key, label, target, ports, count, |port| async move {
+        let start = Instant::now();
+        tokio::time::timeout(Duration::from_millis(1200), TcpStream::connect((target, port)))
+            .await
+            .ok()?
+            .ok()?;
+        Some(start.elapsed().as_secs_f64() * 1000.0)
+    })
+    .await
+}
+
+async fn collect_tcp_samples<F, Fut>(
+    key: &str,
+    label: &str,
+    target: &str,
+    ports: &[u16],
+    count: u32,
+    measure: F,
+) -> Option<PingHopStats>
+where
+    F: Fn(u16) -> Fut,
+    Fut: std::future::Future<Output = Option<f64>>,
+{
     if count == 0 {
         return None;
     }
-    let mut chosen_port: Option<u16> = None;
-    let mut samples: Vec<f64> = Vec::with_capacity(count as usize);
-
+    let mut samples = Vec::with_capacity(count as usize);
+    let mut chosen_port = None;
     for &port in ports {
-        let start = Instant::now();
-        if matches!(
-            tokio::time::timeout(
-                Duration::from_millis(1200),
-                TcpStream::connect((target, port))
-            )
-            .await,
-            Ok(Ok(_))
-        ) {
+        if let Some(ms) = measure(port).await {
             chosen_port = Some(port);
-            samples.push(start.elapsed().as_secs_f64() * 1000.0);
+            samples.push(ms);
             break;
         }
     }
     let port = chosen_port?;
     for _ in 1..count {
         tokio::time::sleep(Duration::from_millis(80)).await;
-        let start = Instant::now();
-        if matches!(
-            tokio::time::timeout(
-                Duration::from_millis(1200),
-                TcpStream::connect((target, port))
-            )
-            .await,
-            Ok(Ok(_))
-        ) {
-            samples.push(start.elapsed().as_secs_f64() * 1000.0);
+        if let Some(ms) = measure(port).await {
+            samples.push(ms);
         }
-    }
-    if samples.is_empty() {
-        return None;
     }
     let received = samples.len() as u32;
     let loss_pct = parse::round1(((count - received) as f64 / count as f64) * 100.0);
@@ -150,7 +147,7 @@ fn is_private_lan_ip(ip: &str) -> bool {
     }
 }
 
-pub(crate) fn classify_router_brand(gateway_ip: &str, fingerprint: &str) -> Option<String> {
+fn classify_router_brand(fingerprint: &str) -> Option<String> {
     let lower = fingerprint.to_ascii_lowercase();
     if lower.contains("tenda") || lower.contains("腾达") || lower.contains("tendawifi") {
         Some("Tenda (腾达)".to_string())
@@ -179,22 +176,21 @@ pub(crate) fn classify_router_brand(gateway_ip: &str, fingerprint: &str) -> Opti
         Some("Huawei / Honor (华为)".to_string())
     } else if lower.contains("ubiquiti") || lower.contains("unifi") {
         Some("Ubiquiti UniFi".to_string())
-    } else if gateway_ip == "192.168.31.1" {
-        Some("Xiaomi / Redmi (小米)".to_string())
-    } else if gateway_ip == "192.168.50.1" {
-        Some("ASUS / Merlin (华硕)".to_string())
     } else {
         None
     }
 }
 
-async fn detect_router_info(gateway_ip: Option<&str>) -> (Option<String>, Option<String>) {
+async fn detect_router_info(
+    gateway_ip: Option<&str>,
+    interface: Option<&str>,
+) -> (Option<String>, Option<String>) {
     let Some(gw) = gateway_ip.filter(|ip| is_private_lan_ip(ip)) else {
         return (None, None);
     };
     let admin_url = format!("http://{gw}");
     let mut fp = String::new();
-    if let Some(client) = router_probe_client() {
+    if let Some(client) = router_probe_client(interface) {
         if let Ok(resp) = client.get(&admin_url).send().await {
             if let Some(srv) = resp.headers().get("server").and_then(|v| v.to_str().ok()) {
                 fp.push_str(srv);
@@ -207,7 +203,7 @@ async fn detect_router_info(gateway_ip: Option<&str>) -> (Option<String>, Option
             }
         }
     }
-    let brand = classify_router_brand(gw, &fp);
+    let brand = classify_router_brand(&fp);
     (brand, Some(admin_url))
 }
 
@@ -255,21 +251,12 @@ where
     }
     #[cfg(target_os = "windows")]
     {
-        windows::run_windows_diag(include_speed_test, vps_rtt_ms, mihomo_tun_hint, on_progress)
-            .await
+        windows::run_windows_diag(include_speed_test, vps_rtt_ms, mihomo_tun_hint, on_progress).await
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         let _ = (include_speed_test, vps_rtt_ms);
-        emit_step(
-            &on_progress,
-            "quick",
-            1,
-            1,
-            100,
-            "平台暂不支持",
-            "请参考文档手动排查",
-        );
+        emit_step(&on_progress, "quick", 1, 1, 100, "平台暂不支持", "请参考文档手动排查");
         LocalWifiReport {
             checked_at: crate::clock::now_rfc3339(),
             platform: "other".to_string(),
@@ -284,10 +271,8 @@ where
             recommended_channel: None,
             hops: Vec::new(),
             bufferbloat: None,
-            score: 0,
-            attribution:
-                "当前平台暂未内置本地 Wi-Fi 采集器，请参考 references/wifi-router-guide.md。"
-                    .to_string(),
+            score: None,
+            attribution: "当前平台暂未内置本地 Wi-Fi 采集器，请参考 references/wifi-router-guide.md。".to_string(),
             attribution_source: "unknown".to_string(),
             findings: Vec::new(),
             error: Some("请在搭载 Apple 芯片的 Mac 上运行 Wi-Fi 深度体检".to_string()),
@@ -301,16 +286,17 @@ mod tests {
 
     #[test]
     fn classifies_common_router_brands() {
+        assert!(classify_router_brand("<html></html>").is_none());
         assert_eq!(
-            classify_router_brand("192.168.0.1", "<title>Tenda Wireless Router</title>").as_deref(),
+            classify_router_brand("<title>Tenda Wireless Router</title>").as_deref(),
             Some("Tenda (腾达)")
         );
         assert_eq!(
-            classify_router_brand("192.168.31.1", "<html></html>").as_deref(),
+            classify_router_brand("<title>MiWiFi</title>").as_deref(),
             Some("Xiaomi / Redmi (小米)")
         );
         assert_eq!(
-            classify_router_brand("192.168.1.1", "<title>LuCI - OpenWrt</title>").as_deref(),
+            classify_router_brand("<title>LuCI - OpenWrt</title>").as_deref(),
             Some("OpenWrt / LuCI")
         );
         assert!(is_private_lan_ip("192.168.0.1"));

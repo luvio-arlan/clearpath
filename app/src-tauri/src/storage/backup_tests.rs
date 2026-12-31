@@ -308,3 +308,40 @@ fn custom_config_replacement_and_corruption_are_not_cache_hits() {
         assert_eq!(try_load_custom_config().unwrap().mixed_port, cfg.mixed_port);
     });
 }
+
+#[test]
+fn legacy_subscriptions_can_be_backed_up_and_restored_without_loosening_count_checks() {
+    isolated_storage(|| {
+        let mut meta = sample("old");
+        meta.format = "surge".into();
+        meta.node_count = 2000;
+        let raw = format!("[Proxy]\n{}", "Test = http, demo.invalid, 8080\n".repeat(2200));
+        upsert_subscription_record(meta, &raw).unwrap();
+        let bundle = build_bundle().unwrap();
+        remove_subscription_record("old").unwrap();
+        let mut wrong = bundle.clone();
+        wrong.subscriptions[0].node_count = 1999;
+        assert!(restore_bundle(wrong).is_err());
+        assert!(load_profile_raw("old").is_err());
+        restore_bundle(bundle).unwrap();
+        assert_eq!(load_profile_raw("old").unwrap(), raw);
+        let all = crate::subscription::parser::parse_saved_profile(&raw).unwrap();
+        assert_eq!(all.proxies.len(), 2200);
+    });
+}
+
+#[test]
+fn saving_over_limit_settings_never_writes_a_partial_configuration() {
+    isolated_storage(|| {
+        let original = CustomConfig::default();
+        save_custom_config(&original).unwrap();
+        let before = fs::read(custom_config_file()).unwrap();
+        let mut oversized = original.clone();
+        oversized.extra_yaml = "#".repeat(32 * 1024 + 1);
+        assert!(save_custom_config_checked(&oversized, &original).is_err());
+        assert_eq!(fs::read(custom_config_file()).unwrap(), before);
+        write_atomic_file(&custom_config_file(), &serde_json::to_vec(&oversized).unwrap(), true).unwrap();
+        assert!(try_load_custom_config().is_err());
+        assert!(save_custom_config_checked(&original, &original).is_err());
+    });
+}

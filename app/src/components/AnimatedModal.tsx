@@ -192,22 +192,23 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   onConfirm,
   onClose,
 }) => {
-  const [cached, setCached] = useState({ title, message });
+  const [cached, setCached] = useState({ title, message, confirmLabel });
+  const content = open ? { title, message, confirmLabel } : cached;
   const titleId = useId();
   const messageId = useId();
 
   useEffect(() => {
     if (open) {
-      setCached({ title, message });
+      setCached({ title, message, confirmLabel });
     }
-  }, [open, title, message]);
+  }, [open, title, message, confirmLabel]);
 
   return (
     <AnimatedModal open={open} onClose={onClose} aria-labelledby={titleId} aria-describedby={messageId} panelClassName="max-w-sm">
       <div className="mb-2 flex items-start justify-between gap-3">
         <div id={titleId} className="flex min-w-0 items-center gap-2 text-[14px] font-semibold leading-[20px] text-[var(--ink-primary)]">
           {danger && <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--state-error)]" aria-hidden />}
-          {cached.title}
+          {content.title}
         </div>
         <button
           type="button"
@@ -219,7 +220,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
         </button>
       </div>
       <p id={messageId} className="text-[13px] leading-[20px] text-[var(--ink-secondary)]">
-        {cached.message}
+        {content.message}
       </p>
       <div className="mt-5 flex justify-end gap-2">
         <button
@@ -243,7 +244,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
               : "inline-flex h-8 items-center rounded-[var(--radius-control)] bg-[var(--action-bg)] px-3.5 text-[12px] font-semibold text-[var(--action-fg)] shadow-[var(--shadow-control)] transition duration-[var(--motion-hover)] hover:brightness-[1.06] active:scale-[0.985]"
           }
         >
-          {confirmLabel}
+          {content.confirmLabel}
         </button>
       </div>
     </AnimatedModal>

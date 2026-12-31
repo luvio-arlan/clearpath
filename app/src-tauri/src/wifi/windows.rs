@@ -101,7 +101,7 @@ pub(super) async fn run_windows_diag<F: Fn(WifiDiagProgress)>(
         .map(|a| (a.alias, a.metric, a.wifi, false))
         .collect::<Vec<_>>();
     let (service_order, wifi_service_rank) = rank_windows_adapters(&adapters);
-    let (router_brand, router_admin_url) = detect_router_info(gateway_ip.as_deref()).await;
+    let (router_brand, router_admin_url) = detect_router_info(gateway_ip.as_deref(), None).await;
     progress(
         3,
         52,
@@ -207,7 +207,7 @@ pub(super) async fn run_windows_diag<F: Fn(WifiDiagProgress)>(
         recommended_channel,
         hops,
         bufferbloat,
-        score,
+        score: Some(score),
         attribution,
         attribution_source,
         findings,

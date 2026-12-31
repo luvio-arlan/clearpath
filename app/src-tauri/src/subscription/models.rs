@@ -12,6 +12,7 @@ pub const MAX_EXTRA_YAML_BYTES: usize = 32 * 1024;
 pub const MAX_BYPASS_ENTRIES: usize = 500;
 pub const MAX_FAKE_IP_FILTERS: usize = 300;
 pub const MAX_CHAINS: usize = 32;
+pub const MAX_ENTRY_DNS: usize = 4;
 pub const MIN_TUN_MTU: u16 = 1280;
 pub const MAX_TUN_MTU: u16 = 9000;
 pub const MAX_QUOTA_BYTES: u64 = 1024 * 1024 * 1024 * 1024 * 1024;

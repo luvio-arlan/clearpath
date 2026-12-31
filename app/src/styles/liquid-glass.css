@@ -397,9 +397,14 @@ html[data-runtime="browser"] .hover-lens-shell {
 }
 
 .ui-select:focus-visible,
-.ui-select[data-open] {
+.ui-select[data-open]:not([data-searchable]) {
   border-color: transparent;
   box-shadow: 0 0 0 3px var(--sys-focus);
+}
+
+.ui-select[data-open][data-searchable] {
+  border-color: var(--sys-focus);
+  background: var(--sys-fill);
 }
 
 .ui-select:disabled {

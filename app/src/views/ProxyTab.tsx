@@ -210,12 +210,12 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({
               dirty={studio.dirty}
               onChange={studio.setConfig}
               onCommit={(next) => void studio.persistConfig(next)}
-              onSave={() => studio.persistConfig(studio.config, { toast: true })}
+              onSave={() => studio.persistConfig(studio.config, { toast: true, keepDraftOnError: true })}
               onResetDraft={() => studio.setConfig(studio.savedConfig)}
               onOpenShield={() => onNavigate("shield")}
               onToast={onToast}
             />
-            <RoutingEditor config={studio.config} profiles={studio.profiles} onCommit={(next) => void studio.persistConfig(next)} onToast={onToast} />
+            <RoutingEditor config={studio.config} profiles={studio.profiles} onCommit={(next) => studio.persistConfig(next)} onToast={onToast} />
             <button
               type="button"
               onClick={() => openCompose(studio.composeProfileId)}

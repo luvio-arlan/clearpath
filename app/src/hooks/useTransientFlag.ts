@@ -19,5 +19,9 @@ export function useTransientFlag(duration = 2000, scope?: string | null | boolea
     setActive(true);
     timer.current = window.setTimeout(() => setActive(false), scopeKey.duration);
   }, [scopeKey]);
-  return [active, flash] as const;
+  const clear = useCallback(() => {
+    window.clearTimeout(timer.current);
+    setActive(false);
+  }, []);
+  return [active, flash, clear] as const;
 }

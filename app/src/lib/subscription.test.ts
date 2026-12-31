@@ -204,6 +204,12 @@ describe("config drafts", () => {
     assert.deepEqual(rebaseConfigDraft(base, typing, saved), { ...saved, extraYaml: typing.extraYaml });
   });
 
+  it("rolls back a failed live switch without discarding text edited during the request", () => {
+    const pending = { ...base, blockQuic: !base.blockQuic };
+    const editor = { ...pending, extraYaml: "# draft" };
+    assert.deepEqual(rebaseConfigDraft(pending, editor, base), { ...base, extraYaml: editor.extraYaml });
+  });
+
   it("serializes a fast toggle back to its original value and keeps an unrelated external edit", async () => {
     const first = { ...base, blockQuic: !base.blockQuic };
     const saved = { ...first, mixedPort: 9001 };

@@ -1,6 +1,6 @@
 use super::*;
 use crate::models::{CustomConfig, StoredSubscriptionMeta};
-use crate::subscription::{compose, parser::parse_subscription_content, MAX_SUB_BODY_BYTES};
+use crate::subscription::{compose, parser::{legacy_count_matches, parse_saved_profile}, MAX_SUB_BODY_BYTES};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::io::{self, Read};
@@ -269,7 +269,7 @@ fn validate_bundle(bundle: &BackupBundle) -> Result<(), String> {
         if raw.len() > MAX_SUB_BODY_BYTES {
             return Err("订阅原文超过 4 MiB 上限".into());
         }
-        let parsed = parse_subscription_content(raw).map_err(|_| "无法解析订阅原文")?;
+        let parsed = parse_saved_profile(raw).map_err(|_| "无法解析订阅原文")?;
         let valid_source = match (meta.source_type.as_str(), meta.url.as_deref()) {
             ("url", Some(url)) => validate::http_url(url, "subscriptionUrl").is_ok(),
             ("manual" | "local", None) => true,
@@ -279,7 +279,8 @@ fn validate_bundle(bundle: &BackupBundle) -> Result<(), String> {
             || meta.name.trim().is_empty()
             || meta.name.chars().any(char::is_control)
             || meta.format != parsed.format
-            || meta.node_count != parsed.proxies.len()
+            || (meta.node_count != parsed.proxies.len()
+                && !legacy_count_matches(raw, &meta.format, meta.node_count))
             || meta
                 .update_interval_hours
                 .is_some_and(|n| !(1..=720).contains(&n))

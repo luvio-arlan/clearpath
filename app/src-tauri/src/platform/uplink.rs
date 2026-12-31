@@ -269,6 +269,13 @@ static GOOD_PORT: Mutex<Option<HashMap<String, u16>>> = Mutex::new(None);
 static LAST_RTT: Mutex<Option<HashMap<String, f64>>> = Mutex::new(None);
 
 #[cfg(target_os = "macos")]
+pub(crate) fn interface_index(name: &str) -> Option<NonZeroU32> {
+    let name = std::ffi::CString::new(name).ok()?;
+    // SAFETY: name owns the NUL-terminated string for the duration of this call.
+    NonZeroU32::new(unsafe { libc::if_nametoindex(name.as_ptr()) })
+}
+
+#[cfg(target_os = "macos")]
 async fn uplink_route() -> UplinkRoute {
     if let Some((at, route)) = UPLINK.lock().ok().and_then(|g| *g) {
         if at.elapsed() < UPLINK_TTL {
@@ -294,9 +301,7 @@ async fn uplink_route() -> UplinkRoute {
             match iface {
                 None => UplinkRoute::Missing,
                 Some(name) if name.starts_with("utun") || name.starts_with("lo") => UplinkRoute::Tunnel,
-                Some(name) => std::ffi::CString::new(name)
-                    .ok()
-                    .and_then(|n| NonZeroU32::new(unsafe { libc::if_nametoindex(n.as_ptr()) }))
+                Some(name) => interface_index(&name)
                     .map_or(UplinkRoute::Missing, UplinkRoute::Physical),
             }
         }
@@ -324,7 +329,7 @@ pub enum UplinkProbe {
 }
 
 #[cfg(any(target_os = "macos", windows))]
-async fn tcping_bound(ip: IpAddr, port: u16, index: NonZeroU32, timeout: Duration) -> Option<f64> {
+pub(crate) async fn tcping_bound(ip: IpAddr, port: u16, index: NonZeroU32, timeout: Duration) -> Option<f64> {
     let IpAddr::V4(v4) = ip else {
         return None;
     };

@@ -1,3 +1,4 @@
+import { configLimitError } from "../lib/configLimits";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ComposedConfigResult, CustomConfig, ImportSubscriptionRequest, SubscriptionProfile, UpdateSubscriptionQuotaRequest } from "../types/subscription";
 import { api, browserPreview, isTauriRuntime, subscribeEvent } from "../lib/tauri";
@@ -45,7 +46,7 @@ export function useProfileStudio(onToast: (msg: string) => void, view: ProxyView
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set());
   const [lastSavedPath, setLastSavedPath] = useState<string | null>(null);
   const [copiedYaml, flashCopiedYaml] = useTransientFlag(2000, composeProfileId);
-  const [savedFlash, flashSaved] = useTransientFlag(1800);
+  const [savedFlash, flashSaved, clearSaved] = useTransientFlag(1800);
   const saveSeqRef = useRef(0);
   const [saveConfig] = useState(() => configSaveQueue(async (draft, base) => (isTauriRuntime() ? api.saveCustomConfig(draft, base) : draft)));
   const composeGate = useRef(requestGate());
@@ -81,9 +82,12 @@ export function useProfileStudio(onToast: (msg: string) => void, view: ProxyView
       setComposed(null);
       setLastSavedPath(null);
       try {
+        const cleaned = cleanRules(cfg);
+        const error = configLimitError(cleaned);
+        if (error) return onToast(error);
         const next = isTauriRuntime()
-          ? await api.composeClashConfig(profileId || null, cleanRules(cfg))
-          : buildPreviewComposedConfig(cfg, currentProfiles.find((p) => p.id === profileId) ?? null);
+          ? await api.composeClashConfig(profileId || null, cleaned)
+          : buildPreviewComposedConfig(cleaned, currentProfiles.find((p) => p.id === profileId) ?? null);
         if (request.current()) setComposed(next);
       } catch (err) {
         if (request.current()) onToast(errText(err, "合成 Clash 配置失败"));
@@ -281,8 +285,14 @@ export function useProfileStudio(onToast: (msg: string) => void, view: ProxyView
   };
 
   const persistConfig = useCallback(
-    async (nextCfg: CustomConfig, opts?: { goCompose?: boolean; toast?: boolean }) => {
+    async (nextCfg: CustomConfig, opts?: { goCompose?: boolean; toast?: boolean; keepDraftOnError?: boolean }) => {
+      clearSaved();
       const cleaned = cleanRules(nextCfg);
+      const error = configLimitError(cleaned);
+      if (error) {
+        onToast(error);
+        return false;
+      }
       const seq = ++saveSeqRef.current;
       setConfig(nextCfg);
       setSavingConfig(true);
@@ -299,13 +309,19 @@ export function useProfileStudio(onToast: (msg: string) => void, view: ProxyView
         if (opts?.goCompose) await runCompose(composeProfileId, persisted, profiles);
         return true;
       } catch (err) {
-        if (saveSeqRef.current === seq) onToast(errText(err, "保存配置失败"));
+        if (saveSeqRef.current !== seq) return false;
+        if (!opts?.keepDraftOnError) {
+          // Revert the optimistic fields only. Text entered since the click stays editable.
+          const confirmed = savedConfigRef.current;
+          setConfig((current) => (current === nextCfg ? confirmed : rebaseConfigDraft(nextCfg, current, confirmed)));
+        }
+        onToast(errText(err, "保存配置失败"));
         return false;
       } finally {
         if (saveSeqRef.current === seq) setSavingConfig(false);
       }
     },
-    [composeProfileId, flashSaved, onToast, profiles, runCompose, saveConfig],
+    [clearSaved, composeProfileId, flashSaved, onToast, profiles, runCompose, saveConfig],
   );
 
   const handleCopyYaml = async () => {
@@ -320,6 +336,9 @@ export function useProfileStudio(onToast: (msg: string) => void, view: ProxyView
 
   const handleExport = async (applyToMihomo: boolean) => {
     if (!composed) return;
+    const cleaned = cleanRules(config);
+    const error = configLimitError(cleaned);
+    if (error) return onToast(error);
     if (!isTauriRuntime()) {
       const blobUrl = URL.createObjectURL(new Blob([composed.yaml], { type: "text/yaml;charset=utf-8" }));
       const a = document.createElement("a");
@@ -332,7 +351,7 @@ export function useProfileStudio(onToast: (msg: string) => void, view: ProxyView
     }
     setExporting(true);
     try {
-      const res = await api.exportClashConfig({ profileId: composeProfileId || null, config: cleanRules(config), applyToMihomo });
+      const res = await api.exportClashConfig({ profileId: composeProfileId || null, config: cleaned, applyToMihomo });
       setLastSavedPath(res.savedPath);
       onToast(res.message);
     } catch (err) {

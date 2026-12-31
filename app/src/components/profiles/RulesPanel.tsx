@@ -10,7 +10,7 @@ import {
   hasQuickRule,
   locateTracedRule,
   matchHost,
-  parseRuleLine,
+  indexedCustomRules,
   parseYamlGroupNames,
   parseYamlRules,
   QUICK_RULES,
@@ -27,6 +27,7 @@ import { useRouteTrace } from "../../hooks/useRouteTrace";
 import type { ProfileStudio } from "../../hooks/useProfileStudio";
 import { IconTile } from "../ui/Controls";
 import { IconButton } from "../ui/Primitives";
+import { PagedList } from "../ui/PagedList";
 import { Select } from "../ui/Select";
 import { DestinationRow, ExitMark, routeName } from "./RouteExit";
 import { RouteVerdict, Target } from "./RouteVerdict";
@@ -42,7 +43,6 @@ const QUICK_ICON: Record<string, { tone: string; icon: React.ReactNode }> = {
   ads: { tone: "bg-amber-500", icon: <Ban className="h-[14px] w-[14px]" /> },
 };
 
-const LIVE_LIMIT = 300;
 const SH = "[@media(max-height:700px)]";
 
 const SectionHead: React.FC<{ title: string; hint?: string; children?: React.ReactNode }> = ({ title, hint, children }) => (
@@ -65,7 +65,7 @@ const RuleRow: React.FC<{ rule: ParsedRule; index?: number; exit?: RouteExit; on
     data-hit={highlight || undefined}
     className={`ui-row flex h-11 shrink-0 items-center gap-2.5 px-3.5 ${highlight ? "bg-sky-500/10 shadow-[inset_3px_0_0_var(--color-sky-400)]" : ""}`}
   >
-    {index != null && <span className="w-7 shrink-0 text-right font-mono-num text-[11.5px] text-zinc-500">{index + 1}</span>}
+    {index != null && <span className="min-w-7 shrink-0 text-right font-mono-num text-[11.5px] text-zinc-500">{index + 1}</span>}
     <span className="w-[64px] shrink-0 truncate text-[12px] text-zinc-400">{ruleTypeLabel(rule.type)}</span>
     <span className="min-w-0 flex-1 truncate font-mono-num text-[13px] text-zinc-100" title={rule.raw}>
       {rule.payload || "其余所有流量"}
@@ -91,6 +91,13 @@ const exitHint = (exit: RouteExit | undefined): string | undefined => {
   if (exit.kind === "unmeasured") return "未实测";
   return undefined;
 };
+
+function ruleListMessage(loading: boolean, unavailable: boolean, filtered: boolean, profiles: number) {
+  if (loading) return "正在读取规则…";
+  if (unavailable) return "暂时无法读取内核规则，请刷新重试";
+  if (filtered) return "没有符合条件的规则";
+  return profiles ? "暂无规则" : "导入订阅后，这里会列出全部规则";
+}
 
 export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string) => void }> = ({ studio, onToast }) => {
   const { config, persistConfig, engine, composed, runCompose, composeProfileId, profiles } = studio;
@@ -139,7 +146,8 @@ export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string
     void load();
   }, [running, studio.savedConfig, composeProfileId, profiles]);
 
-  const effective = useMemo(() => live ?? (composed ? parseYamlRules(composed.yaml) : []), [live, composed]);
+  const wantsLive = running && isTauriRuntime();
+  const effective = useMemo(() => (wantsLive ? (live ?? []) : composed ? parseYamlRules(composed.yaml) : []), [wantsLive, live, composed]);
   const targetOptions = useMemo(() => {
     const names = groups.length > 0 ? groups.map((g) => g.name) : composed ? parseYamlGroupNames(composed.yaml) : [];
     const used = effective.map((r) => r.target).filter((t) => t && targetTone(t) === "proxy");
@@ -153,7 +161,7 @@ export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string
   const proxyTarget = targetOptions.find((t) => targetTone(t) === "proxy") ?? "DIRECT";
   const chosenTarget = target && targetOptions.includes(target) ? target : proxyTarget;
 
-  const mine = useMemo(() => config.customRules.map(parseRuleLine).filter((r): r is ParsedRule => r !== null), [config.customRules]);
+  const mine = useMemo(() => indexedCustomRules(config.customRules), [config.customRules]);
   const position = useMemo(() => new Map(effective.map((r, i) => [r, i])), [effective]);
   const verdict = useMemo(() => matchHost(effective, query), [effective, query]);
   const routeTrace = useRouteTrace(verdict?.host ?? null, running && isTauriRuntime(), exitState.profile);
@@ -167,11 +175,7 @@ export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string
     const byQuery = verdict ? effective : filterRules(effective, query);
     return focus ? byQuery.filter((r) => r.target === focus) : byQuery;
   }, [effective, query, focus, verdict]);
-  const listRef = useRef<HTMLDivElement>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 命中项变化时把它滚入视野
-  useEffect(() => {
-    listRef.current?.querySelector<HTMLElement>("[data-hit]")?.scrollIntoView({ block: "center", behavior: "smooth" });
-  }, [verdict?.hit?.index, tracedIndex]);
+  const hitIndex = hitRule ? visible.indexOf(hitRule) : -1;
   const fakeIp = config.dnsEnable && config.dnsEnhancedMode === "fake-ip";
   const geoipFix = fakeIp ? fixGeoipNoResolve(config.customRules) : { rules: config.customRules, fixedCount: 0 };
   const meta = RULE_TYPES.find((t) => t.id === type) ?? RULE_TYPES[0];
@@ -179,24 +183,21 @@ export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string
   const liveHint = running ? "规则已即时生效" : "已保存，开启代理后生效";
   const hitExit = verdict?.hit ? exits.get(verdict.hit.rule.target) : undefined;
 
-  const save = (next: string[], msg: string) => void persistConfig({ ...config, customRules: next }).then((ok) => ok && onToast(msg));
-  const add = (rule: string | null) => {
+  const save = async (next: string[], msg: string) => {
+    const ok = await persistConfig({ ...config, customRules: next });
+    if (ok) onToast(msg);
+    return ok;
+  };
+  const add = async (rule: string | null) => {
     if (!rule) return;
     if (config.customRules.some((r) => r.trim().toUpperCase() === rule.toUpperCase())) {
       onToast("这条规则已存在");
       return;
     }
-    save([rule, ...config.customRules.filter((r) => r.trim())], liveHint);
-    setPayload("");
+    if (await save([rule, ...config.customRules.filter((r) => r.trim())], liveHint)) setPayload((v) => (v === payload ? "" : v));
   };
 
-  const emptyText = loadingLive
-    ? "正在读取规则…"
-    : query || focus
-      ? "没有符合条件的规则"
-      : profiles.length === 0
-        ? "导入订阅后，这里会列出全部规则"
-        : "暂无规则";
+  const emptyText = ruleListMessage(loadingLive, wantsLive && !live, Boolean(query || focus), profiles.length);
 
   return (
     <div className="grid min-h-0 flex-1 grid-cols-[minmax(300px,0.82fr)_minmax(0,1.18fr)] gap-5 pb-1">
@@ -224,6 +225,7 @@ export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string
             <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
               <Select
                 aria-label="走向"
+                searchable
                 prefix="走向"
                 value={chosenTarget}
                 onChange={setTarget}
@@ -291,14 +293,14 @@ export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string
           )}
           {mine.length > 0 ? (
             <div className="ui-group">
-              {mine.map((r) => (
+              {mine.map(({ index, rule: r }) => (
                 <RuleRow
-                  key={r.raw}
+                  key={`${index}-${r.raw}`}
                   rule={r}
                   exit={exits.get(r.target)}
                   onRemove={() =>
                     save(
-                      config.customRules.filter((x) => x.trim() !== r.raw),
+                      config.customRules.filter((_, i) => i !== index),
                       "规则已删除",
                     )
                   }
@@ -364,7 +366,8 @@ export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string
           {focus && (
             <div className="flex h-10 shrink-0 items-center justify-between gap-2 px-3.5">
               <span className="truncate text-[12.5px] text-zinc-400">
-                只看走 <span className="font-medium text-zinc-100">{routeName(focus)}</span> 的规则 · {visible.length} 条
+                {hitRule && hitIndex < 0 && "命中项在筛选外 · "}只看走 <span className="font-medium text-zinc-100">{routeName(focus)}</span> 的规则 ·{" "}
+                {visible.length} 条
               </span>
               <button
                 type="button"
@@ -382,12 +385,9 @@ export const RulesPanel: React.FC<{ studio: ProfileStudio; onToast: (msg: string
               <span className="text-[13px] text-zinc-400">{emptyText}</span>
             </div>
           ) : (
-            <div ref={listRef} className="min-h-0 flex-1 divide-y divide-hairline overflow-y-auto">
-              {visible.slice(0, LIVE_LIMIT).map((r) => (
-                <RuleRow key={`${position.get(r)}-${r.raw}`} rule={r} index={position.get(r)} exit={exits.get(r.target)} highlight={hitRule === r} />
-              ))}
-              {visible.length > LIVE_LIMIT && <div className="px-3.5 py-3 text-center text-[12px] text-zinc-500">仅显示前 {LIVE_LIMIT} 条，输入关键词定位</div>}
-            </div>
+            <PagedList key={JSON.stringify([focus, query, hitIndex])} rows={visible} revealIndex={hitIndex}>
+              {(r) => <RuleRow key={`${position.get(r)}-${r.raw}`} rule={r} index={position.get(r)} exit={exits.get(r.target)} highlight={hitRule === r} />}
+            </PagedList>
           )}
         </div>
       </section>

@@ -64,38 +64,9 @@ fn rank(level: &str) -> Option<usize> {
     LEVELS.iter().position(|l| l.eq_ignore_ascii_case(level))
 }
 
-fn mask_urls(msg: &str) -> String {
-    let mut out = String::with_capacity(msg.len());
-    let mut rest = msg;
-    while let Some(pos) = rest.find("://") {
-        let start = rest[..pos]
-            .char_indices()
-            .rfind(|&(_, c)| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
-            .map_or(0, |(i, c)| i + c.len_utf8());
-        let tail = &rest[pos + 3..];
-        let end = pos + 3 + tail.find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '`')).unwrap_or(tail.len());
-        let url = rest[start..end].trim_end_matches([')', ',', ';', ':', '.', ']']);
-        let scheme = &rest[start..pos];
-        out.push_str(&rest[..start]);
-        if start == pos {
-            out.push_str("://");
-            rest = tail;
-            continue;
-        }
-        if scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https") {
-            out.push_str(&crate::subscription::mask_url(url));
-        } else {
-            out.push_str(&format!("{scheme}://•••"));
-        }
-        rest = &rest[start + url.len()..];
-    }
-    out.push_str(rest);
-    out
-}
-
 /// 内核日志可能带订阅链接、节点地址与本机路径：URL 只留主机，IP 打码，家目录折叠成 ~。
 pub(crate) fn scrub(msg: &str) -> String {
-    let mut text = crate::storage::log::redact(&mask_urls(msg));
+    let mut text = crate::storage::log::redact(msg);
     if let Some(home) = dirs::home_dir().and_then(|h| h.to_str().map(str::to_string)).filter(|h| h.len() > 1) {
         text = text.replace(&home, "~");
     }

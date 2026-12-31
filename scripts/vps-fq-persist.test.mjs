@@ -102,24 +102,30 @@ echo qdisc fq 0: root`,
   chmodSync(path, 0o755);
   const unit = code.split('cat > "$unit_tmp" <<EOF\n')[1].split("\nEOF\n")[0].replace("$HELPER", path);
   writeFileSync(join(root, "system/vps-fq-qdisc.service"), `${unit}\n`);
-  const install = (fault) =>
-    spawnSync("sh", ["-s", "--", "--guard-only"], {
+  const install = (fault, ...args) =>
+    spawnSync("sh", ["-s", "--", ...args], {
       input: code,
       env: { PATH: `${bin}:/usr/bin:/bin`, TARGET: path, BREAK: fault ? "1" : "0" },
       encoding: "utf8",
     });
-  assert.notEqual(install(true).status, 0);
+  const implicit = install(false);
+  assert.equal(implicit.status, 0, implicit.stderr);
+  assert.match(implicit.stdout, /action=keep/);
   assert.equal(readFileSync(path, "utf8"), old);
-  const good = install(false);
+  assert.deepEqual(readdirSync(backup), []);
+  assert.equal(install(false, "--check", "--apply").status, 2);
+  assert.notEqual(install(true, "--guard-only").status, 0);
+  assert.equal(readFileSync(path, "utf8"), old);
+  const good = install(false, "--guard-only");
   assert.equal(good.status, 0, good.stderr);
   assert.equal(readFileSync(path, "utf8"), `${helper}\n`);
-  const again = install(false);
+  const again = install(false, "--guard-only");
   assert.equal(again.status, 0, again.stderr);
   assert.doesNotMatch(again.stdout, /backup=/);
   const backups = readdirSync(backup);
   assert.equal(backups.length, 2);
   for (const b of backups) assert.equal(readFileSync(join(backup, b, "helper"), "utf8"), old);
   writeFileSync(path, "#!/bin/sh\nexit 0\n");
-  assert.notEqual(install(false).status, 0);
+  assert.notEqual(install(false, "--guard-only").status, 0);
   assert.equal(readFileSync(path, "utf8"), "#!/bin/sh\nexit 0\n");
 });

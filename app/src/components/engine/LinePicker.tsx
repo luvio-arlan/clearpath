@@ -96,6 +96,7 @@ const StrategyRow: React.FC<OptionProps & { node: ProxyNode; on: boolean; busy: 
 const GroupMenu: React.FC<{ groups: ProxyGroup[]; active: ProxyGroup; onSelect: (name: string) => void }> = ({ groups, active, onSelect }) => {
   return (
     <Select
+      searchable
       aria-label="策略组"
       className="w-full shrink-0"
       value={active.name}

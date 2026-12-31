@@ -19,7 +19,7 @@ import {
   type ConnTone,
 } from "../../lib/activity";
 import { useConnections } from "../../hooks/useActivity";
-import { ActivityList } from "./ActivityList";
+import { PagedList } from "../ui/PagedList";
 import { KernelLogPane } from "./KernelLogPane";
 import { PaneHeader, type ActivityPane } from "./PaneHeader";
 
@@ -217,7 +217,7 @@ const ConnectionsPane: React.FC<{ pane: ActivityPane; onPane: (p: ActivityPane) 
         ) : count === 0 ? (
           <Empty title={rows.length === 0 ? "暂无活动连接" : "没有符合条件的连接"} />
         ) : grouped ? (
-          <ActivityList key={listKey} rows={apps}>
+          <PagedList key={listKey} rows={apps}>
             {(group) => (
               <button
                 key={group.id}
@@ -243,11 +243,11 @@ const ConnectionsPane: React.FC<{ pane: ActivityPane; onPane: (p: ActivityPane) 
                 <ChevronRight size={15} className="shrink-0 text-zinc-400" />
               </button>
             )}
-          </ActivityList>
+          </PagedList>
         ) : (
-          <ActivityList key={listKey} rows={visible}>
+          <PagedList key={listKey} rows={visible}>
             {(r) => <ConnectionRow key={r.id} row={r} now={now} onClose={() => void close(r.id).catch(fail)} />}
-          </ActivityList>
+          </PagedList>
         )}
       </div>
     </>

@@ -23,15 +23,15 @@ Clearpath 是 Tauri v2 桌面应用：React 前端运行在系统 WebView 里，
                                                 └───────────────────────────────────────┘
 ```
 
-## 依赖规则（全部由 `scripts/lint-arch.mjs` 机械执行）
+## 依赖与构建检查
 
 | 规则 | 内容 |
 | --- | --- |
 | `LAYER_DIRECTION` | 前端只能向下依赖：`views → components → hooks → lib`，`types` 全层可用；下层不得反向引用上层 |
 | `NO_IMPORT_CYCLE` | 前端模块之间不得出现循环 import（含纯类型 import） |
 | `IPC_BOUNDARY` | 只有 `lib/tauri.ts` 可以调用 `invoke`；命令两端由 `IPC_CONTRACT_PARITY` 对齐 |
-| `PLATFORM_CFG_RATCHET` | 平台分支 `#[cfg(target_os/windows/unix)]`（不含测试段）只在 `app/src-tauri/src/platform/` 里不受限；其余文件按 `scripts/platform-cfg-ratchet.json` 冻结，只降不升 |
-| `FILE_SIZE` | 单文件上限 680 行 |
+| `PLATFORM_BOUNDARY` | 将系统调用放在 `platform/` 或已有的适配入口。业务模块通过接口调用。边界清单见 [lint-garden.mjs](../scripts/lint-garden.mjs) |
+| `STARTUP` | [检查构建清单](../scripts/check-startup.mjs)，主窗口和菜单栏按需加载，首屏不引入另一窗口、Wi-Fi 诊断、IP 养护或规则编辑器 |
 | Biome / knip | 前端 lint + 格式化零警告；未用文件、导出、依赖为零 |
 
 ## 状态、特权服务与内核连续性
@@ -41,8 +41,11 @@ Clearpath 是 Tauri v2 桌面应用：React 前端运行在系统 WebView 里，
 - **前端容错**：页面、浮窗内容与根壳层由 `components/ErrorBoundary.tsx` 隔离，崩溃只影响所在区域并写入日志（`ui.crash` / `ui.root-crash`），不整窗白屏。命令面板（`⌘K`）与快捷键分发见 `hooks/usePaletteActions.ts`、`hooks/useAppShortcuts.ts` 与 `lib/shortcuts.ts`。
 - **特权边界**：`app/helper` 只接受 `protocol.rs` 白名单命令（`HELPER_COMMAND_ALLOWLIST`），内核只能由 helper 启动（`NO_CORE_SPAWN_OUTSIDE_HELPER`）。helper 强制回环 TCP 控制器 + 随机端口/密钥，剔除外部控制面与越界路径，日志封顶 `warning`，校验内核 SHA-256 并通过 `mihomo -t` 预检后才原子落盘（内核与规则库锁定于 `scripts/engine-lock.json`）。
 - **订阅一致性**　订阅正文与索引共用 [恢复事务](../app/src-tauri/src/storage/restore.rs)。先写入并校验暂存文件，再发布回滚日志和目标文件。中断后先恢复上次提交前的状态。读写按锁串行，只有成功解析的索引可缓存。异步刷新结果与批量导入按订阅修订时间核对，避免旧请求覆盖新内容或重新加入已删除的订阅。
+- **订阅容量**　[解析入口](../app/src-tauri/src/subscription/parser/limits.rs)在阻塞线程上读取至多 5,001 条有效记录，先检查容量再隐藏流量与到期提示。新导入或刷新超过 5,000 条时整份拒绝。已保存在本地的超限原文仍可备份，预览与托管沿用旧版 2,000 条行为并提示拆分。旧备份的条数需要按旧解析逻辑复算。预览缓存只持有公开字段，最多 12 份、合计 10,000 条。
+- **配置边界**　保存、合成、导出和 Agent 写入在归一化前检查容量。前端在 [configLimits.ts](../app/src/lib/configLimits.ts) 提示，后端以 [models.rs](../app/src-tauri/src/subscription/models.rs) 和 [config_save.rs](../app/src-tauri/src/subscription/config_save.rs) 为准，[一致性测试](../app/src-tauri/tests/invariants.rs)防止两端分歧。启动帧按 JSON 编码后的字节数检查 2 MiB 上限，超限时不写帧头。这与订阅原文的 4 MiB 上限分别计算。
 - **运行时重载**　配置未变时跳过重载。热重载默认保留活跃长连接与 Fake-IP 映射，仅在出站模式或 Fake-IP 规则变化时按需清理。切换策略组节点时只断开流经该组的连接。流量看门狗在有实时吞吐或物理断网时不清理连接，确认卡死只清理代理连接，恢复时不重复断流。
 - **内核恢复**　服务启动时给已存配置换用本次生成的控制器，再校验和启动。服务退出保留自启意图，主动断开或卸载时取消。每 30 秒检查控制器，连续 3 次无响应或内核异常退出后，先尝试恢复系统网络，再依次等待 1、2、4、8、16 秒重试。启动进程失败同样计数。5 次自动恢复均失败就停止，连续运行 60 秒后健康巡检可重置计数。
+- **内核日志**　[日志输出](../app/helper/src/kernel/output.rs)在启动时新建私有文件，标准输出与错误输出都以追加方式写入。健康巡检发现文件超过 4 MiB 时整理并保留最近的 32 KiB。两个巡检之间大小可以暂时超过阈值，日志整理失败不触发内核重启。
 - **系统 DNS**　仅 TUN 会话接管。确认路由经 `utun` 后，服务在 `[::1]:53` 绑定 UDP 和 TCP，用 `IP_BOUND_IF` 将转发限定到隧道。双协议自检通过才写回环地址，端口冲突或自检失败则使用隧道解析地址。未确认隧道路由时不写系统 DNS。写入前按网络服务保存原值，写入后回读。退出或异常时仅恢复仍由本程序接管的服务，跳过已手动改动的解析器。保留未确认恢复的条目，再随巡检重试最多 3 次。`dnsPending` 独立于内核运行状态，失败的恢复不会被显示为正常断开。
 - **AI 与跨境分流合成**：内置 DNS 预置 DoH 引导 `hosts` 并隔离本机 `/etc/hosts` 污染（`use-system-hosts: false`）；托管模式生成独立 `🤖 AI 服务` 策略组（优先绑定链式洁净落地或可用地区单节点，避开受限地区与跨 ASN 自动横跳）；合并模式自动修正上游策略组直接探活地址（`http://cp.cloudflare.com/generate_204`）与防抖容差，并将 OAuth / 实名校验及 AI 附属域对齐至同一 AI 出口。
 
@@ -58,7 +61,7 @@ Clearpath 是 Tauri v2 桌面应用：React 前端运行在系统 WebView 里，
 
 ## 防踩坑约束与常见改动入口
 
-- **桌面构建**：Tauri 和体积检查使用 `vite build --mode desktop`，排除浏览器预览样本。浏览器调试使用 `pnpm dev:web`。线路列表超过 150 条时按可视范围渲染；调整地区标题高度、行间距时须同步 `visibleSections` 和两档窗口的滚动测试。
+- **桌面构建**：Tauri 和启动依赖检查使用 `vite build --mode desktop`，排除浏览器预览样本。[启动检查](../scripts/check-startup.mjs)验证两种窗口能独立加载、工具页面按需导入及静态资源完整。日志按文件去重，报告菜单栏预载（面板、右键菜单、提示层）、主窗口默认连接页（含提示层）及全部 JS 和 CSS 的字节数。浏览器调试使用 `pnpm dev:web`。线路列表超过 150 条时按可视范围渲染；调整地区标题高度、行间距时须同步 `visibleSections` 和两档窗口的滚动测试。
 
 - **本机与 VPS 数据不串**：代理页只展示本机视角（1Hz `cockpit://live-traffic` + `get_live_traffic_history`，延迟取当前出站线路），不得读取按 VPS 节点存储的 `snapshot.history` / `rttMs`；`useEngine`、`useLines`、`useExitProfile`、`useLiveTraffic` 为模块级共享缓存。
 - **轮询与缓存**：可见窗口轮询用 `useVisibleInterval`，恢复时至多补一次。后端用 `clock::is_fresh` 排除未来时间戳和已过期的记录。主机轮询、订阅快照和即时检测统一用 `LocalShieldStatus::apply_exit` 更新出口字段，DNS 结果单独处理。
@@ -78,13 +81,13 @@ Clearpath 是 Tauri v2 桌面应用：React 前端运行在系统 WebView 里，
 
 仍然生效的架构取舍（ADR），决定作废时直接删除，编号不复用。
 
-- <a id="adr-0001"></a>**ADR-0001 · 按切片演进与棘轮冻结**：新规则零违规接入，存量用只降不升棘轮冻结；重构与行为修改不混在同一提交。
+- <a id="adr-0001"></a>**ADR-0001 · 平台边界**　新平台实现放入适配层。主窗口、托盘、主机探测和特权服务各有系统接口，修改时保留对应的回归测试。文件按职责拆分。
 - <a id="adr-0002"></a>**ADR-0002 · tag 由发布流水线在验证后创建**：`pnpm release` 从 `main` 触发流水线以复用 Actions 缓存；Apple Silicon 安装包在构建机上冒烟通过后才建草稿 Release，转正时才创建 `vX.Y.Z` tag。
-- <a id="adr-0003"></a>**ADR-0003 · 单一静态工具链**：前端统一用 Biome（`lineWidth: 160`）与 knip，分层方向、循环依赖与平台棘轮统一收口至 `scripts/lint-arch.mjs`。
+- <a id="adr-0003"></a>**ADR-0003 · 静态检查**　前端统一使用 Biome 与 knip。分层、循环依赖、平台边界和 IPC 契约由 [lint-arch.mjs](../scripts/lint-arch.mjs) 检查。
 - <a id="adr-0004"></a>**ADR-0004 · 本机 0600 凭据存储**：`secrets.json` / `intel_keys.json` 采用 `0600` 私有文件与内存缓存，避免未公证/ad-hoc 签名更新时触发 macOS 钥匙串重复授权弹窗。
 - <a id="adr-0005"></a>**ADR-0005 · macOS 签名与公证按凭据条件执行**：CI 配齐 Apple 证书凭据时自动签名、公证并 `spctl` 复核；缺省保持 ad-hoc 签名并在发布页如实标注。自动更新完整性由 Ed25519 验签独立保证。
 - <a id="adr-0006"></a>**ADR-0006 · 版本号以 `app/package.json` 为唯一来源**：发版脚本同步 `tauri.conf.json`、`Cargo.toml` 与 `Cargo.lock`，`VERSION_PARITY` 门禁阻断漂移。
-- <a id="adr-0008"></a>**ADR-0008 · 冒烟启动卡运行时预算**：`--smoke` 模式重定向临时数据目录，禁止连接或安装本机特权服务，也不启动 AI 桥接，连续三次启动取中位数校验首屏耗时、常驻内存与空闲 CPU（对照 `app/budget.json`）。
-- <a id="adr-0009"></a>**ADR-0009 · `AGENTS.md` 只做入口**：根目录仅保留一份 `<= 30` 行的 `AGENTS.md`（`CLAUDE.md` 软链），可机械化规则一律编入 `lint-arch`。
+- <a id="adr-0008"></a>**ADR-0008 · 验证安装包**　`--smoke` 每次使用独立临时目录，退出时清理。禁用单实例、特权服务连接与安装、全局快捷键和 AI 桥接。对同一安装包连续启动三次，验收口径见[发布流程](./RELEASE.md#流水线)。
+- <a id="adr-0009"></a>**ADR-0009 · 文档入口**　根目录 [AGENTS.md](../AGENTS.md) 说明命令、文档与凭据边界，`CLAUDE.md` 链接至同一文件。每个主题只维护一份说明，链接和章节由 [docs.test.mjs](../scripts/docs.test.mjs) 校验。
 - <a id="adr-0010"></a>**ADR-0010 · 根目录 `package.json` 仅做脚本转发**：应用依赖和锁文件在 `app/`，根目录不提交 pnpm 自动生成的工具链锁文件，统一转发 `pnpm dev / check / release` 至 `app/` 与 `scripts/`。
-- <a id="adr-0011"></a>**ADR-0011 · 聚焦 Apple Silicon**：从 v9.0.5 起只维护 `aarch64-apple-darwin`。内核锁、CI、安装包预算和更新清单同步限定此目标。历史发布保留，停止 Intel Mac 和 Windows 构建与更新。
+- <a id="adr-0011"></a>**ADR-0011 · 聚焦 Apple Silicon**：从 v9.0.5 起只维护 `aarch64-apple-darwin`。内核锁、CI、安装包和更新清单同步限定此目标。历史发布保留，停止 Intel Mac 和 Windows 构建与更新。

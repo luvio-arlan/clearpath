@@ -1,14 +1,14 @@
-use super::parser::{build_proxy, ParsedSubscription, MAX_PARSED_PROXIES};
+use super::parser::{build_proxy, ParsedSubscription, LEGACY_LIMIT};
 use serde_json::{Map, Value};
 
-pub(super) fn parse_singbox_json(content: &str) -> Option<ParsedSubscription> {
+pub(super) fn parse_singbox_json(content: &str, limit: usize) -> Option<ParsedSubscription> {
     let root: Value = serde_json::from_str(content).ok()?;
     let outbounds = root.get("outbounds")?.as_array()?;
     let mut proxies = Vec::new();
     let mut group_count = 0usize;
 
     for ob in outbounds {
-        if proxies.len() >= MAX_PARSED_PROXIES {
+        if proxies.len() >= limit {
             break;
         }
         let kind = ob
@@ -212,7 +212,7 @@ fn apply_singbox_extras(ob: &Value, clash_type: &str, map: &mut Map<String, Valu
     }
 }
 
-pub(super) fn parse_surge_conf(content: &str) -> Option<ParsedSubscription> {
+pub(super) fn parse_surge_conf(content: &str, limit: usize) -> Option<ParsedSubscription> {
     let mut in_proxy = false;
     let mut in_group = false;
     let mut in_rule = false;
@@ -246,7 +246,7 @@ pub(super) fn parse_surge_conf(content: &str) -> Option<ParsedSubscription> {
             rule_count += 1;
             continue;
         }
-        if !in_proxy || proxies.len() >= MAX_PARSED_PROXIES {
+        if !in_proxy || proxies.len() >= limit {
             continue;
         }
         let Some((raw_name, rhs)) = line.split_once('=') else {
@@ -315,7 +315,7 @@ pub(super) fn parse_surge_conf(content: &str) -> Option<ParsedSubscription> {
     })
 }
 
-pub(super) fn parse_clash_yaml_structured(content: &str) -> Option<ParsedSubscription> {
+pub(super) fn parse_clash_yaml_structured(content: &str, limit: usize) -> Option<ParsedSubscription> {
     let root: yaml_serde::Value = yaml_serde::from_str(content).ok()?;
     let map = root.as_mapping()?;
     let has_proxies = map.get("proxies").is_some();
@@ -336,7 +336,13 @@ pub(super) fn parse_clash_yaml_structured(content: &str) -> Option<ParsedSubscri
     }
     let mut proxies = Vec::new();
     if let Some(items) = map.get("proxies").and_then(yaml_serde::Value::as_sequence) {
-        for item in items.iter().take(MAX_PARSED_PROXIES) {
+        // Older backups counted only the first 2,000 YAML array entries, including
+        // malformed rows. For new imports the budget counts actual parsed nodes.
+        let rows = if limit == LEGACY_LIMIT { LEGACY_LIMIT } else { items.len() };
+        for item in items.iter().take(rows) {
+            if proxies.len() >= limit {
+                break;
+            }
             let Some(pm) = item.as_mapping() else { continue };
             let name = pm.get("name").and_then(yaml_serde::Value::as_str).unwrap_or_default().to_string();
             let Some(proto) = pm.get("type").and_then(yaml_serde::Value::as_str) else { continue };
@@ -380,7 +386,7 @@ mod tests {
           {"type": "hysteria2", "tag": "H2", "server": "198.51.100.3", "server_port": 443, "password": "p", "up_mbps": 40, "obfs": {"type": "salamander", "password": "o"}},
           {"type": "tuic", "tag": "TU", "server": "198.51.100.4", "server_port": 443, "uuid": "u", "password": "p", "congestion_control": "bbr"}
         ]}"#;
-        let p = parse_singbox_json(sb).unwrap();
+        let p = parse_singbox_json(sb, 10).unwrap();
         let yaml: Vec<&str> = p.proxies.iter().map(|x| x.clash_yaml.as_str()).collect();
         for want in ["\"cipher\":\"aes-128-gcm\"", "\"alterId\":0", "\"client-fingerprint\":\"firefox\"", "\"skip-cert-verify\":true", "\"path\":\"/ray\"", "\"udp\":true"] {
             assert!(yaml[0].contains(want), "{want} in {}", yaml[0]);
