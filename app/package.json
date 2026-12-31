@@ -2,7 +2,7 @@
   "name": "native-isp-cockpit",
   "private": true,
   "packageManager": "pnpm@12.10.0",
-  "version": "12.0.2",
+  "version": "12.0.3",
   "type": "module",
   "description": "Clearpath — Open-source network client for Apple Silicon Macs with a menu bar HUD, Wi-Fi diagnostics, and Linux server telemetry",
   "scripts": {
