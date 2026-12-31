@@ -54,6 +54,7 @@ impl Engine {
     }
 
     pub fn bump_net_epoch(&self) {
+        crate::mihomo::invalidate_slow_shield();
         self.net_epoch.fetch_add(1, Ordering::AcqRel);
     }
 

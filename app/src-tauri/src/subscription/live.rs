@@ -100,7 +100,26 @@ pub async fn peek_live(
     } else {
         ProxyCatalog::default()
     };
-    Some(live_from(meta, &catalog))
+    Some(peek_with_delay(meta, &catalog, &shield.mode, |leaf| cached_leaf_delay(leaf, state)).await)
+}
+
+async fn peek_with_delay<'a, F: std::future::Future<Output = (Option<f64>, bool)>>(
+    meta: &StoredSubscriptionMeta,
+    catalog: &'a ProxyCatalog,
+    mode: &str,
+    probe: impl FnOnce(&'a str) -> F,
+) -> SubscriptionLive {
+    let mut live = live_from(meta, catalog);
+    // 热重载可能清空内核测速历史，VPS 看板也需要本机出口的延迟。
+    if !mode.eq_ignore_ascii_case("direct") && live.delay_ms.unwrap_or_default() == 0 {
+        if let Some(leaf) = connected_leaf(catalog).filter(|name| *name != "DIRECT") {
+            let (delay, _) = probe(leaf).await;
+            if let Some(ms) = delay {
+                live.delay_ms = Some(ms.round() as u32);
+            }
+        }
+    }
+    live
 }
 
 pub async fn build_snapshot(
@@ -246,6 +265,23 @@ mod tests {
             Some("b")
         );
         assert!(pick_profile(&[meta("a", 0)], None, None).is_none());
+    }
+
+    #[tokio::test]
+    async fn vps_view_probes_missing_delay_only_after_leaving_direct() {
+        let catalog = ProxyCatalog {
+            connected: true,
+            leaf: Some("alpha".into()),
+            ..Default::default()
+        };
+        let profile = meta("b", 3);
+        let direct = peek_with_delay(&profile, &catalog, "direct", |_| async { panic!("直连不测速") }).await;
+        assert_eq!(direct.delay_ms, None);
+        let live = peek_with_delay(&profile, &catalog, "rule", |leaf| async move {
+            assert_eq!(leaf, "alpha");
+            (Some(42.0), true)
+        }).await;
+        assert_eq!(live.delay_ms, Some(42));
     }
 
     #[test]

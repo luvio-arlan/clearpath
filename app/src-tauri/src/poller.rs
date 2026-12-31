@@ -550,10 +550,11 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
                 idle_secs
             };
             let last_tick_wall = crate::clock::now_ms();
-            tokio::select! {
-                _ = tokio::time::sleep(Duration::from_secs(sleep_secs)) => {}
-                _ = state.poll_wake.notified() => {}
-            }
+            // 定时采样可以跳过，切换模式等主动刷新必须等在途采样结束。
+            let skip_if_busy = tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(sleep_secs)) => true,
+                _ = state.poll_wake.notified() => false,
+            };
             let now_wall = crate::clock::now_ms();
             if crate::platform::power::is_system_asleep() {
                 continue;
@@ -569,7 +570,7 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
                 invalidate_network(&app_handle, &state).await;
                 spawn_auto_leak_check_if_needed(app_handle.clone(), Arc::clone(&state), 1);
             }
-            poll_once(&app_handle, &state, true, false).await;
+            poll_once(&app_handle, &state, skip_if_busy, false).await;
         }
     });
 }
@@ -583,7 +584,6 @@ async fn invalidate_network(app: &AppHandle, state: &Arc<CockpitState>) {
     state.engine.bump_net_epoch();
     crate::mihomo::trace::invalidate_exit_cache();
     local_probe::reset_network_state();
-    mihomo::invalidate_slow_shield();
     mihomo::reconnect_traffic_stream();
     crate::subscription::live::invalidate_delay_cache();
     *state.latest_exit_profile.write().await = None;

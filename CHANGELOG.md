@@ -3,6 +3,12 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the release version (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v11.1.4 — 2026-12-31
+
+### 菜单栏延迟
+- 修复从直连切回规则或全局模式后，菜单栏延迟长时间显示为横杠的问题。切换时会清除旧模式缓存，正在进行的采样结束后也会继续刷新。
+- 使用 VPS 看板时，如果内核重载后缺少延迟记录，会自动补测当前代理线路。
+
 ## v11.1.3 — 2026-12-30
 
 ### 菜单栏浮窗

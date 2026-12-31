@@ -8,6 +8,7 @@ pub mod logs;
 use crate::models::LocalShieldStatus;
 use crate::platform::clash_verge_config_dir;
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 use crate::subscription::compose::PROBE_GROUP;
@@ -94,6 +95,7 @@ struct MihomoRulesResp {
 }
 
 static PREV_TRAFFIC: Mutex<Option<(Instant, u64, u64)>> = Mutex::new(None);
+static SHIELD_GENERATION: AtomicU64 = AtomicU64::new(0);
 static SLOW_SHIELD_CACHE: OnceLock<Mutex<Option<CachedSlowShield>>> = OnceLock::new();
 static DNS_FILE_CACHE: OnceLock<Mutex<Option<CachedDnsCheck>>> = OnceLock::new();
 
@@ -130,6 +132,7 @@ async fn check_fake_ip_config_async() -> Option<bool> {
 }
 
 async fn refresh_slow_shield_cache() -> Option<CachedSlowShield> {
+    let generation = SHIELD_GENERATION.load(Ordering::Acquire);
     let (cfg_res, rules_res, fake_ip_enabled) = tokio::join!(
         ipc::get_typed::<MihomoConfigsResp>("/configs"),
         ipc::get_typed::<MihomoRulesResp>("/rules"),
@@ -161,7 +164,10 @@ async fn refresh_slow_shield_cache() -> Option<CachedSlowShield> {
     };
 
     if let Ok(mut guard) = SLOW_SHIELD_CACHE.get_or_init(|| Mutex::new(None)).lock() {
-        *guard = Some(entry.clone());
+        // 重载前开始的请求不能把旧模式写回缓存。
+        if generation == SHIELD_GENERATION.load(Ordering::Acquire) {
+            *guard = Some(entry.clone());
+        }
     }
     Some(entry)
 }
@@ -473,6 +479,7 @@ pub async fn set_mode(mode: &str) -> Result<&'static str, String> {
 }
 
 pub(crate) fn invalidate_slow_shield() {
+    SHIELD_GENERATION.fetch_add(1, Ordering::AcqRel);
     if let Ok(mut guard) = SLOW_SHIELD_CACHE.get_or_init(|| Mutex::new(None)).lock() {
         *guard = None;
     }
@@ -481,6 +488,25 @@ pub(crate) fn invalidate_slow_shield() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn network_change_discards_cached_direct_mode() {
+        let engine = crate::engine::Engine::new(&Default::default(), None);
+        let cache = SLOW_SHIELD_CACHE.get_or_init(|| Mutex::new(None));
+        *cache.lock().unwrap() = Some(CachedSlowShield {
+            fetched_at: Instant::now(),
+            mode: "direct".into(),
+            mihomo_source: String::new(),
+            ipv6_disabled: None,
+            tcp_concurrent: None,
+            tun_enabled: None,
+            tun_stack: None,
+            fake_ip_enabled: None,
+            quic_blocked: None,
+        });
+        engine.bump_net_epoch();
+        assert!(cache.lock().unwrap().is_none());
+    }
 
     #[test]
     fn reject_outbounds_are_neither_direct_nor_proxied_and_direct_v4_counts_as_direct() {
