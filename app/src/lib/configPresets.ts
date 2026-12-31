@@ -93,6 +93,69 @@ export function restoreSafeMode(current: CustomConfig): CustomConfig {
   return { ...DEFAULT_CUSTOM_CONFIG, mode, mixedPort, allowLan, systemProxy, tunEnable, fakeIpFilter, customRules, bypass, chains };
 }
 
+type RuntimeGuardId = "fakeIp" | "ipv6" | "quic" | "tcp";
+
+interface RuntimeGuard {
+  id: RuntimeGuardId;
+  label: string;
+  on: boolean | null;
+  detail: string;
+}
+
+export interface RuntimeGuardSummary {
+  items: RuntimeGuard[];
+  /** 已启用 / 可判断项数；未知项不计入分母。 */
+  onCount: number;
+  knownCount: number;
+  missing: RuntimeGuardId[];
+  level: "ok" | "warn" | "off";
+}
+
+/**
+ * 讲解实际生效的内核防护（来自 mihomo 运行态而非草稿）：
+ * 关闭的项决定一键修复范围，未读取的项如实显示「未读取」而不是当作关闭。
+ */
+export function describeRuntimeGuards(state: {
+  connected: boolean;
+  direct: boolean;
+  fakeIpEnabled?: boolean | null;
+  ipv6Disabled?: boolean | null;
+  quicBlocked?: boolean | null;
+  tcpConcurrent?: boolean | null;
+}): RuntimeGuardSummary {
+  const items: RuntimeGuard[] = [
+    {
+      id: "fakeIp",
+      label: "Fake-IP DNS",
+      on: state.fakeIpEnabled ?? null,
+      detail: state.fakeIpEnabled ? "国内域名直连解析，海外域名保留假地址" : "关闭后域名由普通 DNS 解析，可能暴露查询",
+    },
+    {
+      id: "ipv6",
+      label: "IPv6 防泄露",
+      on: state.ipv6Disabled ?? null,
+      detail: state.ipv6Disabled ? "内核关闭 IPv6 出站，避免绕过代理" : "IPv6 开启时需确认无绕行出口",
+    },
+    {
+      id: "quic",
+      label: "QUIC 拦截",
+      on: state.quicBlocked ?? null,
+      detail: state.quicBlocked ? "拦截境外 UDP 443，防止浏览器绕过分流" : "放行 QUIC，音视频更顺滑但少数站点可能绕开规则",
+    },
+    {
+      id: "tcp",
+      label: "TCP 并发建连",
+      on: state.tcpConcurrent ?? null,
+      detail: state.tcpConcurrent ? "并行握手，首包更快的线路优先" : "串行建连，弱网下更稳但延迟略高",
+    },
+  ];
+  const missing = items.filter((item) => item.on === false).map((item) => item.id);
+  const known = items.filter((item) => item.on !== null);
+  const onCount = known.filter((item) => item.on === true).length;
+  const level = !state.connected || state.direct ? "off" : missing.length === 0 ? "ok" : "warn";
+  return { items, onCount, knownCount: known.length, missing, level };
+}
+
 export function safeModeChanges(current: CustomConfig): string[] {
   const target = restoreSafeMode(current);
   const differs = (k: keyof CustomConfig) => JSON.stringify(current[k]) !== JSON.stringify(target[k]);

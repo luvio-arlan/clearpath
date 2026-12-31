@@ -1,6 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyConfigPreset, describeGuards, detectConfigPreset, restoreSafeMode, safeModeChanges, summarizeExpertOverrides } from "./configPresets.ts";
+import {
+  applyConfigPreset,
+  describeGuards,
+  describeRuntimeGuards,
+  detectConfigPreset,
+  restoreSafeMode,
+  safeModeChanges,
+  summarizeExpertOverrides,
+} from "./configPresets.ts";
 import { DEFAULT_CUSTOM_CONFIG } from "./subscription.ts";
 
 test("config presets round-trip cleanly and preserve user rules, chains, and bypass", () => {
@@ -85,4 +93,27 @@ test("safe mode restores kernel defaults but keeps user-owned rules, chains, por
   assert.deepEqual(safe.customRules, messy.customRules);
   assert.deepEqual(safe.chains, messy.chains);
   assert.deepEqual(safeModeChanges(DEFAULT_CUSTOM_CONFIG), []);
+});
+
+test("runtime guards count only known flags and list disabled protections", () => {
+  const base = { connected: true, direct: false, fakeIpEnabled: true, ipv6Disabled: true, quicBlocked: true, tcpConcurrent: true };
+  const all = describeRuntimeGuards(base);
+  assert.equal(all.level, "ok");
+  assert.equal(all.onCount, 4);
+  assert.equal(all.knownCount, 4);
+  assert.deepEqual(all.missing, []);
+
+  const quicOff = describeRuntimeGuards({ ...base, quicBlocked: false });
+  assert.equal(quicOff.level, "warn");
+  assert.deepEqual(quicOff.missing, ["quic"]);
+  assert.equal(quicOff.onCount, 3);
+
+  const unknown = describeRuntimeGuards({ ...base, fakeIpEnabled: null, tcpConcurrent: undefined });
+  assert.equal(unknown.knownCount, 2);
+  assert.equal(unknown.onCount, 2);
+  assert.equal(unknown.level, "ok", "unread flags are not treated as disabled");
+  assert.deepEqual(unknown.missing, []);
+
+  assert.equal(describeRuntimeGuards({ ...base, connected: false }).level, "off");
+  assert.equal(describeRuntimeGuards({ ...base, direct: true }).level, "off");
 });
