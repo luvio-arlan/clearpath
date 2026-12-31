@@ -15,19 +15,19 @@ import { ErrorBoundary } from "../components/ErrorBoundary";
 import { CockpitHeader } from "../components/CockpitHeader";
 import { StatusBadge } from "../components/StatusBadge";
 import { SidebarNav } from "../components/SidebarNav";
-import { CommandPalette } from "../components/CommandPalette";
 import { usePaletteActions } from "../hooks/usePaletteActions";
 import { useAppShortcuts } from "../hooks/useAppShortcuts";
-import { ShortcutHelp } from "../components/ShortcutHelp";
 import { WelcomeCard } from "../components/WelcomeCard";
 import { cleanLabel } from "../lib/display";
 import { isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import { useDeepLinkImport } from "../hooks/useDeepLinkImport";
-import { summarizeAudit } from "../lib/diagnostic";
+import { ipCareAlertLevel as readIpCareAlertLevel, summarizeAudit } from "../lib/diagnostic";
 import { reportError } from "../lib/report";
 
 const AddNodeModal = lazy(() => import("../components/AddNodeModal").then((m) => ({ default: m.AddNodeModal })));
 const AppUpdateView = lazy(() => import("../components/AppUpdateView").then((m) => ({ default: m.AppUpdateView })));
+const CommandPalette = lazy(() => import("../components/CommandPalette").then((m) => ({ default: m.CommandPalette })));
+const ShortcutHelp = lazy(() => import("../components/ShortcutHelp").then((m) => ({ default: m.ShortcutHelp })));
 const LiquidTooltipLayer = lazy(() => import("../components/LiquidTooltipLayer").then((m) => ({ default: m.LiquidTooltipLayer })));
 
 const loadNetworkTab = () => import("./NetworkTab");
@@ -159,16 +159,23 @@ export const CockpitApp: React.FC = () => {
     runWifiSafeFix,
     saveSettings,
   } = useTelemetry();
+  const switchModeRef = useRef(switchMode);
+  switchModeRef.current = switchMode;
+  const confirmLeave = useCallback(() => {
+    dirtyDraft.current = false;
+    if (!leaveFor) return;
+    if (leaveFor.mode) switchModeRef.current(leaveFor.mode);
+    else setNav(leaveFor.page);
+  }, [leaveFor, setNav]);
+  const closeLeave = useCallback(() => setLeaveFor(null), []);
+  const confirmDeleteNode = useCallback(() => {
+    if (pendingDeleteNode) void removeNode(pendingDeleteNode.id);
+  }, [pendingDeleteNode, removeNode]);
+  const closeDeleteNode = useCallback(() => setPendingDeleteNode(null), []);
   const auditSummary = summarizeAudit(auditReport);
 
   const latestIpCare = ipCareState?.latest ?? null;
-  const ipCareAlertLevel: "high" | "watch" | null = latestIpCare
-    ? latestIpCare.riskLevel === "high" || latestIpCare.googleRadar.status === "cn_locked" || latestIpCare.dnsblListed > 0
-      ? "high"
-      : latestIpCare.riskLevel === "watch" || latestIpCare.googleRadar.status === "drifted"
-        ? "watch"
-        : null
-    : null;
+  const ipCareAlertLevel = readIpCareAlertLevel(latestIpCare);
 
   const live = snapshot?.subscription ?? null;
   const hostless = nodes.length === 0;
@@ -470,23 +477,24 @@ export const CockpitApp: React.FC = () => {
         </Suspense>
       )}
 
-      <CommandPalette open={palette.open} actions={palette.actions} onClose={() => palette.setOpen(false)} />
-      <ShortcutHelp open={shortcutHelpOpen} onClose={() => setShortcutHelpOpen(false)} />
+      {palette.open && (
+        <Suspense fallback={null}>
+          <CommandPalette open actions={palette.actions} onClose={() => palette.setOpen(false)} />
+        </Suspense>
+      )}
+      {shortcutHelpOpen && (
+        <Suspense fallback={null}>
+          <ShortcutHelp open onClose={() => setShortcutHelpOpen(false)} />
+        </Suspense>
+      )}
 
       <AppConfirmDialogs
         leaveFor={leaveFor}
         pendingDeleteNode={pendingDeleteNode}
-        onConfirmLeave={() => {
-          dirtyDraft.current = false;
-          if (!leaveFor) return;
-          if (leaveFor.mode) switchMode(leaveFor.mode);
-          else setNav(leaveFor.page);
-        }}
-        onCloseLeave={() => setLeaveFor(null)}
-        onConfirmDelete={() => {
-          if (pendingDeleteNode) removeNode(pendingDeleteNode.id);
-        }}
-        onCloseDelete={() => setPendingDeleteNode(null)}
+        onConfirmLeave={confirmLeave}
+        onCloseLeave={closeLeave}
+        onConfirmDelete={confirmDeleteNode}
+        onCloseDelete={closeDeleteNode}
       />
 
       <Suspense fallback={null}>

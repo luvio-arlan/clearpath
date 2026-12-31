@@ -353,3 +353,11 @@ export function buildWifiOptimizePrompt(report: LocalWifiReport | null, snap: Te
 
   return diagnosticText(lines, [report?.gatewayIp, ...(report?.hops.map((hop) => hop.target) ?? [])]);
 }
+
+/** 侧栏 IP 养护角标等级：高危（含 Google 锁区与黑名单）与仅波动分开，无报告时为 null。 */
+export function ipCareAlertLevel(report: IpCareReport | null): "high" | "watch" | null {
+  if (!report) return null;
+  if (report.riskLevel === "high" || report.googleRadar.status === "cn_locked" || report.dnsblListed > 0) return "high";
+  if (report.riskLevel === "watch" || report.googleRadar.status === "drifted") return "watch";
+  return null;
+}

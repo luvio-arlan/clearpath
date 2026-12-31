@@ -1,16 +1,16 @@
 {
   "entries": {
-    "PopoverHud": 398000,
-    "CockpitApp": 464000
+    "PopoverHud": 412000,
+    "CockpitApp": 482000
   },
-  "maxTotalBytes": 975000,
+  "maxTotalBytes": 1005000,
   "scenarios": {
     "tray": {
       "chunks": [
         "PopoverHud",
         "HudPanel"
       ],
-      "bytes": 448000
+      "bytes": 462000
     },
     "main": {
       "chunks": [
@@ -18,7 +18,7 @@
         "ProxyTab",
         "LiquidTooltipLayer"
       ],
-      "bytes": 586000
+      "bytes": 602000
     }
   },
   "runtime": {

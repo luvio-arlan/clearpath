@@ -1,6 +1,6 @@
 import type React from "react";
 import { useEffect, useState } from "react";
-import { useAnimatedPresence } from "./AnimatedModal";
+import { useAnimatedPresence } from "../hooks/useAnimatedPresence";
 
 interface ToastLayerProps {
   toast: string | null;

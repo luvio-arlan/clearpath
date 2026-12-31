@@ -1,50 +1,10 @@
 import type React from "react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useAnimatedPresence } from "../hooks/useAnimatedPresence";
+
+export { useAnimatedPresence };
 import { AlertTriangle, X } from "lucide-react";
-import { prefersReducedMotion, subscribeReducedMotion } from "../lib/motion";
-
-type PresencePhase = "closed" | "entering" | "entered" | "exiting";
-
-export function useAnimatedPresence(
-  open: boolean,
-  exitDurationMs = 150,
-): {
-  mounted: boolean;
-  phase: PresencePhase;
-} {
-  const [phase, setPhase] = useState<PresencePhase>(open ? "entering" : "closed");
-  const [reduced, setReduced] = useState<boolean>(() => prefersReducedMotion());
-
-  useEffect(() => subscribeReducedMotion(setReduced), []);
-
-  useLayoutEffect(() => {
-    if (reduced) {
-      setPhase(open ? "entered" : "closed");
-      return;
-    }
-    if (!open) {
-      setPhase((prev) => (prev === "closed" ? prev : "exiting"));
-      const timeout = window.setTimeout(() => setPhase("closed"), exitDurationMs);
-      return () => window.clearTimeout(timeout);
-    }
-    setPhase("entering");
-    let second = 0;
-    const entered = () => setPhase("entered");
-    const first = window.requestAnimationFrame(() => {
-      second = window.requestAnimationFrame(entered);
-    });
-    // A backgrounded WebView can suspend animation frames during the opening transition.
-    const fallback = window.setTimeout(entered, 150);
-    return () => {
-      window.cancelAnimationFrame(first);
-      window.cancelAnimationFrame(second);
-      window.clearTimeout(fallback);
-    };
-  }, [open, exitDurationMs, reduced]);
-
-  return { mounted: reduced ? open : open || phase !== "closed", phase: reduced ? (open ? "entered" : "closed") : phase };
-}
 
 /** 模态内可聚焦元素：排除禁用、负 tabIndex、隐藏与 inert 子树。 */
 function focusableWithin(panel: HTMLElement): HTMLElement[] {

@@ -1,8 +1,23 @@
 import type React from "react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Search } from "lucide-react";
 import { AnimatedModal } from "./AnimatedModal";
 import { movePaletteCursor, rankCommands, type PaletteAction } from "../lib/commands";
+
+const SearchGlyph: React.FC<{ className?: string }> = ({ className }) => (
+  <svg
+    aria-hidden="true"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+  >
+    <circle cx="11" cy="11" r="8" />
+    <path d="m21 21-4.3-4.3" />
+  </svg>
+);
 
 interface CommandPaletteProps {
   open: boolean;
@@ -41,7 +56,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, actions, o
   return (
     <AnimatedModal open={open} onClose={onClose} aria-label="命令面板" panelClassName="max-w-[520px] !p-0 !overflow-hidden">
       <div className="flex items-center gap-2.5 border-b border-hairline px-4">
-        <Search className="h-4 w-4 shrink-0 text-[var(--ink-muted)]" aria-hidden />
+        <SearchGlyph className="h-4 w-4 shrink-0 text-[var(--ink-muted)]" />
         <input
           type="text"
           role="combobox"

@@ -1,10 +1,25 @@
 import type React from "react";
 import type { RefObject } from "react";
-import { Search } from "lucide-react";
 import { UpdateBanner } from "./UpdateBanner";
 import { WindowControls } from "./WindowControls";
 import type { UpdateStage } from "../hooks/useUpdater";
 import type { GitHubReleaseInfo } from "../types/telemetry";
+
+const SearchGlyph: React.FC<{ className?: string }> = ({ className }) => (
+  <svg
+    aria-hidden="true"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+  >
+    <circle cx="11" cy="11" r="8" />
+    <path d="m21 21-4.3-4.3" />
+  </svg>
+);
 
 interface CockpitHeaderProps {
   title: string;
@@ -78,7 +93,7 @@ export const CockpitHeader: React.FC<CockpitHeaderProps> = ({
         aria-label="打开命令面板"
         className="inline-flex h-8 shrink-0 items-center gap-2 rounded-full border border-hairline bg-fill px-3 text-[12px] text-[var(--ink-muted)] transition-colors hover:bg-hover hover:text-[var(--ink-secondary)]"
       >
-        <Search className="h-3.5 w-3.5" aria-hidden />
+        <SearchGlyph className="h-3.5 w-3.5" />
         <span className="hidden sm:inline">搜索</span>
         <kbd className="hidden font-mono-num text-[11px] md:inline">⌘K</kbd>
       </button>
