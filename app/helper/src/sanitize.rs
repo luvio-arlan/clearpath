@@ -57,18 +57,6 @@ fn fake_ip_signature(root: &Mapping) -> Value {
     )
 }
 
-pub fn inspect_applied(raw: &str) -> Sanitized {
-    let Ok(Value::Mapping(root)) = yaml_serde::from_str::<Value>(raw) else {
-        return Sanitized::default();
-    };
-    let tun = key(&root, "tun").cloned().unwrap_or(Value::Null);
-    let tun_enabled = tun.as_mapping().and_then(|m| key(m, "enable")).and_then(Value::as_bool).unwrap_or(false);
-    let mode = key(&root, "mode").and_then(Value::as_str).unwrap_or("rule").to_ascii_lowercase();
-    let fake_ip = fake_ip_signature(&root);
-    let has_providers = PROVIDER_SECTIONS.iter().any(|s| key(&root, s).is_some());
-    Sanitized { yaml: raw.to_string(), tun, tun_enabled, mode, fake_ip, has_providers }
-}
-
 fn key<'a>(m: &'a Mapping, k: &str) -> Option<&'a Value> {
     m.get(Value::String(k.to_string()))
 }
@@ -278,9 +266,9 @@ mod tests {
 
     #[test]
     fn applied_dns_requires_enable_and_exact_mode() {
-        assert!(inspect_applied("dns: {enable: true, enhanced-mode: fake-ip}").fake_ip_enabled());
-        for yaml in ["dns: {enable: false, enhanced-mode: fake-ip}", "dns: {enable: true, enhanced-mode: redir-host, fake-ip-filter: []}", "# fake-ip"] {
-            assert!(!inspect_applied(yaml).fake_ip_enabled());
+        assert!(sanitize("dns: {enable: true, enhanced-mode: fake-ip}", &ctl()).unwrap().fake_ip_enabled());
+        for yaml in ["dns: {enable: false, enhanced-mode: fake-ip}", "dns: {enable: true, enhanced-mode: redir-host, fake-ip-filter: []}", "mode: rule # fake-ip"] {
+            assert!(!sanitize(yaml, &ctl()).unwrap().fake_ip_enabled());
         }
     }
 

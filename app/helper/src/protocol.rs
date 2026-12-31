@@ -56,6 +56,7 @@ pub struct CoreStatus {
     pub restarts: u32,
     pub last_error: Option<String>,
     pub tun: bool,
+    pub dns_pending: bool,
     pub fake_ip_enabled: Option<bool>,
     pub started_at_ms: Option<i64>,
 }

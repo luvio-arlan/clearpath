@@ -57,11 +57,11 @@ fn compose_for_engine(
 fn compose_candidate(
     requested: Option<String>, remembered: Option<String>, ensure_takeover: bool, cfg: CustomConfig,
 ) -> Result<Composed, String> {
-    let metas = storage::load_subscriptions_meta();
+    let metas = storage::try_load_subscriptions_meta()?;
     let profile = select_profile(&metas, requested.as_deref(), remembered.as_deref())?;
     let id = storage::validate_profile_id(&profile.id)?.to_owned();
-    let name = profile.name.clone();
-    let raw = storage::load_profile_raw(&id)?;
+    let (current, raw) = storage::load_profile_revision(&id, &profile.updated_at)?;
+    let name = current.name;
     let parsed = parse_subscription_content(&raw)?;
     if parsed.proxies.is_empty() && parsed.provider_count == 0 {
         return Err(format!("订阅「{name}」中没有可用节点或代理集合"));
@@ -265,7 +265,14 @@ pub async fn engine_uninstall_helper(
     release_proxy(&cur).await?;
     match helper_client::request(Command::Uninstall).await {
         Ok(resp) if resp.ok => tokio::time::sleep(Duration::from_millis(600)).await,
-        _ => install::uninstall().await?,
+        Err(ClientError::Unavailable | ClientError::ProtocolMismatch) => install::uninstall().await?,
+        other => {
+            state.engine.refresh(&app).await;
+            return Err(match other {
+                Ok(resp) => resp.error.unwrap_or_else(|| "网络服务尚未卸载".into()),
+                Err(e) => helper_error(e),
+            });
+        }
     }
     state.engine.set_in_flight(&app, None).await;
     Ok(state.engine.refresh(&app).await)

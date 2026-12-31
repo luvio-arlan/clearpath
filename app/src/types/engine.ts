@@ -6,6 +6,7 @@ export interface EngineStatus {
   phase: EnginePhase;
   mode: EngineMode | string;
   tunEnabled: boolean;
+  dnsPending?: boolean;
   tunRequested?: boolean;
   systemProxyRequested?: boolean;
   systemProxy: boolean;

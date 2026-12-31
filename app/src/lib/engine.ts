@@ -86,7 +86,7 @@ const MODE_COPY: Record<EngineMode, string> = {
   direct: "直连模式 · 全部流量不经代理",
 };
 
-export function describeEngine(status: EngineStatus, opts: DescribeOptions): EngineView {
+function phaseView(status: EngineStatus, opts: DescribeOptions): EngineView {
   const base: EngineView = {
     tone: "idle",
     headline: "代理未开启",
@@ -204,6 +204,11 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
       };
   }
 
+  return view;
+}
+
+export function describeEngine(status: EngineStatus, opts: DescribeOptions): EngineView {
+  let view = phaseView(status, opts);
   if (opts.pending === "install" && !view.busy) {
     view = { ...view, tone: "busy", checked: true, busy: true, locked: true, headline: "等待授权", detail: "等待系统授权…" };
   } else if (opts.pending === "start" && !view.busy && status.phase !== "running") {
@@ -221,6 +226,17 @@ export function describeEngine(status: EngineStatus, opts: DescribeOptions): Eng
     };
   } else if (status.phase === "running" && status.lastError && !opts.pending) {
     view = { ...view, tone: "warn", headline: "请检查系统代理", detail: shortError(status.lastError), hint: status.lastError };
+  } else if (status.dnsPending && !opts.pending && (status.phase === "running" || status.phase === "stopped")) {
+    const takeover = status.phase === "running" && status.tunEnabled;
+    view = {
+      ...view,
+      tone: "warn",
+      headline: takeover ? "DNS 接管待确认" : "DNS 恢复待确认",
+      detail: takeover ? "网络服务将自动复查" : "请核对系统网络设置",
+      hint: takeover ? "尚未确认所有网络服务的 DNS，下一轮巡检会重试" : "部分 DNS 尚未确认恢复，原设置快照已保留。请在系统设置中核对当前网络的 DNS。",
+    };
+  } else if (status.phase === "stopped" && status.lastError && !opts.pending) {
+    view = { ...view, tone: "warn", detail: shortError(status.lastError), hint: status.lastError };
   }
   return view;
 }

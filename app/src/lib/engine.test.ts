@@ -97,6 +97,22 @@ test("running explains what the mode does in plain words and keeps uptime in the
   assert.match(stoppedOutdated.detail, /自动同步/);
 });
 
+test("DNS pending is visible while connected and after stopping without flipping the switch", () => {
+  const active = status({ phase: "running", tunEnabled: true, dnsPending: true });
+  const takingOver = describeEngine(active, { now: NOW });
+  assert.equal(takingOver.tone, "warn");
+  assert.match(takingOver.headline, /DNS 接管/);
+  assert.equal(takingOver.checked, true);
+  const restoring = describeEngine({ ...active, tunEnabled: false }, { now: NOW });
+  assert.match(restoring.headline, /DNS 恢复/);
+  assert.equal(restoring.checked, true);
+  const stopped = describeEngine({ ...active, phase: "stopped" }, { now: NOW });
+  assert.match(stopped.headline, /DNS 恢复/);
+  assert.equal(stopped.checked, false);
+  assert.equal(describeEngine(active, { now: NOW, pending: "stop" }).tone, "busy");
+  assert.equal(describeEngine({ ...active, dnsPending: false }, { now: NOW }).tone, "ok");
+});
+
 test("pending operations are optimistic and lock the switch", () => {
   const install = describeEngine(status({ phase: "notInstalled" }), { now: NOW, pending: "install" });
   assert.ok(install.checked && install.busy && install.locked);

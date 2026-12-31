@@ -21,6 +21,7 @@ pub struct EngineStatus {
     pub phase: EnginePhase,
     pub mode: String,
     pub tun_enabled: bool,
+    pub dns_pending: bool,
     pub system_proxy: bool,
     pub system_proxy_requested: bool,
     pub tun_requested: bool,
@@ -41,6 +42,7 @@ impl Default for EngineStatus {
             phase: if cfg!(any(target_os = "macos", windows)) { EnginePhase::NotInstalled } else { EnginePhase::Unsupported },
             mode: "rule".into(),
             tun_enabled: true,
+            dns_pending: false,
             system_proxy: false,
             system_proxy_requested: false,
             tun_requested: true,
@@ -123,6 +125,7 @@ pub fn derive(prev: &EngineStatus, obs: &Observation, in_flight: Option<EnginePh
             next.helper_version = Some(version.helper.clone());
             next.update_available = helper_outdated(version, app);
             next.restarts = core.restarts;
+            next.dns_pending = core.dns_pending;
             if next.phase.has_core() {
                 next.tun_enabled = core.tun;
                 next.system_proxy = matches!(proxy, Ok(true));
@@ -197,6 +200,24 @@ mod tests {
 
         assert_eq!(derive(&prev, &Observation::HelperMissing, None, v("x")).phase, EnginePhase::NotInstalled);
         assert_eq!(derive(&prev, &Observation::ProtocolMismatch, None, v("x")).phase, EnginePhase::NeedsUpdate);
+    }
+
+    #[test]
+    fn pending_dns_does_not_turn_a_running_core_into_a_failed_start() {
+        let prev = EngineStatus::default();
+        for phase in [CorePhase::Running, CorePhase::Stopped] {
+            let mut obs = core(phase);
+            if let Observation::Core { core, .. } = &mut obs {
+                core.dns_pending = true;
+            }
+            let next = derive(&prev, &obs, None, v("1.6.3"));
+            assert!(next.dns_pending);
+            if phase == CorePhase::Running {
+                assert_eq!(next.phase, EnginePhase::Running);
+                assert_eq!(next.last_error, None);
+            }
+            assert!(!derive(&next, &core(phase), None, v("1.6.3")).dns_pending);
+        }
     }
 
     #[test]

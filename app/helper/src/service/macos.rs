@@ -58,6 +58,30 @@ fn launchctl(args: &[&str]) -> bool {
     sys::tool_blocking(LAUNCHCTL).args(args).output().is_ok_and(|o| o.status.success())
 }
 
+fn stop_service() -> Result<(), String> {
+    let job = format!("system/{LAUNCHD_LABEL}");
+    let stopped = launchctl(&["bootout", &job]);
+    if !stopped && launchctl(&["print", &job]) {
+        return Err("旧网络服务仍在运行，已中止文件变更".into());
+    }
+    let socket = Path::new(crate::protocol::SOCKET_PATH);
+    let deadline = Instant::now() + Duration::from_secs(15);
+    // A live daemon removes its socket only after it has stopped the core and restored DNS.
+    while stopped && socket.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    if socket.exists() {
+        match std::os::unix::net::UnixStream::connect(socket) {
+            Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => {
+                std::fs::remove_file(socket).map_err(|e| e.to_string())?;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            _ => return Err("无法确认旧网络服务已停止，请稍后重试".into()),
+        }
+    }
+    Ok(())
+}
+
 fn copy_bundled_geodata(src_dir: &Path) -> Result<(), String> {
     let candidates = [
         src_dir.join("geodata"),
@@ -81,11 +105,7 @@ pub fn install(args: &InstallArgs) -> Result<(), String> {
     let src_core = src_dir.join(paths::CORE_BIN_NAME);
     sys::verify_core(&src_core)?;
 
-    launchctl(&["bootout", &format!("system/{LAUNCHD_LABEL}")]);
-    let stop_deadline = Instant::now() + Duration::from_secs(2);
-    while Path::new(crate::protocol::SOCKET_PATH).exists() && Instant::now() < stop_deadline {
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    stop_service()?;
     let dir = paths::install_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
@@ -129,10 +149,15 @@ fn remove_files() {
 
 pub fn uninstall() -> Result<(), String> {
     require_root()?;
-    launchctl(&["bootout", &format!("system/{LAUNCHD_LABEL}")]);
-    let stop_deadline = Instant::now() + Duration::from_secs(2);
-    while Path::new(crate::protocol::SOCKET_PATH).exists() && Instant::now() < stop_deadline {
-        std::thread::sleep(Duration::from_millis(100));
+    stop_service()?;
+    crate::kernel::stop_orphan();
+    let snapshot = paths::net_snapshot();
+    if snapshot.try_exists().map_err(|e| e.to_string())? {
+        let mut network = crate::netrestore::Network::default();
+        super::runtime()?.block_on(network.recover());
+        if network.dns_pending() || snapshot.try_exists().map_err(|e| e.to_string())? {
+            return Err("无法确认 DNS 已恢复，已保留原设置快照，请核对系统网络后重试卸载".into());
+        }
     }
     remove_files();
     Ok(())

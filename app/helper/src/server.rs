@@ -37,20 +37,19 @@ async fn dispatch(ctx: &Ctx, req: Request) -> (Response, bool) {
             Ok(()) => (with_status(Response::ok()), false),
             Err(e) => (with_status(Response::err(e)), false),
         },
-        Command::Stop => {
-            ctx.core.stop().await;
-            (with_status(Response::ok()), false)
+        command @ (Command::Stop | Command::Restore | Command::Uninstall) => {
+            let result = if command == Command::Restore { ctx.core.restore().await } else { ctx.core.stop().await };
+            if let Err(e) = result {
+                return (with_status(Response::err(e)), false);
+            }
+            let uninstall = command == Command::Uninstall;
+            if uninstall && ctx.core.status().dns_pending {
+                return (with_status(Response::err("DNS 尚未恢复，已保留网络服务和原设置快照，请稍后重试卸载")), false);
+            }
+            (with_status(Response::ok()), uninstall)
         }
         Command::Status => (with_status(Response::ok()), false),
-        Command::Restore => {
-            ctx.core.restore().await;
-            (with_status(Response::ok()), false)
-        }
         Command::Version => (Response { version: Some(version_info()), ..Response::ok() }, false),
-        Command::Uninstall => {
-            ctx.core.stop().await;
-            (Response::ok(), true)
-        }
     }
 }
 
@@ -234,5 +233,9 @@ mod tests {
         assert_eq!((bad.ok, bad.error.as_deref()), (false, Some("unknown command")));
         let status = roundtrip(&ctx, br#"{"v":1,"command":{"cmd":"status"}}"#).await;
         assert!(status.ok && status.status.is_some());
+        for command in [Command::Stop, Command::Restore, Command::Uninstall] {
+            let (response, remove) = dispatch(&ctx, Request { v: PROTOCOL_VERSION, command }).await;
+            assert!(!response.ok && !remove, "a dead supervisor cannot confirm a network restore");
+        }
     }
 }

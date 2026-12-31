@@ -1,5 +1,5 @@
 use crate::protocol::{CorePhase, CoreStatus};
-use crate::sanitize::{inspect_applied, sanitize, Controller, Sanitized};
+use crate::sanitize::{sanitize, Controller, Sanitized};
 use crate::{netrestore, paths, sys};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -17,10 +17,18 @@ pub fn backoff(attempt: u32) -> Duration {
     Duration::from_secs(1u64 << attempt.saturating_sub(1).min(5))
 }
 
+const RESTORE_PENDING: &str = "部分网络服务的 DNS 尚未恢复，已保留原设置快照";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StopMode {
+    Disable,
+    ServiceExit,
+    Repair,
+}
+
 enum Msg {
     Start(String, oneshot::Sender<Result<(), String>>),
-    Stop(oneshot::Sender<()>),
-    Restore(oneshot::Sender<Vec<String>>),
+    Stop(StopMode, oneshot::Sender<Vec<String>>),
     Exited { gen: u64, code: Option<i32> },
 }
 
@@ -30,6 +38,18 @@ struct Running {
     kill: Option<oneshot::Sender<()>>,
     done: oneshot::Receiver<()>,
     since: Instant,
+}
+
+impl Running {
+    async fn stop(mut self) {
+        if let Some(kill) = self.kill.take() {
+            let _ = kill.send(());
+        }
+        // wait_ready may already have consumed the exit signal on an early failure.
+        if !self.done.is_terminated() {
+            let _ = tokio::time::timeout(Duration::from_secs(6), self.done).await;
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -47,18 +67,19 @@ impl CoreHandle {
         self.tx.send(Msg::Start(config, tx)).await.map_err(|_| "supervisor gone")?;
         rx.await.map_err(|_| "supervisor gone")?
     }
-    pub async fn stop(&self) {
-        let (tx, rx) = oneshot::channel();
-        if self.tx.send(Msg::Stop(tx)).await.is_ok() {
-            let _ = rx.await;
-        }
+    pub async fn stop(&self) -> Result<(), String> {
+        self.stop_inner(StopMode::Disable).await
     }
-    pub async fn restore(&self) -> Vec<String> {
+    pub async fn exit(&self) -> Result<(), String> {
+        self.stop_inner(StopMode::ServiceExit).await
+    }
+    pub async fn restore(&self) -> Result<(), String> {
+        self.stop_inner(StopMode::Repair).await
+    }
+    async fn stop_inner(&self, mode: StopMode) -> Result<(), String> {
         let (tx, rx) = oneshot::channel();
-        if self.tx.send(Msg::Restore(tx)).await.is_err() {
-            return Vec::new();
-        }
-        rx.await.unwrap_or_default()
+        self.tx.send(Msg::Stop(mode, tx)).await.map_err(|_| "网络服务已退出，未确认停止")?;
+        rx.await.map(|_| ()).map_err(|_| "网络服务已退出，未确认网络恢复".into())
     }
 }
 
@@ -69,33 +90,36 @@ struct Actor {
     running: Option<Running>,
     gen: u64,
     applied: Option<Sanitized>,
-    snapshot: Option<netrestore::Snapshot>,
-    dns: netrestore::DnsGuard,
+    network: netrestore::Network,
     restarts: u32,
     restart_at: Option<tokio::time::Instant>,
     health_fails: u32,
 }
 
-pub fn spawn(controller: Controller) -> CoreHandle {
-    let (tx, mut rx) = mpsc::channel(16);
+fn supervisor(controller: Controller) -> (Actor, mpsc::Receiver<Msg>, CoreHandle) {
+    let (tx, rx) = mpsc::channel(16);
     let (status_tx, status_rx) = watch::channel(CoreStatus {
         controller: Some(controller.addr.clone()),
         secret: Some(controller.secret.clone()),
         ..CoreStatus::default()
     });
-    let mut actor = Actor {
+    let actor = Actor {
         tx: tx.clone(),
         status: status_tx,
         controller,
         running: None,
         gen: 0,
         applied: None,
-        snapshot: None,
-        dns: netrestore::DnsGuard::default(),
+        network: netrestore::Network::default(),
         restarts: 0,
         restart_at: None,
         health_fails: 0,
     };
+    (actor, rx, CoreHandle { tx, status: status_rx })
+}
+
+pub fn spawn(controller: Controller) -> CoreHandle {
+    let (mut actor, mut rx, handle) = supervisor(controller);
     tokio::spawn(async move {
         actor.recover_from_previous_run().await;
         let mut health_tick = tokio::time::interval(HEALTH_INTERVAL);
@@ -109,7 +133,7 @@ pub fn spawn(controller: Controller) -> CoreHandle {
                     None => std::future::pending().await,
                 }
             };
-            let is_running = actor.running.is_some();
+            let check_health = actor.running.is_some() || actor.network.retry_pending();
             tokio::select! {
                 msg = rx.recv() => match msg {
                     Some(msg) => actor.handle(msg).await,
@@ -119,14 +143,14 @@ pub fn spawn(controller: Controller) -> CoreHandle {
                     actor.restart_at = None;
                     actor.respawn().await;
                 }
-                _ = health_tick.tick(), if is_running => {
+                _ = health_tick.tick(), if check_health => {
                     actor.check_health().await;
                 }
             }
         }
         actor.stop_core().await;
     });
-    CoreHandle { tx, status: status_rx }
+    handle
 }
 
 #[cfg(test)]
@@ -136,9 +160,21 @@ pub fn spawn_detached_for_test(controller: Controller) -> CoreHandle {
     CoreHandle { tx, status: rx }
 }
 
+pub fn stop_orphan() {
+    if let Ok(pid) = std::fs::read_to_string(paths::core_pid_file()) {
+        if let Ok(pid) = pid.trim().parse::<u32>() {
+            sys::kill_if_core(pid, &paths::core_bin());
+        }
+        let _ = std::fs::remove_file(paths::core_pid_file());
+    }
+}
+
 impl Actor {
     fn set(&self, f: impl FnOnce(&mut CoreStatus)) {
-        self.status.send_modify(f);
+        self.status.send_modify(|s| {
+            f(s);
+            s.dns_pending = self.network.dns_pending();
+        });
     }
 
     async fn handle(&mut self, msg: Msg) {
@@ -150,28 +186,18 @@ impl Actor {
                 }
                 let _ = reply.send(res);
             }
-            Msg::Stop(reply) => {
-                self.shutdown().await;
-                let _ = reply.send(());
-            }
-            Msg::Restore(reply) => {
-                self.shutdown().await;
-                let _ = reply.send(netrestore::restore(None).await);
+            Msg::Stop(mode, reply) => {
+                let _ = reply.send(self.shutdown(mode).await);
             }
             Msg::Exited { gen, code } => self.on_exit(gen, code).await,
         }
     }
 
     async fn recover_from_previous_run(&mut self) {
-        if let Ok(pid) = std::fs::read_to_string(paths::core_pid_file()) {
-            if let Ok(pid) = pid.trim().parse::<u32>() {
-                sys::kill_if_core(pid, &paths::core_bin());
-            }
-            let _ = std::fs::remove_file(paths::core_pid_file());
-        }
-        if let Some(snap) = netrestore::load() {
-            netrestore::restore(Some(&snap)).await;
-            netrestore::discard();
+        stop_orphan();
+        self.network.recover().await;
+        if self.network.retry_pending() {
+            self.set(|s| s.last_error = Some(RESTORE_PENDING.into()));
         }
         if paths::autostart_flag().exists() && paths::config_file().exists() {
             if netrestore::foreign_tun_active().await {
@@ -181,16 +207,25 @@ impl Actor {
                 });
                 return;
             }
-            let raw = std::fs::read_to_string(paths::config_file()).unwrap_or_default();
-            let prev = inspect_applied(&raw);
-            let tun = prev.tun_enabled;
-            self.applied = Some(prev);
-            self.set(|s| s.tun = tun);
-            self.begin_session().await;
-            if let Err(e) = self.respawn_now().await {
-                self.set(|s| s.last_error = Some(e));
+            self.set(|s| s.phase = CorePhase::Starting);
+            if let Err(e) = self.restore_config().await {
+                self.set(|s| {
+                    s.phase = CorePhase::Failed;
+                    s.last_error = Some(e);
+                });
+                return;
             }
+            self.respawn().await;
         }
+    }
+
+    async fn restore_config(&mut self) -> Result<(), String> {
+        // Each daemon launch has a new controller. Never boot the old listener and then probe the new one.
+        let clean = load_autostart(&paths::config_file(), &self.controller)?;
+        commit_config(&clean).await?;
+        self.set(|s| s.tun = clean.tun_enabled);
+        self.applied = Some(clean);
+        Ok(())
     }
 
     async fn start(&mut self, raw: String) -> Result<(), String> {
@@ -205,7 +240,7 @@ impl Actor {
         {
             let _ = sys::write_private(&paths::autostart_flag(), b"1");
             if clean.tun_enabled {
-                self.dns.takeover(&mut self.snapshot).await;
+                self.network.takeover().await;
             }
             self.set(|s| {
                 s.tun = clean.tun_enabled;
@@ -213,12 +248,7 @@ impl Actor {
             });
             return Ok(());
         }
-        sys::ensure_private_dir(&paths::state_dir()).map_err(|e| e.to_string())?;
-        stage_geodata(&paths::state_dir(), false);
-        sys::write_private(&paths::staged_config_file(), clean.yaml.as_bytes()).map_err(|e| e.to_string())?;
-        sys::verify_core(&paths::core_bin())?;
-        check_config(&paths::staged_config_file(), clean.has_providers).await?;
-        std::fs::rename(paths::staged_config_file(), paths::config_file()).map_err(|e| e.to_string())?;
+        commit_config(&clean).await?;
         let _ = sys::write_private(&paths::autostart_flag(), b"1");
         self.set(|s| s.tun = clean.tun_enabled);
         let same_tun = self.applied.as_ref().is_some_and(|a| a.tun == clean.tun);
@@ -232,7 +262,7 @@ impl Actor {
             let tun_enabled = clean.tun_enabled;
             self.applied = Some(clean);
             if tun_enabled {
-                self.dns.takeover(&mut self.snapshot).await;
+                self.network.takeover().await;
                 if mode_changed || fake_ip_changed {
                     netrestore::flush_resolver().await;
                 }
@@ -246,34 +276,34 @@ impl Actor {
         let tun_enabled = clean.tun_enabled;
         self.stop_core().await;
         self.applied = Some(clean);
-        self.begin_session().await;
         self.restarts = 0;
         self.health_fails = 0;
         self.restart_at = None;
         let res = self.respawn_now().await;
         if res.is_ok() && !tun_enabled && prev_tun_enabled {
-            netrestore::restore(self.snapshot.as_ref()).await;
+            self.network.restore(false).await;
+            self.set(|s| s.last_error = self.network.retry_pending().then(|| RESTORE_PENDING.into()));
         }
         if res.is_ok() && (tun_enabled || prev_tun_enabled) {
             netrestore::flush_resolver().await;
         }
         if res.is_err() {
-            self.shutdown().await;
+            self.shutdown(StopMode::Disable).await;
             self.set(|s| s.phase = CorePhase::Failed);
         }
         res
     }
 
-    async fn begin_session(&mut self) {
-        if self.snapshot.is_none() {
-            let snap = netrestore::capture().await;
-            netrestore::persist(&snap);
-            self.snapshot = Some(snap);
-        }
-    }
-
     async fn respawn_now(&mut self) -> Result<(), String> {
-        self.set(|s| s.phase = CorePhase::Starting);
+        if self.status.borrow().tun {
+            self.network.begin().await;
+        }
+        self.set(|s| {
+            s.phase = CorePhase::Starting;
+            s.pid = None;
+            s.started_at_ms = None;
+            s.fake_ip_enabled = None;
+        });
         self.gen += 1;
         let mut running = spawn_core(self.gen, self.tx.clone())?;
         let pid = running.pid;
@@ -283,7 +313,7 @@ impl Actor {
             Ok(()) => {
                 flush_stale_fake_ip_on_upgrade(&self.controller).await;
                 if self.status.borrow().tun {
-                    self.dns.takeover(&mut self.snapshot).await;
+                    self.network.takeover().await;
                 }
                 self.health_fails = 0;
                 self.set(|s| {
@@ -302,117 +332,132 @@ impl Actor {
 
     async fn respawn(&mut self) {
         if let Err(e) = self.respawn_now().await {
-            self.set(|s| s.last_error = Some(e));
-            let gen = self.gen;
-            self.on_exit(gen, None).await;
+            // Spawning can fail before there is a child to deliver an Exited message.
+            self.recover(e).await;
         }
     }
 
     async fn check_health(&mut self) {
+        if self.network.retry_pending() && self.network.retry().await {
+            self.set(|s| {
+                if s.last_error.as_deref() == Some(RESTORE_PENDING) {
+                    s.last_error = None;
+                }
+            });
+        }
         if self.running.is_none() || self.status.borrow().phase != CorePhase::Running {
             self.health_fails = 0;
             return;
         }
         if matches!(http(&self.controller, "GET", "/version", None).await, Ok((200, _))) {
             self.health_fails = 0;
+            if self.restarts > 0 && self.running.as_ref().is_some_and(|r| r.since.elapsed() >= STABLE_AFTER) {
+                self.restarts = 0;
+                self.set(|s| s.restarts = 0);
+            }
             if self.status.borrow().tun {
-                self.dns.takeover(&mut self.snapshot).await;
+                self.network.takeover().await;
+                self.status.send_if_modified(|s| {
+                    let pending = self.network.dns_pending();
+                    let changed = s.dns_pending != pending;
+                    s.dns_pending = pending;
+                    changed
+                });
             }
             return;
         }
         self.health_fails = self.health_fails.saturating_add(1);
         if self.health_fails >= HEALTH_FAIL_LIMIT {
-            self.health_fails = 0;
-            let gen = self.gen;
-            self.stop_core().await;
-            netrestore::restore(self.snapshot.as_ref()).await;
-            self.restarts += 1;
-            let restarts = self.restarts;
-            let reason = "内核控制端口连续无响应，正在自动拉起恢复".to_string();
-            if restarts > MAX_RESTARTS {
-                self.restart_at = None;
-                self.set(|s| {
-                    s.phase = CorePhase::Failed;
-                    s.pid = None;
-                    s.restarts = restarts;
-                    s.last_error = Some(format!("连续 {MAX_RESTARTS} 次自动恢复失败，已停止并恢复网络。{reason}"));
-                });
-            } else {
-                self.restart_at = Some(tokio::time::Instant::now() + backoff(restarts));
-                self.set(|s| {
-                    s.phase = CorePhase::Recovering;
-                    s.pid = None;
-                    s.restarts = restarts;
-                    s.last_error = Some(format!("{reason} (gen {gen})"));
-                });
-            }
+            self.recover("内核控制端口连续无响应".into()).await;
         }
     }
 
     async fn on_exit(&mut self, gen: u64, code: Option<i32>) {
-        if self.running.as_ref().is_none_or(|r| r.gen != gen) {
+        let Some(child) = &self.running else { return };
+        if child.gen != gen {
             return;
         }
-        self.health_fails = 0;
-        let ran = self.running.as_ref().map_or(Duration::ZERO, |r| r.since.elapsed());
-        self.stop_core().await;
-        netrestore::restore(self.snapshot.as_ref()).await;
-        if ran >= STABLE_AFTER {
+        if child.since.elapsed() >= STABLE_AFTER {
             self.restarts = 0;
         }
-        self.restarts += 1;
-        let restarts = self.restarts;
         let tail = clean_core_error(&read_file_tail(&paths::core_log(), LOG_TAIL_BYTES), 300);
         let reason = format!(
             "内核异常退出（{}）{}",
             code.map_or("信号终止".into(), |c| format!("退出码 {c}")),
             if tail.is_empty() { String::new() } else { format!("：{tail}") }
         );
-        if restarts > MAX_RESTARTS {
-            self.restart_at = None;
-            self.set(|s| {
-                s.phase = CorePhase::Failed;
-                s.pid = None;
-                s.restarts = restarts;
-                s.last_error = Some(format!("连续 {MAX_RESTARTS} 次自动恢复失败，已停止并恢复网络。{reason}"));
-            });
-            return;
+        self.recover(reason).await;
+    }
+
+    async fn recover(&mut self, reason: String) {
+        self.health_fails = 0;
+        if self.running.is_some() {
+            self.stop_core().await;
         }
-        self.restart_at = Some(tokio::time::Instant::now() + backoff(restarts));
+        self.network.restore(false).await;
+        let exhausted = self.restarts >= MAX_RESTARTS;
+        self.restart_at = if exhausted {
+            None
+        } else {
+            self.restarts += 1;
+            Some(tokio::time::Instant::now() + backoff(self.restarts))
+        };
         self.set(|s| {
-            s.phase = CorePhase::Recovering;
+            s.phase = if exhausted { CorePhase::Failed } else { CorePhase::Recovering };
             s.pid = None;
-            s.restarts = restarts;
-            s.last_error = Some(reason);
+            s.started_at_ms = None;
+            s.fake_ip_enabled = None;
+            s.restarts = self.restarts;
+            s.last_error = Some(if exhausted {
+                format!("连续 {MAX_RESTARTS} 次自动恢复失败，已停止内核。{reason}")
+            } else {
+                reason
+            });
         });
     }
 
     async fn stop_core(&mut self) {
-        self.dns.stop().await;
-        if let Some(mut r) = self.running.take() {
-            if let Some(kill) = r.kill.take() {
-                let _ = kill.send(());
-            }
-            let _ = tokio::time::timeout(Duration::from_secs(6), &mut r.done).await;
+        self.network.stop_relay().await;
+        if let Some(running) = self.running.take() {
+            running.stop().await;
         }
         let _ = std::fs::remove_file(paths::core_pid_file());
     }
 
-    async fn shutdown(&mut self) {
+    async fn shutdown(&mut self, mode: StopMode) -> Vec<String> {
         self.restart_at = None;
+        if mode != StopMode::ServiceExit {
+            let _ = std::fs::remove_file(paths::autostart_flag());
+        }
         self.stop_core().await;
-        netrestore::restore(self.snapshot.as_ref()).await;
-        self.snapshot = None;
+        let actions = self.network.restore(mode == StopMode::Repair).await;
         self.applied = None;
-        netrestore::discard();
-        let _ = std::fs::remove_file(paths::autostart_flag());
         self.set(|s| {
             s.phase = CorePhase::Stopped;
             s.pid = None;
             s.started_at_ms = None;
+            s.fake_ip_enabled = None;
+            s.last_error = self.network.retry_pending().then(|| RESTORE_PENDING.into());
+            s.tun = false;
             s.restarts = 0;
         });
+        actions
     }
+}
+
+fn load_autostart(path: &std::path::Path, controller: &Controller) -> Result<Sanitized, String> {
+    let raw = std::fs::read_to_string(path).map_err(|e| format!("读取自启配置失败：{e}"))?;
+    sanitize(&raw, controller)
+}
+
+async fn commit_config(clean: &Sanitized) -> Result<(), String> {
+    sys::ensure_private_dir(&paths::state_dir()).map_err(|e| e.to_string())?;
+    stage_geodata(&paths::state_dir(), false);
+    sys::write_private(&paths::staged_config_file(), clean.yaml.as_bytes()).map_err(|e| e.to_string())?;
+    sys::verify_core(&paths::core_bin())?;
+    check_config(&paths::staged_config_file(), clean.has_providers).await?;
+    std::fs::rename(paths::staged_config_file(), paths::config_file()).map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 fn core_command() -> tokio::process::Command {
@@ -614,56 +659,4 @@ where
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn autostart_reads_tun_mode_and_fake_ip_from_applied_config() {
-        let on = inspect_applied("mode: Global\ntun:\n  enable: true\n  stack: mixed\ndns:\n  enable: true\n  enhanced-mode: fake-ip\n");
-        assert!(on.tun_enabled && on.mode == "global" && on.fake_ip != yaml_serde::Value::Null);
-        assert!(!inspect_applied("tun:\n  enable: false\n").tun_enabled);
-        assert!(!inspect_applied("mixed-port: 7897\n").tun_enabled);
-        assert!(!inspect_applied("").tun_enabled);
-    }
-
-    #[test]
-    fn backoff_doubles_from_one_second_and_caps() {
-        let secs: Vec<u64> = (1..=7).map(|n| backoff(n).as_secs()).collect();
-        assert_eq!(secs, [1, 2, 4, 8, 16, 32, 32]);
-        assert_eq!(backoff(0).as_secs(), 1);
-        assert_eq!(
-            clean_core_error(
-                "time=\"2026-12-09T18:00:00+08:00\" level=info msg=\"Start\"\ntime=\"2026-12-09T18:00:00+08:00\" level=fatal msg=\"Parse config error: invalid proxy\"\n",
-                200
-            ),
-            "Parse config error: invalid proxy"
-        );
-    }
-
-    #[tokio::test]
-    async fn speaks_http_to_controller_with_bearer_secret() {
-        let (client, mut server) = tokio::io::duplex(4096);
-        let peer = tokio::spawn(async move {
-            let mut buf = vec![0u8; 1024];
-            let n = server.read(&mut buf).await.unwrap();
-            server.write_all(b"HTTP/1.1 204 No Content\r\n\r\n").await.unwrap();
-            drop(server);
-            String::from_utf8_lossy(&buf[..n]).into_owned()
-        });
-        let res = http_over(client, "abc", "PUT", "/configs?force=true", r#"{"path":"/var/db/clearpath/config.yaml"}"#).await;
-        assert_eq!(res, Ok((204, String::new())));
-        let req = peer.await.unwrap();
-        assert!(req.starts_with("PUT /configs?force=true HTTP/1.1\r\n"));
-        assert!(req.contains("Authorization: Bearer abc\r\n") && req.ends_with("config.yaml\"}"));
-    }
-
-    #[test]
-    fn read_file_tail_bounds_memory_on_large_logs() {
-        let tmp = std::env::temp_dir().join(format!("clearpath-tail-{}.log", std::process::id()));
-        std::fs::write(&tmp, format!("{}TAIL-END", "x".repeat(2048))).unwrap();
-        let tail = read_file_tail(&tmp, 32);
-        let _ = std::fs::remove_file(&tmp);
-        assert_eq!(tail.len(), 32);
-        assert!(tail.ends_with("TAIL-END"));
-    }
-}
+mod tests;

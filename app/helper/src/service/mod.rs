@@ -99,17 +99,16 @@ async fn daemon(stop: Arc<Notify>) -> Result<(), String> {
     let core = kernel::spawn(pick_controller()?);
     let ctx = Arc::new(Ctx { core: core.clone(), record, uninstall: Notify::new() });
     let removing = tokio::select! {
-        res = server::serve(Arc::clone(&ctx)) => {
-            res.map_err(|e| e.to_string())?;
-            false
-        }
-        () = stop.notified() => false,
-        () = ctx.uninstall.notified() => true,
+        res = server::serve(Arc::clone(&ctx)) => res.map(|_| false).map_err(|e| e.to_string()),
+        () = stop.notified() => Ok(false),
+        () = ctx.uninstall.notified() => Ok(true),
     };
-    core.stop().await;
+    // A daemon restart or host shutdown must preserve the user's startup preference.
+    let shutdown = core.exit().await;
     #[cfg(unix)]
     let _ = std::fs::remove_file(crate::protocol::SOCKET_PATH);
-    if removing {
+    shutdown?;
+    if removing? && !core.status().dns_pending {
         remove_self();
     }
     Ok(())
