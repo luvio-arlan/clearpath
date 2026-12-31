@@ -6,11 +6,10 @@ pub mod connections;
 pub mod logs;
 
 use crate::models::LocalShieldStatus;
-use crate::platform::clash_verge_config_dir;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 use crate::subscription::compose::PROBE_GROUP;
 pub use ipc::is_managed_active;
 pub use traffic::{
@@ -18,7 +17,9 @@ pub use traffic::{
     subscribe_live_traffic, LiveTrafficEvent,
 };
 
-pub fn set_managed_controller(controller: Option<(String, String)>) {
+pub fn set_managed_controller(controller: Option<(String, String)>, fake_ip: Option<bool>) {
+    let previous = std::mem::replace(&mut *MANAGED_FAKE_IP.lock().unwrap_or_else(|e| e.into_inner()), fake_ip);
+    if previous != fake_ip { invalidate_slow_shield(); }
     if ipc::set_managed_controller(controller) {
         invalidate_slow_shield();
         traffic::reconnect_traffic_stream();
@@ -39,12 +40,6 @@ struct CachedSlowShield {
     tun_stack: Option<String>,
     fake_ip_enabled: Option<bool>,
     quic_blocked: Option<bool>,
-}
-
-#[derive(Clone)]
-struct CachedDnsCheck {
-    mtime: Option<SystemTime>,
-    fake_ip_enabled: bool,
 }
 
 #[derive(Deserialize)]
@@ -79,7 +74,14 @@ struct MihomoConnectionsResp {
 }
 
 #[derive(Deserialize)]
+struct RuleExtra {
+    #[serde(default)]
+    disabled: bool,
+}
+
+#[derive(Deserialize)]
 struct MihomoRuleEntry {
+    extra: Option<RuleExtra>,
     #[serde(default, rename = "type")]
     rule_type: String,
     #[serde(default)]
@@ -90,66 +92,45 @@ struct MihomoRuleEntry {
 
 #[derive(Deserialize)]
 struct MihomoRulesResp {
-    #[serde(default)]
     rules: Vec<MihomoRuleEntry>,
 }
 
 static PREV_TRAFFIC: Mutex<Option<(Instant, u64, u64)>> = Mutex::new(None);
 static SHIELD_GENERATION: AtomicU64 = AtomicU64::new(0);
 static SLOW_SHIELD_CACHE: OnceLock<Mutex<Option<CachedSlowShield>>> = OnceLock::new();
-static DNS_FILE_CACHE: OnceLock<Mutex<Option<CachedDnsCheck>>> = OnceLock::new();
+static MANAGED_FAKE_IP: Mutex<Option<bool>> = Mutex::new(None);
 
-async fn check_fake_ip_config_async() -> Option<bool> {
-    if ipc::is_managed_active() {
-        let cfg = tokio::task::spawn_blocking(crate::storage::load_custom_config)
-            .await
-            .ok()?;
-        return Some(cfg.dns_enable && cfg.dns_enhanced_mode == "fake-ip");
-    }
-    let dns_path = clash_verge_config_dir().await?.join("dns_config.yaml");
-    let mtime = tokio::fs::metadata(&dns_path).await.ok()?.modified().ok();
-
-    {
-        let cache = DNS_FILE_CACHE.get_or_init(|| Mutex::new(None));
-        if let Ok(guard) = cache.lock() {
-            if let Some(entry) = guard.as_ref() {
-                if entry.mtime == mtime && mtime.is_some() {
-                    return Some(entry.fake_ip_enabled);
-                }
-            }
+fn quic_guard(rules: &[MihomoRuleEntry]) -> Option<bool> {
+    let mut uncertain = false;
+    for rule in rules {
+        if rule.extra.as_ref().is_some_and(|e| e.disabled) { continue; }
+        if rule.rule_type.eq_ignore_ascii_case("match") { break; }
+        if !rule.proxy.eq_ignore_ascii_case("reject") || !rule.rule_type.eq_ignore_ascii_case("and") { continue; }
+        let payload = rule.payload.to_ascii_lowercase().replace(' ', "");
+        match payload.as_str() {
+            "((network,udp)&&(dstport,443))" |
+            "((network,udp)&&(dstport,443)&&(not,(!(or,((geosite,cn)||(geoip,cn))))))" => return Some(true),
+            _ if payload.contains("(network,udp)") && payload.contains("(dstport,443)") => uncertain = true,
+            _ => {}
         }
     }
-
-    let content = tokio::fs::read_to_string(&dns_path).await.ok()?;
-    let enabled = content.contains("fake-ip");
-    if let Ok(mut guard) = DNS_FILE_CACHE.get_or_init(|| Mutex::new(None)).lock() {
-        *guard = Some(CachedDnsCheck {
-            mtime,
-            fake_ip_enabled: enabled,
-        });
-    }
-    Some(enabled)
+    (!uncertain).then_some(false)
 }
 
 async fn refresh_slow_shield_cache() -> Option<CachedSlowShield> {
     let generation = SHIELD_GENERATION.load(Ordering::Acquire);
-    let (cfg_res, rules_res, fake_ip_enabled) = tokio::join!(
+    let (cfg_res, rules_res) = tokio::join!(
         ipc::get_typed::<MihomoConfigsResp>("/configs"),
         ipc::get_typed::<MihomoRulesResp>("/rules"),
-        check_fake_ip_config_async()
     );
 
     let (cfg, src) = cfg_res.ok()?;
-    let quic_blocked = rules_res.ok().map(|(rules, _)| {
-        rules.rules.iter().any(|r| {
-            r.proxy.eq_ignore_ascii_case("REJECT")
-                && r.payload
-                    .as_bytes()
-                    .windows(3)
-                    .any(|w| w.eq_ignore_ascii_case(b"UDP"))
-                && r.payload.contains("443")
-        })
-    });
+    let quic_blocked = rules_res.ok()
+        .filter(|(_, source)| *source == src && cfg.mode.as_deref().is_some_and(|m| m.eq_ignore_ascii_case("rule")))
+        .and_then(|(rules, _)| quic_guard(&rules.rules));
+    let fake_ip_enabled = if src == "managed-core" {
+        *MANAGED_FAKE_IP.lock().ok()?
+    } else { None };
 
     let entry = CachedSlowShield {
         fetched_at: Instant::now(),
@@ -169,7 +150,7 @@ async fn refresh_slow_shield_cache() -> Option<CachedSlowShield> {
             *guard = Some(entry.clone());
         }
     }
-    Some(entry)
+    (generation == SHIELD_GENERATION.load(Ordering::Acquire)).then_some(entry)
 }
 
 pub async fn probe_local_shield(force_slow: bool, with_connections: bool) -> LocalShieldStatus {
@@ -488,6 +469,18 @@ pub(crate) fn invalidate_slow_shield() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rule_probe_matches_core_payloads_and_ignores_disabled_or_unreachable_rules() {
+        let rule = |payload: &str| MihomoRuleEntry { rule_type:"AND".into(), proxy:"REJECT".into(), payload:payload.into(), extra:None };
+        let full = "((Network,udp) && (DstPort,443))";
+        assert_eq!(quic_guard(&[rule(full)]), Some(true));
+        assert_eq!(quic_guard(&[rule("((Network,udp) && (DstPort,443) && (NOT,(!(OR,((GeoSite,CN) || (GeoIP,cn))))))")]), Some(true));
+        assert_eq!(quic_guard(&[rule("((Network,udp) && (DstPort,1443))")]), Some(false));
+        assert_eq!(quic_guard(&[MihomoRuleEntry { extra:Some(RuleExtra{disabled:true}), ..rule(full) }]), Some(false));
+        assert_eq!(quic_guard(&[MihomoRuleEntry { rule_type:"Match".into(), ..rule("") },rule(full)]), Some(false));
+        assert_eq!(quic_guard(&[rule("((Network,udp) && (DstPort,443) && (Domain,example.org))")]), None);
+    }
 
     #[test]
     fn network_change_discards_cached_direct_mode() {

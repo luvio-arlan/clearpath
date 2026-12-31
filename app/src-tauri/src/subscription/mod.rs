@@ -501,9 +501,9 @@ pub mod commands {
 
     #[tauri::command]
     pub async fn get_custom_config() -> Result<CustomConfig, String> {
-        tokio::task::spawn_blocking(storage::load_custom_config)
+        tokio::task::spawn_blocking(storage::try_load_custom_config)
             .await
-            .map_err(|e| format!("读取自定义配置失败: {e}"))
+            .map_err(|e| format!("读取自定义配置失败: {e}"))?
     }
 
     #[tauri::command]
@@ -528,7 +528,7 @@ pub mod commands {
             _ => None,
         };
         tokio::task::spawn_blocking(move || {
-            let cfg = config.unwrap_or_else(storage::load_custom_config);
+            let cfg = config.map_or_else(storage::try_load_custom_config, Ok)?;
             match pid_opt {
                 Some(pid) => {
                     let raw = storage::load_profile_raw(&pid)?;
@@ -555,7 +555,7 @@ pub mod commands {
         };
         let cfg_override = request.config;
         let (composed, saved_path) = tokio::task::spawn_blocking(move || -> Result<_, String> {
-            let cfg = cfg_override.unwrap_or_else(storage::load_custom_config);
+            let cfg = cfg_override.map_or_else(storage::try_load_custom_config, Ok)?;
             let (slug, composed) = match pid_opt {
                 Some(pid) => {
                     let raw = storage::load_profile_raw(&pid)?;

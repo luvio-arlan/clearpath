@@ -237,7 +237,10 @@ impl Actor {
                     netrestore::flush_resolver().await;
                 }
             }
-            self.set(|s| s.last_error = None);
+            self.set(|s| {
+                s.fake_ip_enabled = self.applied.as_ref().map(Sanitized::fake_ip_enabled);
+                s.last_error = None;
+            });
             return Ok(());
         }
         let tun_enabled = clean.tun_enabled;
@@ -285,6 +288,7 @@ impl Actor {
                 self.health_fails = 0;
                 self.set(|s| {
                     s.phase = CorePhase::Running;
+                    s.fake_ip_enabled = self.applied.as_ref().map(Sanitized::fake_ip_enabled);
                     s.pid = pid;
                     s.started_at_ms = Some(sys::now_ms());
                     s.restarts = self.restarts;

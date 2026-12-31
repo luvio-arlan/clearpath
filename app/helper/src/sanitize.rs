@@ -36,6 +36,15 @@ pub struct Sanitized {
     pub has_providers: bool,
 }
 
+impl Sanitized {
+    pub fn fake_ip_enabled(&self) -> bool {
+        self.fake_ip.as_sequence().is_some_and(|dns| {
+            dns.first().and_then(Value::as_bool) == Some(true)
+                && dns.get(1).and_then(Value::as_str).is_some_and(|mode| mode.eq_ignore_ascii_case("fake-ip"))
+        })
+    }
+}
+
 fn fake_ip_signature(root: &Mapping) -> Value {
     let Some(Value::Mapping(dns)) = key(root, "dns") else {
         return Value::Null;
@@ -265,6 +274,14 @@ mod tests {
 
     fn ctl() -> Controller {
         Controller { addr: "127.0.0.1:41234".into(), secret: "s3cret".into() }
+    }
+
+    #[test]
+    fn applied_dns_requires_enable_and_exact_mode() {
+        assert!(inspect_applied("dns: {enable: true, enhanced-mode: fake-ip}").fake_ip_enabled());
+        for yaml in ["dns: {enable: false, enhanced-mode: fake-ip}", "dns: {enable: true, enhanced-mode: redir-host, fake-ip-filter: []}", "# fake-ip"] {
+            assert!(!inspect_applied(yaml).fake_ip_enabled());
+        }
     }
 
     fn reject(yaml: &str) -> String {

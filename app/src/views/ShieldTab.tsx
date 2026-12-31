@@ -4,11 +4,9 @@ import { ChevronRight, Globe2, Layers, Network, RefreshCw, ShieldAlert, ShieldCh
 import { CardHeader, PillButton, TONE_TEXT, type Tone } from "../components/ui/Primitives";
 import { useVisibleInterval } from "../hooks/useVisibleInterval";
 import { formatCheckedAt, formatSpeedInline } from "../lib/format";
-import { describeRuntimeGuards, restoreSafeMode, safeModeChanges } from "../lib/configPresets";
-import type { CustomConfig } from "../types/subscription";
+import { describeRuntimeGuards, repairGuards } from "../lib/configPresets";
 import { describeIpv6State, leakNeedsCheck, leakSummary } from "../lib/leak";
 import { api, isTauriRuntime } from "../lib/tauri";
-import { reportError } from "../lib/report";
 import type { LeakCheckResult, LocalShieldStatus } from "../types/telemetry";
 
 let leakInFlight = false;
@@ -86,29 +84,20 @@ export const ShieldTab: React.FC<ShieldTabProps> = ({ shield, leakResult, nodeHo
       }),
     [connected, direct, device?.fakeIpEnabled, device?.ipv6Disabled, device?.quicBlocked, device?.tcpConcurrent],
   );
-  const [savedConfig, setSavedConfig] = useState<CustomConfig | null>(null);
   const [repairing, setRepairing] = useState(false);
-  useEffect(() => {
-    if (!isTauriRuntime()) return;
-    let alive = true;
-    api
-      .getCustomConfig()
-      .then((cfg) => {
-        if (alive) setSavedConfig(cfg);
-      })
-      .catch(reportError("shield.read-config"));
-    return () => {
-      alive = false;
-    };
-  }, []);
-  const pendingFix = savedConfig ? safeModeChanges(savedConfig) : [];
+  const canRepair = guards.level === "warn" && device?.mihomoSource === "managed-core" && isTauriRuntime();
   const repair = async () => {
-    if (!savedConfig || repairing || pendingFix.length === 0) return;
+    if (!canRepair || repairing) return;
     setRepairing(true);
     try {
-      const next = isTauriRuntime() ? await api.saveCustomConfig(restoreSafeMode(savedConfig), savedConfig) : restoreSafeMode(savedConfig);
-      setSavedConfig(next);
-      onToast?.("已恢复完整防护并热重载内核");
+      const saved = await api.getCustomConfig();
+      const status = await api.engineStatus();
+      if (status.phase !== "running" || status.mode === "direct") {
+        onToast?.("内核状态已变化，请重新检测");
+        return;
+      }
+      await api.saveCustomConfig(repairGuards(saved, guards.missing), saved);
+      onToast?.("已提交防护设置，请核对检测结果。若未生效，请检查附加 YAML 和自定义规则");
     } catch (err) {
       onToast?.(typeof err === "string" ? err : "恢复防护失败，请重试");
     } finally {
@@ -162,20 +151,29 @@ export const ShieldTab: React.FC<ShieldTabProps> = ({ shield, leakResult, nodeHo
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--ink-primary)]">
             {guards.level === "ok" ? <ShieldCheck size={16} className="text-emerald-400" /> : <ShieldAlert size={16} className="text-amber-400" />}
-            {guards.level === "off" ? "开启代理后核对防护" : guards.level === "ok" ? "防护项全部就绪" : `有 ${guards.missing.length} 项防护未开启`}
+            {guards.level === "off"
+              ? "开启代理后核对防护"
+              : guards.level === "ok"
+                ? "防护项全部就绪"
+                : guards.level === "unknown"
+                  ? "防护状态尚未确认"
+                  : `有 ${guards.missing.length} 项防护未开启`}
           </div>
           <div className="mt-1 text-[12px] text-[var(--ink-muted)]">
             {guards.level === "off"
               ? "以下开关来自内核实际运行态，开启代理后逐项核对"
-              : `已开启 ${guards.onCount}/${guards.knownCount} 项 · 修改会立即热重载内核`}
+              : `已开启 ${guards.onCount}/${guards.items.length} 项 · 未读取 ${guards.items.length - guards.knownCount} 项`}
           </div>
         </div>
-        {pendingFix.length > 0 && isTauriRuntime() && (
+        {canRepair && (
           <PillButton
             disabled={repairing}
             busy={repairing}
             onClick={() => void repair()}
-            title={`将恢复：${pendingFix.join("、")}`}
+            title={`将恢复：${guards.items
+              .filter((item) => item.on === false)
+              .map((item) => item.label)
+              .join("、")}`}
             icon={<ShieldCheck size={14} />}
           >
             {repairing ? "正在修复" : "一键修复防护"}
@@ -191,7 +189,7 @@ export const ShieldTab: React.FC<ShieldTabProps> = ({ shield, leakResult, nodeHo
             icon={item.on ? <ShieldCheck size={16} /> : <ShieldAlert size={16} />}
             tone={guards.level === "off" || item.on === null ? "zinc" : item.on ? "emerald" : "amber"}
             text={guards.level === "off" ? "不适用" : item.on === null ? "未读取" : item.on ? "已开启" : "已关闭"}
-            detail={item.detail}
+            detail={guards.level === "off" || item.on === null ? "暂无可靠检测结果" : item.detail}
           />
         ))}
       </div>

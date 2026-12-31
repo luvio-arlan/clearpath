@@ -216,3 +216,25 @@ fn refresh_uses_latest_local_calibration_and_only_resets_it_on_a_new_cycle() {
         assert_eq!(quota.calibrated_raw_baseline, None);
     });
 }
+
+#[test]
+fn custom_config_replacement_and_corruption_are_not_cache_hits() {
+    isolated_storage(|| {
+        ensure_dirs().unwrap();
+        let path = custom_config_file();
+        let mut cfg = CustomConfig::default();
+        let write = |cfg: &CustomConfig| write_atomic_file(&path, &serde_json::to_vec(cfg).unwrap(), true).unwrap();
+        write(&cfg);
+        let timestamp = fs::metadata(&path).unwrap().modified().unwrap();
+        let original = try_load_custom_config().unwrap();
+        cfg.mixed_port += 1;
+        write(&cfg);
+        fs::File::options().write(true).open(&path).unwrap().set_modified(timestamp).unwrap();
+        assert_ne!(try_load_custom_config().unwrap().mixed_port, original.mixed_port);
+        fs::write(&path, b"{").unwrap();
+        assert!(try_load_custom_config().is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"{");
+        write(&cfg);
+        assert_eq!(try_load_custom_config().unwrap().mixed_port, cfg.mixed_port);
+    });
+}

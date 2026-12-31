@@ -13,7 +13,7 @@ export const APP_SHORTCUTS: ReadonlyArray<ShortcutHint> = [
   { keys: ["Esc"], label: "关闭当前弹窗、浮层或取消选择" },
 ];
 
-/** 焦点在可输入元素上时，字母快捷键（如 ?）不应抢走按键；⌘ 组合除外。 */
+/** 焦点在可输入元素上时，字母快捷键（如 ?）不应抢走按键。 */
 export function isTypingTarget(el: EventTarget | null): boolean {
   if (!el || typeof el !== "object") return false;
   const node = el as { tagName?: unknown; isContentEditable?: unknown; getAttribute?: (name: string) => string | null };
@@ -55,10 +55,9 @@ interface KeyLike {
   target?: EventTarget | null;
 }
 
-function modAction(key: string, pages: readonly string[], overlayOpen: boolean): AppShortcutAction | null {
+function modAction(key: string, pages: readonly string[]): AppShortcutAction | null {
   const lower = key.toLowerCase();
   if (lower === "k") return { kind: "palette" };
-  if (overlayOpen) return null;
   if (key === ",") return { kind: "settings" };
   if (key === "\\") return { kind: "workspace" };
   const index = digitIndex(key);
@@ -68,8 +67,7 @@ function modAction(key: string, pages: readonly string[], overlayOpen: boolean):
 
 /** 纯函数按键分发：返回动作或 null；模态 / 输入框 / 输入法组合期间的边界都在这里判定。 */
 export function resolveAppShortcut(e: KeyLike, pages: readonly string[], overlayOpen: boolean): AppShortcutAction | null {
-  if (e.defaultPrevented || e.isComposing || e.altKey) return null;
-  if (e.metaKey || e.ctrlKey) return e.shiftKey ? null : modAction(e.key, pages, overlayOpen);
-  if (e.key !== "?" || overlayOpen) return null;
-  return isTypingTarget(e.target ?? null) ? null : { kind: "help" };
+  if (e.defaultPrevented || e.isComposing || e.altKey || overlayOpen || isTypingTarget(e.target ?? null)) return null;
+  if (e.metaKey || e.ctrlKey) return e.shiftKey ? null : modAction(e.key, pages);
+  return e.key === "?" ? { kind: "help" } : null;
 }

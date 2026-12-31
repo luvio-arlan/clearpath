@@ -135,7 +135,11 @@ impl Engine {
             Some(Observation::Core { core, .. }) if next.phase.has_core() => core.controller.clone().zip(core.secret.clone()),
             _ => None,
         };
-        crate::mihomo::set_managed_controller(managed);
+        let fake_ip = match &obs {
+            Some(Observation::Core { core, .. }) if core.phase == super::protocol::CorePhase::Running => core.fake_ip_enabled,
+            _ => None,
+        };
+        crate::mihomo::set_managed_controller(managed, fake_ip);
         if guard.phase != next.phase {
             self.bump_net_epoch();
         }

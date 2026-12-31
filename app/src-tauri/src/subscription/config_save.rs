@@ -45,7 +45,7 @@ pub(super) async fn commit(
 ) -> Result<CustomConfig, String> {
     let _op = state.engine.op_lock.lock().await;
     let (before, saved) = tokio::task::spawn_blocking(move || {
-        let current = storage::load_custom_config();
+        let current = storage::try_load_custom_config()?;
         let mut next = merge_changes(&base, &draft, &current)?;
         next.normalize();
         check_config(&next)?;

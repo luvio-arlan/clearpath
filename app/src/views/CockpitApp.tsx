@@ -188,14 +188,15 @@ export const CockpitApp: React.FC = () => {
     onProbe: runFullProbe,
     onCheckUpdate: () => updater.checkForUpdates(false),
     onToast: showToast,
-    pages: ALL_ITEMS.map((item) => ({ id: item.id, title: item.label, keywords: `${item.id} ${item.label}` })),
+    pages: ALL_ITEMS.filter((item) => !hostless || !HOST_ONLY.has(item.id) || item.id === "overview").map((item) => ({
+      id: item.id,
+      title: item.label,
+      keywords: `${item.id} ${item.label}`,
+    })),
   });
   const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
   const visiblePages = useMemo<NavKey[]>(
-    () =>
-      (vpsWorkspace ? (hostless ? VPS_NAV.filter((item) => item.id === "overview") : [...VPS_NAV, ...DIAGNOSTICS]) : [...PROXY_NAV, ...DIAGNOSTICS]).map(
-        (item) => item.id,
-      ),
+    () => (vpsWorkspace ? (hostless ? VPS_NAV.filter((item) => item.id === "overview") : VPS_NAV) : [...PROXY_NAV, ...DIAGNOSTICS]).map((item) => item.id),
     [hostless, vpsWorkspace],
   );
   useAppShortcuts({

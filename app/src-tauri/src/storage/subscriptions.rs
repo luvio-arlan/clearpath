@@ -3,7 +3,7 @@ use crate::models::{CustomConfig, StoredSubscriptionMeta, SubscriptionUserInfo};
 
 pub(super) static SUBSCRIPTIONS_LOCK: Mutex<()> = Mutex::new(());
 static SUBSCRIPTIONS_CACHE: Mutex<Option<(PathBuf, Vec<StoredSubscriptionMeta>)>> = Mutex::new(None);
-type ConfigStamp = (PathBuf, Option<std::time::SystemTime>, u64);
+type ConfigStamp = (PathBuf, u64, u64, i64, i64, u64);
 static CUSTOM_CONFIG_CACHE: Mutex<Option<(ConfigStamp, CustomConfig)>> = Mutex::new(None);
 pub(super) static CUSTOM_CONFIG_LOCK: Mutex<()> = Mutex::new(());
 
@@ -245,35 +245,39 @@ pub fn load_profile_raw(id: &str) -> Result<String, String> {
 
 /// 配置只在文件元数据变化时重新读取与解析；轮询、测速与状态刷新每轮都会查它。
 pub fn load_custom_config() -> CustomConfig {
+    try_load_custom_config().unwrap_or_default()
+}
+
+/// 写入和启动路径必须区分首次使用与读取失败，避免将默认值应用到正在运行的内核。
+pub fn try_load_custom_config() -> Result<CustomConfig, String> {
+    use std::os::unix::fs::MetadataExt;
     let _guard = lock_ignoring_poison(&CUSTOM_CONFIG_LOCK);
     let path = custom_config_file();
-    let meta = fs::metadata(&path).ok();
-    let stamp: ConfigStamp = (path.clone(), meta.as_ref().and_then(|m| m.modified().ok()), meta.as_ref().map_or(0, |m| m.len()));
-    if let Ok(guard) = CUSTOM_CONFIG_CACHE.lock() {
-        if let Some((cached_stamp, cached)) = guard.as_ref() {
-            if cached_stamp == &stamp {
-                return cached.clone();
-            }
+    let meta = match fs::metadata(&path) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            *lock_ignoring_poison(&CUSTOM_CONFIG_CACHE) = None;
+            return Ok(CustomConfig::default());
+        }
+        Err(e) => return Err(format!("无法检查自定义配置：{e}")),
+    };
+    let stamp: ConfigStamp = (path.clone(), meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec(), meta.len());
+    if let Some((cached_stamp, cached)) = lock_ignoring_poison(&CUSTOM_CONFIG_CACHE).as_ref() {
+        if cached_stamp == &stamp {
+            return Ok(cached.clone());
         }
     }
-    let mut cfg = if meta.is_some() {
-        fs::read_to_string(&path)
-            .ok()
-            .and_then(|raw| serde_json::from_str::<CustomConfig>(&raw).ok())
-            .unwrap_or_default()
-    } else {
-        CustomConfig::default()
-    };
+    let raw = fs::read(&path).map_err(|e| format!("读取自定义配置失败：{e}"))?;
+    let mut cfg: CustomConfig = serde_json::from_slice(&raw)
+        .map_err(|e| format!("自定义配置无效，请检查第 {} 行第 {} 列", e.line(), e.column()))?;
     cfg.normalize();
-    if let Ok(mut guard) = CUSTOM_CONFIG_CACHE.lock() {
-        *guard = Some((stamp, cfg.clone()));
-    }
-    cfg
+    *lock_ignoring_poison(&CUSTOM_CONFIG_CACHE) = Some((stamp, cfg.clone()));
+    Ok(cfg)
 }
 
 #[cfg(test)]
 pub fn save_custom_config(cfg: &CustomConfig) -> Result<(), String> {
-    save_custom_config_checked(cfg, &load_custom_config())
+    save_custom_config_checked(cfg, &try_load_custom_config()?)
 }
 
 pub fn save_custom_config_checked(cfg: &CustomConfig, expected: &CustomConfig) -> Result<(), String> {

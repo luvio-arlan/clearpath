@@ -57,7 +57,7 @@ pub(super) async fn change(
             return Err(tun_guard::conflict_message(&iface));
         }
     }
-    let old = tokio::task::spawn_blocking(storage::load_custom_config).await.map_err(|e| e.to_string())?;
+    let old = tokio::task::spawn_blocking(storage::try_load_custom_config).await.map_err(|e| e.to_string())??;
     let mut next = old.clone();
     change.patch(&mut next);
     if prev.phase != EnginePhase::Running {

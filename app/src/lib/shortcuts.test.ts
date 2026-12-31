@@ -40,8 +40,11 @@ test("open dialogs or menus suppress app shortcuts", () => {
 
 test("resolveAppShortcut maps combos and respects overlays, typing and composition", () => {
   const pages = ["proxy", "profiles", "rules"];
-  assert.deepEqual(resolveAppShortcut({ key: "k", metaKey: true }, pages, true), { kind: "palette" });
-  assert.deepEqual(resolveAppShortcut({ key: "K", ctrlKey: true }, pages, true), { kind: "palette" });
+  assert.deepEqual(resolveAppShortcut({ key: "k", metaKey: true }, pages, false), { kind: "palette" });
+  for (const key of ["1", ",", "k", "\\"])
+    assert.equal(resolveAppShortcut({ key, metaKey: true, target: asTarget({ tagName: "textarea" }) }, pages, false), null);
+  assert.deepEqual(resolveAppShortcut({ key: "k", metaKey: true }, pages, true), null);
+  assert.deepEqual(resolveAppShortcut({ key: "K", ctrlKey: true }, pages, true), null);
   assert.deepEqual(resolveAppShortcut({ key: ",", metaKey: true }, pages, false), { kind: "settings" });
   assert.equal(resolveAppShortcut({ key: ",", metaKey: true }, pages, true), null);
   assert.deepEqual(resolveAppShortcut({ key: "\\", metaKey: true }, pages, false), { kind: "workspace" });

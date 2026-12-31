@@ -5,6 +5,7 @@ import {
   describeGuards,
   describeRuntimeGuards,
   detectConfigPreset,
+  repairGuards,
   restoreSafeMode,
   safeModeChanges,
   summarizeExpertOverrides,
@@ -111,9 +112,40 @@ test("runtime guards count only known flags and list disabled protections", () =
   const unknown = describeRuntimeGuards({ ...base, fakeIpEnabled: null, tcpConcurrent: undefined });
   assert.equal(unknown.knownCount, 2);
   assert.equal(unknown.onCount, 2);
-  assert.equal(unknown.level, "ok", "unread flags are not treated as disabled");
+  assert.equal(unknown.level, "unknown", "unread flags are not treated as disabled");
   assert.deepEqual(unknown.missing, []);
 
   assert.equal(describeRuntimeGuards({ ...base, connected: false }).level, "off");
   assert.equal(describeRuntimeGuards({ ...base, direct: true }).level, "off");
+});
+
+test("repair touches only explicitly disabled guards, preserving overrides", () => {
+  const cfg = {
+    ...DEFAULT_CUSTOM_CONFIG,
+    extraYaml: "log-level: warning",
+    cnDirect: false,
+    bypassLan: false,
+    tunMtu: 1400,
+    ipv6: true,
+    blockQuic: false,
+    tcpConcurrent: false,
+    dnsEnable: false,
+    dnsEnhancedMode: "redir-host" as const,
+  };
+  assert.deepEqual(repairGuards(cfg, []), cfg);
+  assert.deepEqual(repairGuards(cfg, ["quic"]), { ...cfg, blockQuic: true });
+  assert.deepEqual(repairGuards(cfg, ["ipv6", "fakeIp", "tcp"]), { ...cfg, ipv6: false, dnsEnable: true, dnsEnhancedMode: "fake-ip", tcpConcurrent: true });
+});
+
+test("all 81 combinations require four verified protections for green", () => {
+  const flags = [true, false, null];
+  for (const fakeIpEnabled of flags)
+    for (const ipv6Disabled of flags)
+      for (const quicBlocked of flags)
+        for (const tcpConcurrent of flags) {
+          const values = [fakeIpEnabled, ipv6Disabled, quicBlocked, tcpConcurrent];
+          const state = describeRuntimeGuards({ connected: true, direct: false, fakeIpEnabled, ipv6Disabled, quicBlocked, tcpConcurrent });
+          assert.equal(state.level, values.includes(false) ? "warn" : values.includes(null) ? "unknown" : "ok");
+          assert.equal(state.missing.length, values.filter((v) => v === false).length);
+        }
 });

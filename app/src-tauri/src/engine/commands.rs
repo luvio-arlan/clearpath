@@ -51,7 +51,7 @@ fn select_profile<'a>(
 fn compose_for_engine(
     requested: Option<String>, remembered: Option<String>, ensure_takeover: bool,
 ) -> Result<Composed, String> {
-    compose_candidate(requested, remembered, ensure_takeover, storage::load_custom_config())
+    compose_candidate(requested, remembered, ensure_takeover, storage::try_load_custom_config()?)
 }
 
 fn compose_candidate(
@@ -173,7 +173,7 @@ pub async fn reload_if_running(app: &AppHandle, state: &Arc<CockpitState>) -> Re
 }
 
 pub(crate) async fn reload_if_running_locked(app: &AppHandle, state: &Arc<CockpitState>) -> Result<bool, String> {
-    let cfg = tokio::task::spawn_blocking(storage::load_custom_config).await.map_err(|e| e.to_string())?;
+    let cfg = tokio::task::spawn_blocking(storage::try_load_custom_config).await.map_err(|e| e.to_string())??;
     apply_candidate_locked(app, state, cfg).await?;
     Ok(state.engine.snapshot().await.phase == EnginePhase::Running)
 }

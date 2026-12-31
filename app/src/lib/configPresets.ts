@@ -108,7 +108,7 @@ export interface RuntimeGuardSummary {
   onCount: number;
   knownCount: number;
   missing: RuntimeGuardId[];
-  level: "ok" | "warn" | "off";
+  level: "ok" | "warn" | "off" | "unknown";
 }
 
 /**
@@ -152,8 +152,21 @@ export function describeRuntimeGuards(state: {
   const missing = items.filter((item) => item.on === false).map((item) => item.id);
   const known = items.filter((item) => item.on !== null);
   const onCount = known.filter((item) => item.on === true).length;
-  const level = !state.connected || state.direct ? "off" : missing.length === 0 ? "ok" : "warn";
+  const level = !state.connected || state.direct ? "off" : missing.length > 0 ? "warn" : known.length === items.length ? "ok" : "unknown";
   return { items, onCount, knownCount: known.length, missing, level };
+}
+
+export function repairGuards(current: CustomConfig, missing: readonly RuntimeGuardId[]): CustomConfig {
+  const next = { ...current };
+  for (const id of missing) {
+    if (id === "fakeIp") {
+      next.dnsEnable = true;
+      next.dnsEnhancedMode = "fake-ip";
+    } else if (id === "ipv6") next.ipv6 = false;
+    else if (id === "quic") next.blockQuic = true;
+    else if (id === "tcp") next.tcpConcurrent = true;
+  }
+  return next;
 }
 
 export function safeModeChanges(current: CustomConfig): string[] {

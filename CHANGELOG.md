@@ -3,6 +3,18 @@
 All notable changes to **澄径 Clearpath** (formerly Native ISP VPS & Cockpit). The release workflow publishes the section
 matching the release version (`## vX.Y.Z`) as the GitHub Release body (`lint-arch` enforces parity).
 
+## v12.0.1 — 2026-12-31
+
+### 防护与配置
+- 一键修复仅处理内置内核明确关闭的防护项，保留附加 YAML、自定义 DNS 地址、TUN 参数和分流偏好。附加 YAML 仍可覆盖基础设置，修复后请核对检测结果。
+- 四项防护都确认开启后才显示全部就绪。Fake-IP 取自内置网络服务实际应用的配置，旧服务或外部内核无法确认时显示未读取。升级后可能提示更新网络服务。
+- QUIC 检测仅在规则模式核对内核规则，排除端口误匹配、已禁用和兜底规则之后的条目。
+- 加强配置缓存失效判断，修复保留修改时间替换同大小文件时可能读到旧值的问题。读取或解析失败时中止启动、配置保存、重载和导出，避免误用默认值。
+
+### 操作与稳定性
+- 修复编辑文字或打开弹窗时快捷键误触发、VPS 工作区数字快捷键与侧栏不一致，以及无主机时命令面板仍显示不可用页面的问题。
+- 补充防护状态组合、配置保护、内核规则与文件替换回归测试。
+
 ## v12.0.0 — 2026-12-31
 
 ### 命令面板与快捷键
