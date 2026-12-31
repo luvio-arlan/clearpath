@@ -47,7 +47,7 @@
 | **IP 养护** | 只读巡检 IP 归属、DNSBL 与地区一致性 |
 | **内核体检** | 通过 SSH 检查内核参数、防火墙与路由 |
 
-菜单栏浮窗可以直接开关代理、切换线路。**AI Agent 接入（MCP）** 让 Claude Code、Codex CLI、Cursor 等客户端调用换线、规则和诊断工具，在「系统设置」中一键写入。
+主窗口按 `⌘K` 打开命令面板，搜索页面与操作；按 `?` 查看快捷键。菜单栏浮窗可以直接开关代理、切换线路。**AI Agent 接入（MCP）** 让 Claude Code、Codex CLI、Cursor 等客户端调用换线、规则和诊断工具，在「系统设置」中一键写入。
 
 <p align="center"><img src="./docs/images/parity/popover-macos.png" width="320" alt="菜单栏浮窗（离线演示数据）" /></p>
 
