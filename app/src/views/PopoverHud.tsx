@@ -7,6 +7,7 @@ import { subscribeEvent } from "../lib/tauri";
 import { formatTagVersion } from "../lib/updater";
 import type { GitHubReleaseInfo } from "../types/telemetry";
 import { TrayHoverCard } from "./TrayHoverCard";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import { reportError } from "../lib/report";
 
 const loadHudPanel = () => import("./HudPanel");
@@ -60,37 +61,41 @@ export const PopoverHud: React.FC = () => {
         style={{ transformOrigin }}
         className={`tray-shell popover-motion h-full w-full overflow-hidden rounded-[var(--radius-shell)] text-[var(--ink-primary)] ${hover ? "hover-lens-shell" : "popover-shell"}`}
       >
-        {phase === "idle" ? null : hover ? (
-          <TrayHoverCard snapshot={t.snapshot} />
-        ) : mode === "menu" ? (
-          <Suspense fallback={panelLoading}>
-            <TrayContextMenu
-              nodes={t.nodes}
-              activeNode={t.activeNode}
-              notice={t.toast}
-              isDemo={t.isDemo}
-              theme={t.theme}
-              supportsTrayTitle={t.platformInfo.supportsTrayTitle}
-              snapshot={t.snapshot}
-              settings={t.settings}
-              availableUpdateTag={updateTag}
-              onSelectNode={t.selectNode}
-              onRefresh={t.refreshNow}
-              onSaveSettings={t.saveSettings}
-            />
-          </Suspense>
-        ) : (
-          <Suspense fallback={panelLoading}>
-            <HudPanel
-              activeNode={t.activeNode}
-              notice={t.toast}
-              isDemo={t.isDemo}
-              snapshot={t.snapshot}
-              isProbing={t.isProbing}
-              onProbe={t.runFullProbe}
-              onRefresh={t.refreshNow}
-            />
-          </Suspense>
+        {phase === "idle" ? null : (
+          <ErrorBoundary compact resetKey={mode}>
+            {hover ? (
+              <TrayHoverCard snapshot={t.snapshot} />
+            ) : mode === "menu" ? (
+              <Suspense fallback={panelLoading}>
+                <TrayContextMenu
+                  nodes={t.nodes}
+                  activeNode={t.activeNode}
+                  notice={t.toast}
+                  isDemo={t.isDemo}
+                  theme={t.theme}
+                  supportsTrayTitle={t.platformInfo.supportsTrayTitle}
+                  snapshot={t.snapshot}
+                  settings={t.settings}
+                  availableUpdateTag={updateTag}
+                  onSelectNode={t.selectNode}
+                  onRefresh={t.refreshNow}
+                  onSaveSettings={t.saveSettings}
+                />
+              </Suspense>
+            ) : (
+              <Suspense fallback={panelLoading}>
+                <HudPanel
+                  activeNode={t.activeNode}
+                  notice={t.toast}
+                  isDemo={t.isDemo}
+                  snapshot={t.snapshot}
+                  isProbing={t.isProbing}
+                  onProbe={t.runFullProbe}
+                  onRefresh={t.refreshNow}
+                />
+              </Suspense>
+            )}
+          </ErrorBoundary>
         )}
       </div>
       {!hover && phase === "open" && (

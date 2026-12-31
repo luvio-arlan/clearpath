@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useEffect } from "react";
 import ReactDOM from "react-dom/client";
 import "./index.css";
 import { applyAppearance, readCachedGlassTransparency, readCachedTheme } from "./lib/theme";
+import { RootCrashFallback } from "./components/ErrorBoundary";
 import { installUiSounds } from "./lib/sound";
 import { reportError } from "./lib/report";
 import { api, isTauriRuntime } from "./lib/tauri";
@@ -31,11 +32,31 @@ const FirstPaint: React.FC<{ view: "main" | "popover" }> = ({ view }) => {
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing application root");
 
+/** 根级边界：懒加载分块失败或壳层异常时展示重载入口，而不是空白窗口。 */
+class RootBoundary extends React.Component<{ children: React.ReactNode }, { error: Error | null }> {
+  override state: { error: Error | null } = { error: null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  override componentDidCatch(error: Error) {
+    reportError("ui.root-crash")(error.message);
+  }
+
+  override render() {
+    if (this.state.error) return <RootCrashFallback error={this.state.error} />;
+    return this.props.children;
+  }
+}
+
 ReactDOM.createRoot(root).render(
   <React.StrictMode>
-    <Suspense fallback={null}>
-      <Root />
-      <FirstPaint view={isPopover ? "popover" : "main"} />
-    </Suspense>
+    <RootBoundary>
+      <Suspense fallback={null}>
+        <Root />
+        <FirstPaint view={isPopover ? "popover" : "main"} />
+      </Suspense>
+    </RootBoundary>
   </React.StrictMode>,
 );
