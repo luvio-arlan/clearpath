@@ -54,9 +54,13 @@ export async function verifyMinisignSignature({ filePath, sigBase64, pubkeyBase6
   if (!verify(null, payload, keyObj, signature)) throw new Error(`File signature verification failed for ${filePath}`);
 }
 
+export function releaseHeadingIndex(rows, version) {
+  return rows.findIndex((row) => /^## v(\S+)/.exec(row)?.[1] === version);
+}
+
 export function extractReleaseNotes(changelogText, version) {
   const rows = changelogText.split(/\r?\n/);
-  const start = rows.findIndex((row) => /^## v(\S+)/.exec(row)?.[1] === version);
+  const start = releaseHeadingIndex(rows, version);
   if (start < 0) throw new Error(`Missing CHANGELOG section for v${version}`);
   const body = rows.slice(start + 1);
   const end = body.findIndex((row) => row.startsWith("## v"));

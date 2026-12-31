@@ -4,7 +4,16 @@ import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto"
 import * as fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { assembleRelease, backoffDelay, LIVE_RETRY, renderReleasePage, verifyLiveRelease, verifyMinisignSignature } from "./release-manifest.mjs";
+import {
+  assembleRelease,
+  backoffDelay,
+  extractReleaseNotes,
+  LIVE_RETRY,
+  releaseHeadingIndex,
+  renderReleasePage,
+  verifyLiveRelease,
+  verifyMinisignSignature,
+} from "./release-manifest.mjs";
 import { LOCK } from "./prepare-engine.mjs";
 
 const version = "1.2.3";
@@ -42,6 +51,14 @@ async function fixture(t, commentVersion = version, algorithm = "ED") {
   const options = { version, repo, bundlesDir, outDir: path.join(root, "out"), pubkeyBase64, changelogPath, pubDate: "2026-01-02T00:00:00Z" };
   return { options, platformDir, signatures };
 }
+
+test("release preparation and validation require an exact heading and nonempty notes", () => {
+  const other = ["## v1.2.30", "Later", "## v1.2.3-rc.1", "Preview", "See ## v1.2.3"];
+  assert.equal(releaseHeadingIndex(other, version), -1);
+  assert.throws(() => extractReleaseNotes(other.join("\n"), version), /Missing/);
+  assert.throws(() => extractReleaseNotes("## v1.2.3\n\n## v1.2.2\nPrevious", version), /Empty/);
+  assert.equal(releaseHeadingIndex([...other, "## v1.2.3 — today"], version), other.length);
+});
 
 test("T1: verified release has exact assets, two Apple Silicon updater aliases, checksums and release notes", async (t) => {
   const { options, signatures } = await fixture(t);

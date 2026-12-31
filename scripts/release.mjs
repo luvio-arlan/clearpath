@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { releaseHeadingIndex } from "./release-manifest.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const FILES = {
@@ -96,7 +97,7 @@ const SECTIONS = [
   ["perf", "性能"],
 ];
 const changelog = read(FILES.changelog);
-if (!changelog.includes(`## ${tag}`)) {
+if (releaseHeadingIndex(changelog.split(/\r?\n/), version) < 0) {
   const last = git("describe", "--tags", "--abbrev=0");
   const subjects = git("log", `${last}..HEAD`, "--no-merges", "--format=%s")
     .split("\n")

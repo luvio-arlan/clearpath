@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkCoreSpawn, checkHelperAllowlist } from "./lint-engine.mjs";
+import { extractReleaseNotes } from "./release-manifest.mjs";
 import {
   checkCleanWorkspace,
   checkFrontendAsyncGuards,
@@ -417,10 +418,13 @@ if (lockVer && (!notices.includes(`Version: ${lockVer}`) || !notices.includes(`/
 }
 
 const pkgJson = fs.readFileSync(path.join(ROOT, "app/package.json"), "utf8");
-const pkgVer = JSON.parse(pkgJson).version;
+const { version: pkgVer, description } = JSON.parse(pkgJson);
 const tauriVer = tauriConf.version;
 const cargoToml = fs.readFileSync(path.join(ROOT, "app/src-tauri/Cargo.toml"), "utf8");
 const cargoVer = cargoToml.match(/^version\s*=\s*"([^"]+)"/m)?.[1];
+if (!description?.includes("Apple Silicon") || cargoToml.match(/^description\s*=\s*"([^"]+)"/m)?.[1] !== description) {
+  failures.push("[PACKAGE_DESCRIPTION] Align the Apple Silicon description in app/package.json and app/src-tauri/Cargo.toml.");
+}
 const helperToml = path.join(ROOT, "app/helper/Cargo.toml");
 if (fs.existsSync(helperToml) && !/^version\.workspace\s*=\s*true/m.test(fs.readFileSync(helperToml, "utf8"))) {
   failures.push(
@@ -437,9 +441,11 @@ if (!(pkgVer && tauriVer && cargoVer && pkgVer === tauriVer && tauriVer === carg
 
 const changelogPath = path.join(ROOT, "CHANGELOG.md");
 const changelog = fs.existsSync(changelogPath) ? fs.readFileSync(changelogPath, "utf8") : "";
-if (!new RegExp(`^## v${pkgVer.replace(/\./g, "\\.")}\\b`, "m").test(changelog)) {
+try {
+  extractReleaseNotes(changelog, pkgVer);
+} catch {
   failures.push(
-    `[CHANGELOG_PARITY] CHANGELOG.md has no '## v${pkgVer}' section.\n` + `  Fix: Add a '## v${pkgVer} — <date>' section at the top of CHANGELOG.md.`,
+    `[CHANGELOG_PARITY] Missing or empty '## v${pkgVer}' section.\n` + `  Fix: Add the release notes under '## v${pkgVer} — <date>' in CHANGELOG.md.`,
   );
 }
 
