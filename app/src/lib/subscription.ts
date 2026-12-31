@@ -267,73 +267,6 @@ export function parseMultilineText(text: string): string[] {
     .filter((line) => line.length > 0);
 }
 
-export function buildPreviewSubscriptions(): SubscriptionProfile[] {
-  const now = new Date().toISOString();
-  return [
-    {
-      id: "preview-clash-1",
-      name: "示例 Clash 订阅",
-      sourceType: "url",
-      hasUrl: true,
-      urlPreview: "https://sub.example.com/•••",
-      format: "clash",
-      nodeCount: 3,
-      ruleCount: 42,
-      groupCount: 3,
-      userInfo: {
-        upload: 18e9,
-        download: 142e9,
-        total: 1000e9,
-        expire: Math.floor((Date.now() + 45 * 86_400_000) / 1000),
-      },
-      rawUserInfo: {
-        upload: 18e9,
-        download: 142e9,
-        total: 1000e9,
-        expire: Math.floor((Date.now() + 45 * 86_400_000) / 1000),
-      },
-      quotaOverride: null,
-      updatedAt: now,
-      lastError: null,
-      nodes: [
-        {
-          index: 0,
-          name: "🇺🇸 Los Angeles 01",
-          protocol: "vless",
-          server: "203.0.113.88",
-          port: 443,
-          flag: "🇺🇸",
-          city: "Los Angeles 01",
-          ispTag: "VLESS",
-          alreadyInFleet: true,
-        },
-        {
-          index: 1,
-          name: "🇯🇵 Tokyo 02",
-          protocol: "trojan",
-          server: "198.51.100.24",
-          port: 8443,
-          flag: "🇯🇵",
-          city: "Tokyo 02",
-          ispTag: "Trojan",
-          alreadyInFleet: false,
-        },
-        {
-          index: 2,
-          name: "🇸🇬 Singapore 03",
-          protocol: "hysteria2",
-          server: "192.0.2.66",
-          port: 443,
-          flag: "🇸🇬",
-          city: "Singapore 03",
-          ispTag: "Hysteria2",
-          alreadyInFleet: false,
-        },
-      ],
-    },
-  ];
-}
-
 export function buildPreviewComposedConfig(cfg: CustomConfig, profile: SubscriptionProfile | null): ComposedConfigResult {
   const issues: ConfigValidationIssue[] = [];
   if (cfg.dnsEnable && cfg.dnsEnhancedMode === "fake-ip") {
@@ -386,4 +319,37 @@ export function buildPreviewComposedConfig(cfg: CustomConfig, profile: Subscript
     issues,
     savedPath: null,
   };
+}
+
+type SaveConfig = (draft: CustomConfig, base: CustomConfig) => Promise<CustomConfig>;
+
+// 下一次编辑基于上次提交的草稿。必须先拿到实际落盘值，才能保留后端合并的其他字段。
+export function configSaveQueue(write: SaveConfig): SaveConfig {
+  let pending: { draft: CustomConfig; result: Promise<CustomConfig> } | undefined;
+  return async (draft, base) => {
+    const previous = pending;
+    const result = previous ? previous.result.then((saved) => write(rebaseConfigDraft(previous.draft, draft, saved), saved)) : write(draft, base);
+    pending = { draft, result };
+    try {
+      return await result;
+    } finally {
+      if (pending?.result === result) pending = undefined;
+    }
+  };
+}
+
+export function rebaseConfigDraft(base: CustomConfig, draft: CustomConfig, saved: CustomConfig): CustomConfig {
+  const rebased = { ...saved };
+  for (const key of Object.keys(draft) as (keyof CustomConfig)[]) {
+    if (base[key] !== draft[key] && JSON.stringify(base[key]) !== JSON.stringify(draft[key])) {
+      Object.assign(rebased, { [key]: draft[key] });
+    }
+  }
+  return rebased;
+}
+
+export function parseMixedPort(raw: string): number | null {
+  if (!/^\d{1,5}$/.test(raw)) return null;
+  const port = Number(raw);
+  return Number.isInteger(port) && port > 0 && port <= 65535 ? port : null;
 }

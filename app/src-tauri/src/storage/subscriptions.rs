@@ -2,9 +2,10 @@ use super::*;
 use crate::models::{CustomConfig, StoredSubscriptionMeta, SubscriptionUserInfo};
 
 pub(super) static SUBSCRIPTIONS_LOCK: Mutex<()> = Mutex::new(());
-static SUBSCRIPTIONS_CACHE: Mutex<Option<(PathBuf, Vec<StoredSubscriptionMeta>)>> = Mutex::new(None);
 type ConfigStamp = (PathBuf, u64, u64, i64, i64, u64);
-static CUSTOM_CONFIG_CACHE: Mutex<Option<(ConfigStamp, CustomConfig)>> = Mutex::new(None);
+type ConfigCache<T> = Mutex<Option<(ConfigStamp, T)>>;
+static SUBSCRIPTIONS_CACHE: ConfigCache<Vec<StoredSubscriptionMeta>> = Mutex::new(None);
+static CUSTOM_CONFIG_CACHE: ConfigCache<CustomConfig> = Mutex::new(None);
 pub(super) static CUSTOM_CONFIG_LOCK: Mutex<()> = Mutex::new(());
 
 pub fn validate_profile_id(id: &str) -> Result<&str, String> {
@@ -44,33 +45,79 @@ pub(super) fn profile_raw_path(id: &str) -> Result<PathBuf, String> {
 
 pub(super) fn invalidate_subscriptions() {
     *lock_ignoring_poison(&SUBSCRIPTIONS_CACHE) = None;
-    if let Ok(mut cache) = CUSTOM_CONFIG_CACHE.lock() {
-        *cache = None;
+    *lock_ignoring_poison(&CUSTOM_CONFIG_CACHE) = None;
+}
+
+// 调用方持有对应文件的读写锁。只缓存校验成功的结果，外部替换、删除、修复都能立即识别。
+fn read_cached<T: DeserializeOwned + Default + Clone>(
+    path: PathBuf,
+    cache: &ConfigCache<T>,
+    label: &str,
+    validate: impl FnOnce(&mut T) -> Result<(), String>,
+) -> Result<T, String> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = match fs::symlink_metadata(&path) {
+        Ok(meta) if meta.is_file() => meta,
+        Ok(_) => return Err(format!("{label}不是普通文件")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            *lock_ignoring_poison(cache) = None;
+            return Ok(T::default());
+        }
+        Err(e) => return Err(format!("无法检查{label}：{e}")),
+    };
+    let stamp = (path.clone(), meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec(), meta.len());
+    if let Some((cached_stamp, cached)) = lock_ignoring_poison(cache).as_ref() {
+        if cached_stamp == &stamp {
+            return Ok(cached.clone());
+        }
     }
+    let raw = fs::read(&path).map_err(|e| format!("读取{label}失败：{e}"))?;
+    let mut value: T = serde_json::from_slice(&raw)
+        .map_err(|e| format!("{label}无效，请检查第 {} 行第 {} 列", e.line(), e.column()))?;
+    validate(&mut value)?;
+    *lock_ignoring_poison(cache) = Some((stamp, value.clone()));
+    Ok(value)
 }
 
 pub fn load_subscriptions_meta() -> Vec<StoredSubscriptionMeta> {
+    try_load_subscriptions_meta().unwrap_or_default()
+}
+
+pub fn try_load_subscriptions_meta() -> Result<Vec<StoredSubscriptionMeta>, String> {
     let _guard = lock_ignoring_poison(&SUBSCRIPTIONS_LOCK);
-    let path = subscriptions_file();
-    if let Ok(guard) = SUBSCRIPTIONS_CACHE.lock() {
-        if let Some((cached_path, cached)) = guard.as_ref() {
-            if cached_path == &path {
-                return cached.clone();
-            }
-        }
-    }
-    let list = if !path.exists() {
-        Vec::new()
-    } else {
-        match fs::read_to_string(&path) {
-            Ok(raw) => serde_json::from_str(&raw).unwrap_or_default(),
-            Err(_) => Vec::new(),
-        }
-    };
-    if let Ok(mut guard) = SUBSCRIPTIONS_CACHE.lock() {
-        *guard = Some((path, list.clone()));
-    }
-    list
+    read_index()
+}
+
+fn read_index() -> Result<Vec<StoredSubscriptionMeta>, String> {
+    restore::ensure_ready()?;
+    read_cached(subscriptions_file(), &SUBSCRIPTIONS_CACHE, "订阅列表", |list| {
+        backup::check_subscription_ids(list)
+    })
+}
+
+fn read_index_for_write() -> Result<Vec<StoredSubscriptionMeta>, String> {
+    ensure_dirs()?;
+    let list: Vec<StoredSubscriptionMeta> =
+        load_json_for_write(&subscriptions_file())?.unwrap_or_default();
+    backup::check_subscription_ids(&list)?;
+    Ok(list)
+}
+
+fn save_index(list: &[StoredSubscriptionMeta]) -> Result<(), String> {
+    let json = serde_json::to_vec_pretty(list).map_err(|e| e.to_string())?;
+    write_atomic_file(&subscriptions_file(), &json, true)?;
+    *lock_ignoring_poison(&SUBSCRIPTIONS_CACHE) = None;
+    Ok(())
+}
+
+// 导入、刷新和删除都复用备份恢复的事务日志，避免原文与索引只写成功一个。
+fn commit_profile(id: String, raw: Option<&str>, list: &[StoredSubscriptionMeta]) -> Result<(), String> {
+    use restore::Target;
+    let json = serde_json::to_vec_pretty(list).map_err(|e| e.to_string())?;
+    restore::commit(vec![
+        (Target::Profile(id), raw.map(|text| text.as_bytes().to_vec())),
+        (Target::Subscriptions, Some(json)),
+    ])
 }
 
 pub fn upsert_subscription_record(
@@ -117,12 +164,8 @@ fn store_record(
     raw_content: &str,
     expected: Option<&StoredSubscriptionMeta>,
 ) -> Result<(Vec<StoredSubscriptionMeta>, usize), String> {
-    let _guard = lock_ignoring_poison(&SUBSCRIPTIONS_LOCK);
-    let raw_path = profile_raw_path(&meta.id)?;
-    ensure_dirs()?;
-    crate::platform::fs_sec::ensure_dir_restricted(&profiles_dir())?;
-    let mut list: Vec<StoredSubscriptionMeta> =
-        load_json_for_write(&subscriptions_file())?.unwrap_or_default();
+    let _guards = backup::lock_bundle();
+    let mut list = read_index_for_write()?;
     let pos = match expected {
         Some(prev) if prev.id != meta.id => return Err("刷新目标不匹配".into()),
         Some(prev) => {
@@ -132,36 +175,24 @@ fn store_record(
         }
         None => list.iter().position(|item| item.id == meta.id),
     };
-    write_atomic_file(&raw_path, raw_content.as_bytes(), true)?;
+    let id = meta.id.clone();
     if let Some(pos) = pos {
         list[pos] = meta;
     } else {
         list.insert(0, meta);
     }
-    let json = serde_json::to_vec_pretty(&list).map_err(|e| e.to_string())?;
-    let path = subscriptions_file();
-    write_atomic_file(&path, &json, true)?;
-    if let Ok(mut cache) = SUBSCRIPTIONS_CACHE.lock() {
-        *cache = Some((path, list.clone()));
-    }
+    backup::check_subscription_ids(&list)?;
+    commit_profile(id, Some(raw_content), &list)?;
     Ok((list, pos.unwrap_or(0)))
 }
 
 pub fn update_subscription_error(previous: &StoredSubscriptionMeta, err_msg: String) -> Result<(), String> {
     let _guard = lock_ignoring_poison(&SUBSCRIPTIONS_LOCK);
     validate_profile_id(&previous.id)?;
-    ensure_dirs()?;
-    let path = subscriptions_file();
-    let mut list: Vec<StoredSubscriptionMeta> =
-        load_json_for_write(&path)?.unwrap_or_default();
+    let mut list = read_index_for_write()?;
     let pos = require_current(&list, previous)?;
     list[pos].last_error = Some(err_msg);
-    let json = serde_json::to_vec_pretty(&list).map_err(|e| e.to_string())?;
-    write_atomic_file(&path, &json, true)?;
-    if let Ok(mut cache) = SUBSCRIPTIONS_CACHE.lock() {
-        *cache = Some((path, list));
-    }
-    Ok(())
+    save_index(&list)
 }
 
 /// 只刷新订阅上报用量，不动节点内容与 updated_at，供高频轻量探测使用。
@@ -171,10 +202,7 @@ pub fn update_subscription_usage(
 ) -> Result<StoredSubscriptionMeta, String> {
     let _guard = lock_ignoring_poison(&SUBSCRIPTIONS_LOCK);
     validate_profile_id(&previous.id)?;
-    ensure_dirs()?;
-    let path = subscriptions_file();
-    let mut list: Vec<StoredSubscriptionMeta> =
-        load_json_for_write(&path)?.unwrap_or_default();
+    let mut list = read_index_for_write()?;
     let pos = require_current(&list, previous)?;
     let entry = &mut list[pos];
     if let Some(quota) = entry.quota_override.as_mut() {
@@ -184,13 +212,8 @@ pub fn update_subscription_usage(
         }
     }
     entry.user_info = Some(fresh);
-    let updated = entry.clone();
-    let json = serde_json::to_vec_pretty(&list).map_err(|e| e.to_string())?;
-    write_atomic_file(&path, &json, true)?;
-    if let Ok(mut cache) = SUBSCRIPTIONS_CACHE.lock() {
-        *cache = Some((path, list));
-    }
-    Ok(updated)
+    save_index(&list)?;
+    Ok(list.swap_remove(pos))
 }
 
 pub fn update_subscription_quota(
@@ -199,46 +222,42 @@ pub fn update_subscription_quota(
 ) -> Result<StoredSubscriptionMeta, String> {
     let _guard = lock_ignoring_poison(&SUBSCRIPTIONS_LOCK);
     let clean = validate_profile_id(id)?;
-    ensure_dirs()?;
-    let path = subscriptions_file();
-    let mut list: Vec<StoredSubscriptionMeta> =
-        load_json_for_write(&path)?.unwrap_or_default();
+    let mut list = read_index_for_write()?;
     let pos = list
         .iter()
         .position(|item| item.id == clean)
         .ok_or_else(|| "未找到目标订阅".to_string())?;
     mutate(&mut list[pos]);
-    let updated = list[pos].clone();
-    let json = serde_json::to_vec_pretty(&list).map_err(|e| e.to_string())?;
-    write_atomic_file(&path, &json, true)?;
-    if let Ok(mut cache) = SUBSCRIPTIONS_CACHE.lock() {
-        *cache = Some((path, list));
-    }
-    Ok(updated)
+    save_index(&list)?;
+    Ok(list.swap_remove(pos))
 }
 
 pub fn remove_subscription_record(id: &str) -> Result<Vec<StoredSubscriptionMeta>, String> {
-    let _guard = lock_ignoring_poison(&SUBSCRIPTIONS_LOCK);
+    let _guards = backup::lock_bundle();
     let clean = validate_profile_id(id)?;
-    let raw_path = profile_raw_path(clean)?;
-    ensure_dirs()?;
-    let path = subscriptions_file();
-    let mut list: Vec<StoredSubscriptionMeta> =
-        load_json_for_write(&path)?.unwrap_or_default();
-    list.retain(|item| item.id != clean);
-    let json = serde_json::to_vec_pretty(&list).map_err(|e| e.to_string())?;
-    write_atomic_file(&path, &json, true)?;
-    if let Ok(mut cache) = SUBSCRIPTIONS_CACHE.lock() {
-        *cache = Some((path, list.clone()));
-    }
-    if raw_path.exists() {
-        let _ = fs::remove_file(&raw_path);
-    }
+    let mut list = read_index_for_write()?;
+    let pos = list.iter().position(|item| item.id == clean).ok_or("未找到目标订阅")?;
+    let removed = list.remove(pos);
+    commit_profile(removed.id, None, &list)?;
     Ok(list)
 }
 
 pub fn load_profile_raw(id: &str) -> Result<String, String> {
     let _guard = lock_ignoring_poison(&SUBSCRIPTIONS_LOCK);
+    restore::ensure_ready()?;
+    read_profile(id)
+}
+
+/// 下标只对用户看到的那一版订阅有效。索引和原文在同一把锁下读取。
+pub fn load_profile_revision(id: &str, updated_at: &str) -> Result<(StoredSubscriptionMeta, String), String> {
+    let _guard = lock_ignoring_poison(&SUBSCRIPTIONS_LOCK);
+    let meta = read_index()?.into_iter()
+        .find(|m| m.id == id && m.updated_at == updated_at)
+        .ok_or("订阅已更新或移除，请刷新后重新选择")?;
+    Ok((meta, read_profile(id)?))
+}
+
+fn read_profile(id: &str) -> Result<String, String> {
     let path = profile_raw_path(id)?;
     fs::read_to_string(&path).map_err(|e| format!("读取订阅原始内容失败: {e}"))
 }
@@ -250,29 +269,12 @@ pub fn load_custom_config() -> CustomConfig {
 
 /// 写入和启动路径必须区分首次使用与读取失败，避免将默认值应用到正在运行的内核。
 pub fn try_load_custom_config() -> Result<CustomConfig, String> {
-    use std::os::unix::fs::MetadataExt;
     let _guard = lock_ignoring_poison(&CUSTOM_CONFIG_LOCK);
-    let path = custom_config_file();
-    let meta = match fs::metadata(&path) {
-        Ok(meta) => meta,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            *lock_ignoring_poison(&CUSTOM_CONFIG_CACHE) = None;
-            return Ok(CustomConfig::default());
-        }
-        Err(e) => return Err(format!("无法检查自定义配置：{e}")),
-    };
-    let stamp: ConfigStamp = (path.clone(), meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec(), meta.len());
-    if let Some((cached_stamp, cached)) = lock_ignoring_poison(&CUSTOM_CONFIG_CACHE).as_ref() {
-        if cached_stamp == &stamp {
-            return Ok(cached.clone());
-        }
-    }
-    let raw = fs::read(&path).map_err(|e| format!("读取自定义配置失败：{e}"))?;
-    let mut cfg: CustomConfig = serde_json::from_slice(&raw)
-        .map_err(|e| format!("自定义配置无效，请检查第 {} 行第 {} 列", e.line(), e.column()))?;
-    cfg.normalize();
-    *lock_ignoring_poison(&CUSTOM_CONFIG_CACHE) = Some((stamp, cfg.clone()));
-    Ok(cfg)
+    restore::ensure_ready()?;
+    read_cached(custom_config_file(), &CUSTOM_CONFIG_CACHE, "自定义配置", |cfg| {
+        cfg.normalize();
+        Ok(())
+    })
 }
 
 #[cfg(test)]

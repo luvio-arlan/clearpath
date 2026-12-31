@@ -471,6 +471,7 @@ pub struct ImportSubscriptionRequest {
 #[serde(rename_all = "camelCase")]
 pub struct BatchImportNodesRequest {
     pub profile_id: String,
+    pub updated_at: String,
     pub node_indices: Vec<usize>,
 }
 

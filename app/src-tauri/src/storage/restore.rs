@@ -95,7 +95,10 @@ pub(super) fn recover() -> Result<(), String> {
     finish()
 }
 
-fn prepare(files: &[(Target, Vec<u8>)]) -> Result<(), String> {
+// None 删除目标。与替换相同，先把旧文件保留在日志目录，回滚无需额外日志格式。
+type Change = (Target, Option<Vec<u8>>);
+
+fn prepare(files: &[Change]) -> Result<(), String> {
     ensure_dir_restricted(&profiles_dir())?;
     let stage = config_dir().join(STAGE);
     ensure_dir_restricted(&stage)?;
@@ -111,10 +114,12 @@ fn prepare(files: &[(Target, Vec<u8>)]) -> Result<(), String> {
             Err(e) if e.kind() == io::ErrorKind::NotFound => false,
             _ => return Err("恢复目标不是可读的普通文件".into()),
         };
-        let new = stage.join(format!("{index}.new"));
-        write_atomic_file(&new, data, true)?;
-        if fs::read(&new).map_err(io_err)? != *data {
-            return Err("恢复暂存文件校验失败".into());
+        if let Some(data) = data {
+            let new = stage.join(format!("{index}.new"));
+            write_atomic_file(&new, data, true)?;
+            if fs::read(&new).map_err(io_err)? != *data {
+                return Err("恢复暂存文件校验失败".into());
+            }
         }
         journal.push((target, existed));
     }
@@ -125,15 +130,25 @@ fn prepare(files: &[(Target, Vec<u8>)]) -> Result<(), String> {
     sync_dir(&config_dir())
 }
 
-fn publish(files: &[(Target, Vec<u8>)]) -> Result<(), String> {
-    for (index, (target, _)) in files.iter().enumerate() {
-        let src = config_dir().join(PENDING).join(format!("{index}.new"));
-        fs::rename(src, target.path()?).map_err(io_err)?;
+fn publish(files: &[Change]) -> Result<(), String> {
+    for (index, (target, data)) in files.iter().enumerate() {
+        if data.is_some() {
+            let src = config_dir().join(PENDING).join(format!("{index}.new"));
+            fs::rename(src, target.path()?).map_err(io_err)?;
+        } else {
+            match fs::remove_file(target.path()?) {
+                Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(io_err(err)),
+                _ => {}
+            }
+        }
     }
     finish()
 }
 
-pub(super) fn commit(files: Vec<(Target, Vec<u8>)>) -> Result<(), String> {
+pub(super) fn commit(files: Vec<Change>) -> Result<(), String> {
+    if schema::is_read_only() {
+        return Err(schema::read_only_error());
+    }
     ensure_ready()?;
     clean_stage()?;
     if let Err(error) = prepare(&files).and_then(|()| publish(&files)) {
@@ -154,9 +169,9 @@ mod tests {
             ensure_dirs().unwrap();
             fs::write(custom_config_file(), b"original").unwrap();
             let files = vec![
-                (Target::Config, b"changed".to_vec()),
-                (Target::Profile("new".into()), b"new".to_vec()),
-                (Target::Nodes, b"[]".to_vec()),
+                (Target::Config, Some(b"changed".to_vec())),
+                (Target::Profile("new".into()), Some(b"new".to_vec())),
+                (Target::Nodes, Some(b"[]".to_vec())),
             ];
             prepare(&files).unwrap();
             assert!(ensure_ready().is_err());
@@ -164,6 +179,9 @@ mod tests {
             fs::remove_file(pending.join("2.new")).unwrap();
             assert!(publish(&files).is_err());
             assert_eq!(fs::read(custom_config_file()).unwrap(), b"changed");
+            assert!(try_load_custom_config().unwrap_err().contains("未完成"));
+            assert!(try_load_subscriptions_meta().unwrap_err().contains("未完成"));
+            assert!(load_profile_raw("new").unwrap_err().contains("未完成"));
             let raw = profile_raw_path("new").unwrap();
             assert!(raw.is_file());
             fs::remove_file(raw.clone()).unwrap();
@@ -177,14 +195,39 @@ mod tests {
     }
 
     #[test]
+    fn failed_index_publish_restores_both_replaced_and_deleted_profiles() {
+        isolated_storage(|| {
+            ensure_dirs().unwrap();
+            ensure_dir_restricted(&profiles_dir()).unwrap();
+            let raw = profile_raw_path("demo").unwrap();
+            fs::write(&raw, b"original").unwrap();
+            fs::write(subscriptions_file(), b"index").unwrap();
+            for change in [Some(b"updated".to_vec()), None] {
+                let files = vec![
+                    (Target::Profile("demo".into()), change),
+                    (Target::Subscriptions, Some(b"new index".to_vec())),
+                ];
+                prepare(&files).unwrap();
+                fs::remove_file(config_dir().join(PENDING).join("1.new")).unwrap();
+                assert!(publish(&files).is_err());
+                assert_eq!(fs::read(&raw).ok(), files[0].1);
+                recover().unwrap();
+                assert_eq!(fs::read(&raw).unwrap(), b"original");
+                assert_eq!(fs::read(subscriptions_file()).unwrap(), b"index");
+                ensure_ready().unwrap();
+            }
+        });
+    }
+
+    #[test]
     fn failed_staging_leaves_earlier_files_intact() {
         isolated_storage(|| {
             ensure_dirs().unwrap();
             fs::write(custom_config_file(), b"old").unwrap();
             fs::create_dir(nodes_file()).unwrap();
             assert!(commit(vec![
-                (Target::Config, b"new".to_vec()),
-                (Target::Nodes, vec![])
+                (Target::Config, Some(b"new".to_vec())),
+                (Target::Nodes, Some(vec![]))
             ])
             .is_err());
             assert_eq!(fs::read(custom_config_file()).unwrap(), b"old");

@@ -128,6 +128,7 @@ export interface UpdateSubscriptionQuotaRequest {
 
 export interface BatchImportNodesRequest {
   profileId: string;
+  updatedAt: string;
   nodeIndices: number[];
 }
 

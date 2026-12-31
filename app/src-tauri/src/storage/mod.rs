@@ -101,6 +101,11 @@ fn load_json_for_write<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, St
     };
     match serde_json::from_slice::<T>(&raw) {
         Ok(value) => Ok(Some(value)),
+        // 自动刷新和应用配置都可能重试，移动原文件会让下一次重试误判为首次使用。
+        Err(e) if matches!(name.as_str(), "subscriptions.json" | "custom_config.json") => Err(format!(
+            "{name} 无效（第 {} 行，第 {} 列），已保留原文件，请修复后重试",
+            e.line(), e.column()
+        )),
         Err(parse_err) => {
             let backup = corrupt_backup_path(path);
             fs::rename(path, &backup)

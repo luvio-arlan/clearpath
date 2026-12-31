@@ -11,6 +11,76 @@ fn sample(id: &str) -> StoredSubscriptionMeta {
 }
 
 #[test]
+fn subscription_cache_tracks_external_edits_and_corrupt_data_is_preserved_on_retry() {
+    isolated_storage(|| {
+        upsert_subscription_record(sample("one"), RAW).unwrap();
+        assert_eq!(load_subscriptions_meta()[0].name, "demo");
+        let path = subscriptions_file();
+        let mut edited = sample("one");
+        edited.name = "edit".into();
+        write_atomic_file(&path, &serde_json::to_vec_pretty(&[edited]).unwrap(), true).unwrap();
+        assert_eq!(load_subscriptions_meta()[0].name, "edit");
+        fs::write(&path, b"{").unwrap();
+        for _ in 0..2 {
+            assert!(try_load_subscriptions_meta().is_err());
+            assert!(upsert_subscription_record(sample("two"), RAW).is_err());
+            assert_eq!(fs::read(&path).unwrap(), b"{");
+            assert!(!profile_raw_path("two").unwrap().exists());
+        }
+        write_atomic_file(&path, &serde_json::to_vec(&[sample("one")]).unwrap(), true).unwrap();
+        assert_eq!(load_subscriptions_meta()[0].name, "demo");
+    });
+}
+
+#[test]
+fn stale_selection_cannot_import_from_a_replaced_profile() {
+    isolated_storage(|| {
+        let mut meta = sample("one");
+        let original = meta.updated_at.clone();
+        upsert_subscription_record(meta.clone(), RAW).unwrap();
+        let (same, raw) = load_profile_revision("one", &original).unwrap();
+        assert_eq!(same.id, "one");
+        assert_eq!(raw, RAW);
+        meta.updated_at = "2026-12-10T00:01:00Z".into();
+        upsert_subscription_record(meta.clone(), "changed").unwrap();
+        assert!(load_profile_revision("one", &original).is_err());
+        assert_eq!(load_profile_revision("one", &meta.updated_at).unwrap().1, "changed");
+        remove_subscription_record("one").unwrap();
+        assert!(load_profile_revision("one", &meta.updated_at).is_err());
+    });
+}
+
+#[test]
+fn subscription_removal_is_all_or_nothing_and_ids_cannot_alias_on_macos() {
+    isolated_storage(|| {
+        upsert_subscription_record(sample("one"), RAW).unwrap();
+        assert!(upsert_subscription_record(sample("ONE"), "other").is_err());
+        assert!(remove_subscription_record("ONE").is_err());
+        assert_eq!(load_profile_raw("one").unwrap(), RAW);
+        let raw = profile_raw_path("one").unwrap();
+        fs::remove_file(&raw).unwrap();
+        fs::create_dir(&raw).unwrap();
+        assert!(remove_subscription_record("one").is_err());
+        assert_eq!(load_subscriptions_meta().len(), 1);
+        fs::remove_dir(&raw).unwrap();
+        assert!(remove_subscription_record("one").unwrap().is_empty());
+        assert!(build_bundle().unwrap().profiles.is_empty());
+    });
+}
+
+#[test]
+fn checked_save_leaves_invalid_custom_config_in_place() {
+    isolated_storage(|| {
+        let base = load_custom_config();
+        ensure_dirs().unwrap();
+        let path = custom_config_file();
+        fs::write(&path, b"{").unwrap();
+        assert!(save_custom_config_checked(&base, &base).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"{");
+    });
+}
+
+#[test]
 fn webdav_credentials_and_completion_are_bound_to_the_original_target() {
     isolated_storage(|| {
         let first = "https://first.invalid/dav";

@@ -170,7 +170,7 @@ fn read_json<T: DeserializeOwned + Default>(path: &Path) -> Result<T, String> {
     })
 }
 
-fn check_subscription_ids(list: &[StoredSubscriptionMeta]) -> Result<(), String> {
+pub(super) fn check_subscription_ids(list: &[StoredSubscriptionMeta]) -> Result<(), String> {
     let mut ids = HashSet::new();
     for meta in list {
         if validate_profile_id(&meta.id)? != meta.id || !ids.insert(meta.id.to_ascii_lowercase()) {
@@ -295,7 +295,7 @@ fn validate_bundle(bundle: &BackupBundle) -> Result<(), String> {
     Ok(())
 }
 
-fn lock_bundle() -> [MutexGuard<'static, ()>; 3] {
+pub(super) fn lock_bundle() -> [MutexGuard<'static, ()>; 3] {
     [&SUBSCRIPTIONS_LOCK, &CUSTOM_CONFIG_LOCK, &NODES_LOCK].map(lock_ignoring_poison)
 }
 
@@ -371,20 +371,20 @@ pub fn restore_bundle(bundle: BackupBundle) -> Result<RestoreSummary, String> {
     let mut files: Vec<_> = bundle
         .profiles
         .into_iter()
-        .map(|(id, raw)| (Target::Profile(id), raw.into_bytes()))
+        .map(|(id, raw)| (Target::Profile(id), Some(raw.into_bytes())))
         .collect();
     files.push((
         Target::Subscriptions,
-        serde_json::to_vec_pretty(&subscriptions).map_err(|e| e.to_string())?,
+        Some(serde_json::to_vec_pretty(&subscriptions).map_err(|e| e.to_string())?),
     ));
     files.push((
         Target::Config,
-        serde_json::to_vec_pretty(&bundle.custom_config).map_err(|e| e.to_string())?,
+        Some(serde_json::to_vec_pretty(&bundle.custom_config).map_err(|e| e.to_string())?),
     ));
     if nodes_added > 0 {
         files.push((
             Target::Nodes,
-            serde_json::to_vec_pretty(&nodes).map_err(|e| e.to_string())?,
+            Some(serde_json::to_vec_pretty(&nodes).map_err(|e| e.to_string())?),
         ));
     }
     restore::commit(files)?;

@@ -8,7 +8,7 @@ pub(super) fn is_refresh_due(meta: &StoredSubscriptionMeta, now: time::OffsetDat
     }
     let hours = meta.update_interval_hours.map_or(DEFAULT_REFRESH_HOURS, i64::from);
     crate::clock::parse(&meta.updated_at)
-        .is_none_or(|t| now - t >= time::Duration::hours(hours))
+        .is_none_or(|t| t > now || now - t >= time::Duration::hours(hours))
 }
 
 /// 只探测正在使用、且曾上报过用量的远程订阅，避免对其它订阅源高频请求。
@@ -61,6 +61,7 @@ mod tests {
         assert!(is_refresh_due(&meta(url, "2026-12-08T11:00:00Z", None), now));
         assert!(is_refresh_due(&meta(url, "2026-12-09T05:00:00Z", Some(6)), now));
         assert!(is_refresh_due(&meta(url, "garbage", None), now));
+        assert!(is_refresh_due(&meta(url, "2027-01-01T00:00:00Z", None), now));
     }
 
     #[test]

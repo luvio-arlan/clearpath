@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ComposedConfigResult, CustomConfig, ImportSubscriptionRequest, SubscriptionProfile, UpdateSubscriptionQuotaRequest } from "../types/subscription";
-import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
+import { api, browserPreview, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import type { ProxyView } from "../lib/workspace";
 import { requestGate } from "../lib/requestGate";
 import { copyText } from "../lib/clipboard";
 import {
   applyQuotaOverridePreview,
   buildPreviewComposedConfig,
-  buildPreviewSubscriptions,
   DEFAULT_CUSTOM_CONFIG,
+  configSaveQueue,
+  rebaseConfigDraft,
   filterProxyNodes,
   isQuotaOverrideEmpty,
   parseMultilineText,
@@ -46,6 +47,7 @@ export function useProfileStudio(onToast: (msg: string) => void, view: ProxyView
   const [copiedYaml, flashCopiedYaml] = useTransientFlag(2000, composeProfileId);
   const [savedFlash, flashSaved] = useTransientFlag(1800);
   const saveSeqRef = useRef(0);
+  const [saveConfig] = useState(() => configSaveQueue(async (draft, base) => (isTauriRuntime() ? api.saveCustomConfig(draft, base) : draft)));
   const composeGate = useRef(requestGate());
   const engine = useEngine();
   const reads = useRef(requestGate());
@@ -61,14 +63,15 @@ export function useProfileStudio(onToast: (msg: string) => void, view: ProxyView
   const runningId = engine.status.phase === "running" ? engine.status.profileId : null;
   const activeProfile = profiles.find((p) => p.id === selectedProfileId) ?? profiles.find((p) => p.id === runningId) ?? profiles[0] ?? null;
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 切换订阅时重置勾选与协议筛选
-  useEffect(() => {
-    setSelectedIndices(new Set());
-    setProtoFilter("all");
-  }, [activeProfile]);
+  // 用量轮询只会更新元数据。原文被替换时，旧的节点下标不能复用。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 按订阅版本重置勾选
+  useEffect(() => setSelectedIndices(new Set()), [activeProfile?.id, activeProfile?.updatedAt]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 切换订阅时清空节点搜索
-  useEffect(() => setNodeQuery(""), [activeProfile?.id]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 切换订阅时清空筛选
+  useEffect(() => {
+    setNodeQuery("");
+    setProtoFilter("all");
+  }, [activeProfile?.id]);
 
   const runCompose = useCallback(
     async (profileId: string, cfg: CustomConfig, currentProfiles: SubscriptionProfile[]) => {
@@ -100,7 +103,7 @@ export function useProfileStudio(onToast: (msg: string) => void, view: ProxyView
       try {
         const [subs, cfg] = isTauriRuntime()
           ? await Promise.all([api.listSubscriptions(), includeConfig ? api.getCustomConfig() : null])
-          : ([new URLSearchParams(window.location.search).get("sub") === "empty" ? [] : buildPreviewSubscriptions(), null] as const);
+          : ([new URLSearchParams(window.location.search).get("sub") === "empty" ? [] : (await browserPreview()).buildPreviewSubscriptions(), null] as const);
         if (!read.current()) return;
         setLoadFailed(false);
         setProfiles(subs);
@@ -111,10 +114,10 @@ export function useProfileStudio(onToast: (msg: string) => void, view: ProxyView
         const firstId = subs[0]?.id ?? "";
         setSelectedProfileId((prev) => (prev && subs.some((p) => p.id === prev) ? prev : null));
         setComposeProfileId((prev) => (prev && subs.some((p) => p.id === prev) ? prev : firstId));
-      } catch {
+      } catch (err) {
         if (read.current()) {
           setLoadFailed(true);
-          onToast("加载订阅与配置失败");
+          onToast(errText(err, "加载订阅与配置失败"));
         }
       } finally {
         if (read.current()) setLoading(false);
@@ -165,7 +168,7 @@ export function useProfileStudio(onToast: (msg: string) => void, view: ProxyView
         ruleCount: 10,
         groupCount: 2,
         updatedAt: new Date().toISOString(),
-        nodes: buildPreviewSubscriptions()[0]?.nodes.slice(0, 2) ?? [],
+        nodes: (await browserPreview()).buildPreviewSubscriptions()[0]?.nodes.slice(0, 2) ?? [],
       };
       setProfiles((prev) => [mock, ...prev]);
       setSelectedProfileId(id);
@@ -252,6 +255,7 @@ export function useProfileStudio(onToast: (msg: string) => void, view: ProxyView
     try {
       const res = await api.importSubscriptionNodes({
         profileId: activeProfile.id,
+        updatedAt: activeProfile.updatedAt,
         nodeIndices: Array.from(selectedIndices).sort((a, b) => a - b),
       });
       setProfiles(await api.listSubscriptions());
@@ -283,27 +287,25 @@ export function useProfileStudio(onToast: (msg: string) => void, view: ProxyView
       setConfig(nextCfg);
       setSavingConfig(true);
       try {
-        const persisted = isTauriRuntime() ? await api.saveCustomConfig(cleaned, savedConfigRef.current) : cleaned;
+        const persisted = await saveConfig(cleaned, savedConfigRef.current);
         savedConfigRef.current = persisted;
-        if (saveSeqRef.current === seq) {
-          setConfig((current) => (current === nextCfg ? persisted : current));
-          setSavedConfig(persisted);
-          flashSaved();
-        }
+        setSavedConfig(persisted);
         if (saveSeqRef.current !== seq) return false;
+        setConfig((current) => (current === nextCfg ? persisted : rebaseConfigDraft(nextCfg, current, persisted)));
+        flashSaved();
         if (opts?.toast) {
           onToast(isTauriRuntime() ? "已保存配置" : "已更新演示配置");
         }
         if (opts?.goCompose) await runCompose(composeProfileId, persisted, profiles);
         return true;
       } catch (err) {
-        onToast(errText(err, "保存配置失败"));
+        if (saveSeqRef.current === seq) onToast(errText(err, "保存配置失败"));
         return false;
       } finally {
         if (saveSeqRef.current === seq) setSavingConfig(false);
       }
     },
-    [composeProfileId, flashSaved, onToast, profiles, runCompose],
+    [composeProfileId, flashSaved, onToast, profiles, runCompose, saveConfig],
   );
 
   const handleCopyYaml = async () => {

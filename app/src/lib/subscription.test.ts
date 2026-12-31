@@ -1,10 +1,14 @@
 import { describe, it } from "node:test";
+import { buildPreviewSubscriptions } from "./previewProfiles.ts";
 import { present } from "./testUtil.ts";
 import assert from "node:assert/strict";
 import {
   applyQuotaOverridePreview,
   billingModeTag,
-  buildPreviewSubscriptions,
+  configSaveQueue,
+  DEFAULT_CUSTOM_CONFIG,
+  rebaseConfigDraft,
+  parseMixedPort,
   dateInputToExpireTs,
   expireTsToDateInput,
   filterProxyNodes,
@@ -23,7 +27,7 @@ import {
 
 describe("subscription helpers", () => {
   it("selects and deselects only visible unmonitored nodes without losing other selections", () => {
-    const nodes = present(buildPreviewSubscriptions()[0]).nodes;
+    const nodes = present(buildPreviewSubscriptions()[0]).nodes.slice(0, 3);
     const visible = filterProxyNodes(nodes, "", "trojan");
     const original = new Set([2]);
     const added = toggleVisibleNodes(original, visible);
@@ -189,5 +193,60 @@ describe("auto billing ratio", () => {
     assert.equal(learnRatioMilli(prev, 21 * GB, 19 * GB), null);
     assert.equal(learnRatioMilli(prev, 21 * GB, 90 * GB), null);
     assert.equal(learnRatioMilli(null, 21 * GB, 30 * GB), null);
+  });
+});
+
+describe("config drafts", () => {
+  const base = DEFAULT_CUSTOM_CONFIG;
+  it("preserves edits made while the backend normalizes and merges other fields", () => {
+    const saved = { ...base, tcpConcurrent: !base.tcpConcurrent, customRules: ["MATCH,DIRECT"] };
+    const typing = { ...base, extraYaml: "mode: rule", customRules: [...base.customRules] };
+    assert.deepEqual(rebaseConfigDraft(base, typing, saved), { ...saved, extraYaml: typing.extraYaml });
+  });
+
+  it("serializes a fast toggle back to its original value and keeps an unrelated external edit", async () => {
+    const first = { ...base, blockQuic: !base.blockQuic };
+    const saved = { ...first, mixedPort: 9001 };
+    const received: number[] = [];
+    let finish: (value: typeof base) => void = () => {};
+    const pending = new Promise<typeof base>((resolve) => {
+      finish = resolve;
+    });
+    const save = configSaveQueue(async (draft, expected) => {
+      received.push(expected.mixedPort);
+      if (received.length === 1) return pending;
+      assert.deepEqual(expected, saved);
+      return draft;
+    });
+    const a = save(first, base);
+    const b = save(base, base);
+    await Promise.resolve();
+    assert.deepEqual(received, [base.mixedPort]);
+    finish(saved);
+    assert.equal(await a, saved);
+    assert.deepEqual(await b, { ...base, mixedPort: 9001 });
+    assert.deepEqual(received, [base.mixedPort, 9001]);
+  });
+
+  it("stops dependent writes on a failed save and allows an explicit retry", async () => {
+    let calls = 0;
+    const save = configSaveQueue(async (draft) => {
+      if (++calls === 1) throw new Error("save failed");
+      return draft;
+    });
+    const results = await Promise.allSettled([save(base, base), save(base, base)]);
+    assert.deepEqual(
+      results.map((r) => r.status),
+      ["rejected", "rejected"],
+    );
+    assert.equal(calls, 1);
+    assert.deepEqual(await save(base, base), base);
+    assert.equal(calls, 2);
+  });
+
+  it("requires a complete decimal port before applying the draft", () => {
+    for (const input of ["", "0", "65536", "1.5", "-1", "1e3", " 80"]) assert.equal(parseMixedPort(input), null);
+    assert.equal(parseMixedPort("1"), 1);
+    assert.equal(parseMixedPort("65535"), 65535);
   });
 });

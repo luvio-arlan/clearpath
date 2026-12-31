@@ -87,13 +87,13 @@ pub mod commands {
     ) -> Result<Vec<SubscriptionProfile>, String> {
         let hosts = fleet_hosts(&state).await;
         tokio::task::spawn_blocking(move || {
-            storage::load_subscriptions_meta()
+            Ok(storage::try_load_subscriptions_meta()?
                 .into_iter()
                 .map(|meta| build_profile_dto(meta, &hosts))
-                .collect()
+                .collect())
         })
         .await
-        .map_err(|e| format!("读取订阅列表失败: {e}"))
+        .map_err(|e| format!("读取订阅列表失败: {e}"))?
     }
 
     #[tauri::command]
@@ -191,10 +191,10 @@ pub mod commands {
     ) -> Result<StoredSubscriptionMeta, String> {
         let existing = tokio::task::spawn_blocking({
             let pid = pid.to_string();
-            move || storage::load_subscriptions_meta().into_iter().find(|m| m.id == pid)
+            move || storage::try_load_subscriptions_meta().map(|list| list.into_iter().find(|m| m.id == pid))
         })
         .await
-        .map_err(|e| format!("读取订阅失败: {e}"))?
+        .map_err(|e| format!("读取订阅失败: {e}"))??
         .ok_or_else(|| "未找到目标订阅".to_string())?;
         let Some(url) = existing.url.clone().filter(|u| !u.trim().is_empty()) else {
             return Err("本地导入的配置不包含远程订阅链接，请重新粘贴或导入文件更新".to_string());
@@ -421,12 +421,11 @@ pub mod commands {
         }
 
         let outcome = tokio::task::spawn_blocking(move || {
-            let meta = storage::load_subscriptions_meta()
-                .into_iter()
-                .find(|m| m.id == pid)
-                .ok_or_else(|| "未找到目标订阅".to_string())?;
-            let raw = storage::load_profile_raw(&meta.id)?;
+            let (meta, raw) = storage::load_profile_revision(&pid, &request.updated_at)?;
             let parsed = parse_subscription_content(&raw)?;
+            if indices.iter().any(|&i| i >= parsed.proxies.len()) {
+                return Err("选择的节点已失效，请刷新后重新选择".into());
+            }
             let selected: HashSet<usize> = indices.into_iter().collect();
             let payloads: Vec<HandoffPayload> = parsed
                 .proxies
