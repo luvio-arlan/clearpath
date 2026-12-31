@@ -3,6 +3,8 @@ use crate::models::{CustomConfig, StoredSubscriptionMeta, SubscriptionUserInfo};
 
 pub(super) static SUBSCRIPTIONS_LOCK: Mutex<()> = Mutex::new(());
 static SUBSCRIPTIONS_CACHE: Mutex<Option<(PathBuf, Vec<StoredSubscriptionMeta>)>> = Mutex::new(None);
+type ConfigStamp = (PathBuf, Option<std::time::SystemTime>, u64);
+static CUSTOM_CONFIG_CACHE: Mutex<Option<(ConfigStamp, CustomConfig)>> = Mutex::new(None);
 pub(super) static CUSTOM_CONFIG_LOCK: Mutex<()> = Mutex::new(());
 
 pub fn validate_profile_id(id: &str) -> Result<&str, String> {
@@ -42,6 +44,9 @@ pub(super) fn profile_raw_path(id: &str) -> Result<PathBuf, String> {
 
 pub(super) fn invalidate_subscriptions() {
     *lock_ignoring_poison(&SUBSCRIPTIONS_CACHE) = None;
+    if let Ok(mut cache) = CUSTOM_CONFIG_CACHE.lock() {
+        *cache = None;
+    }
 }
 
 pub fn load_subscriptions_meta() -> Vec<StoredSubscriptionMeta> {
@@ -238,10 +243,20 @@ pub fn load_profile_raw(id: &str) -> Result<String, String> {
     fs::read_to_string(&path).map_err(|e| format!("读取订阅原始内容失败: {e}"))
 }
 
+/// 配置只在文件元数据变化时重新读取与解析；轮询、测速与状态刷新每轮都会查它。
 pub fn load_custom_config() -> CustomConfig {
     let _guard = lock_ignoring_poison(&CUSTOM_CONFIG_LOCK);
     let path = custom_config_file();
-    let mut cfg = if path.exists() {
+    let meta = fs::metadata(&path).ok();
+    let stamp: ConfigStamp = (path.clone(), meta.as_ref().and_then(|m| m.modified().ok()), meta.as_ref().map_or(0, |m| m.len()));
+    if let Ok(guard) = CUSTOM_CONFIG_CACHE.lock() {
+        if let Some((cached_stamp, cached)) = guard.as_ref() {
+            if cached_stamp == &stamp {
+                return cached.clone();
+            }
+        }
+    }
+    let mut cfg = if meta.is_some() {
         fs::read_to_string(&path)
             .ok()
             .and_then(|raw| serde_json::from_str::<CustomConfig>(&raw).ok())
@@ -250,6 +265,9 @@ pub fn load_custom_config() -> CustomConfig {
         CustomConfig::default()
     };
     cfg.normalize();
+    if let Ok(mut guard) = CUSTOM_CONFIG_CACHE.lock() {
+        *guard = Some((stamp, cfg.clone()));
+    }
     cfg
 }
 
@@ -269,7 +287,11 @@ pub fn save_custom_config_checked(cfg: &CustomConfig, expected: &CustomConfig) -
     let mut normalized = cfg.clone();
     normalized.normalize();
     let json = serde_json::to_vec_pretty(&normalized).map_err(|e| e.to_string())?;
-    write_atomic_file(&custom_config_file(), &json, true)
+    write_atomic_file(&custom_config_file(), &json, true)?;
+    if let Ok(mut cache) = CUSTOM_CONFIG_CACHE.lock() {
+        *cache = None;
+    }
+    Ok(())
 }
 
 pub fn write_generated_clash_yaml(slug: &str, yaml: &str) -> Result<PathBuf, String> {

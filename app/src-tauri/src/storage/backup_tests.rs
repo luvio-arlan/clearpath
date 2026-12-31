@@ -157,6 +157,26 @@ fn checked_save_rejects_stale_draft_without_overwriting_the_newer_edit() {
 }
 
 #[test]
+fn custom_config_cache_refreshes_after_external_or_checked_writes() {
+    isolated_storage(|| {
+        ensure_dirs().unwrap();
+        let base = load_custom_config();
+        assert!(base.block_quic);
+        let mut external = base.clone();
+        external.block_quic = false;
+        let json = serde_json::to_vec(&external).unwrap();
+        write_atomic_file(&custom_config_file(), &json, true).unwrap();
+        assert!(!load_custom_config().block_quic, "external write must invalidate cache");
+
+        let before = load_custom_config();
+        let mut changed = before.clone();
+        changed.cn_direct = !before.cn_direct;
+        save_custom_config_checked(&changed, &before).unwrap();
+        assert_eq!(load_custom_config().cn_direct, changed.cn_direct, "checked save must be visible immediately");
+    });
+}
+
+#[test]
 fn refresh_uses_latest_local_calibration_and_only_resets_it_on_a_new_cycle() {
     use crate::subscription::models::{SubscriptionQuotaOverride, SubscriptionUserInfo};
     isolated_storage(|| {
