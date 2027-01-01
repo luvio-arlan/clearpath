@@ -76,11 +76,53 @@ fn check_config(cfg: &CustomConfig) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) async fn commit(
+#[derive(Clone)]
+struct Checkpoint {
+    id: String,
+    before: CustomConfig,
+    after: CustomConfig,
+}
+
+// The op_lock serializes commits and undo. The mutex never spans an await.
+static UNDO: std::sync::Mutex<Option<Checkpoint>> = std::sync::Mutex::new(None);
+
+fn undo_slot() -> std::sync::MutexGuard<'static, Option<Checkpoint>> {
+    UNDO.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+pub(crate) fn checkpoint_id() -> Option<String> {
+    undo_slot().as_ref().map(|v| v.id.clone())
+}
+
+fn previous(slot: Option<&Checkpoint>, id: &str, current: &CustomConfig) -> Result<CustomConfig, String> {
+    let c = slot.filter(|c| c.id == id).ok_or("撤销点已失效，请刷新")?;
+    if &c.after != current {
+        return Err("配置已被修改，已拒绝覆盖".into());
+    }
+    check_config(&c.before)?;
+    Ok(c.before.clone())
+}
+
+pub(crate) async fn undo(app: AppHandle, state: Arc<CockpitState>, id: String) -> Result<(), String> {
+    tokio::spawn(async move {
+        let _op = state.engine.op_lock.lock().await;
+        let (current, target) = tokio::task::spawn_blocking(move || {
+            let current = storage::try_load_custom_config()?;
+            let target = previous(undo_slot().as_ref(), &id, &current)?;
+            Ok::<_, String>((current, target))
+        }).await.map_err(|_| "读取撤销点失败")??;
+        apply(&app, &state, current, target).await?;
+        *undo_slot() = None;
+        Ok::<_, String>(())
+    }).await.map_err(|_| "撤销任务异常".to_string())?
+}
+
+pub(crate) async fn commit(
     app: AppHandle,
     state: Arc<CockpitState>,
     base: CustomConfig,
     draft: CustomConfig,
+    from_agent: bool,
 ) -> Result<CustomConfig, String> {
     let _op = state.engine.op_lock.lock().await;
     let (before, saved) = tokio::task::spawn_blocking(move || {
@@ -90,7 +132,21 @@ pub(super) async fn commit(
         check_config(&next)?;
         Ok::<_, String>((current, next))
     }).await.map_err(|_| "配置写入任务异常")??;
-    let result = match apply_candidate_locked(&app, &state, saved.clone()).await {
+    let changed = saved != before;
+    let checkpoint = (from_agent && changed).then(|| Checkpoint {
+        id: uuid::Uuid::new_v4().to_string(), before: before.clone(), after: saved.clone(),
+    });
+    let saved = apply(&app, &state, before, saved).await?;
+    if changed {
+        *undo_slot() = checkpoint;
+    }
+    Ok(saved)
+}
+
+async fn apply(
+    app: &AppHandle, state: &Arc<CockpitState>, before: CustomConfig, saved: CustomConfig,
+) -> Result<CustomConfig, String> {
+    let result = match apply_candidate_locked(app, state, saved.clone()).await {
         Ok(()) => {
             let next = saved.clone();
             tokio::task::spawn_blocking(move || storage::save_custom_config_checked(&next, &before))
@@ -99,7 +155,7 @@ pub(super) async fn commit(
         Err(error) => Err(error),
     };
     if let Err(error) = result {
-        if reload_if_running_locked(&app, &state).await.is_err() {
+        if reload_if_running_locked(app, state).await.is_err() {
             return Err(format!("已恢复配置文件，内核运行状态需检查。{error}"));
         }
         return Err(format!("配置未生效，已恢复上次配置。{error}"));
@@ -110,6 +166,17 @@ pub(super) async fn commit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn undo_requires_both_identity_and_exact_saved_config() {
+        let before = CustomConfig::default();
+        let after = CustomConfig { mixed_port: 8989, ..before.clone() };
+        let c = Checkpoint { id: "v1".into(), before: before.clone(), after: after.clone() };
+        assert_eq!(previous(Some(&c), "v1", &after).unwrap(), before);
+        assert!(previous(Some(&c), "v2", &after).is_err());
+        assert!(previous(Some(&c), "v1", &before).is_err());
+        assert!(previous(None, "v1", &after).is_err());
+    }
 
     #[test]
     fn concurrent_updates_merge_disjoint_fields_and_reject_divergence() {

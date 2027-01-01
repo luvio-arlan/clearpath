@@ -122,7 +122,7 @@ fn apply_glass_surface(window: &WebviewWindow, theme: &str, radius: Option<f64>)
     }
 }
 
-fn ensure_popover_window(app: &App) -> Option<WebviewWindow> {
+pub(crate) fn ensure_popover_window(app: &AppHandle) -> Option<WebviewWindow> {
     if let Some(existing) = app.get_webview_window("popover") {
         return Some(existing);
     }
@@ -135,7 +135,13 @@ fn ensure_popover_window(app: &App) -> Option<WebviewWindow> {
     #[cfg(target_os = "macos")]
     let _panel_guard = arm_next_popover_panel_conversion();
     match tauri::WebviewWindowBuilder::from_config(app, cfg).and_then(|b| b.build()) {
-        Ok(win) => Some(win),
+        Ok(win) => {
+            #[cfg(target_os = "macos")]
+            make_popover_nonactivating(&win);
+            let theme = if APPLIED_APPEARANCE_KEY.load(Ordering::SeqCst) == 1 { "obsidian" } else { "titanium" };
+            apply_glass_surface(&win, theme, Some(POPOVER_GLASS_RADIUS));
+            Some(win)
+        },
         Err(err) => {
             crate::storage::log::record("warn", &format!("popover window build failed: {err}"));
             None
@@ -148,11 +154,6 @@ pub fn configure_main_window(app: &App, theme: &str) {
         #[cfg(windows)]
         let _ = window.set_decorations(false);
         apply_glass_surface(&window, theme, None);
-    }
-    if let Some(pop) = ensure_popover_window(app) {
-        #[cfg(target_os = "macos")]
-        make_popover_nonactivating(&pop);
-        apply_glass_surface(&pop, theme, Some(POPOVER_GLASS_RADIUS));
     }
     APPLIED_APPEARANCE_KEY.store(appearance_key(theme), Ordering::SeqCst);
 }

@@ -50,6 +50,14 @@ Clearpath 是 Tauri v2 桌面应用：React 前端运行在系统 WebView 里，
 - **系统 DNS**　仅 TUN 会话接管。确认路由经 `utun` 后，服务在 `[::1]:53` 绑定 UDP 和 TCP，用 `IP_BOUND_IF` 将转发限定到隧道。双协议自检通过才写回环地址，端口冲突或自检失败则使用隧道解析地址。未确认隧道路由时不写系统 DNS。写入前按网络服务保存原值，写入后回读。退出或异常时仅恢复仍由本程序接管的服务，跳过已手动改动的解析器。保留未确认恢复的条目，再随巡检重试最多 3 次。`dnsPending` 独立于内核运行状态，失败的恢复不会被显示为正常断开。
 - **AI 与跨境分流合成**：内置 DNS 预置 DoH 引导 `hosts` 并隔离本机 `/etc/hosts` 污染（`use-system-hosts: false`）；托管模式生成独立 `🤖 AI 服务` 策略组（优先绑定链式洁净落地或可用地区单节点，避开受限地区与跨 ASN 自动横跳）；合并模式自动修正上游策略组直接探活地址（`http://cp.cloudflare.com/generate_204`）与防抖容差，并将 OAuth / 实名校验及 AI 附属域对齐至同一 AI 出口。
 
+## 请求调试与 AI 权限
+
+- [请求面板](../app/src/components/activity/RequestInspector.tsx) 按需加载。主窗口逐次确认，[原生客户端](../app/src-tauri/src/inspect.rs) 只允许一个在途测试，切页时按请求编号取消。没有常驻抓包进程、证书安装、系统重定向或 MCP 发包入口。SSE 按空行确认事件，WebSocket 记录完整的应用消息。断流、握手失败、时间窗与容量上限分别标记。
+- [HAR 解析器](../app/src/lib/inspection.ts) 从不可信归档中只投影白名单字段，忽略 URL、请求头、正文与文件名。归档等待时间取 `timings.wait`，与主动测试从发起至响应头的耗时口径不同。WebSocket 归档的相对时间从首条可用消息起算。时间线最多 40 项。
+- [本地桥接](../app/src-tauri/src/ai_bridge/server.rs) 使用标准输入输出与仅回环可达的桥接端口。令牌每次启动与切换通道时轮换。工具调用进入分发前检查授权，返回前递归脱敏。写授权只存内存，同时校验墙上时钟与单调时间。客户端共享同一授权，未实现逐客户端身份绑定。
+- [协议入口](../app/src-tauri/src/ai_bridge/mcp.rs) 支持 `server/discover` 和旧版 `initialize`，以 `structuredContent` 和对应的 JSON 文本返回成功结果。`diagnose_network` 只用当前引擎和近期缓存，遥测有效期 60 秒，Wi-Fi 和泄露检查有效期 5 分钟。没有模型密钥或内建云推理。
+- [配置保存](../app/src-tauri/src/subscription/config_save.rs) 在引擎操作锁内做字段合并、上限检查、校验、应用和带前值核对的落盘。失败时尝试重新加载磁盘版本。成功的 AI 编辑在内存中留一个撤销点。`rollback_config` 需要当前撤销点 ID 和写授权，恢复前核对完整当前配置，避免覆盖其他编辑。
+
 ## 平台范围
 
 仅维护 Apple Silicon Mac（`aarch64-apple-darwin`）。支持范围见 [ADR-0011](#adr-0011)。

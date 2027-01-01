@@ -1,5 +1,5 @@
 import type React from "react";
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Ban, Cable, Check, ChevronRight, CircleHelp, Network, Route, Unplug, Waypoints, X, type LucideIcon } from "lucide-react";
 import { ConfirmModal } from "../AnimatedModal";
 import { SegmentedControl } from "../ui/Controls";
@@ -26,6 +26,8 @@ import { useConnections } from "../../hooks/useActivity";
 import { PagedList } from "../ui/PagedList";
 import { KernelLogPane } from "./KernelLogPane";
 import { PaneHeader, type ActivityPane } from "./PaneHeader";
+
+const RequestInspector = lazy(() => import("./RequestInspector"));
 
 const SORTS = [
   { id: "recent", label: "最新" },
@@ -377,7 +379,13 @@ export const ActivityPanel: React.FC<{ onToast: (msg: string) => void }> = ({ on
   const [pane, setPane] = useState<ActivityPane>("conns");
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-[var(--stack-gap)] pb-1">
-      {pane !== "logs" ? <ConnectionsPane pane={pane} onPane={setPane} onToast={onToast} /> : <KernelLogPane pane={pane} onPane={setPane} />}
+      {pane === "inspect" && (
+        <Suspense fallback={<div className="line-skeleton h-20 rounded-xl" />}>
+          <RequestInspector onPane={setPane} onToast={onToast} />
+        </Suspense>
+      )}
+      {pane === "logs" && <KernelLogPane pane={pane} onPane={setPane} />}
+      {(pane === "conns" || pane === "processes") && <ConnectionsPane pane={pane} onPane={setPane} onToast={onToast} />}
     </div>
   );
 };

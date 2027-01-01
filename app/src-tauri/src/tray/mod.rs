@@ -16,7 +16,7 @@ const HOVER_HIDE_DELAY_MS: u64 = 90;
 
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-struct PopoverVisibilityPayload {
+pub(crate) struct PopoverVisibilityPayload {
     seq: u64,
     placement: String,
     open: bool,
@@ -454,6 +454,41 @@ fn open_popover_window(
     }
 }
 
+fn panel(app: &AppHandle) -> Option<tauri::WebviewWindow> {
+    if let Some(win) = app.get_webview_window("popover") { return Some(win); }
+    let pop_win = crate::platform::window::ensure_popover_window(app)?;
+    {
+        let _ = pop_win.set_shadow(true);
+        #[cfg(target_os = "macos")]
+        {
+            let _ = pop_win.set_visible_on_all_workspaces(true);
+        }
+        let handle = app.clone();
+        pop_win.on_window_event(move |event| {
+            if let WindowEvent::Focused(false) = event {
+                if POPOVER_OPEN.load(Ordering::SeqCst)
+                    && PopoverMode::from_u8(POPOVER_MODE.load(Ordering::SeqCst)) != PopoverMode::Hover
+                    && record_popover_blur(cfg!(target_os = "macos"))
+                {
+                    hide_popover_animated(&handle);
+                }
+            }
+        });
+    }
+    Some(pop_win)
+}
+
+// Replay the current mode to a freshly created WebView after it installs event listeners.
+pub(crate) fn current_visibility() -> PopoverVisibilityPayload {
+    PopoverVisibilityPayload {
+        seq: POPOVER_SEQ.load(Ordering::SeqCst),
+        open: POPOVER_OPEN.load(Ordering::SeqCst),
+        placement: if LAST_POPOVER_PLACEMENT.load(Ordering::SeqCst) { "bottom" } else { "top" }.into(),
+        anchor_x: LAST_POPOVER_ANCHOR_X_TENTHS.load(Ordering::SeqCst) as f64 / 10.0,
+        mode: PopoverMode::from_u8(POPOVER_MODE.load(Ordering::SeqCst)).as_str().into(),
+    }
+}
+
 pub fn toggle_popover_at(
     app: &AppHandle,
     tray_x: f64,
@@ -463,7 +498,7 @@ pub fn toggle_popover_at(
     mode: PopoverMode,
     state: &Arc<CockpitState>,
 ) {
-    if let Some(pop) = app.get_webview_window("popover") {
+    if let Some(pop) = panel(app) {
         let is_open = POPOVER_OPEN.load(Ordering::SeqCst);
         let current_mode = PopoverMode::from_u8(POPOVER_MODE.load(Ordering::SeqCst));
 
@@ -495,7 +530,7 @@ fn show_hover_preview_at(
     if !should_show_hover(is_open, current_mode, inside) {
         return;
     }
-    if let Some(pop) = app.get_webview_window("popover") {
+    if let Some(pop) = panel(app) {
         open_popover_window(
             app,
             &pop,
@@ -615,25 +650,6 @@ pub fn setup_tray_and_windows(app: &App, state: Arc<CockpitState>) -> tauri::Res
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 collapse_to_tray_internal(&handle);
-            }
-        });
-    }
-
-    if let Some(pop_win) = app.get_webview_window("popover") {
-        let _ = pop_win.set_shadow(true);
-        #[cfg(target_os = "macos")]
-        {
-            let _ = pop_win.set_visible_on_all_workspaces(true);
-        }
-        let handle = app.handle().clone();
-        pop_win.on_window_event(move |event| {
-            if let WindowEvent::Focused(false) = event {
-                if POPOVER_OPEN.load(Ordering::SeqCst)
-                    && PopoverMode::from_u8(POPOVER_MODE.load(Ordering::SeqCst)) != PopoverMode::Hover
-                    && record_popover_blur(cfg!(target_os = "macos"))
-                {
-                    hide_popover_animated(&handle);
-                }
             }
         });
     }

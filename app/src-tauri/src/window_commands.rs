@@ -28,6 +28,11 @@ pub fn collapse_to_tray(app: AppHandle) {
 }
 
 #[tauri::command]
+pub(crate) fn popover_visibility() -> tray::PopoverVisibilityPayload {
+    tray::current_visibility()
+}
+
+#[tauri::command]
 pub fn hide_popover(app: AppHandle) {
     tray::hide_popover_animated(&app);
 }

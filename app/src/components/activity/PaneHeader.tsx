@@ -3,12 +3,13 @@ import { Search } from "lucide-react";
 import { hasOpenOverlay, isImeKey, isTypingTarget } from "../../lib/shortcuts";
 import { SegmentedControl } from "../ui/Controls";
 
-export type ActivityPane = "conns" | "processes" | "logs";
+export type ActivityPane = "conns" | "processes" | "logs" | "inspect";
 
 const PANES = [
   { id: "conns", label: "连接" },
   { id: "processes", label: "按应用" },
   { id: "logs", label: "日志" },
+  { id: "inspect", label: "请求" },
 ] as const;
 
 export const PaneHeader: FC<{

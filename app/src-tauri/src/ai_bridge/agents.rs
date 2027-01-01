@@ -106,39 +106,40 @@ fn has_json(existing: Option<&str>, key: &str) -> bool {
     parse_object(existing).ok().and_then(|r| r.get(key).and_then(Value::as_object).map(|m| m.contains_key(SERVER_NAME))).unwrap_or(false)
 }
 
-const TOML_HEADER: &str = "[mcp_servers.clearpath]";
-
-fn toml_string(raw: &str) -> String {
-    format!("\"{}\"", raw.replace('\\', "\\\\").replace('"', "\\\""))
+fn parse_toml(text: &str) -> Result<toml_edit::DocumentMut, String> {
+    text.parse().map_err(|_| "配置不是有效 TOML，请检查格式或使用通用配置".into())
 }
 
-pub(crate) fn remove_toml(existing: &str) -> String {
-    let mut out: Vec<&str> = Vec::new();
-    let mut skipping = false;
-    for line in existing.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with('[') {
-            skipping = trimmed == TOML_HEADER || trimmed.starts_with("[mcp_servers.clearpath.");
-        }
-        if !skipping {
-            out.push(line);
-        }
-    }
-    while out.last().is_some_and(|l| l.trim().is_empty()) {
-        out.pop();
-    }
-    if out.is_empty() { String::new() } else { out.join("\n") + "\n" }
+fn remove_toml(existing: &str) -> Result<String, String> {
+    let mut doc = parse_toml(existing)?;
+    let Some(servers) = doc.get_mut("mcp_servers").and_then(toml_edit::Item::as_table_like_mut) else {
+        return Ok(existing.into());
+    };
+    if servers.remove(SERVER_NAME).is_none() { return Ok(existing.into()); }
+    Ok(doc.to_string())
 }
 
-pub(crate) fn upsert_toml(existing: &str, exe: &str) -> String {
-    let base = remove_toml(existing);
-    let sep = if base.is_empty() { "" } else { "\n" };
-    format!("{base}{sep}{TOML_HEADER}\ncommand = {}\nargs = [\"{MCP_ARG}\"]\n", toml_string(exe))
+fn upsert_toml(existing: &str, exe: &str) -> Result<String, String> {
+    let mut doc = parse_toml(existing)?;
+    if !doc.contains_key("mcp_servers") {
+        let mut servers = toml_edit::Table::new();
+        servers.set_implicit(true);
+        doc["mcp_servers"] = toml_edit::Item::Table(servers);
+    }
+    let servers = doc["mcp_servers"].as_table_mut().ok_or("请在通用配置中手动合并内联 mcp_servers")?;
+    let mut agent = toml_edit::Table::new();
+    agent["command"] = toml_edit::value(exe);
+    let mut args = toml_edit::Array::new();
+    args.push(MCP_ARG);
+    agent["args"] = toml_edit::value(args);
+    servers.insert(SERVER_NAME, toml_edit::Item::Table(agent));
+    Ok(doc.to_string())
 }
 
 fn installed(t: &Target, text: Option<&str>) -> bool {
     match t.format {
-        Format::CodexToml => text.is_some_and(|s| s.lines().any(|l| l.trim() == TOML_HEADER)),
+        Format::CodexToml => text.and_then(|s| parse_toml(s).ok()).is_some_and(|doc|
+            doc.get("mcp_servers").and_then(toml_edit::Item::as_table_like).is_some_and(|t| t.contains_key(SERVER_NAME))),
         f => has_json(text, container_key(f)),
     }
 }
@@ -164,10 +165,10 @@ pub fn install(id: &str, exe: &Path) -> Result<String, String> {
     let exe = exe.to_string_lossy().to_string();
     let text = crate::storage::ai_bridge::read_agent_config(&t.path)?;
     let next = match t.format {
-        Format::CodexToml => upsert_toml(text.as_deref().unwrap_or(""), &exe),
+        Format::CodexToml => upsert_toml(text.as_deref().unwrap_or(""), &exe)?,
         f => upsert_json(text.as_deref(), container_key(f), entry(f, &exe))?,
     };
-    crate::storage::ai_bridge::write_agent_config(&t.path, &next)?;
+    crate::storage::ai_bridge::write_agent_config(&t.path, &next, text.as_deref())?;
     Ok(format!("已接入 {}，重启或重载 MCP 后即可调用澄径工具", t.name))
 }
 
@@ -177,11 +178,11 @@ pub fn uninstall(id: &str) -> Result<String, String> {
         return Ok(format!("{} 未接入", t.name));
     };
     let next = match t.format {
-        Format::CodexToml => Some(remove_toml(&text)).filter(|n| *n != text),
+        Format::CodexToml => Some(remove_toml(&text)?).filter(|n| *n != text),
         f => remove_json(Some(&text), container_key(f))?,
     };
     if let Some(next) = next {
-        crate::storage::ai_bridge::write_agent_config(&t.path, &next)?;
+        crate::storage::ai_bridge::write_agent_config(&t.path, &next, Some(&text))?;
     }
     Ok(format!("已从 {} 移除澄径", t.name))
 }
@@ -222,16 +223,27 @@ mod tests {
     }
 
     #[test]
+    fn toml_multiline_strings_and_invalid_files_are_never_silently_damaged() {
+        let existing = "instructions = \"\"\"\n[mcp_servers.clearpath]\nkeep\n\"\"\"\n";
+        let next = upsert_toml(existing, "/bin/test").unwrap();
+        assert_eq!(parse_toml(&next).unwrap()["instructions"].as_str(), Some("[mcp_servers.clearpath]\nkeep\n"));
+        assert_eq!(remove_toml(existing).unwrap(), existing);
+        assert!(upsert_toml("[bad", "/x").is_err());
+        assert!(upsert_toml("mcp_servers = false", "/x").is_err());
+    }
+
+    #[test]
     fn toml_upsert_replaces_own_block_only() {
         let existing = "model = \"o3\"\n\n[mcp_servers.clearpath]\ncommand = \"old\"\nargs = []\n\n[mcp_servers.other]\ncommand = \"y\"\n";
-        let next = upsert_toml(existing, r"C:\Program Files\Clearpath\clearpath.exe");
-        assert_eq!(next.matches(TOML_HEADER).count(), 1);
+        let next = upsert_toml(existing, r"C:\Program Files\Clearpath\clearpath.exe").unwrap();
+        assert_eq!(next.matches("[mcp_servers.clearpath]").count(), 1);
         assert!(next.contains("[mcp_servers.other]\ncommand = \"y\""));
-        assert!(next.contains(r#"command = "C:\\Program Files\\Clearpath\\clearpath.exe""#));
+        assert_eq!(parse_toml(&next).unwrap()["mcp_servers"]["clearpath"]["command"].as_str(),
+            Some(r"C:\Program Files\Clearpath\clearpath.exe"));
         assert!(!next.contains("\"old\""));
-        let removed = remove_toml(&next);
-        assert!(!removed.contains(TOML_HEADER));
+        let removed = remove_toml(&next).unwrap();
+        assert!(!removed.contains("[mcp_servers.clearpath]"));
         assert!(removed.starts_with("model = \"o3\""));
-        assert_eq!(upsert_toml("", "/x"), "[mcp_servers.clearpath]\ncommand = \"/x\"\nargs = [\"--mcp\"]\n");
+        assert_eq!(upsert_toml("", "/x").unwrap(), "[mcp_servers.clearpath]\ncommand = \"/x\"\nargs = [\"--mcp\"]\n");
     }
 }

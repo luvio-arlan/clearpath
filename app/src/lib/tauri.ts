@@ -1,3 +1,4 @@
+import type { Sample } from "./inspection";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { CloseReport, CloseTarget, ConnectionsSnapshot, KernelLogBatch, KernelLogLevel } from "../types/activity";
@@ -104,6 +105,7 @@ export const api = {
   prepareForUpdate: (): Promise<void> => invoke("prepare_for_update"),
   openMainTab: (tab: string): Promise<void> => (isTauriRuntime() ? invoke("open_main_tab", { tab }) : previewMain(tab)),
   collapseToTray: (): Promise<void> => invoke("collapse_to_tray"),
+  popoverVisibility: (): Promise<{ seq: number; open: boolean; anchorX: number; placement: string; mode: string }> => invoke("popover_visibility"),
   hidePopover: (): Promise<void> => invoke("hide_popover"),
   quitApp: (): Promise<void> => (isTauriRuntime() ? invoke("quit_app") : previewMain("proxy")),
   listSubscriptions: (): Promise<SubscriptionProfile[]> => invoke("list_subscriptions"),
@@ -141,6 +143,10 @@ export const api = {
   webdavBackup: (passphrase: string): Promise<WebDavStatus> => invoke("webdav_backup", { passphrase }),
   webdavRestore: (source: "latest" | "previous" | "legacy", passphrase: string): Promise<RestoreSummary> => invoke("webdav_restore", { source, passphrase }),
   lanAddress: (): Promise<string | null> => invoke("lan_address"),
+  inspectRequest: (targetUrl: string, id: number): Promise<Sample> => invoke("inspect_request", { targetUrl, authorized: true, id }),
+  stopInspection: (id: number): Promise<void> => invoke("stop_inspection", { id }),
+  aiBridgeGrant: (enabled: boolean): Promise<AiBridgeStatus> => invoke("ai_bridge_grant", { enabled }),
+  aiBridgeUndo: (checkpoint: string): Promise<AiBridgeStatus> => invoke("ai_bridge_undo", { checkpoint }),
   aiBridgeStatus: (): Promise<AiBridgeStatus> => invoke("ai_bridge_status"),
   aiBridgeSetEnabled: (enabled: boolean): Promise<AiBridgeStatus> => invoke("ai_bridge_set_enabled", { enabled }),
   aiBridgeInstall: (agent: string): Promise<string> => invoke("ai_bridge_install", { agent }),

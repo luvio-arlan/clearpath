@@ -16,6 +16,8 @@
 - 流量校准查[校准界面](app/src/components/profiles/SubscriptionQuotaModal.tsx)和[用量模型](app/src-tauri/src/subscription/models.rs)，专属链接诊断查[面板解析](app/src-tauri/src/xui.rs)。
 - 备份从 [加密与传输](app/src-tauri/src/webdav.rs) 查 [校验](app/src-tauri/src/storage/backup.rs)、[恢复事务](app/src-tauri/src/storage/restore.rs) 与 [隔离测试](app/src-tauri/src/storage/backup_tests.rs)。
 - 观测数据分开跟踪 [本机流量](app/src/hooks/useLiveTraffic.ts) 和 [主机轮询](app/src-tauri/src/poller.rs)。界面调试使用 [离线样本](app/src/lib/preview.ts) 和 [渲染测试](app/qa/render.jsx)，性能对照用[计算基准](app/qa/bench.mjs)。
+- 请求调试从 [请求面板](app/src/components/activity/RequestInspector.tsx) 查 [HAR 投影](app/src/lib/inspection.ts) 与 [单次测试](app/src-tauri/src/inspect.rs)。
+- AI 权限见 [服务端](app/src-tauri/src/ai_bridge/server.rs)、[脱敏](app/src-tauri/src/ai_bridge/privacy.rs)、[诊断](app/src-tauri/src/ai_bridge/diagnosis.rs) 和 [配置撤销](app/src-tauri/src/subscription/config_save.rs)。
 - MCP 从 [标准输入输出入口](app/src-tauri/src/ai_bridge/mcp.rs) 查 [工具分发](app/src-tauri/src/ai_bridge/tools.rs) 与 [网络工具](app/src-tauri/src/ai_bridge/expert_tools.rs)。
 - 首页从 [连接概览](app/src/views/LineOverviewTab.tsx) 查 [线路选择](app/src/components/engine/LinePicker.tsx)、[出口卡片](app/src/components/engine/ExitProfilePanel.tsx) 与 [检测结论](app/src/lib/exitProfile.ts)。
 - 页面与工作区归属查 [workspace.ts](app/src/lib/workspace.ts)，主窗口装配查 [CockpitApp](app/src/views/CockpitApp.tsx)。

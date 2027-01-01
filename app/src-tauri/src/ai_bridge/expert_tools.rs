@@ -249,7 +249,7 @@ pub(crate) async fn dispatch(app: &AppHandle, name: &str, args: &Value) -> Resul
             let expected = commands::get_custom_config().await?;
             let mut cfg = expected.clone();
             let changed = apply_anti_leak_patch(&mut cfg, args)?;
-            let saved = commands::save_custom_config(cfg, expected, app.clone(), state()).await?;
+            let saved = super::tools::save_config(app, cfg, expected).await?;
             Ok(json!({
                 "changed": changed,
                 "antiLeak": {
@@ -268,7 +268,7 @@ pub(crate) async fn dispatch(app: &AppHandle, name: &str, args: &Value) -> Resul
             let expected = commands::get_custom_config().await?;
             let mut cfg = expected.clone();
             let summary = apply_add_fake_ip_filter(&mut cfg, &entries, &note)?;
-            let _ = commands::save_custom_config(cfg, expected, app.clone(), state()).await?;
+            let _ = super::tools::save_config(app, cfg, expected).await?;
             Ok(summary)
         }
         "remove_fake_ip_filter" => {
@@ -276,7 +276,7 @@ pub(crate) async fn dispatch(app: &AppHandle, name: &str, args: &Value) -> Resul
             let expected = commands::get_custom_config().await?;
             let mut cfg = expected.clone();
             let summary = apply_remove_fake_ip_filter(&mut cfg, &entries)?;
-            let _ = commands::save_custom_config(cfg, expected, app.clone(), state()).await?;
+            let _ = super::tools::save_config(app, cfg, expected).await?;
             Ok(summary)
         }
         "add_bypass" => {
@@ -286,7 +286,7 @@ pub(crate) async fn dispatch(app: &AppHandle, name: &str, args: &Value) -> Resul
             let expected = commands::get_custom_config().await?;
             let mut cfg = expected.clone();
             let summary = apply_add_bypass(&mut cfg, &entries, &dns, &note)?;
-            let _ = commands::save_custom_config(cfg, expected, app.clone(), state()).await?;
+            let _ = super::tools::save_config(app, cfg, expected).await?;
             Ok(summary)
         }
         "remove_bypass" => {
@@ -294,7 +294,7 @@ pub(crate) async fn dispatch(app: &AppHandle, name: &str, args: &Value) -> Resul
             let expected = commands::get_custom_config().await?;
             let mut cfg = expected.clone();
             let summary = apply_remove_bypass(&mut cfg, &entries)?;
-            let _ = commands::save_custom_config(cfg, expected, app.clone(), state()).await?;
+            let _ = super::tools::save_config(app, cfg, expected).await?;
             Ok(summary)
         }
         "run_leak_check" => {

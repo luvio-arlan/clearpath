@@ -11,6 +11,7 @@ mod engine;
 mod exit_detect;
 mod exit_profile;
 mod inbox;
+mod inspect;
 pub mod ip_care;
 mod jobs;
 mod local_probe;
@@ -212,6 +213,7 @@ pub fn run() {
             commands::prepare_for_update,
             commands::open_main_tab,
             commands::collapse_to_tray,
+            commands::popover_visibility,
             commands::hide_popover,
             commands::quit_app,
             commands::list_subscriptions,
@@ -245,7 +247,11 @@ pub fn run() {
             commands::webdav_restore,
             commands::probe_node_exit,
             commands::lan_address,
+            commands::inspect_request,
+            commands::stop_inspection,
             commands::ai_bridge_status,
+            commands::ai_bridge_grant,
+            commands::ai_bridge_undo,
             commands::ai_bridge_set_enabled,
             commands::ai_bridge_install,
             commands::ai_bridge_uninstall,

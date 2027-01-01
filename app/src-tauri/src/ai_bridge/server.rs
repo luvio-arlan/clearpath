@@ -2,7 +2,7 @@ use crate::storage::ai_bridge::{load_bridge_file, save_bridge_file, BridgeFile};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::AppHandle;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
@@ -34,6 +34,37 @@ pub fn new_token() -> String {
     format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple())
 }
 
+const ACCESS_MS: i64 = 600_000;
+
+struct Grant {
+    issued: i64,
+    start: Instant,
+}
+
+impl Grant {
+    fn until(&self, now: i64) -> Option<i64> {
+        (crate::clock::is_fresh(now, self.issued, ACCESS_MS)
+            && self.start.elapsed() < Duration::from_millis(ACCESS_MS as u64))
+            .then_some(self.issued + ACCESS_MS)
+    }
+}
+
+static ACCESS: std::sync::Mutex<Option<Grant>> = std::sync::Mutex::new(None);
+
+pub fn write_until() -> Option<i64> {
+    let mut slot = ACCESS.lock().unwrap_or_else(|p| p.into_inner());
+    let valid = slot.as_ref().and_then(|g| g.until(crate::clock::now_ms()));
+    if valid.is_none() { *slot = None; }
+    valid
+}
+
+pub fn grant_write(enable: bool) -> Result<(), String> {
+    let mut slot = ACCESS.lock().unwrap_or_else(|p| p.into_inner());
+    if enable && !is_enabled() { return Err("请先开启 AI 通道".into()); }
+    *slot = enable.then(|| Grant { issued: crate::clock::now_ms(), start: Instant::now() });
+    Ok(())
+}
+
 pub fn is_enabled() -> bool {
     ENABLED.load(Ordering::Relaxed)
 }
@@ -60,6 +91,7 @@ pub async fn set_enabled(enabled: bool) -> Result<(), String> {
     file.token = new_token();
     persist(file).await?;
     ENABLED.store(enabled, Ordering::Relaxed);
+    grant_write(false)?;
     Ok(())
 }
 
@@ -69,7 +101,7 @@ async fn handle(app: AppHandle, stream: TcpStream) {
     let read_ok = tokio::time::timeout(Duration::from_secs(10), BufReader::new(read.take(MAX_REQUEST_BYTES)).read_line(&mut line))
         .await
         .is_ok_and(|r| r.is_ok_and(|n| n > 0));
-    let resp = if !read_ok {
+    let resp = if !read_ok || !line.ends_with('\n') {
         BridgeResponse { ok: false, error: Some("请求无效".into()), ..Default::default() }
     } else {
         match serde_json::from_str::<BridgeRequest>(&line) {
@@ -92,8 +124,10 @@ async fn handle(app: AppHandle, stream: TcpStream) {
     };
     if let Ok(mut body) = serde_json::to_vec(&resp) {
         body.push(b'\n');
-        let _ = write.write_all(&body).await;
-        let _ = write.shutdown().await;
+        if body.len() as u64 > MAX_REQUEST_BYTES * 8 {
+            body = b"{\"ok\":false,\"error\":\"Response too large. Narrow the query.\"}\n".to_vec();
+        }
+        let _ = tokio::time::timeout(Duration::from_secs(5), write.write_all(&body)).await;
     }
 }
 
@@ -112,12 +146,11 @@ pub fn spawn(app: AppHandle) {
             let _guard = FILE_LOCK.lock().await;
             let mut file = tokio::task::spawn_blocking(load_bridge_file).await.unwrap_or_default();
             file.port = addr.port();
-            if file.token.is_empty() {
-                file.token = new_token();
-            }
-            ENABLED.store(file.enabled, Ordering::Relaxed);
-            if let Err(e) = persist(file).await {
-                crate::storage::log::record("warn", &format!("ai bridge persist failed: {e}"));
+            file.token = new_token();
+            let enabled = file.enabled;
+            match persist(file).await {
+                Ok(()) => ENABLED.store(enabled, Ordering::Relaxed),
+                Err(_) => crate::storage::log::record("warn", "ai bridge unavailable"),
             }
         }
         let slots = std::sync::Arc::new(tokio::sync::Semaphore::new(16));
@@ -147,6 +180,16 @@ pub fn spawn(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grant_expires_on_elapsed_time_sleep_or_clock_reversal() {
+        let mut g = Grant { issued: 100, start: Instant::now() };
+        assert_eq!(g.until(101), Some(100 + ACCESS_MS));
+        assert!(g.until(99).is_none());
+        assert!(g.until(100 + ACCESS_MS).is_none());
+        g.start -= Duration::from_secs(601);
+        assert!(g.until(100).is_none());
+    }
 
     #[test]
     fn token_compare_is_exact_and_rejects_empty() {

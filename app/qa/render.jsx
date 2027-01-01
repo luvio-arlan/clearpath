@@ -295,6 +295,12 @@ if (state === "empty") {
 }
 const activity = render(<ActivityPanel />);
 assert.match(activity, /按应用/);
+assert.match(activity, /请求/);
+const { default: RequestInspector } = await import("../src/components/activity/RequestInspector");
+const inspector = render(<RequestInspector onPane={() => {}} onToast={() => {}} />);
+assert.match(inspector, /未采集流量/);
+assert.match(inspector, /导入 HAR/);
+assert.doesNotMatch(inspector, /已采集|停止测试/);
 assert.match(activity, /全部断开/);
 assert.match(activity, /aria-keyshortcuts="Meta\+F Control\+F"/);
 assert.match(activity, /aria-label="按连接类型筛选"/);

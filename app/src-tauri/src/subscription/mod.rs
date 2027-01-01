@@ -1,7 +1,7 @@
 pub mod bypass;
 pub mod chain_pool;
 pub mod compose;
-mod config_save;
+pub(crate) mod config_save;
 mod fetch;
 mod formats;
 mod headers;
@@ -522,7 +522,7 @@ pub mod commands {
         state: State<'_, Arc<CockpitState>>,
     ) -> Result<CustomConfig, String> {
         // An IPC cancellation must not interrupt the apply/rollback sequence.
-        tokio::spawn(config_save::commit(app, Arc::clone(state.inner()), expected, config))
+        tokio::spawn(config_save::commit(app, Arc::clone(state.inner()), expected, config, false))
             .await.map_err(|_| "配置保存任务异常".to_string())?
     }
 

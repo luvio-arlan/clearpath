@@ -13,6 +13,10 @@ pub struct ToolSpec {
 }
 
 impl ToolSpec {
+    pub fn needs_grant(&self) -> bool {
+        self.mutates || matches!(self.name, "run_vps_diagnostics" | "run_wifi_diag" | "run_leak_check" | "test_latency" | "trace_route" | "check_exit")
+    }
+
     pub fn input_schema(&self) -> Value {
         (self.schema)()
     }
@@ -27,6 +31,8 @@ fn obj(props: Value, required: &[&str]) -> Value {
 }
 
 pub const TOOLS: &[ToolSpec] = &[
+    ToolSpec { name: "diagnose_network", description: "自动分析最近的内核、DNS、IPv6、Wi-Fi 和丢包证据。返回发现、缺失项、建议复查工具、写授权期限与上次 AI 配置撤销点。无主动探测。", mutates: false, schema: empty },
+    ToolSpec { name: "rollback_config", description: "按 diagnose_network 的 checkpoint 撤销本次运行的最近一次 AI 自定义配置修改。其他编辑发生后拒绝覆盖。", mutates: true, schema: || obj(json!({"checkpoint":{"type":"string"}}), &["checkpoint"]) },
     ToolSpec { name: "get_status", description: "读取澄径代理现状：内核状态、出站模式（rule 规则/global 全局/direct 直连）、当前订阅、主策略组与正在使用的线路。调整任何设置前先调用。", mutates: false, schema: empty },
     ToolSpec { name: "set_proxy_enabled", description: "开启或关闭代理（TUN 接管全部流量）。首次开启可能弹出系统授权。可选 profileId 指定启用哪个订阅。", mutates: true, schema: || obj(json!({ "enabled": { "type": "boolean" }, "profileId": { "type": "string" } }), &["enabled"]) },
     ToolSpec { name: "set_mode", description: "切换出站模式：rule=规则分流（国内直连、海外与 AI 走代理，推荐），global=全部走代理，direct=全部直连。", mutates: true, schema: || obj(json!({ "mode": { "type": "string", "enum": ["rule", "global", "direct"] } }), &["mode"]) },
@@ -36,7 +42,7 @@ pub const TOOLS: &[ToolSpec] = &[
     ToolSpec { name: "list_subscriptions", description: "列出已导入的订阅：ID、名称、线路数、流量与到期、更新时间。", mutates: false, schema: empty },
     ToolSpec { name: "import_subscription", description: "导入用户提供的订阅链接（Clash/Mihomo、Sing-box、V2Ray/Xray、Surge 格式）或原始配置文本。", mutates: true, schema: || obj(json!({ "url": { "type": "string" }, "rawContent": { "type": "string" }, "name": { "type": "string" } }), &[]) },
     ToolSpec { name: "update_subscription", description: "立即更新指定订阅；若正在使用会自动热重载内核。", mutates: true, schema: || obj(json!({ "id": { "type": "string" } }), &["id"]) },
-    ToolSpec { name: "get_config", description: "读取完整内核偏好（CustomConfig）：端口、TUN、DNS、Fake-IP 白名单（fakeIpFilter）、IPv6、QUIC、嗅探、指纹、合并/托管模式、国内直连、直连白名单（bypass）、链式落地、自定义规则等全部字段。", mutates: false, schema: empty },
+    ToolSpec { name: "get_config", description: "读取脱敏内核偏好（CustomConfig）：端口、TUN、DNS、Fake-IP 白名单（fakeIpFilter）、IPv6、QUIC、嗅探、指纹、合并/托管模式、国内直连、直连白名单（bypass）、链式落地、自定义规则等，不返回附加 YAML 或备注。", mutates: false, schema: empty },
     ToolSpec { name: "update_config", description: "按字段修改内核偏好并热生效。patch 只需包含要改的 camelCase 字段（字段名同 get_config）。新增白名单优先用 add_fake_ip_filter / add_bypass 避免覆盖既有项。", mutates: true, schema: || obj(json!({ "patch": { "type": "object" } }), &["patch"]) },
     ToolSpec {
         name: "configure_anti_leak",
@@ -96,7 +102,7 @@ pub const TOOLS: &[ToolSpec] = &[
     ToolSpec { name: "run_wifi_fix", description: "执行本机 Wi-Fi 安全调优（保证 TUN 不断流）：flush_dns_cache（刷新系统 DNS 缓存）、prioritize_wifi（提升 Wi-Fi 服务优先级）、reconnect_5ghz（重连 5GHz）、auto_tune_all（综合调优）。", mutates: true, schema: || obj(json!({ "action": { "type": "string", "enum": ["auto_tune_all", "prioritize_wifi", "reconnect_5ghz", "flush_dns_cache"] } }), &["action"]) },
     ToolSpec { name: "list_vps_nodes", description: "列出已纳管的 VPS 节点列表（脱敏，不含密钥与凭据）。", mutates: false, schema: empty },
     ToolSpec { name: "run_vps_diagnostics", description: "对指定或当前激活的 VPS 节点运行深度体检：audit=SSH 内核/BBR/防火墙审计，ip_care=IP 纯净度/DNSBL/Google 雷达/AI 风控体检，carriers=电信/联通/移动三网质量探针。", mutates: false, schema: || obj(json!({ "action": { "type": "string", "enum": ["audit", "ip_care", "carriers"] }, "nodeId": { "type": "string" } }), &["action"]) },
-    ToolSpec { name: "preview_config", description: "生成最终 Mihomo YAML 与校验问题，用于确认修改效果。", mutates: false, schema: || obj(json!({ "profileId": { "type": "string" } }), &[]) },
+    ToolSpec { name: "preview_config", description: "校验最终配置并返回规则、线路与问题计数，不返回 YAML。", mutates: false, schema: || obj(json!({ "profileId": { "type": "string" } }), &[]) },
 ];
 
 pub fn find(name: &str) -> Option<&'static ToolSpec> {
@@ -134,8 +140,10 @@ async fn load_config() -> Result<CustomConfig, String> {
     commands::get_custom_config().await
 }
 
-async fn save_config(app: &AppHandle, cfg: CustomConfig, expected: CustomConfig) -> Result<CustomConfig, String> {
-    commands::save_custom_config(cfg, expected, app.clone(), app.state::<Arc<CockpitState>>()).await
+pub(super) async fn save_config(app: &AppHandle, cfg: CustomConfig, expected: CustomConfig) -> Result<CustomConfig, String> {
+    let state = Arc::clone(app.state::<Arc<CockpitState>>().inner());
+    tokio::spawn(crate::subscription::config_save::commit(app.clone(), state, expected, cfg, true))
+        .await.map_err(|_| "配置保存任务异常".to_string())?
 }
 
 fn rule_key(r: &str) -> String {
@@ -144,7 +152,12 @@ fn rule_key(r: &str) -> String {
 
 pub async fn call(app: &AppHandle, name: &str, args: &Value) -> Result<Value, String> {
     let spec = find(name).ok_or_else(|| format!("未知工具：{name}"))?;
-    let out = dispatch(app, name, args).await?;
+    if !args.is_object() { return Err("参数必须是对象".into()); }
+    if spec.needs_grant() && (!super::server::is_enabled() || super::server::write_until().is_none()) {
+        return Err("当前只读。请在澄径的 AI Agent 接入面板临时授权操作，再重试。".into());
+    }
+    let mut out = dispatch(app, name, args).await.map_err(|e| super::privacy::text(&e))?;
+    super::privacy::clean(&mut out);
     if spec.mutates {
         let _ = app.emit("cockpit://ai-bridge-changed", name);
     }
@@ -154,6 +167,11 @@ pub async fn call(app: &AppHandle, name: &str, args: &Value) -> Result<Value, St
 async fn dispatch(app: &AppHandle, name: &str, args: &Value) -> Result<Value, String> {
     let state = || app.state::<Arc<CockpitState>>();
     match name {
+        "diagnose_network" => Ok(super::diagnosis::diagnose(&state()).await),
+        "rollback_config" => {
+            crate::subscription::config_save::undo(app.clone(), Arc::clone(state().inner()), need_str(args,"checkpoint")?).await?;
+            Ok(json!({"rolledBack":true}))
+        }
         "get_status" => {
             let status = commands::engine_status(app.clone(), state()).await?;
             let catalog = crate::mihomo::proxies::catalog().await;
@@ -190,7 +208,7 @@ async fn dispatch(app: &AppHandle, name: &str, args: &Value) -> Result<Value, St
             let active = state().engine.snapshot().await.profile_id;
             Ok(Value::Array(
                 subs.into_iter()
-                    .map(|p| json!({ "id": p.id, "name": p.name, "format": p.format, "nodeCount": p.node_count, "userInfo": p.user_info, "updatedAt": p.updated_at, "lastError": p.last_error, "active": active.as_deref() == Some(p.id.as_str()) }))
+                    .map(|p| json!({ "id": p.id, "name": p.name, "format": p.format, "nodeCount": p.node_count, "updatedAt": p.updated_at, "hasError": p.last_error.is_some(), "active": active.as_deref() == Some(p.id.as_str()) }))
                     .collect(),
             ))
         }
@@ -215,6 +233,10 @@ async fn dispatch(app: &AppHandle, name: &str, args: &Value) -> Result<Value, St
                 _ => return Err("配置格式异常".into()),
             };
             for (k, v) in patch {
+                let encoded = v.to_string();
+                if k == "extraYaml" || ["x.x.x", "已隐藏", "<ipv6>"].iter().any(|s| encoded.contains(s)) {
+                    return Err("附加 YAML 或含脱敏占位符的字段请在本机编辑".into());
+                }
                 if !merged.contains_key(k) {
                     return Err(format!("未知字段 {k}，请先用 get_config 查看可用字段"));
                 }
@@ -264,8 +286,9 @@ async fn dispatch(app: &AppHandle, name: &str, args: &Value) -> Result<Value, St
                 None => state().engine.snapshot().await.profile_id,
             };
             let res = commands::compose_clash_config(profile, None).await?;
-            let yaml: String = res.yaml.chars().take(60_000).collect();
-            Ok(json!({ "yaml": yaml, "proxyCount": res.proxy_count, "ruleCount": res.rule_count, "issues": res.issues }))
+            let errors = res.issues.iter().filter(|i| i.severity == "error").count();
+            Ok(json!({ "proxyCount": res.proxy_count, "ruleCount": res.rule_count,
+                "errorCount": errors, "issueCount": res.issues.len() }))
         }
         _ => super::expert_tools::dispatch(app, name, args).await,
     }

@@ -18,6 +18,7 @@ use crate::wifi;
 use tauri_plugin_autostart::ManagerExt;
 
 pub use crate::ai_bridge::commands::*;
+pub(crate) use crate::inspect::*;
 pub use crate::engine::commands::*;
 pub use crate::subscription::commands::*;
 pub use crate::deep_link::commands::*;

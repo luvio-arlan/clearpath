@@ -77,7 +77,7 @@ export function usePopoverMotion(defaultPlacement: PopoverPlacement) {
       };
     }
 
-    subscribeEvent<VisibilityPayload | boolean>("cockpit://popover-visibility", (payload) => {
+    const receive = (payload: VisibilityPayload | boolean) => {
       if (!active) return;
       const p: VisibilityPayload = typeof payload === "boolean" ? { open: payload } : payload;
       if (p.seq != null) {
@@ -94,10 +94,12 @@ export function usePopoverMotion(defaultPlacement: PopoverPlacement) {
       }
       if (p.open) enter(p.anchorX);
       else exit(p.anchorX);
-    })
-      .then((fn) => {
-        if (active) unlisten = fn;
-        else fn();
+    };
+    subscribeEvent<VisibilityPayload | boolean>("cockpit://popover-visibility", receive)
+      .then(async (fn) => {
+        if (!active) return fn();
+        unlisten = fn;
+        if (!received) receive(await api.popoverVisibility());
       })
       .catch(reportError("popover.motion"))
       .then(() => (active && !received ? getCurrentWindow().isVisible() : false))

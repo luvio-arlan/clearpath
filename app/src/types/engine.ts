@@ -160,6 +160,8 @@ export interface AiAgentInfo {
 }
 
 export interface AiBridgeStatus {
+  writeUntilMs: number | null;
+  checkpoint: string | null;
   enabled: boolean;
   listening: boolean;
   command: string;

@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 const SETTLE: Duration = Duration::from_secs(5);
 const IDLE_WINDOW: Duration = Duration::from_secs(10);
@@ -15,6 +15,7 @@ const FIRST_PAINT_TIMEOUT: Duration = Duration::from_secs(90);
 static START: OnceLock<Instant> = OnceLock::new();
 static OUT: OnceLock<PathBuf> = OnceLock::new();
 static MEASURING: AtomicBool = AtomicBool::new(false);
+static PANEL_PAINTED: AtomicBool = AtomicBool::new(false);
 static DONE: AtomicBool = AtomicBool::new(false);
 
 pub fn mark_process_start() {
@@ -37,6 +38,14 @@ pub fn enable(out: PathBuf) -> std::io::Result<crate::storage::SmokeHome> {
     Ok(home)
 }
 
+// 仅冒烟模式可延长空闲采样，供同机长时对照使用。发布门禁保持默认值。
+fn idle_window() -> Duration {
+    let mut args = std::env::args().skip_while(|arg| arg != "--smoke-idle-secs");
+    args.nth(1).and_then(|v| v.parse::<u64>().ok())
+        .filter(|secs| (10..=3600).contains(secs))
+        .map_or(IDLE_WINDOW, Duration::from_secs)
+}
+
 pub fn active() -> bool {
     OUT.get().is_some()
 }
@@ -45,15 +54,27 @@ pub fn active() -> bool {
 pub fn on_first_paint(app: &AppHandle, view: &str) {
     let first_paint_ms = START.get().map_or(0, |s| s.elapsed().as_millis());
     crate::storage::log::record("info", &format!("startup: {view} first paint after {first_paint_ms} ms"));
+    if view == "popover" && active() {
+        PANEL_PAINTED.store(true, Ordering::SeqCst);
+    }
     if view != "main" || !active() || MEASURING.swap(true, Ordering::SeqCst) {
         return;
+    }
+    let check_panel = std::env::args().any(|v| v == "--smoke-tray");
+    if check_panel {
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let state = handle.state::<std::sync::Arc<crate::state::CockpitState>>();
+            crate::tray::toggle_popover_at(&handle, 360., 0., 32., 22., crate::tray::PopoverMode::Hover, &state);
+        });
     }
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(SETTLE);
         let before = process_stats::sample();
         let window = Instant::now();
-        std::thread::sleep(IDLE_WINDOW);
+        let idle = idle_window();
+        std::thread::sleep(idle);
         let after = process_stats::sample();
         let wall = window.elapsed().as_secs_f64();
         let report = match (before, after) {
@@ -62,11 +83,15 @@ pub fn on_first_paint(app: &AppHandle, view: &str) {
                 "firstPaintMs": first_paint_ms,
                 "idleCpuPercent": (a.cpu.saturating_sub(b.cpu).as_secs_f64() / wall * 100.0 * 100.0).round() / 100.0,
                 "residentBytes": a.resident_bytes,
-                "idleWindowSecs": IDLE_WINDOW.as_secs(),
+                "idleWindowSecs": idle.as_secs(),
             }),
             _ => serde_json::json!({ "ok": false, "error": "process stats unavailable" }),
         };
-        finish(&app, report);
+        if check_panel && !PANEL_PAINTED.load(Ordering::SeqCst) {
+            finish(&app, serde_json::json!({"ok":false,"error":"tray did not paint"}));
+        } else {
+            finish(&app, report);
+        }
     });
 }
 

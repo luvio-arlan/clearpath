@@ -6,6 +6,29 @@ use std::{
     path::Path,
 };
 
+pub fn open_no_follow(path: &Path) -> io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(target_os = "macos")]
+    options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    #[cfg(not(target_os = "macos"))]
+    if !fs::symlink_metadata(path)?.is_file() {
+        return Err(io::Error::other("expected a regular file"));
+    }
+    options.open(path)
+}
+
+pub fn create_private(path: &Path) -> io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let file = options.open(path)?;
+    #[cfg(windows)]
+    acl::restrict(path, false)?;
+    Ok(file)
+}
+
 pub fn ensure_dir_restricted(path: &Path) -> Result<(), String> {
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]

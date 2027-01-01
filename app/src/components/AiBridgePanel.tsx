@@ -1,11 +1,12 @@
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Check, Copy, Loader2, RotateCw, Terminal, X } from "lucide-react";
-import { api, isTauriRuntime } from "../lib/tauri";
+import { reportError } from "../lib/report";
+import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import { copyText } from "../lib/clipboard";
 import { useTransientFlag } from "../hooks/useTransientFlag";
 import type { AiAgentInfo, AiBridgeStatus } from "../types/engine";
-import { AnimatedModal } from "./AnimatedModal";
+import { AnimatedModal, ConfirmModal } from "./AnimatedModal";
 import { AiBrandIcon } from "./AiBrandIcon";
 import { SegmentedControl, Switch } from "./ui/Controls";
 
@@ -14,10 +15,12 @@ type SnippetKind = "json" | "opencode" | "toml" | "cli";
 
 const PREVIEW: AiBridgeStatus = {
   enabled: true,
+  writeUntilMs: null,
+  checkpoint: null,
   listening: true,
   command: "/Applications/Clearpath.app/Contents/MacOS/clearpath",
   args: ["--mcp"],
-  tools: Array.from({ length: 30 }, (_, i) => `tool_${i}`),
+  tools: Array.from({ length: 32 }, (_, i) => `tool_${i}`),
   agents: [
     { id: "antigravity", name: "Antigravity", detected: true, installed: true, configPath: "~/.gemini/config/mcp_config.json" },
     { id: "opencode", name: "OpenCode", detected: true, installed: false, configPath: "~/.config/opencode/opencode.json" },
@@ -29,7 +32,7 @@ const PREVIEW: AiBridgeStatus = {
 };
 
 const PROMPTS = [
-  "把公司 IP 10.20.0.0/16 和 *.corp.internal 加入 Fake-IP 白名单",
+  "运行 diagnose_network，说明依据和缺失的样本，先不要修改设置",
   "检查有没有 DNS / IPv6 泄露，有异常直接帮我修好",
   "测速切到最快的美国线路，并检查 Claude 出口纯净度",
 ];
@@ -113,6 +116,53 @@ const AgentCard: React.FC<{ agent: AiAgentInfo; selected: boolean; disabled: boo
   </button>
 );
 
+const AccessControls: React.FC<{
+  status: AiBridgeStatus;
+  busy: boolean;
+  grant: (on: boolean) => Promise<void>;
+  undo: (checkpoint: string) => Promise<void>;
+}> = ({ status, busy, grant, undo }) => {
+  const [confirm, setConfirm] = useState<string | null>(null);
+  return (
+    <>
+      {(status.enabled || status.checkpoint) && (
+        <div className="flex shrink-0 items-center gap-3 px-5 pb-3 text-[12px]">
+          {status.enabled && (
+            <button
+              type="button"
+              className="rounded-lg bg-fill px-3 py-1.5 font-medium text-zinc-100 hover:bg-hover"
+              disabled={busy}
+              onClick={() => (status.writeUntilMs ? void grant(false) : setConfirm("grant"))}
+            >
+              {status.writeUntilMs ? "立即恢复只读" : "授权探测与写入 10 分钟"}
+            </button>
+          )}
+          {status.checkpoint && (
+            <button type="button" className="rounded-lg px-2 py-1.5 text-sky-400 hover:bg-hover" disabled={busy} onClick={() => setConfirm(status.checkpoint)}>
+              撤销上次 AI 配置
+            </button>
+          )}
+        </div>
+      )}
+      <ConfirmModal
+        open={confirm !== null}
+        title={confirm === "grant" ? "临时授权已接入的助手？" : "撤销上次 AI 配置修改？"}
+        message={
+          confirm === "grant"
+            ? "接下来 10 分钟内，所有已接入的助手可主动探测、修改配置、切换线路、断开连接和运行 VPS 体检。仅最近一次自定义配置修改可撤销。"
+            : "将重新校验并应用上次 AI 修改前的自定义配置。后续编辑不会被覆盖。"
+        }
+        confirmLabel={confirm === "grant" ? "授权 10 分钟" : "撤销配置"}
+        onClose={() => setConfirm(null)}
+        onConfirm={() => {
+          if (confirm === "grant") void grant(true);
+          else if (confirm) void undo(confirm);
+        }}
+      />
+    </>
+  );
+};
+
 const AiBridgePanel: React.FC<{ onToast: (msg: string) => void; onDone: () => void }> = ({ onToast, onDone }) => {
   const [status, setStatus] = useState<AiBridgeStatus | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -126,12 +176,38 @@ const AiBridgePanel: React.FC<{ onToast: (msg: string) => void; onDone: () => vo
   const scan = useCallback(async () => {
     const next = isTauriRuntime() ? await api.aiBridgeStatus() : { ...PREVIEW, agents: [...PREVIEW.agents] };
     setStatus(next);
-    setSelected(new Set(next.agents.filter((a) => a.installed || a.detected).map((a) => a.id)));
+    setSelected(new Set(next.agents.filter((a) => a.installed).map((a) => a.id)));
   }, []);
 
   useEffect(() => {
     void scan().catch(() => onToast("读取 AI 接管状态失败"));
   }, [onToast, scan]);
+
+  useEffect(() => {
+    const expires = status?.writeUntilMs;
+    if (!expires) return;
+    const timer = window.setTimeout(
+      () => setStatus((s) => (s?.writeUntilMs === expires ? { ...s, writeUntilMs: null } : s)),
+      Math.max(0, expires - Date.now()),
+    );
+    return () => window.clearTimeout(timer);
+  }, [status?.writeUntilMs]);
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let active = true;
+    const subscription = subscribeEvent<string>("cockpit://ai-bridge-changed", () => {
+      void api
+        .aiBridgeStatus()
+        .then((s) => {
+          if (active) setStatus(s);
+        })
+        .catch(() => onToast("刷新授权状态失败"));
+    });
+    return () => {
+      active = false;
+      void subscription.then((fn) => fn()).catch(reportError("agent.listener"));
+    };
+  }, [onToast]);
 
   const allAgents = useMemo(() => status?.agents ?? [], [status]);
   const detectedAgents = useMemo(() => allAgents.filter((a) => a.detected || a.installed), [allAgents]);
@@ -159,12 +235,28 @@ const AiBridgePanel: React.FC<{ onToast: (msg: string) => void; onDone: () => vo
 
   const setEnabled = (on: boolean) =>
     run("toggle", async () => {
-      if (isTauriRuntime()) await api.aiBridgeSetEnabled(on);
-      else PREVIEW.enabled = on;
-      setStatus({ ...status, enabled: on });
+      if (isTauriRuntime()) setStatus(await api.aiBridgeSetEnabled(on));
+      else {
+        PREVIEW.enabled = on;
+        PREVIEW.writeUntilMs = null;
+        setStatus({ ...status, enabled: on, writeUntilMs: null });
+      }
       onToast(on ? "AI 网络专家通道已开启" : "已暂停 AI 接管");
     });
 
+  const grant = (enabled: boolean) =>
+    run("toggle", async () => {
+      if (isTauriRuntime()) setStatus(await api.aiBridgeGrant(enabled));
+      else {
+        PREVIEW.writeUntilMs = enabled ? Date.now() + 600000 : null;
+        setStatus({ ...status, writeUntilMs: PREVIEW.writeUntilMs });
+      }
+    });
+  const undo = (checkpoint: string) =>
+    run("toggle", async () => {
+      setStatus(await api.aiBridgeUndo(checkpoint));
+      onToast("已撤销最近一次 AI 配置修改");
+    });
   const apply = () =>
     run("apply", async () => {
       try {
@@ -199,11 +291,7 @@ const AiBridgePanel: React.FC<{ onToast: (msg: string) => void; onDone: () => vo
       return;
     }
     flashCopied();
-    if (!status.enabled) {
-      await setEnabled(true);
-    } else {
-      onToast("已复制配置，粘贴到任意 MCP 客户端即可调用");
-    }
+    onToast(status.enabled ? "已复制配置，粘贴到 MCP 客户端即可调用" : "已复制配置。使用前请手动开启 AI 通道");
   };
 
   const changes = plan.add.length + plan.remove.length;
@@ -228,17 +316,24 @@ const AiBridgePanel: React.FC<{ onToast: (msg: string) => void; onDone: () => vo
               {status.tools.length} 项工具
             </span>
           </div>
-          <p className="mt-0.5 truncate text-[12px] text-zinc-500">自然语言调控线路、防泄露与 Fake-IP 白名单</p>
+          <p className="mt-0.5 truncate text-[12px] text-zinc-500">
+            {!status.enabled
+              ? "通道已关闭"
+              : status.writeUntilMs
+                ? `授权至 ${new Date(status.writeUntilMs).toLocaleTimeString()}`
+                : "只读 · 自动分析本机网络证据"}
+          </p>
         </div>
         <div className="flex shrink-0 items-center gap-2.5">
           {busy === "toggle" && <Loader2 className="h-3.5 w-3.5 animate-spin text-zinc-400" />}
-          <Switch label="允许 AI 接管" checked={status.enabled} onChange={(on) => void setEnabled(on)} disabled={busy !== null} />
+          <Switch label="开启 AI 通道" checked={status.enabled} onChange={(on) => void setEnabled(on)} disabled={busy !== null} />
           <button type="button" aria-label="关闭" onClick={onDone} className="rounded-lg p-1 text-zinc-400 transition hover:bg-hover hover:text-zinc-100">
             <X className="h-4 w-4" />
           </button>
         </div>
       </div>
 
+      <AccessControls status={status} busy={!!busy} grant={grant} undo={undo} />
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-hairline px-5 pb-3.5">
         <SegmentedControl
           label="接入方式"

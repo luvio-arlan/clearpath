@@ -31,6 +31,8 @@ pnpm release patch      # 也可指定 minor、major 或明确的新版本号
 
 从 `main` 触发而不是推 tag，是因为 GitHub 的 Actions 缓存按 ref 隔离，tag 触发的构建读不到上次的 Rust 缓存；从 `main` 触发时第二次起复用依赖编译产物。推送 `vX.Y.Z` 标签仍可触发，只是每次从零编译。
 
+单独验收菜单栏时，可在隔离的 `--smoke` 参数后增加 `--smoke-tray`，同时检查浮窗首帧。`--smoke-idle-secs N` 可把空闲采样扩展至 10–3600 秒。报告中的 CPU 和常驻内存只统计主进程。比较不同架构时需另行统计渲染、网络、GPU 与守护进程。
+
 ## 流水线
 
 | 阶段 | 作用 | 失败时 |
