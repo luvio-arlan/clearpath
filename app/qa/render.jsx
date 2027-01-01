@@ -296,6 +296,9 @@ if (state === "empty") {
 const activity = render(<ActivityPanel />);
 assert.match(activity, /按应用/);
 assert.match(activity, /全部断开/);
+assert.match(activity, /aria-keyshortcuts="Meta\+F Control\+F"/);
+assert.match(activity, /aria-label="按连接类型筛选"/);
+assert.doesNotMatch(activity, /断开匹配项/);
 if (state === "on") {
   const { useLines } = await import("../src/hooks/useLines");
   const { api } = await import("../src/lib/tauri");

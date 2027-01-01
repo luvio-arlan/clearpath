@@ -107,14 +107,21 @@ export function stepLine(key: string, index: number, count: number): number | nu
 export function buildSections(nodes: ProxyNode[], query: string, sort: LineSort) {
   const q = query.trim().toLowerCase();
   const match = (n: ProxyNode) => !q || n.name.toLowerCase().includes(q) || n.region.toLowerCase().includes(q);
-  const groups = nodes.filter((n) => (n.kind === "group" || n.kind === "direct") && !q);
+  const groups: ProxyNode[] = [];
   const sections = new Map<string, LineSection>();
   for (const node of nodes) {
-    if (node.kind === "group" || node.kind === "direct" || !match(node)) continue;
+    if (node.kind === "group" || node.kind === "direct") {
+      if (!q) groups.push(node);
+      continue;
+    }
+    if (!match(node)) continue;
     const key = node.region || "其他地区";
-    const section = sections.get(key) ?? { key, cc: flagToCc(node.flag) ?? flagToCc(node.name), region: key, nodes: [] };
+    let section = sections.get(key);
+    if (!section) {
+      section = { key, cc: flagToCc(node.flag) ?? flagToCc(node.name), region: key, nodes: [] };
+      sections.set(key, section);
+    }
     section.nodes.push(node);
-    sections.set(key, section);
   }
   const list = [...sections.values()].sort((a, b) => Number(a.key === "其他地区") - Number(b.key === "其他地区"));
   if (sort === "delay") {

@@ -582,16 +582,17 @@ pub(crate) fn resumed_from_sleep(last_wall_ms: i64, now_wall_ms: i64, interval_s
 
 async fn invalidate_network(app: &AppHandle, state: &Arc<CockpitState>) {
     state.engine.bump_net_epoch();
+    let now = crate::clock::now_ms();
+    mihomo::proxies::network_changed(now);
+    state.history.write().await.mark_rtt_epoch(crate::subscription::live::HISTORY_KEY, now);
+    let _ = app.emit("engine://network-changed", ());
     crate::mihomo::trace::invalidate_exit_cache();
     local_probe::reset_network_state();
     mihomo::reconnect_traffic_stream();
     crate::subscription::live::invalidate_delay_cache();
     *state.latest_exit_profile.write().await = None;
-    state::emit_to_visible_windows(
-        app,
-        "cockpit://exit-profile-updated",
-        &Option::<crate::exit_profile::ExitProfileSnapshot>::None,
-    );
+    // 隐藏窗口也要清掉旧出口，重新显示时由前端按需探测。
+    let _ = app.emit("cockpit://exit-profile-updated", Option::<crate::exit_profile::ExitProfileSnapshot>::None);
     *state.latest_leak.write().await = None;
     let _ = app.emit("cockpit://leak-updated", Option::<crate::models::LeakCheckResult>::None);
     *state.last_auto_leak_at.write().await = None;

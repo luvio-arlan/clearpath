@@ -65,11 +65,18 @@ async function test(targetGroup?: string, silent = false) {
   } catch (e) {
     if (version === route && (!silent || st.testing)) set({ error: message(e) });
   } finally {
-    probing = null;
-    const queued = queuedTest;
-    queuedTest = null;
-    if (st.testing) set({ testing: false });
-    if (queued && listeners.size && !isDocHidden() && catalogGroups(st.catalog).some((item) => item.name === queued)) void test(queued);
+    finishTest(version);
+  }
+}
+
+function finishTest(version: number) {
+  probing = null;
+  const queued = queuedTest;
+  queuedTest = null;
+  if (st.testing) set({ testing: false });
+  if (listeners.size && !isDocHidden()) {
+    if (queued && catalogGroups(st.catalog).some((item) => item.name === queued)) void test(queued);
+    else if (version !== route && !lastProbedAt) maybeAutoProbe();
   }
 }
 
@@ -199,6 +206,13 @@ function subscribe(fn: () => void) {
         catalogReads.invalidate();
       }
     };
+    subscribeEvent("engine://network-changed", () => {
+      lastProbedAt = 0;
+      lastProbedGroup = null;
+      queuedTest = null;
+      set({ catalog: null, error: null });
+      invalidate();
+    }).catch(reportError("lines.network"));
     subscribeEvent("engine://selection", () => {
       if (!st.switching) invalidate();
     }).catch(reportError("lines.selection"));

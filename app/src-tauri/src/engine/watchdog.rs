@@ -45,11 +45,15 @@ impl Watch {
             return Action::Keep;
         }
         self.fails = self.fails.saturating_add(1);
-        if self.fails != STALL_AFTER {
+        // 冷却期只延后本次清理，持续失败仍需重新判断。一旦执行，恢复前不重复清理。
+        if self.fails < STALL_AFTER || self.stalled
+            || self.last_flush.is_some_and(|t| now.duration_since(t) < FLUSH_COOLDOWN)
+        {
             return Action::Keep;
         }
         self.stalled = true;
-        self.gate(Action::Flush("线路卡顿"), now)
+        self.last_flush = Some(now);
+        Action::Flush("线路卡顿")
     }
 
     pub fn ack_external_resume(&mut self, now: Instant) {
@@ -61,17 +65,6 @@ impl Watch {
     pub fn next_delay(&self) -> Duration {
         if self.fails > 0 { SUSPECT_EVERY } else { HEALTHY_EVERY }
     }
-
-    fn gate(&mut self, action: Action, now: Instant) -> Action {
-        if action == Action::Keep {
-            return action;
-        }
-        if self.last_flush.is_some_and(|t| now.duration_since(t) < FLUSH_COOLDOWN) {
-            return Action::Keep;
-        }
-        self.last_flush = Some(now);
-        action
-    }
 }
 
 fn has_active_traffic() -> bool {
@@ -80,8 +73,8 @@ fn has_active_traffic() -> bool {
 }
 
 async fn probe_leaf() -> Option<(String, bool)> {
-    let leaf = crate::mihomo::proxies::catalog().await.leaf?;
-    if crate::mihomo::is_direct_outbound(&leaf) || leaf.eq_ignore_ascii_case("REJECT") {
+    let leaf = crate::mihomo::proxies::active_route().await.leaf?;
+    if crate::mihomo::is_non_proxy_outbound(&leaf) {
         return None;
     }
     if has_active_traffic() {
@@ -149,7 +142,7 @@ pub fn spawn(state: Arc<CockpitState>) {
                     watch = Watch::default();
                     continue;
                 };
-                let current = crate::mihomo::proxies::catalog().await.leaf;
+                let current = crate::mihomo::proxies::active_route().await.leaf;
                 if current.as_ref() != watch.route.as_ref().map(|(_, leaf)| leaf)
                     || has_active_traffic()
                     || state.engine.net_epoch() != epoch
@@ -183,6 +176,19 @@ mod tests {
         assert_eq!(w.observe_route(2, "b".into(), false, now), (Action::Flush("线路卡顿"), false));
         assert_eq!(w.observe_route(2, "b".into(), true, now), (Action::Keep, true));
         assert_eq!(w.observe_route(3, "b".into(), true, now), (Action::Keep, false));
+    }
+
+    #[test]
+    fn stall_during_resume_cooldown_is_rechecked_once_afterwards() {
+        let mut watch = Watch::default();
+        let now = Instant::now();
+        watch.ack_external_resume(now);
+        for elapsed in [45, 50, 55, 60, 89] {
+            assert_eq!(watch.observe(false, now + Duration::from_secs(elapsed)), Action::Keep);
+        }
+        assert_eq!(watch.observe(false, now + FLUSH_COOLDOWN), Action::Flush("线路卡顿"));
+        assert_eq!(watch.observe(false, now + FLUSH_COOLDOWN * 2), Action::Keep);
+        assert_eq!(watch.observe(true, now + FLUSH_COOLDOWN * 2), Action::Keep);
     }
 
     #[test]

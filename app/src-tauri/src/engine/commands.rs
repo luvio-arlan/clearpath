@@ -4,7 +4,7 @@ use super::models::{EnginePhase, EngineStatus};
 use super::protocol::{Command, StartArgs};
 use crate::mihomo::proxies::{self, ProxyCatalog};
 use crate::platform::{sys_proxy, tun_guard};
-use crate::state::{self, CockpitState};
+use crate::state::CockpitState;
 use crate::storage;
 use crate::subscription::{
     compose,
@@ -108,11 +108,8 @@ async fn clear_cached_leak(app: &AppHandle, state: &Arc<CockpitState>, recheck: 
         }
     }
     *state.latest_exit_profile.write().await = None;
-    state::emit_to_visible_windows(
-        app,
-        "cockpit://exit-profile-updated",
-        &Option::<crate::exit_profile::ExitProfileSnapshot>::None,
-    );
+    // 隐藏窗口也要清掉旧出口，重新显示时由前端按需探测。
+    let _ = app.emit("cockpit://exit-profile-updated", Option::<crate::exit_profile::ExitProfileSnapshot>::None);
     if recheck {
         crate::jobs::spawn_auto_leak_check_if_needed(app.clone(), Arc::clone(state), 1);
     }
@@ -499,6 +496,13 @@ pub async fn proxy_connections() -> Result<crate::mihomo::connections::Connectio
 #[tauri::command]
 pub async fn proxy_close_connection(id: String) -> Result<(), String> {
     crate::mihomo::connections::close(&id).await
+}
+
+#[tauri::command]
+pub async fn proxy_close_connections(
+    targets: Vec<crate::mihomo::connections::CloseTarget>,
+) -> Result<crate::mihomo::connections::CloseReport, String> {
+    crate::mihomo::connections::close_matching(targets).await
 }
 
 #[tauri::command]

@@ -6,6 +6,7 @@ export interface ShortcutHint {
 
 export const APP_SHORTCUTS: ReadonlyArray<ShortcutHint> = [
   { keys: ["⌘", "K"], label: "打开命令面板，搜索页面与操作" },
+  { keys: ["⌘", "F"], label: "在连接与日志中搜索" },
   { keys: ["⌘", "1…9"], label: "按侧栏顺序切换到第 N 个页面" },
   { keys: ["⌘", ","], label: "打开系统设置" },
   { keys: ["⌘", "\\"], label: "切换订阅管理 / VPS 管理工作区" },

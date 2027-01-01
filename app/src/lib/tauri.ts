@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { ConnectionsSnapshot, KernelLogBatch, KernelLogLevel } from "../types/activity";
+import type { CloseReport, CloseTarget, ConnectionsSnapshot, KernelLogBatch, KernelLogLevel } from "../types/activity";
 import type {
   AiProbeResult,
   AppSettings,
@@ -147,6 +147,7 @@ export const api = {
   aiBridgeUninstall: (agent: string): Promise<string> => invoke("ai_bridge_uninstall", { agent }),
   proxyConnections: (): Promise<ConnectionsSnapshot> => invoke("proxy_connections"),
   proxyCloseConnection: (id: string): Promise<void> => invoke("proxy_close_connection", { id }),
+  proxyCloseConnections: (targets: CloseTarget[]): Promise<CloseReport> => invoke("proxy_close_connections", { targets }),
   proxyCloseAllConnections: (): Promise<void> => invoke("proxy_close_all_connections"),
   proxyKernelLogs: (after: number, level: KernelLogLevel): Promise<KernelLogBatch> => invoke("proxy_kernel_logs", { after, level }),
 };

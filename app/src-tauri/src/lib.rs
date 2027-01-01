@@ -251,6 +251,7 @@ pub fn run() {
             commands::ai_bridge_uninstall,
             commands::proxy_connections,
             commands::proxy_close_connection,
+            commands::proxy_close_connections,
             commands::proxy_close_all_connections,
             commands::proxy_kernel_logs
         ])

@@ -3,7 +3,7 @@ import { api, isTauriRuntime } from "../lib/tauri";
 import { requestGate } from "../lib/requestGate";
 import { mergeLogs, withSpeeds, type ConnRow } from "../lib/activity";
 import { useVisibleInterval } from "./useVisibleInterval";
-import type { ConnectionsSnapshot, KernelLogBatch, KernelLogEntry, KernelLogLevel } from "../types/activity";
+import type { CloseTarget, ConnectionsSnapshot, KernelLogBatch, KernelLogEntry, KernelLogLevel } from "../types/activity";
 
 const preview = () => {
   if (import.meta.env.MODE === "desktop") throw new Error("预览数据仅供浏览器使用");
@@ -15,6 +15,7 @@ export function useConnections() {
   const [rows, setRows] = useState<ConnRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const mounted = useRef(false);
   const last = useRef<{ rows: ConnRow[]; at: number }>({ rows: [], at: 0 });
   const gate = useRef(requestGate());
 
@@ -42,8 +43,12 @@ export function useConnections() {
 
   useEffect(() => {
     const current = gate.current;
+    mounted.current = true;
     void refresh();
-    return current.invalidate;
+    return () => {
+      mounted.current = false;
+      current.invalidate();
+    };
   }, [refresh]);
   useVisibleInterval(() => void refresh(), 1000);
 
@@ -54,6 +59,27 @@ export function useConnections() {
     setRows((rs) => rs.filter((r) => r.id !== id));
   }, []);
 
+  const closeMatches = useCallback(
+    async (targets: CloseTarget[]) => {
+      try {
+        if (isTauriRuntime()) return await api.proxyCloseConnections(targets);
+        const demo = await preview();
+        const live = new Map(demo.previewConnections(Date.now()).connections.map((c) => [c.id, c.startMs]));
+        let confirmed = 0;
+        for (const { id, startMs } of targets) {
+          if (live.get(id) !== startMs) continue;
+          demo.previewCloseConnection(id);
+          confirmed++;
+        }
+        return { confirmed, skipped: targets.length - confirmed, failed: 0 };
+      } finally {
+        gate.current.invalidate();
+        if (mounted.current && !document.hidden) void refresh();
+      }
+    },
+    [refresh],
+  );
+
   const closeAll = useCallback(async () => {
     if (isTauriRuntime()) await api.proxyCloseAllConnections();
     else (await preview()).previewCloseAll();
@@ -62,7 +88,7 @@ export function useConnections() {
     setRows([]);
   }, []);
 
-  return { rows, error, loaded, close, closeAll };
+  return { rows, error, loaded, close, closeAll, closeMatches };
 }
 
 /** 后端只在被轮询时挂着 /logs 流；暂停时照常拉取（防止断流），只冻结展示。 */

@@ -14,6 +14,14 @@ export interface LiveConnection {
   startMs: number;
 }
 
+export type CloseTarget = Pick<LiveConnection, "id" | "startMs">;
+
+export interface CloseReport {
+  confirmed: number;
+  skipped: number;
+  failed: number;
+}
+
 export interface ConnectionsSnapshot {
   uploadTotal: number;
   downloadTotal: number;

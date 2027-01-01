@@ -2,14 +2,14 @@ use super::models::{effective_user_info, StoredSubscriptionMeta, SubscriptionLiv
 use super::parser;
 use crate::demo::DEMO_NODE_ID;
 use crate::metrics::{compute_health_score_with_streak, compute_smoothed_rtt, since_epoch};
-use crate::mihomo::proxies::{self, ProxyCatalog};
+use crate::mihomo::proxies::{self, ActiveRoute};
 use crate::models::{LocalShieldStatus, NodeState, TelemetryPoint, TelemetrySnapshot, XuiStatus};
 use crate::state::CockpitState;
 use crate::storage;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-const HISTORY_KEY: &str = "subscription-live";
+pub(crate) const HISTORY_KEY: &str = "subscription-live";
 const DELAY_CACHE_TTL: Duration = Duration::from_secs(15);
 
 type DelayCacheEntry = (String, u64, Instant, Option<f64>);
@@ -57,11 +57,11 @@ pub fn pick_profile<'a>(
         .or_else(|| metas.iter().find(|m| usable(m)))
 }
 
-fn connected_leaf(catalog: &ProxyCatalog) -> Option<&str> {
-    catalog.leaf.as_deref().filter(|_| catalog.connected)
+fn connected_leaf(catalog: &ActiveRoute) -> Option<&str> {
+    catalog.leaf.as_deref().filter(|name| catalog.connected && !crate::mihomo::is_non_proxy_outbound(name))
 }
 
-pub fn live_from(meta: &StoredSubscriptionMeta, catalog: &ProxyCatalog) -> SubscriptionLive {
+fn live_from(meta: &StoredSubscriptionMeta, catalog: &ActiveRoute) -> SubscriptionLive {
     let proxy_flag = catalog
         .leaf
         .as_deref()
@@ -76,12 +76,7 @@ pub fn live_from(meta: &StoredSubscriptionMeta, catalog: &ProxyCatalog) -> Subsc
         selected: catalog.now.clone(),
         proxy_name: catalog.leaf.clone(),
         proxy_flag,
-        delay_ms: connected_leaf(catalog).and_then(|name| {
-            catalog.nodes.iter()
-                .chain(catalog.groups.iter().flat_map(|group| &group.nodes))
-                .filter(|n| n.name == name)
-                .find_map(|n| n.delay_ms)
-        }),
+        delay_ms: connected_leaf(catalog).and(catalog.delay_ms),
     }
 }
 
@@ -96,23 +91,25 @@ pub async fn peek_live(
     let remembered = state.settings.read().await.engine_profile_id.clone();
     let meta = pick_profile(&metas, engine.profile_id.as_deref(), remembered.as_deref())?;
     let catalog = if shield.mihomo_connected {
-        proxies::catalog().await
+        proxies::active_route().await
     } else {
-        ProxyCatalog::default()
+        ActiveRoute::default()
     };
     Some(peek_with_delay(meta, &catalog, &shield.mode, |leaf| cached_leaf_delay(leaf, state)).await)
 }
 
 async fn peek_with_delay<'a, F: std::future::Future<Output = (Option<f64>, bool)>>(
     meta: &StoredSubscriptionMeta,
-    catalog: &'a ProxyCatalog,
+    catalog: &'a ActiveRoute,
     mode: &str,
     probe: impl FnOnce(&'a str) -> F,
 ) -> SubscriptionLive {
     let mut live = live_from(meta, catalog);
     // 热重载可能清空内核测速历史，VPS 看板也需要本机出口的延迟。
-    if !mode.eq_ignore_ascii_case("direct") && live.delay_ms.unwrap_or_default() == 0 {
-        if let Some(leaf) = connected_leaf(catalog).filter(|name| *name != "DIRECT") {
+    if mode.eq_ignore_ascii_case("direct") {
+        live.delay_ms = None;
+    } else if live.delay_ms.unwrap_or_default() == 0 {
+        if let Some(leaf) = connected_leaf(catalog) {
             let (delay, _) = probe(leaf).await;
             if let Some(ms) = delay {
                 live.delay_ms = Some(ms.round() as u32);
@@ -134,18 +131,19 @@ pub async fn build_snapshot(
     let meta = pick_profile(&metas, engine.profile_id.as_deref(), remembered.as_deref())?;
 
     let mut catalog = if shield.mihomo_connected {
-        proxies::catalog().await
+        proxies::active_route().await
     } else {
-        ProxyCatalog::default()
+        ActiveRoute::default()
     };
-    let is_direct = shield.mode.eq_ignore_ascii_case("direct");
+    let is_direct = shield.mode.eq_ignore_ascii_case("direct")
+        || catalog.leaf.as_deref().is_some_and(crate::mihomo::is_direct_outbound);
     let (rtt_ms, fresh) = match connected_leaf(&catalog) {
         Some(leaf) if !is_direct => cached_leaf_delay(leaf, state).await,
         _ => (None, false),
     };
     if fresh && rtt_ms.is_some() {
         // 新样本已写入内核历史，重读目录让托盘/弹窗与线路列表同用平滑后的延迟。
-        let next = proxies::catalog().await;
+        let next = proxies::active_route().await;
         if next.connected && next.leaf == catalog.leaf {
             catalog = next;
         }
@@ -269,7 +267,7 @@ mod tests {
 
     #[tokio::test]
     async fn vps_view_probes_missing_delay_only_after_leaving_direct() {
-        let catalog = ProxyCatalog {
+        let catalog = ActiveRoute {
             connected: true,
             leaf: Some("alpha".into()),
             ..Default::default()
@@ -277,6 +275,11 @@ mod tests {
         let profile = meta("b", 3);
         let direct = peek_with_delay(&profile, &catalog, "direct", |_| async { panic!("直连不测速") }).await;
         assert_eq!(direct.delay_ms, None);
+        for name in ["DIRECT", "direct-v4", "REJECT-DROP", "PASS", "COMPATIBLE"] {
+            let local = ActiveRoute { connected: true, leaf: Some(name.into()), ..Default::default() };
+            let live = peek_with_delay(&profile, &local, "rule", |_| async { panic!("non-proxy leaf was probed") }).await;
+            assert_eq!(live.delay_ms, None);
+        }
         let live = peek_with_delay(&profile, &catalog, "rule", |leaf| async move {
             assert_eq!(leaf, "alpha");
             (Some(42.0), true)
@@ -286,19 +289,11 @@ mod tests {
 
     #[test]
     fn live_state_names_the_actual_exit_node() {
-        let mut catalog = ProxyCatalog {
+        let mut catalog = ActiveRoute {
             connected: true,
-            group: Some("🚀 节点选择".into()),
             now: Some("⚡ 自动测速".into()),
             leaf: Some("🇯🇵 东京 01".into()),
-            nodes: vec![proxies::ProxyNode {
-                name: "🇯🇵 东京 01".into(),
-                kind: "Vless".into(),
-                delay_ms: Some(47),
-                flag: String::new(),
-                region: String::new(),
-            }],
-            groups: Vec::new(),
+            delay_ms: Some(47),
         };
         let live = live_from(&meta("b", 3), &catalog);
         assert_eq!(
@@ -310,10 +305,10 @@ mod tests {
         catalog.connected = false;
         assert_eq!(live_from(&meta("b", 3), &catalog).delay_ms, None);
         catalog.connected = true;
-        let other = ProxyCatalog { leaf: Some("Other".into()), ..catalog };
+        let other = ActiveRoute { leaf: Some("DIRECT".into()), ..catalog };
         assert_eq!(live_from(&meta("b", 3), &other).delay_ms, None);
         assert_eq!(
-            live_from(&meta("b", 3), &ProxyCatalog::default()).proxy_flag,
+            live_from(&meta("b", 3), &ActiveRoute::default()).proxy_flag,
             "🌐"
         );
     }

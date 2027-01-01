@@ -70,7 +70,7 @@ struct MihomoConnectionsResp {
     #[serde(default, rename = "downloadTotal")]
     download_total: u64,
     #[serde(default)]
-    connections: Vec<MihomoConnEntry>,
+    connections: Option<Vec<MihomoConnEntry>>,
 }
 
 #[derive(Deserialize)]
@@ -239,9 +239,9 @@ pub async fn probe_local_shield(force_slow: bool, with_connections: bool) -> Loc
                 }
             }
 
-            shield.active_connections = conns.connections.len();
-            let (direct, proxy) =
-                split_direct_proxy(conns.connections.iter().map(|c| c.chains.first()));
+            let connections = conns.connections.as_deref().unwrap_or_default();
+            shield.active_connections = connections.len();
+            let (direct, proxy) = split_direct_proxy(connections.iter().map(|c| c.chains.first()));
             shield.direct_connections = direct;
             shield.proxy_connections = proxy;
         }
@@ -258,8 +258,9 @@ pub(crate) fn is_direct_outbound(name: &str) -> bool {
 fn split_direct_proxy<'a>(outbounds: impl Iterator<Item = Option<&'a String>>) -> (usize, usize) {
     outbounds.fold((0, 0), |(direct, proxy), out| match out {
         Some(o) if is_direct_outbound(o) => (direct + 1, proxy),
-        Some(o) if o.get(..6).is_some_and(|s| s.eq_ignore_ascii_case("REJECT")) => (direct, proxy),
-        _ => (direct, proxy + 1),
+        Some(o) if is_non_proxy_outbound(o) => (direct, proxy),
+        Some(_) => (direct, proxy + 1),
+        None => (direct, proxy),
     })
 }
 
@@ -270,7 +271,7 @@ pub struct ActiveProxyInfo {
     pub proxy_name: Option<String>,
 }
 
-fn is_non_proxy_outbound(name: &str) -> bool {
+pub(crate) fn is_non_proxy_outbound(name: &str) -> bool {
     is_direct_outbound(name)
         || ["", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE"]
             .iter()
@@ -375,7 +376,7 @@ pub async fn detect_active_proxy() -> ActiveProxyInfo {
     let proxies_val = proxies_res.ok().map(|(v, _)| v);
     let conns = conns_res
         .ok()
-        .map(|(c, _)| c.connections)
+        .and_then(|(c, _)| c.connections)
         .unwrap_or_default();
     ActiveProxyInfo {
         connected: true,
@@ -502,11 +503,20 @@ mod tests {
     }
 
     #[test]
+    fn custom_route_names_and_idle_connections_are_preserved() {
+        let chains = ["REJECT-US", " Reject ", "reject-drop", "DIRECT", "Direct-V4", "PASS", "COMPATIBLE"].map(String::from);
+        assert_eq!(split_direct_proxy(chains[..1].iter().map(Some)), (0, 1));
+        assert_eq!(split_direct_proxy(chains.iter().map(Some)), (2, 1));
+        let idle: MihomoConnectionsResp = serde_json::from_str(r#"{"uploadTotal":24,"connections":null}"#).unwrap();
+        assert_eq!(idle.upload_total, 24);
+    }
+
+    #[test]
     fn reject_outbounds_are_neither_direct_nor_proxied_and_direct_v4_counts_as_direct() {
         let chains = ["DIRECT", "DIRECT-V4", "🇺🇸 US-1", "REJECT", "reject-drop", "direct"].map(String::from);
         assert_eq!(
             split_direct_proxy(chains.iter().map(Some).chain([None])),
-            (3, 2)
+            (3, 1)
         );
         let conns = vec![
             MihomoConnEntry { chains: vec!["DIRECT-V4".into()] },

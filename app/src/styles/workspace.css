@@ -139,6 +139,16 @@
   min-height: 32px;
 }
 
+.activity-stat[aria-pressed="true"] {
+  border-color: var(--ink-secondary);
+  box-shadow: inset 0 0 0 0.5px var(--ink-secondary);
+  color: var(--ink-primary);
+}
+
+.activity-stat[aria-pressed="true"] > span {
+  color: var(--ink-primary);
+}
+
 .cockpit-shell .activity-toolbar :is(.ui-seg, .ui-field, .lg-glass-pill) {
   height: 34px;
   min-width: 34px;

@@ -4,6 +4,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 use std::collections::HashSet;
 use std::time::Duration;
+use std::sync::atomic::{AtomicI64, Ordering};
 
 const DELAY_URL: &str = "http%3A%2F%2Fcp.cloudflare.com%2Fgenerate_204";
 const GROUP_DELAY_TIMEOUT_MS: u32 = 5000;
@@ -65,48 +66,64 @@ fn is_selector(entry: &Value) -> bool {
 /// 单次 URL 测试易被偶发握手/抖动拉高（如 220ms 线路偶尔测出 400ms+），
 /// 取最近若干次成功样本的中位数；最新一次失败时如实返回 0。
 const DELAY_WINDOW: usize = 3;
-const DELAY_WINDOW_SPAN: time::Duration = time::Duration::minutes(3);
+const DELAY_TTL_MS: i64 = 180_000;
+static NETWORK_SINCE: AtomicI64 = AtomicI64::new(0);
 
-fn last_delay(entry: &Value) -> Option<u32> {
-    let hist = entry.get("history")?.as_array()?;
-    let sample = |h: &Value| h.get("delay").and_then(Value::as_u64).map(|d| d.min(u64::from(u32::MAX)) as u32);
-    let stamp = |h: &Value| h.get("time").and_then(Value::as_str).and_then(crate::clock::parse);
-    let newest = hist.last()?;
-    let latest = sample(newest)?;
-    if latest == 0 {
-        return Some(0);
+pub(crate) fn network_changed(now: i64) {
+    NETWORK_SINCE.store(now, Ordering::Release);
+}
+
+#[derive(Clone, Copy)]
+struct DelayWindow {
+    now: i64,
+    since: i64,
+}
+
+impl DelayWindow {
+    fn current() -> Self {
+        Self { now: crate::clock::now_ms(), since: NETWORK_SINCE.load(Ordering::Acquire) }
     }
-    let newest_at = stamp(newest);
-    let mut recent: Vec<u32> = hist
-        .iter()
-        .rev()
-        .take_while(|h| match (newest_at, stamp(h)) {
-            (Some(end), Some(at)) => end - at <= DELAY_WINDOW_SPAN,
-            _ => true,
-        })
-        .filter_map(sample)
-        .filter(|d| *d > 0)
-        .take(DELAY_WINDOW)
-        .collect();
-    recent.sort_unstable();
-    recent.get((recent.len() - 1) / 2).copied()
+
+    fn sample(self, entry: &Value) -> Option<u32> {
+        // 兼容未提供时间戳的旧内核。带时间戳的记录必须来自当前网络且仍然有效。
+        if let Some(time) = entry.get("time") {
+            let at = crate::clock::millis(crate::clock::parse(time.as_str()?)?);
+            if (self.since <= self.now && at < self.since) || !crate::clock::is_fresh(self.now, at, DELAY_TTL_MS) {
+                return None;
+            }
+        }
+        entry.get("delay")?.as_u64().map(|d| d.min(u64::from(u32::MAX)) as u32)
+    }
+
+    fn last_delay(self, entry: &Value) -> Option<u32> {
+        let mut history = entry.get("history")?.as_array()?.iter().rev();
+        let latest = self.sample(history.next()?)?;
+        if latest == 0 {
+            return Some(0);
+        }
+        let mut recent = [latest; DELAY_WINDOW];
+        let mut count = 1;
+        for sample in history.filter_map(|h| self.sample(h)).filter(|d| *d > 0).take(DELAY_WINDOW - 1) {
+            recent[count] = sample;
+            count += 1;
+        }
+        recent[..count].sort_unstable();
+        Some(recent[(count - 1) / 2])
+    }
 }
 
 fn pick_group(map: &Map<String, Value>) -> Option<String> {
     if map.get(SELECT_GROUP).is_some_and(is_group) {
         return Some(SELECT_GROUP.to_string());
     }
-    let mut selectors: Vec<(&String, usize)> = map
-        .iter()
-        .filter(|(name, e)| name.as_str() != "GLOBAL" && name.as_str() != PROBE_GROUP && is_selector(e))
-        .map(|(name, e)| (name, e.get("all").and_then(Value::as_array).map_or(0, Vec::len)))
-        .collect();
-    selectors.sort_by_key(|(name, size)| {
-        let lower = name.to_lowercase();
-        let preferred = lower.contains("proxy") || name.contains("节点") || name.contains("选择");
-        (!preferred, std::cmp::Reverse(*size), (*name).clone())
-    });
-    selectors.first().map(|(name, _)| (*name).clone())
+    map.iter()
+        .filter(|(name, entry)| name.as_str() != "GLOBAL" && name.as_str() != PROBE_GROUP && is_selector(entry) && is_group(entry))
+        .min_by_key(|(name, entry)| {
+            let preferred = name.to_ascii_lowercase().contains("proxy") || name.contains("节点") || name.contains("选择");
+            let size = entry.get("all").and_then(Value::as_array).map_or(0, Vec::len);
+            (!preferred, std::cmp::Reverse(size), *name)
+        })
+        .map(|(name, _)| name.clone())
 }
 
 fn follow_leaf(map: &Map<String, Value>, start: &str) -> Option<String> {
@@ -125,7 +142,7 @@ fn follow_leaf(map: &Map<String, Value>, start: &str) -> Option<String> {
     None
 }
 
-fn build_group_nodes(map: &Map<String, Value>, entry: &Value, include_direct: bool) -> Vec<ProxyNode> {
+fn build_group_nodes(map: &Map<String, Value>, entry: &Value, include_direct: bool, window: DelayWindow) -> Vec<ProxyNode> {
     entry
         .get("all")
         .and_then(Value::as_array)
@@ -157,7 +174,7 @@ fn build_group_nodes(map: &Map<String, Value>, entry: &Value, include_direct: bo
                 } else {
                     member.and_then(|m| m.get("type")).and_then(Value::as_str).unwrap_or("Proxy").to_string()
                 },
-                delay_ms: member.and_then(last_delay),
+                delay_ms: member.and_then(|m| window.last_delay(m)),
                 region: if group_member { String::new() } else { parser::region_label(&flag).to_string() },
                 flag,
             }
@@ -165,7 +182,7 @@ fn build_group_nodes(map: &Map<String, Value>, entry: &Value, include_direct: bo
         .collect()
 }
 
-fn build_group(map: &Map<String, Value>, name: &str, primary: bool) -> Option<ProxyGroup> {
+fn build_group(map: &Map<String, Value>, name: &str, primary: bool, window: DelayWindow) -> Option<ProxyGroup> {
     let entry = map.get(name)?;
     if !is_group(entry) {
         return None;
@@ -173,7 +190,7 @@ fn build_group(map: &Map<String, Value>, name: &str, primary: bool) -> Option<Pr
     let kind = entry.get("type").and_then(Value::as_str).unwrap_or("Selector").to_string();
     let now = entry.get("now").and_then(Value::as_str).map(str::to_string);
     let leaf = follow_leaf(map, name);
-    let nodes = build_group_nodes(map, entry, !primary);
+    let nodes = build_group_nodes(map, entry, !primary, window);
     Some(ProxyGroup {
         name: name.to_string(),
         selectable: is_selector(entry),
@@ -212,16 +229,44 @@ pub fn catalog_from(value: &Value) -> ProxyCatalog {
     let Some(group) = pick_group(map) else {
         return ProxyCatalog { connected: true, ..Default::default() };
     };
+    let window = DelayWindow::current();
     let groups: Vec<ProxyGroup> = ordered_selector_names(map, &group)
         .into_iter()
         .enumerate()
-        .filter_map(|(i, name)| build_group(map, &name, i == 0))
+        .filter_map(|(i, name)| build_group(map, &name, i == 0, window))
         .collect();
     let primary = groups.first();
     let now = primary.and_then(|g| g.now.clone());
     let leaf = primary.and_then(|g| g.leaf.clone());
     let nodes = primary.map(|g| g.nodes.clone()).unwrap_or_default();
     ProxyCatalog { connected: true, leaf, group: Some(group), now, nodes, groups }
+}
+
+/// 后台轮询只需要当前出站。跳过其他策略组的成员展开、地区识别与延迟计算。
+#[derive(Default)]
+pub(crate) struct ActiveRoute {
+    pub connected: bool,
+    pub now: Option<String>,
+    pub leaf: Option<String>,
+    pub delay_ms: Option<u32>,
+}
+
+fn route_from(value: &Value) -> ActiveRoute {
+    let empty = ActiveRoute { connected: true, ..Default::default() };
+    let Some(map) = value.get("proxies").and_then(Value::as_object) else { return empty };
+    let Some(group) = pick_group(map) else { return empty };
+    let Some(entry) = map.get(&group).filter(|e| is_group(e)) else { return empty };
+    let now = entry.get("now").and_then(Value::as_str).map(str::to_owned);
+    let leaf = follow_leaf(map, &group);
+    let delay_ms = leaf.as_ref().and_then(|n| map.get(n)).and_then(|node| DelayWindow::current().last_delay(node));
+    ActiveRoute { connected: true, now, leaf, delay_ms }
+}
+
+pub(crate) async fn active_route() -> ActiveRoute {
+    match ipc::get_typed::<Value>("/proxies").await {
+        Ok((value, _)) => route_from(&value),
+        Err(_) => ActiveRoute::default(),
+    }
 }
 
 pub async fn catalog() -> ProxyCatalog {
@@ -350,8 +395,11 @@ mod tests {
             "🇺🇸 LA-01": { "type": "Vless", "history": [{ "delay": 140 }] }
         }});
         let c = catalog_from(&v);
+        let route = route_from(&v);
+        assert_eq!((&route.leaf, &route.now, route.connected), (&c.leaf, &c.now, c.connected));
         assert_eq!(c.group.as_deref(), Some("🚀 节点选择"));
         assert_eq!(c.leaf.as_deref(), Some("🇯🇵 东京 01"));
+        assert_eq!(route.delay_ms, Some(87));
         assert_eq!(c.nodes.len(), 2, "DIRECT and provider info entries are hidden in primary group");
         assert_eq!((c.nodes[0].kind.as_str(), c.nodes[0].region.as_str()), ("group", ""));
         assert_eq!((c.nodes[1].delay_ms, c.nodes[1].region.as_str()), (Some(87), "日本"));
@@ -362,6 +410,8 @@ mod tests {
 
     #[test]
     fn delay_ignores_a_single_spike_but_reports_fresh_failures() {
+        let now = crate::clock::millis(crate::clock::parse("2026-12-14T10:00:35+08:00").unwrap());
+        let last_delay = |v: &Value| DelayWindow { now, since: 0 }.last_delay(v);
         let at = |s: u32| format!("2026-12-14T10:00:{s:02}.123456789+08:00");
         let entry = |hist: &[(u32, u32)]| {
             serde_json::json!({ "history": hist.iter().map(|(s, d)| serde_json::json!({ "time": at(*s), "delay": d })).collect::<Vec<_>>() })
@@ -376,7 +426,31 @@ mod tests {
             { "time": "2026-12-14T09:00:15+08:00", "delay": 95 },
             { "time": "2026-12-14T10:00:00+08:00", "delay": 300 }
         ]});
+        let changed = DelayWindow { now, since: now - 10_000 };
+        assert_eq!(changed.last_delay(&entry(&[(0, 12), (15, 20), (30, 210)])), Some(210));
+        assert_eq!(changed.last_delay(&entry(&[(15, 0)])), None);
+        assert_eq!(last_delay(&entry(&[(36, 80)])), None);
+        assert_eq!(DelayWindow { now: now + DELAY_TTL_MS, since: 0 }.last_delay(&entry(&[(30, 18)])), None);
         assert_eq!(last_delay(&stale), Some(300), "samples older than the window are ignored");
+    }
+
+    #[test]
+    fn background_route_and_picker_agree_on_large_nested_groups() {
+        let names: Vec<_> = (0..5_000).map(|i| format!("Line-{i}")).collect();
+        let mut map = Map::new();
+        for name in &names {
+            map.insert(name.clone(), serde_json::json!({"type":"Vless","history":[{"delay":83}]}));
+        }
+        map.insert(SELECT_GROUP.into(), serde_json::json!({"type":"Selector","now":"auto","all":["auto"]}));
+        map.insert("auto".into(), serde_json::json!({"type":"URLTest","now":names.last(),"all":names}));
+        map.insert("backup".into(), serde_json::json!({"type":"Selector","now":names.first(),"all":names}));
+        let value = serde_json::json!({"proxies":map});
+        let route = route_from(&value);
+        let picker = catalog_from(&value);
+        assert_eq!(picker.groups[1].nodes.len(), 5_000);
+        assert_eq!((&route.now, &route.leaf), (&picker.now, &picker.leaf));
+        assert_eq!(route.leaf, Some("Line-4999".into()));
+        assert_eq!(route.delay_ms, Some(83));
     }
 
     #[test]
@@ -387,6 +461,8 @@ mod tests {
             "A": { "type": "Trojan" }, "B": { "type": "Trojan", "history": [] }
         }});
         let c = catalog_from(&v);
+        let route = route_from(&v);
+        assert_eq!((&route.leaf, &route.now, route.connected), (&c.leaf, &c.now, c.connected));
         assert_eq!((c.group.as_deref(), c.leaf.as_deref()), (Some("Proxy"), Some("B")));
         assert_eq!(c.nodes[1].delay_ms, None);
         assert_eq!(c.groups.len(), 2);

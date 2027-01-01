@@ -1,12 +1,16 @@
 import type React from "react";
 import { useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Cable, ChevronRight, Unplug, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Ban, Cable, Check, ChevronRight, CircleHelp, Network, Route, Unplug, Waypoints, X, type LucideIcon } from "lucide-react";
 import { ConfirmModal } from "../AnimatedModal";
 import { SegmentedControl } from "../ui/Controls";
 import { PillButton, StatusDot, type Tone } from "../ui/Primitives";
 import { formatBytes, formatSpeedInline } from "../../lib/format";
 import {
   connTone,
+  connectionAddress,
+  planDisconnect,
+  ROUTE_LABEL,
+  type ClosePlan,
   filterConnections,
   formatDuration,
   groupByProcess,
@@ -29,45 +33,35 @@ const SORTS = [
   { id: "traffic", label: "流量" },
 ] as const;
 
-const TONE_DOT: Record<ConnTone, Tone> = { proxy: "sky", direct: "emerald", reject: "rose" };
-
+const TONE_DOT: Record<ConnTone, Tone> = { proxy: "sky", direct: "emerald", reject: "rose", other: "zinc" };
 const rateText = (bps: number | null) => (bps === null ? "—" : formatSpeedInline(bps));
 
-const Stat: React.FC<{ label: string; value: React.ReactNode; active: boolean; onClick: () => void }> = ({ label, value, active, onClick }) => {
-  const body = (
-    <>
-      <span className="truncate text-[11px] text-zinc-500">{label}</span>
-      <span className="truncate font-mono-num text-[17px] font-semibold leading-6 text-zinc-50">{value}</span>
-    </>
-  );
-  const cls = "glass-card flex h-[72px] min-w-0 flex-col justify-center gap-[5px] rounded-2xl px-4 text-left";
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={`${cls} glass-card-hover transition ${active ? "outline outline-[1.5px] -outline-offset-[1.5px] outline-sky-500/60" : ""}`}
-    >
-      {body}
-    </button>
-  );
-};
+const METRICS: { id: ConnTone | null; label: string; icon: LucideIcon }[] = [
+  { id: null, label: "活动连接", icon: Network },
+  { id: "proxy", label: "代理连接", icon: Waypoints },
+  { id: "direct", label: "直连", icon: Route },
+  { id: "reject", label: "拦截", icon: Ban },
+  { id: "other", label: "其他", icon: CircleHelp },
+];
 
-const ConnectionRow: React.FC<{ row: ConnRow; now: number; onClose: () => void }> = ({ row, now, onClose }) => {
+const ConnectionRow: React.FC<{ row: ConnRow; now: number; closing: boolean; onClose: () => void }> = ({ row, now, closing, onClose }) => {
   const tone = connTone(row.chains);
   const route = routePath(row.chains);
-  const meta = `${row.network.toUpperCase() || "TCP"} · ${ruleText(row)} · ${route}`;
+  const address = connectionAddress(row);
+  const meta = [row.network.toUpperCase(), ruleText(row), route].filter(Boolean).join(" · ");
   return (
-    <div className="flex h-[58px] items-center gap-3.5 px-4">
-      <StatusDot tone={TONE_DOT[tone]} />
+    <div className="activity-connection flex h-[58px] items-center gap-3.5 px-4 hover:bg-hover">
+      <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-zinc-400">
+        <StatusDot tone={TONE_DOT[tone]} />
+        {ROUTE_LABEL[tone]}
+      </span>
       <div className="flex min-w-0 flex-1 flex-col gap-[4px]">
         <div className="flex min-w-0 items-baseline gap-2">
-          <span className="truncate font-mono-num text-[13px] text-zinc-100" title={`${row.host}:${row.port}`}>
-            {row.host || "未知目标"}
-            <span className="text-zinc-500">:{row.port}</span>
+          <span className="truncate font-mono-num text-[13px] font-medium text-zinc-100" title={address}>
+            {address}
           </span>
           {row.process && (
-            <span data-tip-overflow="" className="max-w-[140px] shrink-0 truncate text-[11.5px] text-zinc-500">
+            <span data-tip-overflow="" className="max-w-[32%] shrink-0 truncate rounded bg-fill px-1.5 text-[11.5px] text-zinc-500">
               {row.process}
             </span>
           )}
@@ -76,20 +70,29 @@ const ConnectionRow: React.FC<{ row: ConnRow; now: number; onClose: () => void }
           {meta}
         </span>
       </div>
-      <div className="flex w-[84px] shrink-0 flex-col items-end font-mono-num text-[11.5px]">
-        <span className="whitespace-nowrap text-zinc-200">↓ {rateText(row.downBps)}</span>
-        <span className="whitespace-nowrap text-zinc-500">↑ {rateText(row.upBps)}</span>
+      <div className="flex w-[90px] shrink-0 flex-col items-end font-mono-num text-[12px]">
+        <span className="flex items-center gap-1 whitespace-nowrap text-zinc-200">
+          <ArrowDown size={12} className="text-emerald-400" aria-hidden />
+          <span className="sr-only">下载</span>
+          {rateText(row.downBps)}
+        </span>
+        <span className="flex items-center gap-1 whitespace-nowrap text-zinc-500">
+          <ArrowUp size={12} className="text-sky-400" aria-hidden />
+          <span className="sr-only">上传</span>
+          {rateText(row.upBps)}
+        </span>
       </div>
-      <div className="flex w-[68px] shrink-0 flex-col items-end font-mono-num text-[11.5px] text-zinc-400">
+      <div className="flex w-[72px] shrink-0 flex-col items-end font-mono-num text-[12px] text-zinc-400">
         <span className="whitespace-nowrap">{formatBytes(row.download)}</span>
         <span className="whitespace-nowrap text-zinc-500">{formatBytes(row.upload)}</span>
       </div>
       <span className="w-[48px] shrink-0 whitespace-nowrap text-right font-mono-num text-[12px] text-zinc-400">
-        {row.startMs > 0 ? formatDuration(now - row.startMs) : "--"}
+        {row.startMs > 0 ? formatDuration(now - row.startMs) : "—"}
       </span>
       <button
         type="button"
-        aria-label={`断开 ${row.host || "未知目标"}:${row.port} ${row.process}`}
+        aria-label={`断开 ${address} ${row.process}`}
+        disabled={closing || !row.id}
         title="断开这条连接"
         onClick={onClose}
         className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-zinc-500 transition hover:bg-hover hover:text-rose-300"
@@ -118,37 +121,179 @@ function ConnectionStats({
   onPick: (tone: ConnTone | null) => void;
 }) {
   return (
-    <div className="grid shrink-0 grid-cols-4 gap-3">
-      <Stat label="活动连接" value={stats ? stats.total : "—"} active={tone === null} onClick={() => onPick(null)} />
-      <Stat label="代理连接" value={stats ? stats.proxy : "—"} active={tone === "proxy"} onClick={() => onPick("proxy")} />
-      <Stat label="直连" value={stats ? stats.direct : "—"} active={tone === "direct"} onClick={() => onPick("direct")} />
-      <Stat label="拦截" value={stats ? stats.reject : "—"} active={tone === "reject"} onClick={() => onPick("reject")} />
-    </div>
+    <fieldset className="grid min-w-0 shrink-0 grid-flow-col auto-cols-fr gap-3" aria-label="按连接类型筛选">
+      {METRICS.map(({ id, label, icon: Icon }) => {
+        if (id === "other" && !stats?.other && tone !== "other") return null;
+        const active = tone === id;
+        return (
+          <button
+            key={id ?? "all"}
+            type="button"
+            aria-pressed={active}
+            onClick={() => onPick(id)}
+            className="activity-stat glass-card glass-card-hover relative flex min-w-0 flex-col gap-1 rounded-2xl px-3.5 py-2.5 text-left"
+          >
+            <span className="flex items-center gap-1.5 text-[12px] text-zinc-400">
+              <Icon size={14} aria-hidden />
+              {label}
+            </span>
+            <span className="font-mono-num text-[length:var(--type-metric)] font-semibold leading-6 text-zinc-50">{stats ? stats[id ?? "total"] : "—"}</span>
+            {active && <Check size={15} className="absolute right-3 top-3" strokeWidth={2.5} aria-hidden />}
+          </button>
+        );
+      })}
+    </fieldset>
   );
 }
 
+const ConnectionSummary: React.FC<{
+  ready: boolean;
+  rates: ReturnType<typeof summarizeConnections>;
+  total: number;
+  appCount: number | null;
+  process: string | null;
+  filtered: boolean;
+  removeApp: () => void;
+  reset: () => void;
+}> = ({ ready, rates, total, appCount, process, filtered, removeApp, reset }) => (
+  <div className="flex h-6 shrink-0 items-center gap-2 px-1 text-[12px] text-zinc-400">
+    {ready && (
+      <span className="shrink-0 font-mono-num">
+        {appCount !== null && `${appCount} 个应用 · `}
+        {filtered ? `匹配 ${rates.total} / ${total} 条连接` : `${rates.total} 条连接`}
+      </span>
+    )}
+    {process !== null && (
+      <button
+        type="button"
+        className="lg-glass-pill flex min-w-0 items-center gap-1 px-2 py-1"
+        aria-label={`移除应用筛选 ${process || "未知应用"}`}
+        onClick={removeApp}
+      >
+        <span className="truncate">{process || "未知应用"}</span>
+        <X size={13} />
+      </button>
+    )}
+    {filtered && (
+      <button type="button" className="shrink-0 rounded-lg px-2 py-1 font-medium text-sky-300 hover:bg-hover" onClick={reset}>
+        清除筛选
+      </button>
+    )}
+    <span className="ml-auto flex shrink-0 items-center gap-1 font-mono-num" title={filtered ? "匹配连接的下载和上传速率" : "所有活动连接的下载和上传速率"}>
+      <ArrowDown size={13} className="text-emerald-400" aria-hidden />
+      <span className="sr-only">下载</span>
+      {ready ? rateText(rates.downBps) : "—"}
+      <ArrowUp size={13} className="ml-2 text-sky-400" aria-hidden />
+      <span className="sr-only">上传</span>
+      {ready ? rateText(rates.upBps) : "—"}
+    </span>
+  </div>
+);
+
+const ConnectionList: React.FC<{
+  grouped: boolean;
+  apps: ReturnType<typeof groupByProcess>;
+  visible: ConnRow[];
+  empty: boolean;
+  ready: boolean;
+  error: string | null;
+  closing: boolean;
+  onApp: (id: string) => void;
+  onClose: (id: string) => void;
+}> = ({ grouped, apps, visible, empty, ready, error, closing, onApp, onClose }) => {
+  const count = grouped ? apps.length : visible.length;
+  const now = Date.now();
+  return (
+    <div className="ui-group flex min-h-[140px] flex-1 flex-col">
+      {ready && count > 0 && (
+        <div className={`flex h-8 shrink-0 items-center bg-fill px-4 text-right text-[11px] font-medium text-zinc-400 ${grouped ? "gap-4" : "gap-3.5"}`}>
+          <span className="flex-1 text-left">{grouped ? "应用与连接数" : "目标与应用"}</span>
+          {grouped ? (
+            <>
+              <span className="w-[100px]">下载速率</span>
+              <span className="w-[100px]">上传速率</span>
+              <span className="w-[84px]">总流量</span>
+              <span className="w-[15px]" />
+            </>
+          ) : (
+            <>
+              <span className="w-[90px]">实时速率</span>
+              <span className="w-[72px]">累计流量</span>
+              <span className="w-[48px]">时长</span>
+              <span className="w-7" />
+            </>
+          )}
+        </div>
+      )}
+      {error ? (
+        <Empty title="暂时无法读取连接" hint="请检查代理是否已开启，稍后会自动重试" />
+      ) : !ready ? (
+        <Empty title="正在读取连接…" />
+      ) : count === 0 ? (
+        <Empty title={empty ? "暂无活动连接" : "没有符合条件的连接"} />
+      ) : grouped ? (
+        <PagedList rows={apps}>
+          {(group) => (
+            <button
+              key={group.id}
+              type="button"
+              className="flex h-[58px] w-full items-center gap-4 px-4 text-left hover:bg-hover"
+              onClick={() => onApp(group.id)}
+            >
+              <span className="flex min-w-0 flex-1 flex-col gap-[4px]">
+                <span data-tip-overflow="" className="truncate text-[13px] font-semibold">
+                  {group.id || "未知应用"}
+                </span>
+                <span className="truncate text-[11.5px] text-zinc-400">
+                  {group.count} 条连接 · 代理 {group.proxy} · 直连 {group.direct}
+                  {group.reject > 0 && ` · 拦截 ${group.reject}`}
+                  {group.count > group.proxy + group.direct + group.reject && ` · 其他 ${group.count - group.proxy - group.direct - group.reject}`}
+                </span>
+              </span>
+              <span className="w-[100px] shrink-0 text-right font-mono-num text-[12px] text-zinc-300">↓ {rateText(group.downBps)}</span>
+              <span className="w-[100px] shrink-0 text-right font-mono-num text-[12px] text-zinc-300">↑ {rateText(group.upBps)}</span>
+              <span className="w-[84px] shrink-0 text-right font-mono-num text-[12px] text-zinc-400">{formatBytes(group.download + group.upload)}</span>
+              <ChevronRight size={15} className="shrink-0 text-zinc-400" />
+            </button>
+          )}
+        </PagedList>
+      ) : (
+        <PagedList rows={visible}>{(r) => <ConnectionRow key={r.id} row={r} now={now} closing={closing} onClose={() => onClose(r.id)} />}</PagedList>
+      )}
+    </div>
+  );
+};
+
 const ConnectionsPane: React.FC<{ pane: ActivityPane; onPane: (p: ActivityPane) => void; onToast: (msg: string) => void }> = ({ pane, onPane, onToast }) => {
-  const { rows, error, loaded, close, closeAll } = useConnections();
+  const { rows, error, loaded, close, closeAll, closeMatches } = useConnections();
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<ConnSort>("recent");
   const [tone, setTone] = useState<ConnTone | null>(null);
-  const [confirm, setConfirm] = useState(false);
+  const [plan, setPlan] = useState<ClosePlan | null>(null);
   const [closing, setClosing] = useState(false);
   const [process, setProcess] = useState<string | null>(null);
   const grouped = pane === "processes";
   const stats = useMemo(() => summarizeConnections(rows), [rows]);
-  const matches = useMemo(() => filterConnections(rows, query, tone), [rows, query, tone]);
-  const visible = useMemo(() => {
-    if (grouped) return [];
-    return sortConnections(process === null ? matches : matches.filter((row) => row.process.trim() === process), sort);
-  }, [matches, process, sort, grouped]);
+  const filtered = tone !== null || process !== null || query.trim() !== "";
+  const matches = useMemo(() => (filtered ? filterConnections(rows, query, tone, process) : rows), [filtered, rows, query, tone, process]);
+  const rates = useMemo(() => (filtered ? summarizeConnections(matches) : stats), [filtered, matches, stats]);
+  const visible = useMemo(() => (grouped ? [] : sortConnections(matches, sort)), [grouped, matches, sort]);
   const apps = useMemo(() => (grouped ? sortConnections(groupByProcess(matches), sort) : []), [matches, grouped, sort]);
-  const count = grouped ? apps.length : visible.length;
   const listKey = JSON.stringify([pane, query, tone, sort, process]);
   const ready = loaded && !error;
-  const now = Date.now();
   const pick = (next: ConnTone | null) => setTone((t) => (t === next ? null : next));
   const fail = (e: unknown) => onToast(typeof e === "string" ? e : "断开失败");
+  const disconnect = async (action: ClosePlan) => {
+    if (action.scope === "all") {
+      await closeAll();
+      onToast("已断开全部连接");
+      return;
+    }
+    const { confirmed, skipped, failed } = await closeMatches(action.targets);
+    onToast(
+      [`已断开 ${confirmed} 条`, skipped ? `跳过 ${skipped} 条已变化或无法核实的连接` : "", failed ? `${failed} 条未确认断开` : ""].filter(Boolean).join(" · "),
+    );
+  };
 
   return (
     <>
@@ -160,96 +305,70 @@ const ConnectionsPane: React.FC<{ pane: ActivityPane; onPane: (p: ActivityPane) 
         }}
         query={query}
         onQuery={setQuery}
-        placeholder="搜索域名、规则、节点或进程"
+        placeholder="应用、域名、规则或线路"
       >
         <SegmentedControl label="连接排序" size="sm" value={sort} options={SORTS} onChange={setSort} />
         <PillButton
-          icon={<Unplug className="h-3.5 w-3.5 text-rose-300" />}
-          title="断开内核的所有连接，包括当前筛选之外的连接"
-          disabled={rows.length === 0 || closing}
-          onClick={() => setConfirm(true)}
+          icon={<Unplug className="h-3.5 w-3.5" />}
+          title={filtered ? "仅断开当前筛选匹配的连接，包含其他页" : "断开内核的所有连接"}
+          disabled={!ready || !matches.length || closing}
+          onClick={() => setPlan(planDisconnect(matches, filtered))}
         >
-          {closing ? "断开中" : "全部断开"}
+          {closing ? "断开中" : filtered ? "断开匹配项" : "全部断开"}
         </PillButton>
       </PaneHeader>
 
       <ConnectionStats stats={ready ? stats : null} tone={tone} onPick={pick} />
-      <div className="flex shrink-0 items-center gap-2 px-1 text-[12px] text-zinc-400">
-        {ready && <span className="shrink-0">{grouped ? `${count} 个应用 · ${matches.length} 条连接` : `${count} 条连接`}</span>}
-        {process !== null && (
-          <button type="button" className="lg-glass-pill flex min-w-0 items-center gap-1 px-2 py-1" onClick={() => setProcess(null)}>
-            <span className="truncate">{process || "未知应用"}</span>
-            <X size={13} />
-          </button>
-        )}
-        <span className="ml-auto flex shrink-0 items-center gap-1 font-mono-num" title="所有活动连接的下载和上传速率">
-          <ArrowDown size={13} className="text-emerald-400" aria-hidden />
-          <span className="sr-only">下载</span>
-          {ready ? rateText(stats.downBps) : "—"}
-          <ArrowUp size={13} className="ml-2 text-sky-400" aria-hidden />
-          <span className="sr-only">上传</span>
-          {ready ? rateText(stats.upBps) : "—"}
-        </span>
-      </div>
+      <ConnectionSummary
+        ready={ready}
+        rates={rates}
+        total={rows.length}
+        appCount={grouped ? apps.length : null}
+        process={process}
+        filtered={filtered}
+        removeApp={() => setProcess(null)}
+        reset={() => {
+          setQuery("");
+          setTone(null);
+          setProcess(null);
+        }}
+      />
 
       <ConfirmModal
-        open={confirm}
-        title="断开全部连接？"
+        open={plan !== null}
+        title={plan?.scope === "matches" ? `断开匹配的 ${plan.targets.length} 条连接？` : "断开全部连接？"}
         danger
-        confirmLabel="全部断开"
-        onClose={() => setConfirm(false)}
-        message="这会断开内核的所有连接，包括筛选结果之外的连接。下载、通话和远程会话可能中断。"
+        confirmLabel={plan?.scope === "matches" ? "断开匹配项" : "全部断开"}
+        onClose={() => setPlan(null)}
+        message={
+          plan?.scope === "matches"
+            ? "仅处理打开此对话框时匹配的连接，包含所有分页。新建的连接和其他连接会保留。相关下载、通话或远程会话可能中断。"
+            : "这会断开内核的所有连接，包括确认前新建的连接。下载、通话和远程会话可能中断。"
+        }
         onConfirm={() => {
-          if (closing) return;
-          setConfirm(false);
+          if (closing || !plan) return;
           setClosing(true);
-          void closeAll()
-            .then(() => onToast("已断开全部连接"), fail)
+          void disconnect(plan)
+            .catch(fail)
             .finally(() => setClosing(false));
         }}
       />
 
-      <div className="ui-group flex min-h-[140px] flex-1 flex-col">
-        {error ? (
-          <Empty title="暂时无法读取连接" hint="请检查代理是否已开启，稍后会自动重试" />
-        ) : !loaded ? (
-          <Empty title="正在读取连接…" />
-        ) : count === 0 ? (
-          <Empty title={rows.length === 0 ? "暂无活动连接" : "没有符合条件的连接"} />
-        ) : grouped ? (
-          <PagedList key={listKey} rows={apps}>
-            {(group) => (
-              <button
-                key={group.id}
-                type="button"
-                className="flex h-[58px] w-full items-center gap-4 px-4 text-left hover:bg-hover"
-                onClick={() => {
-                  setProcess(group.id);
-                  onPane("conns");
-                }}
-              >
-                <span className="flex min-w-0 flex-1 flex-col gap-[4px]">
-                  <span data-tip-overflow="" className="truncate text-[13px] font-semibold">
-                    {group.id || "未知应用"}
-                  </span>
-                  <span className="truncate text-[11.5px] text-zinc-400">
-                    {group.count} 条连接 · 代理 {group.proxy} · 直连 {group.direct}
-                    {group.count > group.proxy + group.direct && ` · 拦截 ${group.count - group.proxy - group.direct}`}
-                  </span>
-                </span>
-                <span className="w-[100px] shrink-0 text-right font-mono-num text-[12px] text-zinc-300">↓ {rateText(group.downBps)}</span>
-                <span className="w-[100px] shrink-0 text-right font-mono-num text-[12px] text-zinc-300">↑ {rateText(group.upBps)}</span>
-                <span className="w-[84px] shrink-0 text-right font-mono-num text-[12px] text-zinc-400">{formatBytes(group.download + group.upload)}</span>
-                <ChevronRight size={15} className="shrink-0 text-zinc-400" />
-              </button>
-            )}
-          </PagedList>
-        ) : (
-          <PagedList key={listKey} rows={visible}>
-            {(r) => <ConnectionRow key={r.id} row={r} now={now} onClose={() => void close(r.id).catch(fail)} />}
-          </PagedList>
-        )}
-      </div>
+      <ConnectionList
+        key={listKey}
+        grouped={grouped}
+        apps={apps}
+        visible={visible}
+        empty={!rows.length}
+        ready={ready}
+        error={error}
+        closing={closing}
+        onApp={(id) => {
+          setProcess(id);
+          onPane("conns");
+        }}
+        onClose={(id) => void close(id).catch(fail)}
+      />
     </>
   );
 };

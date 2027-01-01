@@ -23,11 +23,14 @@ export function optionRows(options: readonly SearchOption[], clear: boolean, que
     const position = seen.get(o.value) ?? 0;
     seen.set(o.value, position + 1);
     if (terms.length) {
-      const text = [o.value, o.text, o.label, o.hint]
-        .filter((item) => typeof item === "string")
-        .join(" ")
-        .toLowerCase();
-      if (!terms.every((term) => text.includes(term))) return;
+      const value = o.value.toLowerCase();
+      for (const term of terms) {
+        if (value.includes(term)) continue;
+        if (typeof o.text === "string" && o.text.toLowerCase().includes(term)) continue;
+        if (typeof o.label === "string" && o.label.toLowerCase().includes(term)) continue;
+        if (typeof o.hint === "string" && o.hint.toLowerCase().includes(term)) continue;
+        return;
+      }
     }
     rows.push({ key: `${position}:${o.value}`, optionIndex: index, disabled: !!o.disabled });
   });

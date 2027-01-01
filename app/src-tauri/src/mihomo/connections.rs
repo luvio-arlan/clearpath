@@ -1,6 +1,7 @@
 use super::ipc;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashMap;
 
 // 出口探针流量是澄径自身的测量，不展示给用户。
 use crate::subscription::compose::{PROBE_GROUP, PROBE_LISTENER};
@@ -125,6 +126,45 @@ pub async fn close_all() -> Result<(), String> {
     ipc::send_json(hyper::Method::DELETE, "/connections", bytes::Bytes::new()).await.map(|_| ())
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloseTarget {
+    id: String,
+    start_ms: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CloseReport {
+    confirmed: usize,
+    skipped: usize,
+    failed: usize,
+}
+
+fn requested_ids(targets: &[CloseTarget]) -> Result<HashMap<&str, i64>, String> {
+    let mut ids = HashMap::with_capacity(targets.len());
+    if targets.is_empty() || targets.iter().any(|t| !valid_id(&t.id) || ids.insert(t.id.as_str(), t.start_ms).is_some()) {
+        return Err("连接列表无效，请刷新后重试".into());
+    }
+    Ok(ids)
+}
+
+fn matching_ids(mut requested: HashMap<&str, i64>, current: Vec<LiveConnection>) -> Vec<String> {
+    current.into_iter()
+        .filter(|row| row.start_ms > 0 && requested.remove(row.id.as_str()) == Some(row.start_ms))
+        .map(|row| row.id)
+        .collect()
+}
+
+/// 确认对话框打开时固定目标。只按仍存在且开始时间一致的 ID 逐条请求，不回退到全量断开。
+pub async fn close_matching(targets: Vec<CloseTarget>) -> Result<CloseReport, String> {
+    let requested = requested_ids(&targets)?;
+    let ids = matching_ids(requested, list().await?.connections);
+    let count = ids.len();
+    let confirmed = tokio::time::timeout(std::time::Duration::from_secs(8), close_batch(ids, close)).await
+        .map_err(|_| "断开超时，部分连接可能已断开，请查看最新列表")?;
+    Ok(CloseReport { confirmed, skipped: targets.len().saturating_sub(count), failed: count - confirmed })
+}
+
 pub(super) enum Cleanup<'a> {
     Group(&'a str),
     Leaf(&'a str),
@@ -236,6 +276,29 @@ mod tests {
             if id == "3" { Err("closed".into()) } else { Ok(()) }
         }).await;
         assert_eq!((count, peak.load(Relaxed)), (10, 4));
+    }
+
+    #[test]
+    fn matched_disconnect_never_expands_to_new_or_reused_ids() {
+        let raw: RawConns = serde_json::from_value(serde_json::json!({"connections": [
+            {"id":"kept","start":"2026-01-01T00:00:00Z"},
+            {"id":"new","start":"2026-01-01T00:00:00Z"},
+            {"id":"reused","start":"2026-01-01T00:00:01Z"},
+            {"id":"unknown"},
+            {"id":"probe","start":"2026-01-01T00:00:00Z","chains":["node",PROBE_GROUP]}
+        ]})).unwrap();
+        let targets = ["kept","reused","gone","unknown","probe"].map(|id| CloseTarget {
+            id: id.into(), start_ms: if id == "unknown" {0} else {1_767_225_600_000},
+        });
+        assert_eq!(matching_ids(requested_ids(&targets).unwrap(), build_snapshot(raw).connections), ["kept"]);
+    }
+
+    #[tokio::test]
+    async fn invalid_batches_are_rejected_before_reading_the_controller() {
+        for ids in [vec![], vec!["good","bad/id"], vec!["one","one"]] {
+            let targets = ids.into_iter().map(|id| CloseTarget { id: id.into(), start_ms: 12 }).collect();
+            assert_eq!(close_matching(targets).await.unwrap_err(), "连接列表无效，请刷新后重试");
+        }
     }
 
     #[test]

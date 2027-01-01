@@ -402,7 +402,7 @@ pub async fn probe_exit_profile_cmd(
         }
         state.engine.wait_settled(crate::engine::SETTLE_LIMIT).await;
         let epoch = state.engine.net_epoch();
-        let leaf = crate::mihomo::proxies::catalog().await.leaf;
+        let leaf = crate::mihomo::proxies::active_route().await.leaf;
         if !force {
             let cache = state.latest_exit_profile.read().await;
             if let Some((saved_epoch, hit)) = cache.as_ref() {

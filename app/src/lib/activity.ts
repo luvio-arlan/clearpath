@@ -1,4 +1,4 @@
-import type { KernelLogEntry, KernelLogLevel, LiveConnection } from "../types/activity.ts";
+import type { CloseTarget, KernelLogEntry, KernelLogLevel, LiveConnection } from "../types/activity.ts";
 import { cleanLabel } from "./display.ts";
 import { LIVE_GAP_MS } from "./trafficChart.ts";
 
@@ -7,7 +7,8 @@ export interface ConnRow extends LiveConnection {
   upBps: number | null;
 }
 
-export type ConnTone = "proxy" | "direct" | "reject";
+export type ConnTone = "proxy" | "direct" | "reject" | "other";
+export const ROUTE_LABEL = { proxy: "代理", direct: "直连", reject: "拦截", other: "其他" } as const;
 export type ConnSort = "recent" | "speed" | "traffic";
 
 const LOG_CAP = 1000;
@@ -17,6 +18,7 @@ function outboundTone(name: string): ConnTone {
   const leaf = name.trim().toUpperCase();
   if (leaf === "DIRECT" || leaf === "DIRECT-V4") return "direct";
   if (leaf === "REJECT" || leaf === "REJECT-DROP") return "reject";
+  if (!leaf || leaf === "PASS" || leaf === "COMPATIBLE") return "other";
   return "proxy";
 }
 
@@ -57,27 +59,50 @@ export function ruleText(c: Pick<LiveConnection, "rule" | "rulePayload">): strin
   return c.rulePayload ? `${c.rule}(${c.rulePayload})` : c.rule;
 }
 
-export function filterConnections(rows: readonly ConnRow[], query: string, tone: ConnTone | null): ConnRow[] {
-  const q = query.trim().toLowerCase();
+function searchTerms(query: string) {
+  return query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+function connectionTerm(q: string) {
   const matches = (field: string) => field.toLowerCase().includes(q);
-  const routeFilter = "直连".includes(q) ? "direct" : "拦截".includes(q) ? "reject" : "代理".includes(q) ? "proxy" : null;
+  const route = Object.values(ROUTE_LABEL).some((label) => label.includes(q));
   const formattedRule = q.includes("(") || q.includes(")") || "兜底规则".includes(q) || "未匹配规则".includes(q);
+  const endpoint = q.includes(":");
+  return (r: ConnRow) =>
+    matches(r.host) ||
+    matches(r.port) ||
+    matches(r.process) ||
+    matches(r.network) ||
+    matches(r.rule) ||
+    matches(r.rulePayload) ||
+    matches(r.inbound) ||
+    r.chains.some(matches) ||
+    (endpoint && matches(connectionAddress(r))) ||
+    (formattedRule && matches(ruleText(r))) ||
+    (route && ROUTE_LABEL[connTone(r.chains)].includes(q));
+}
+
+export function connectionAddress(row: Pick<LiveConnection, "host" | "port">): string {
+  const host = row.host || "未知目标";
+  if (!row.port) return host;
+  return host.includes(":") && !host.startsWith("[") ? `[${host}]:${row.port}` : `${host}:${row.port}`;
+}
+
+export function filterConnections(rows: readonly ConnRow[], query: string, tone: ConnTone | null, process: string | null = null): ConnRow[] {
+  const terms = searchTerms(query).map(connectionTerm);
   return rows.filter((r) => {
+    if (process !== null && r.process.trim() !== process) return false;
     if (tone && connTone(r.chains) !== tone) return false;
-    if (!q) return true;
-    return (
-      matches(r.host) ||
-      matches(r.port) ||
-      matches(r.process) ||
-      matches(r.network) ||
-      matches(r.rule) ||
-      matches(r.rulePayload) ||
-      matches(r.inbound) ||
-      r.chains.some(matches) ||
-      (formattedRule && matches(ruleText(r))) ||
-      (routeFilter !== null && connTone(r.chains) === routeFilter)
-    );
+    for (const match of terms) if (!match(r)) return false;
+    return true;
   });
+}
+
+export type ClosePlan = { scope: "all" } | { scope: "matches"; targets: CloseTarget[] };
+
+export function planDisconnect(matches: readonly ConnRow[], filtered: boolean): ClosePlan | null {
+  if (!matches.length) return null;
+  return filtered ? { scope: "matches", targets: matches.map(({ id, startMs }) => ({ id, startMs })) } : { scope: "all" };
 }
 
 type SortFields = Pick<ConnRow, "id" | "startMs" | "downBps" | "upBps" | "download" | "upload">;
@@ -92,17 +117,17 @@ function addRates(target: Pick<ConnRow, "downBps" | "upBps">, row: ConnRow) {
 }
 
 export function groupByProcess(rows: readonly ConnRow[]) {
-  const processes = new Map<string, SortFields & { count: number; proxy: number; direct: number }>();
+  const processes = new Map<string, SortFields & { count: number; proxy: number; direct: number; reject: number }>();
   for (const r of rows) {
     const id = r.process.trim();
     let group = processes.get(id);
     if (!group) {
-      group = { id, count: 0, proxy: 0, direct: 0, downBps: null, upBps: null, download: 0, upload: 0, startMs: 0 };
+      group = { id, count: 0, proxy: 0, direct: 0, reject: 0, downBps: null, upBps: null, download: 0, upload: 0, startMs: 0 };
       processes.set(id, group);
     }
     group.count++;
     const tone = connTone(r.chains);
-    if (tone !== "reject") group[tone]++;
+    if (tone !== "other") group[tone]++;
     group.startMs = Math.max(group.startMs, r.startMs);
     addRates(group, r);
     group.download += r.download;
@@ -113,7 +138,7 @@ export function groupByProcess(rows: readonly ConnRow[]) {
 
 export function summarizeConnections(rows: readonly ConnRow[]) {
   const rates: Pick<ConnRow, "downBps" | "upBps"> = { downBps: null, upBps: null };
-  const out = { total: rows.length, proxy: 0, direct: 0, reject: 0, ...rates };
+  const out = { total: rows.length, proxy: 0, direct: 0, reject: 0, other: 0, ...rates };
   for (const r of rows) {
     out[connTone(r.chains)] += 1;
     addRates(out, r);
@@ -140,9 +165,14 @@ export function mergeLogs(buffer: readonly KernelLogEntry[], incoming: readonly 
 }
 
 export function filterLogs(entries: readonly KernelLogEntry[], query: string, level: KernelLogLevel): KernelLogEntry[] {
-  const q = query.trim().toLowerCase();
+  const terms = searchTerms(query);
   const min = LOG_RANK[level];
-  return entries.filter((e) => (LOG_RANK[e.level] ?? 1) >= min && (!q || e.message.toLowerCase().includes(q)));
+  return entries.filter((e) => {
+    if ((LOG_RANK[e.level] ?? 1) < min) return false;
+    if (!terms.length) return true;
+    const text = e.message.toLowerCase();
+    return terms.every((term) => text.includes(term));
+  });
 }
 
 export function formatClock(ts: number): string {

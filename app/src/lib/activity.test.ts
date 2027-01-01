@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   connTone,
+  connectionAddress,
+  planDisconnect,
   filterConnections,
   filterLogs,
   groupByProcess,
@@ -125,7 +127,7 @@ test("filter matches host, process, rule and chain; tone narrows; sorts are stab
     sortConnections(rows, "traffic").map((r) => r.id),
     ["3", "1", "2"],
   );
-  assert.deepEqual(summarizeConnections(rows), { total: 3, proxy: 2, direct: 1, reject: 0, downBps: 55, upBps: 0 });
+  assert.deepEqual(summarizeConnections(rows), { total: 3, proxy: 2, direct: 1, reject: 0, other: 0, downBps: 55, upBps: 0 });
 });
 
 test("durations stay compact", () => {
@@ -175,6 +177,64 @@ test("process summary groups exact names, retains unknowns, and aggregates only 
     result.map((g) => g.id),
     ["Web", "WebHelper", ""],
   );
-  assert.deepEqual(result[0], { id: "Web", count: 2, proxy: 1, direct: 1, downBps: 400, upBps: 60, download: 100, upload: 90, startMs: 5 });
+  assert.deepEqual(result[0], { id: "Web", count: 2, proxy: 1, direct: 1, reject: 0, downBps: 400, upBps: 60, download: 100, upload: 90, startMs: 5 });
   assert.equal(groupByProcess(filterConnections(rows, "web", "direct"))[0]?.count, 1);
+});
+
+test("connection filters combine process, translated route, host, port and rule across fields", () => {
+  const rows = withSpeeds(
+    [],
+    [
+      conn({ id: "one", process: "Safari", rule: "DomainSuffix", rulePayload: "example.com" }),
+      conn({ id: "two", process: "Safari Helper", chains: ["DIRECT"] }),
+      conn({ id: "three", process: "Mail", network: "udp" }),
+    ],
+    0,
+  );
+  assert.deepEqual(
+    filterConnections(rows, "  saFaRi   代理  example.com:443  香港  ", null).map((r) => r.id),
+    ["one"],
+  );
+  assert.deepEqual(
+    filterConnections(rows, "香港  DomainSuffix(example.com) TCP", null).map((r) => r.id),
+    ["one"],
+  );
+  assert.deepEqual(
+    filterConnections(rows, "safari 直连", "direct").map((r) => r.id),
+    ["two"],
+  );
+  assert.deepEqual(filterConnections(rows, "safari udp", null), []);
+  assert.deepEqual(filterConnections(rows, "  ", null), rows);
+  assert.deepEqual(
+    filterLogs([log(1, "warning", "[TCP] Safari timed out"), log(2, "info", "Safari")], "safari TCP", "info").map((e) => e.seq),
+    [1],
+  );
+});
+
+test("disconnect plans freeze exact app matches across pages and never promote filtered results to all", () => {
+  const all = withSpeeds(
+    [],
+    Array.from({ length: 202 }, (_, i) => conn({ id: String(i), startMs: 10 + i, process: i % 2 ? "Browser" : "Browser Helper" })),
+    0,
+  );
+  const matches = filterConnections(all, "browser", "proxy", "Browser");
+  const plan = planDisconnect(matches, true);
+  assert.equal(plan?.scope, "matches");
+  if (plan?.scope !== "matches") throw new Error("expected scoped targets");
+  matches.pop();
+  assert.equal(plan.targets.length, 101);
+  assert.deepEqual(plan.targets[100], { id: "201", startMs: 211 });
+  assert.equal(planDisconnect([], true), null);
+  assert.equal(planDisconnect(all, true)?.scope, "matches");
+  assert.equal(planDisconnect(all, false)?.scope, "all");
+  assert.deepEqual(filterConnections(all, "", null, ""), []);
+});
+
+test("missing or passthrough routes do not inflate proxy or blocked counts", () => {
+  const rows = withSpeeds([], [conn({ chains: [] }), conn({ chains: ["PASS"] }), conn({ chains: ["COMPATIBLE"] })], 0);
+  assert.equal(summarizeConnections(rows).other, 3);
+  assert.equal(groupByProcess(rows)[0]?.reject, 0);
+  assert.equal(filterConnections(rows, "其他", "other").length, 3);
+  assert.equal(connectionAddress({ host: "2001:db8::1", port: "443" }), "[2001:db8::1]:443");
+  assert.equal(connectionAddress({ host: "", port: "" }), "未知目标");
 });
