@@ -1,26 +1,18 @@
 # 架构、平台范围与工程决定
 
-Clearpath 是 Tauri v2 桌面应用：React 前端运行在系统 WebView 里，Rust 后端负责网络探测、配置合成、代理控制与加密存储，特权 helper 负责需要 root / 管理员权限的内核监管和 TUN 操作。
+Clearpath 在 Apple 芯片 Mac 上使用 Tauri v2 和系统 WebView。常驻 Rust 服务持有网络状态、采样和菜单栏。界面进程按需启动，承载 React 页面。另一个独立的特权服务负责监管 Mihomo 和执行 TUN 操作。
 
 ## 模块图
 
-```text
-┌──────────── 前端 app/src ─────────────┐      ┌──────────── 后端 app/src-tauri/src ────────────┐
-│ UI         views/ → components/       │      │ 接口      commands.rs · window_commands.rs ·   │
-│              │                         │      │           ai_bridge/（MCP） · deep_link.rs     │
-│ 应用服务   hooks/（状态、订阅、编排）   │      │ 应用服务  engine/ · jobs.rs · poller.rs ·      │
-│              │                         │ IPC  │           inbox.rs · stability/ · ip_care/ ·   │
-│ 领域       lib/*（纯函数）              │◀────▶│           exit_profile/ · subscription/mod.rs  │
-│ 基础设施   lib/tauri.ts（唯一 invoke）  │      │ 领域      models.rs · validate.rs ·            │
-│ 类型       types/（全层可用）           │      │           subscription/{parser,uri,compose}    │
-└────────────────────────────────────────┘      │ 基础设施  storage/ · mihomo/ · ssh.rs · xui.rs │
-                                                │           webdav.rs                            │
-                                                │ 平台适配  platform/ · tray/                    │
-                                                └────────────────────────────────────────────────┘
-                                                          │ Unix 域套接字
-                                                ┌──────── app/helper（特权服务） ────────┐
-                                                │ kernel.rs · sanitize.rs · service/*   │
-                                                └───────────────────────────────────────┘
+```mermaid
+flowchart TD
+  View["主窗口与浮窗 · React"] -->|"lib/tauri.ts"| UI["界面进程 · desktop/client.rs"]
+  UI <-->|"匿名 Unix 套接字对"| Service["常驻服务 · desktop/service.rs"]
+  Service --> Router["命令与权限 · desktop/router.rs"]
+  Router --> State["网络观测 · 配置 · 存储"]
+  Service --> Tray["菜单栏 · 快捷键 · MCP"]
+  State <-->|"本机套接字"| Helper["特权服务 · app/helper"]
+  Helper --> Core["Mihomo"]
 ```
 
 ## 依赖与构建检查
