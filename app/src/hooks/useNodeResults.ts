@@ -1,10 +1,10 @@
 import { useCallback, useState, useSyncExternalStore } from "react";
 import { type createNodeSnapshots, withNodeResult } from "../lib/nodeResults";
-import type { TelemetrySnapshot } from "../types/telemetry";
+import type { ProxySnapshot } from "../types/telemetry";
 
-export type NodeSnapshots = ReturnType<typeof createNodeSnapshots<TelemetrySnapshot>>;
+export type NodeSnapshots<T extends ProxySnapshot = ProxySnapshot> = ReturnType<typeof createNodeSnapshots<T>>;
 
-export function useNodeSnapshot(snapshots: NodeSnapshots, nodeId: string | null) {
+export function useNodeSnapshot<T extends ProxySnapshot>(snapshots: NodeSnapshots<T>, nodeId: string | null) {
   const subscribe = useCallback((fn: () => void) => (nodeId == null ? () => {} : snapshots.subscribe(nodeId, fn)), [snapshots, nodeId]);
   const read = () => (nodeId == null ? null : snapshots.read(nodeId));
   return useSyncExternalStore(subscribe, read, read);

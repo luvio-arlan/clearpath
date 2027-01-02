@@ -24,6 +24,7 @@ import type {
   PlatformInfo,
   StabilityRange,
   StabilityReport,
+  ProxySnapshot,
   TelemetrySnapshot,
   WifiFixAction,
   WifiQuickFixResult,
@@ -93,9 +94,9 @@ export const api = {
   deleteNode: (nodeId: string): Promise<NodeConfig[]> => invoke("delete_node", { nodeId }),
   reorderNodes: (nodeIds: string[]): Promise<NodeConfig[]> => invoke("reorder_nodes", { nodeIds }),
   renameNode: (nodeId: string, name: string): Promise<NodeConfig[]> => invoke("rename_node", { nodeId, name }),
-  getLatestTelemetry: (): Promise<TelemetrySnapshot | null> => {
+  getLatestTelemetry: (proxyOnly = false): Promise<ProxySnapshot | null> => {
     telemetryReader = Math.max(telemetryReader + 1, Date.now() * 1000);
-    return invoke("get_latest_telemetry", { reader: telemetryReader });
+    return invoke("get_latest_telemetry", { reader: telemetryReader, proxyOnly });
   },
   pauseTelemetry: (): Promise<void> => invoke("pause_telemetry", { reader: telemetryReader }),
   getLiveTrafficHistory: (): Promise<LiveTrafficEvent[]> => invoke("get_live_traffic_history"),

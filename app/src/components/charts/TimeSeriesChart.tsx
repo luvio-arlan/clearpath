@@ -136,6 +136,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
   const uid = useId().replace(/:/g, "");
   const wrapRef = useRef<HTMLDivElement>(null);
   const layerRef = useRef<SVGSVGElement>(null);
+  const markerRail = useRef<HTMLDivElement>(null);
   const clipRef = useRef<HTMLDivElement>(null);
   const paths = useRef(new Map<string, SVGElement>());
   const [width, setWidth] = useState(320);
@@ -293,7 +294,8 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
       const layer = layerRef.current;
       const clip = clipRef.current;
       const duration = glideDuration(s.end, latest, first, live);
-      if (!layer?.animate || !clip || duration < 100) return false;
+      const rail = markerRail.current;
+      if (!layer?.animate || !clip || !rail || duration < 100) return false;
       const growing = s.view > s.end;
       const cx = (s.end - s.origin) * s.px;
       const head = plotW - (s.view - s.end) * s.px;
@@ -303,13 +305,20 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
         const dot = paths.current.get(`${ser.id}:dot`);
         const heights = glideHeights(s.geo.get(ser.id) ?? [], cx, cx + dx, duration);
         if (!dot || !heights) return false;
-        const transform = heights.map((y, i) => translate(PAD_X + head + (growing ? (dx * i) / (heights.length - 1) : 0), y));
-        if (transform.some((m) => m !== transform[0])) markers.push({ dot, transform });
+        if (heights.every(({ y }) => y === heights[0]?.y)) continue;
+        const keyframes = heights.map(({ y, offset, controls }) => ({
+          offset,
+          transform: translate(PAD_X + head, y),
+          easing: controls ? `cubic-bezier(0.33333333,${controls[0]},0.66666667,${controls[1]})` : "linear",
+        }));
+        markers.push({ dot, keyframes });
       }
       const options = { duration, fill: "both" } as const;
       const motion = layer.animate({ transform: [previousShift, translate(plotW - cx - dx)] }, options);
       const reveal = growing ? clip.animate({ transform: [translate(head - plotW), translate(head + dx - plotW)] }, options) : null;
-      const dots = markers.map(({ dot, transform }) => dot.animate({ transform }, options));
+      // 生长时横向匀速，纵向单独使用各条曲线的缓动。
+      const advance = growing ? rail.animate({ transform: [translate(0), translate(dx)] }, options) : null;
+      const dots = markers.map(({ dot, keyframes }) => dot.animate(keyframes, options));
       motion.onfinish = () => s.kick();
       s.settle = () => {
         const elapsed = Math.min(duration, Number(motion.currentTime ?? 0));
@@ -318,6 +327,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
         motion.onfinish = null;
         motion.cancel();
         reveal?.cancel();
+        advance?.cancel();
         for (const dot of dots) dot.cancel();
         s.settle = null;
         placeLayer(live);
@@ -684,22 +694,25 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
           </svg>
         </div>
 
-        {spanMs &&
-          series.map((ser, i) => (
-            <svg
-              aria-hidden="true"
-              width="12"
-              height="12"
-              viewBox="-6 -6 12 12"
-              className="pointer-events-none absolute"
-              key={ser.id}
-              ref={pathRef(`${ser.id}:dot`)}
-              style={{ left: -6, top: -6, opacity: 0 }}
-            >
-              {i === 0 && <circle r="5.5" fill={ser.color} opacity="0.18" />}
-              <circle r={i === 0 ? 2.6 : 2.2} fill={ser.color} />
-            </svg>
-          ))}
+        {spanMs && (
+          <div ref={markerRail} className="pointer-events-none absolute left-0 top-0" aria-hidden="true">
+            {series.map((ser, i) => (
+              <svg
+                aria-hidden="true"
+                width="12"
+                height="12"
+                viewBox="-6 -6 12 12"
+                className="pointer-events-none absolute"
+                key={ser.id}
+                ref={pathRef(`${ser.id}:dot`)}
+                style={{ left: -6, top: -6, opacity: 0 }}
+              >
+                {i === 0 && <circle r="5.5" fill={ser.color} opacity="0.18" />}
+                <circle r={i === 0 ? 2.6 : 2.2} fill={ser.color} />
+              </svg>
+            ))}
+          </div>
+        )}
         <svg aria-hidden="true" width={width} height={h} className="pointer-events-none absolute inset-0 overflow-visible">
           {row && hover && (
             <g>

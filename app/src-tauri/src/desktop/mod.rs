@@ -6,7 +6,30 @@ mod wire;
 
 use crate::tray::{idle::Resume, PopoverMode};
 use serde::{Deserialize, Serialize};
-pub(crate) use service::{action, event, main_telemetry_paused, nodes_changed, visible, ServiceEmitter};
+pub(crate) use service::{action, event, main_snapshot_json, nodes_changed, visible, ServiceEmitter};
+
+// The overview only consumes local rates, shield status and subscription usage.
+// Borrow the cached fields so neither the client list nor host history is cloned.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProxySnapshot<'a> {
+    node_id: &'a str,
+    timestamp: i64,
+    local_shield: &'a crate::models::LocalShieldStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    subscription: Option<&'a crate::subscription::models::SubscriptionLive>,
+}
+
+impl<'a> From<&'a crate::models::TelemetrySnapshot> for ProxySnapshot<'a> {
+    fn from(sample: &'a crate::models::TelemetrySnapshot) -> Self {
+        Self {
+            node_id: &sample.node_id,
+            timestamp: sample.timestamp,
+            local_shield: &sample.local_shield,
+            subscription: sample.subscription.as_ref(),
+        }
+    }
+}
 
 pub fn snapshot_json(label: &str, snap: &crate::models::TelemetrySnapshot) -> Option<String> {
     if label == "main" {

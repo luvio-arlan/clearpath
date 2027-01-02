@@ -49,11 +49,15 @@ test("native chart movement stops at the growing edge, latest sample and gaps", 
   assert.equal(glideHeights(runs, 5, 9, Infinity), null);
   const heights = glideHeights(runs, 0, 20, 1000);
   assert.ok(heights);
-  assert.equal(heights[0], 4);
-  assert.equal(heights[30], 8);
-  assert.equal(heights[60], 4);
-  assert.ok(heights.every((y) => y >= 4 && y <= 8));
-  assert.ok(glideHeights(runs, 40, 50, 1000)?.every((y) => y === 4));
+  assert.deepEqual(
+    heights.map(({ offset, y }) => [offset, y]),
+    [
+      [0, 4],
+      [0.5, 8],
+      [1, 4],
+    ],
+  );
+  assert.ok(glideHeights(runs, 40, 50, 1000)?.every(({ y }) => y === 4));
 });
 
 test("a stationary chart needs complete, gap-free coverage on every series", () => {

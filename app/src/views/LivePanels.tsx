@@ -15,7 +15,7 @@ import { LATENCY_DOT, latencyGrade } from "../lib/latency";
 import { describeQuota, type QuotaView } from "../lib/lines";
 import { formatBytes, formatSpeed } from "../lib/format";
 import type { SubscriptionLive } from "../types/subscription";
-import type { TelemetrySnapshot } from "../types/telemetry";
+import type { ProxySnapshot } from "../types/telemetry";
 
 /** 图标代替文字标签，名称留给读屏与提示。 */
 const Metric: React.FC<{ label: string; mark: React.ReactNode; value: string; unit?: string; title?: string }> = ({ label, mark, value, unit, title }) => (
@@ -30,7 +30,7 @@ const Metric: React.FC<{ label: string; mark: React.ReactNode; value: string; un
 );
 
 // 本机代理视角：速率来自 Mihomo 1Hz 流（后端环形缓冲回填），延迟取当前出站线路实测，均与左侧 VPS 节点选择无关。
-const TrafficCard: React.FC<{ snapshot: TelemetrySnapshot | null; isDirect: boolean; live: SubscriptionLive | null }> = ({ snapshot, isDirect, live }) => {
+const TrafficCard: React.FC<{ snapshot: ProxySnapshot | null; isDirect: boolean; live: SubscriptionLive | null }> = ({ snapshot, isDirect, live }) => {
   const [chartRef, chartHeight] = useElementHeight<HTMLDivElement>(96);
   const shield = snapshot?.localShield;
   const { data, tip } = useThroughput(undefined, true, snapshot);
@@ -83,7 +83,7 @@ const OverviewLines = memo(function OverviewLines({ direct, profileName, ...quot
 
 interface LivePanelsProps {
   status: EngineStatus;
-  snapshot: TelemetrySnapshot | null;
+  snapshot: ProxySnapshot | null;
   live: SubscriptionLive | null;
   isDirect: boolean;
   showLive: boolean;

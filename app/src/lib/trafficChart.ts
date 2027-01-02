@@ -1,4 +1,4 @@
-import type { TelemetryPoint, TelemetrySnapshot } from "../types/telemetry.ts";
+import type { TelemetryPoint, ProxySnapshot } from "../types/telemetry.ts";
 
 export interface TrafficPoint {
   ts: number;
@@ -24,7 +24,7 @@ export function isFreshSample(ts: number, now: number) {
   return now >= ts && now - ts <= LIVE_GAP_MS;
 }
 
-export function localRate(live: TrafficPoint | undefined, snapshot: TelemetrySnapshot | null, now: number): TrafficPoint | null {
+export function localRate(live: TrafficPoint | undefined, snapshot: ProxySnapshot | null, now: number): TrafficPoint | null {
   if (live && isFreshSample(live.ts, now)) return live;
   if (!snapshot?.localShield.mihomoConnected || !isFreshSample(snapshot.timestamp, now)) return null;
   const { localDownBps: down, localUpBps: up } = snapshot.localShield;

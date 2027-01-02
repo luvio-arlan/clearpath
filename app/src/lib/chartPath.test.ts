@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildSmoothPath, curveYAt } from "./chartPath.ts";
-import { buildRuns, buildSeriesGeometry } from "./timeSeries.ts";
+import { buildRuns, buildSeriesGeometry, glideHeights } from "./timeSeries.ts";
 
 function ys(path: string): number[] {
   return [...path.matchAll(/(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)/g)].map((m) => Number(m[2]));
@@ -76,4 +76,49 @@ test("horizontal geometry keeps both bends, gap edges and every inspection sampl
       else assert.ok(actual != null && Math.abs(actual - expected) < 1e-9);
     }
   }
+});
+
+test("marker keyframes stay on the curve between irregular samples, including partial first and last segments", () => {
+  const run = [
+    { x: 0, y: 100 },
+    { x: 3, y: 82 },
+    { x: 11, y: 0 },
+    { x: 14, y: 0 },
+    { x: 18, y: 90 },
+    { x: 31, y: 95 },
+  ];
+  for (const [from, to] of [
+    [0, 31],
+    [1.7, 26],
+    [4, 8],
+    [3, 14],
+    [11, 18],
+  ] as const) {
+    const frames = glideHeights([run], from, to, 1500);
+    assert.ok(frames);
+    assert.equal(frames.length, 2 + run.filter((p) => p.x > from && p.x < to).length);
+    assert.equal(frames[0]?.offset, 0);
+    assert.equal(frames[frames.length - 1]?.offset, 1);
+    frames.forEach((b, i) => {
+      if (!i) return;
+      const a = frames[i - 1];
+      assert.ok(a && a.offset < b.offset);
+      const [c1, c2] = a.controls ?? [1 / 3, 2 / 3];
+      for (let j = 0; j <= 80; j++) {
+        const t = j / 80,
+          u = 1 - t;
+        const y: number = a.y + (b.y - a.y) * (3 * u * u * t * c1 + 3 * u * t * t * c2 + t * t * t);
+        const x: number = from + (u * a.offset + t * b.offset) * (to - from);
+        assert.ok(Math.abs(y - (curveYAt(run, x) ?? NaN)) < 1e-8);
+      }
+    });
+  }
+});
+
+test("invalid or unusually dense marker intervals use the existing frame renderer", () => {
+  const data = Array.from({ length: 92 }, (_, x) => ({ x, y: x % 3 }));
+  assert.equal(glideHeights([data], 2, 2, 300), null);
+  assert.equal(glideHeights([data], 2, 1, 300), null);
+  assert.equal(glideHeights([data], 0, 91, 1500), null);
+  assert.equal(glideHeights([data], 0, 90, 1500)?.length, 91);
 });

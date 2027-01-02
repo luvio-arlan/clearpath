@@ -109,6 +109,11 @@ pub(super) async fn dispatch(app: &AppHandle, main: bool, name: &str, mut args: 
         "delete_node" => encode(commands::delete_node(arg(&mut args, "nodeId")?, app.clone(), app.state()).await?),
         "reorder_nodes" => encode(commands::reorder_nodes(arg(&mut args, "nodeIds")?, app.state()).await?),
         "rename_node" => encode(commands::rename_node(arg(&mut args, "nodeId")?, arg(&mut args, "name")?, app.state()).await?),
+        "get_latest_telemetry" if main && args["proxyOnly"] == true => {
+            let state = app.state::<std::sync::Arc<crate::state::CockpitState>>();
+            let cache = state.latest_snapshot.read().await;
+            encode(cache.as_ref().map(super::ProxySnapshot::from))
+        }
         "get_latest_telemetry" => snapshot_reply(main, commands::get_latest_telemetry(app.state()).await?),
         // The session applies the change in receive order, before dispatch.
         "pause_telemetry" => encode(()),
@@ -280,15 +285,21 @@ mod tests {
         assert!(!out[0].to_string().contains("private"));
     }
     #[test]
-    fn panel_snapshot_event_and_replay_remove_client_details() {
+    fn proxy_and_panel_snapshots_filter_client_details() {
         let sample = serde_json::from_value(serde_json::json!({
             "nodeId":"demo", "timestamp":1, "healthScore":0, "healthStatus":"demo",
             "jitterMs":0.0, "packetLossPct":0.0, "history":[],
             "xui":crate::models::XuiStatus::default(),
             "localShield":crate::models::LocalShieldStatus::default(),
+            "subscription":{"profileId":"test","profileName":"demo","nodeCount":2,"mihomoConnected":true,
+              "selected":"auto","proxyFlag":"","delayMs":15},
             "clients":[{"email":"private","subUrl":"private","subId":"private",
               "enable":true,"upBytes":7,"downBytes":0,"totalBytes":0,"resetDay":1,"online":true}]
         })).unwrap();
+        let proxy = super::super::ProxySnapshot::from(&sample);
+        assert_eq!(serde_json::to_value(proxy).unwrap(), serde_json::json!({
+            "nodeId":"demo", "timestamp":1, "localShield":sample.local_shield, "subscription":sample.subscription
+        }));
         let panel = super::super::snapshot_json("popover", &sample).unwrap();
         assert!(!panel.contains("private"));
         assert!(super::super::snapshot_json("main", &sample).unwrap().contains("private"));

@@ -169,10 +169,12 @@ impl CockpitState {
 // There is no await or socket write here. Filter before queueing a panel event.
 pub(crate) fn emit_visible_snapshot(app: &AppHandle, snapshot: &TelemetrySnapshot) {
     for label in visible_windows(app) {
-        if label == "main" && crate::desktop::main_telemetry_paused() {
-            continue;
-        }
-        if let Some(json) = crate::desktop::snapshot_json(label, snapshot) {
+        let payload = if label == "main" {
+            crate::desktop::main_snapshot_json(snapshot)
+        } else {
+            crate::desktop::snapshot_json(label, snapshot)
+        };
+        if let Some(json) = payload {
             emit_snapshot(app, label, json);
         }
     }

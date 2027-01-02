@@ -12,7 +12,7 @@ import {
   type ChartTrafficPoint,
   type TrafficPoint,
 } from "../lib/trafficChart";
-import type { LiveTrafficEvent, TelemetryPoint, TelemetrySnapshot } from "../types/telemetry";
+import type { LiveTrafficEvent, TelemetryPoint, ProxySnapshot } from "../types/telemetry";
 import { reportError } from "../lib/report";
 
 const KEEP_MS = 10 * 60_000;
@@ -152,7 +152,7 @@ function useLiveTraffic(enabled: boolean): TrafficPoint[] {
 export function useThroughput(
   history: TelemetryPoint[] | undefined,
   local: boolean,
-  snapshot: TelemetrySnapshot | null,
+  snapshot: ProxySnapshot | null,
 ): { data: ChartTrafficPoint[]; spanMs: number; grow: boolean; tip: TrafficPoint | null } {
   const live = useLiveTraffic(local);
   const data = useMemo(() => (local ? live : vpsTraffic(history ?? [])), [history, live, local]);

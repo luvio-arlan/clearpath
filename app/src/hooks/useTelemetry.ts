@@ -3,7 +3,7 @@ import { api, browserPreview, isTauriRuntime, subscribeEvent } from "../lib/taur
 import { detectBrowserPlatform } from "../lib/platform";
 import { startPendingJob } from "../lib/pendingJobs";
 import { subscribeVisible } from "../lib/visibility";
-import { createNodeSnapshots, replaySnapshot } from "../lib/nodeResults";
+import { createTelemetryStores, isFullSnapshot, replaySnapshot } from "../lib/nodeResults";
 import { useNodeResults, useNodeSnapshot } from "./useNodeResults";
 import { useWifiDiagnostics } from "./useWifiDiagnostics";
 import { renameNodeInList, reorderNodesByIds } from "../lib/nodeOrder";
@@ -26,7 +26,7 @@ import {
   type LeakCheckResult,
   type NodeConfig,
   type PlatformInfo,
-  type TelemetrySnapshot,
+  type ProxySnapshot,
   type WifiDiagProgress,
 } from "../types/telemetry";
 import { recover, reportError } from "../lib/report";
@@ -85,12 +85,13 @@ export function useTelemetry(options?: UseTelemetryOptions) {
     }
   }, [lightweight]);
   const [snapshots] = useState(() =>
-    createNodeSnapshots<TelemetrySnapshot>(deleted, (store, beginRead) => {
+    createTelemetryStores(deleted, (proxyOnly, store, beginRead) => {
       reading.current = true;
       let received = 0;
-      const subscription = subscribeVisible<TelemetrySnapshot>(
+      const subscription = subscribeVisible<ProxySnapshot>(
         (receive) => subscribeEvent("cockpit://telemetry", receive),
         (snap) => {
+          if (!proxyOnly && !isFullSnapshot(snap)) return;
           received++;
           store(snap.nodeId, snap);
         },
@@ -98,7 +99,12 @@ export function useTelemetry(options?: UseTelemetryOptions) {
           if (!isTauriRuntime()) return;
           const initial = received;
           const publish = beginRead();
-          const read = lightweight ? api.getLatestTelemetry() : replaySnapshot(api.getLatestTelemetry, () => active() && received === initial);
+          const read = lightweight
+            ? api.getLatestTelemetry()
+            : replaySnapshot(
+                () => api.getLatestTelemetry(proxyOnly),
+                () => active() && received === initial,
+              );
           void read
             .then((snap) => {
               if (snap && active()) publish(snap.nodeId, snap);
@@ -116,7 +122,7 @@ export function useTelemetry(options?: UseTelemetryOptions) {
     }),
   );
   const { store: storeSnapshot, remove: clearSnapshot } = snapshots;
-  const snapshot = useNodeSnapshot(snapshots, options?.deferSnapshot ? null : activeNode.id);
+  const snapshot = useNodeSnapshot(snapshots.full, options?.deferSnapshot ? null : activeNode.id);
   useEffect(() => {
     if (lightweight || !isTauriRuntime()) return;
     pauseIfUnused();
@@ -653,7 +659,7 @@ export function useTelemetry(options?: UseTelemetryOptions) {
     isDemo,
     theme,
     platformInfo,
-    snapshots,
+    snapshots: snapshots.proxy,
     snapshot,
     settings,
     aiProbes,

@@ -12,14 +12,16 @@ use wire::Sender;
 struct MainTelemetry {
     reader: u64,
     paused: bool,
+    proxy_only: bool,
 }
 
 impl MainTelemetry {
-    fn resume(&mut self, reader: Option<u64>) {
+    fn resume(&mut self, reader: Option<u64>, proxy_only: bool) {
         self.paused = false;
         // Unknown or out-of-order reads (including clock rollback on webview
         // recreation) fall back to continuous delivery for this UI session.
         self.reader = reader.filter(|&id| id > self.reader).unwrap_or(u64::MAX);
+        self.proxy_only = self.reader != u64::MAX && proxy_only;
     }
 
     fn pause(&mut self, reader: Option<u64>) {
@@ -73,8 +75,19 @@ pub fn visible(label: &str) -> bool {
     session().visible & if label == "main" { 1 } else { 2 } != 0
 }
 
-pub fn main_telemetry_paused() -> bool {
-    session().telemetry.paused
+pub fn main_snapshot_json(sample: &crate::models::TelemetrySnapshot) -> Option<String> {
+    let proxy_only = {
+        let s = session();
+        if s.telemetry.paused {
+            return None;
+        }
+        s.telemetry.proxy_only
+    };
+    if proxy_only {
+        serde_json::to_string(&super::ProxySnapshot::from(sample)).ok()
+    } else {
+        super::snapshot_json("main", sample)
+    }
 }
 
 pub fn event(target: Option<&str>, name: &str, payload: String) {
@@ -193,7 +206,7 @@ fn receive(app: &AppHandle, generation: u64, msg: ToService) -> bool {
             // The host rejected the ordinary request. Resume even under load
             // and queue at most one cached replay for this fallback.
             let replay = s.telemetry.paused;
-            s.telemetry.resume(None);
+            s.telemetry.resume(None, false);
             drop(s);
             if replay {
                 refresh(app, true, false);
@@ -213,7 +226,7 @@ fn receive(app: &AppHandle, generation: u64, msg: ToService) -> bool {
             // cache read restores delivery. A rejected pause changes nothing.
             if main {
                 match name.as_str() {
-                    "get_latest_telemetry" => s.telemetry.resume(args["reader"].as_u64()),
+                    "get_latest_telemetry" => s.telemetry.resume(args["reader"].as_u64(), args["proxyOnly"] == true),
                     "pause_telemetry" if permit.is_ok() => s.telemetry.pause(args["reader"].as_u64()),
                     _ => {}
                 }
@@ -266,12 +279,14 @@ mod tests {
         assert!(!stream.paused);
         stream.pause(Some(0)); // initial view without a subscriber
         assert!(stream.paused);
-        stream.resume(Some(7));
+        stream.resume(Some(7), true);
+        assert!(stream.proxy_only);
         stream.pause(Some(0));
         assert!(!stream.paused);
         stream.pause(Some(7));
         assert!(stream.paused);
-        stream.resume(Some(8));
+        stream.resume(Some(8), false);
+        assert!(!stream.proxy_only);
         stream.pause(Some(7)); // old view cleaning up after a remount
         assert!(!stream.paused);
         stream.pause(Some(8));
@@ -282,9 +297,10 @@ mod tests {
     fn ambiguous_telemetry_order_keeps_streaming_until_session_reset() {
         for late in [None, Some(3), Some(4)] {
             let mut s = Session::default();
-            s.telemetry.resume(Some(4));
+            s.telemetry.resume(Some(4), true);
             s.telemetry.pause(Some(4));
-            s.telemetry.resume(late);
+            s.telemetry.resume(late, true);
+            assert!(!s.telemetry.proxy_only);
             s.telemetry.pause(late);
             s.telemetry.pause(Some(4));
             assert!(!s.telemetry.paused);

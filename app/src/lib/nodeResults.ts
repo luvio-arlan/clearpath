@@ -1,3 +1,5 @@
+import type { ProxySnapshot, TelemetrySnapshot } from "../types/telemetry";
+
 export function withNodeResult<T>(results: Map<string, T>, nodeId: string, value: T, initial = false, timestamp?: (result: T) => number) {
   const prior = results.get(nodeId);
   if (prior !== undefined && (initial || (timestamp && timestamp(prior) > timestamp(value)))) return results;
@@ -71,4 +73,60 @@ export function createNodeSnapshots<T extends { timestamp: number }>(
       };
     },
   };
+}
+
+/** 切页时两个读者可能短暂重合，共用一个订阅，优先保证完整快照。 */
+export function createTelemetryStores(
+  deleted: ReadonlySet<string>,
+  connect: (proxyOnly: boolean, store: Publish<ProxySnapshot>, beginRead: () => Publish<ProxySnapshot>) => () => void,
+) {
+  const readers = new Set<"full" | "proxy">();
+  let stream: { proxyOnly: boolean; stop: () => void } | undefined;
+  function sync() {
+    const proxyOnly = !readers.has("full");
+    if (readers.size && stream?.proxyOnly === proxyOnly) return;
+    stream?.stop();
+    stream = readers.size ? { proxyOnly, stop: connect(proxyOnly, store, beginRead) } : undefined;
+  }
+  function watch(view: "full" | "proxy") {
+    return () => {
+      readers.add(view);
+      sync();
+      return () => {
+        readers.delete(view);
+        sync();
+      };
+    };
+  }
+  const full = createNodeSnapshots<TelemetrySnapshot>(deleted, watch("full"));
+  const proxy = createNodeSnapshots<ProxySnapshot>(deleted, watch("proxy"));
+  function publish(detailed: Publish<TelemetrySnapshot>, overview: Publish<ProxySnapshot>): Publish<ProxySnapshot> {
+    return (id, sample) => {
+      if (isFullSnapshot(sample)) {
+        detailed(id, sample);
+        const { nodeId, timestamp, localShield, subscription } = sample;
+        overview(id, { nodeId, timestamp, localShield, subscription });
+      } else {
+        overview(id, sample);
+      }
+    };
+  }
+  const store = publish(full.store, proxy.store);
+  function beginRead() {
+    return publish(full.beginRead(), proxy.beginRead());
+  }
+  return {
+    full,
+    proxy,
+    store,
+    beginRead,
+    remove(id: string) {
+      full.remove(id);
+      proxy.remove(id);
+    },
+  };
+}
+
+export function isFullSnapshot(sample: ProxySnapshot): sample is TelemetrySnapshot {
+  return "history" in sample && "clients" in sample;
 }

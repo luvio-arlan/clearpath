@@ -11,14 +11,14 @@ import { useExitProfile } from "../hooks/useExitProfile";
 import { normalizeMode } from "../lib/engine";
 import { relativeAge } from "../lib/format";
 import type { SubscriptionLive, SubscriptionProfile } from "../types/subscription";
-import type { TelemetrySnapshot } from "../types/telemetry";
+import type { ProxySnapshot } from "../types/telemetry";
 
 const LivePanels = lazy(() => import("./LivePanels").then((m) => ({ default: m.LivePanels })));
 
 interface LineOverviewTabProps {
   loading: boolean;
   profile?: SubscriptionProfile;
-  snapshot: TelemetrySnapshot | null;
+  snapshot: ProxySnapshot | null;
   live: SubscriptionLive | null;
   isProbing: boolean;
   onProbe: () => void;

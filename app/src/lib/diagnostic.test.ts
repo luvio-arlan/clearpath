@@ -11,8 +11,8 @@ import {
   partitionAudit,
   summarizeAudit,
 } from "./diagnostic.ts";
-import type { IpCareReport, LocalWifiReport, NodeConfig } from "../types/telemetry";
-import { createNodeSnapshots, replaySnapshot, withNodeResult } from "./nodeResults.ts";
+import type { IpCareReport, LocalWifiReport, NodeConfig, ProxySnapshot, TelemetrySnapshot } from "../types/telemetry";
+import { createNodeSnapshots, createTelemetryStores, replaySnapshot, withNodeResult } from "./nodeResults.ts";
 
 const SAMPLE_NODE: NodeConfig = {
   id: "node-us-la",
@@ -470,4 +470,65 @@ test("missing Wi-Fi measurements do not create a numeric score or expose raw err
     assert.match(prompt, /未测得/);
     assert.doesNotMatch(prompt, /null\/100|0\/100|PRIVATE_ERROR/);
   }
+});
+
+test("the proxy stream keeps host history out of the overview and ignores stale projections on a full reader", () => {
+  const listeners = new Map<boolean, (id: string, next: ProxySnapshot) => void>();
+  const stores = createTelemetryStores(new Set(), (local, store) => {
+    listeners.set(local, store);
+    return () => {
+      listeners.delete(local);
+    };
+  });
+  const sample = { nodeId: "a", timestamp: 1, history: [{ ts: 1 }], clients: [{ email: "private" }], localShield: { mode: "direct" } } as TelemetrySnapshot;
+  const close = stores.proxy.subscribe("a", () => {});
+  listeners.get(true)?.("a", sample);
+  assert.deepEqual(Object.keys(stores.proxy.read("a") ?? {}).sort(), ["localShield", "nodeId", "subscription", "timestamp"]);
+  const finish = stores.full.subscribe("a", () => {});
+  close();
+  const send = listeners.get(false);
+  assert.ok(send);
+  send("a", sample);
+  send("a", { nodeId: "a", timestamp: 2, localShield: sample.localShield });
+  assert.equal(stores.full.read("a"), sample);
+  const publish = stores.beginRead();
+  const newer = { ...sample, timestamp: 3 };
+  send("a", newer);
+  publish("a", { ...sample, timestamp: 3 });
+  assert.equal(stores.full.read("a"), newer);
+  assert.equal(stores.proxy.read("a")?.timestamp, 3);
+  stores.remove("a");
+  assert.equal(stores.full.read("a"), null);
+  assert.equal(stores.proxy.read("a"), null);
+  finish();
+  assert.equal(listeners.size, 0);
+});
+
+test("a shared telemetry listener falls back to the proxy stream after the last full reader leaves", () => {
+  const changes: string[] = [];
+  const deleted = new Set<string>();
+  const stores = createTelemetryStores(deleted, (proxyOnly) => {
+    changes.push(proxyOnly ? "proxy" : "full");
+    return () => changes.push("stop");
+  });
+  const offFull = stores.full.subscribe("a", () => {});
+  const offProxy = stores.proxy.subscribe("a", () => {});
+  const offOther = stores.full.subscribe("b", () => {});
+  offFull();
+  assert.deepEqual(changes, ["full"]);
+  offOther();
+  assert.deepEqual(changes, ["full", "stop", "proxy"]);
+  const sample = { nodeId: "a", timestamp: 7, localShield: { mode: "rule" } } as ProxySnapshot;
+  const read = stores.beginRead();
+  const patch = { ...sample, localShield: { ...sample.localShield, mode: "direct" } };
+  stores.store("a", patch);
+  read("a", sample);
+  assert.equal(stores.proxy.read("a"), patch);
+  assert.equal(stores.full.read("a"), null);
+  deleted.add("a");
+  stores.remove("a");
+  read("a", sample);
+  assert.equal(stores.proxy.read("a"), null);
+  offProxy();
+  assert.deepEqual(changes, ["full", "stop", "proxy", "stop"]);
 });

@@ -235,6 +235,8 @@ export interface TelemetrySnapshot {
   subscription?: SubscriptionLive;
 }
 
+export type ProxySnapshot = Pick<TelemetrySnapshot, "nodeId" | "timestamp" | "localShield" | "subscription">;
+
 export interface PlatformInfo {
   os: "macos" | "windows" | "linux" | string;
   arch: string;

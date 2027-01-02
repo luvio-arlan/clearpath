@@ -50,11 +50,15 @@ export function buildSmoothPath(points: ChartPoint[]): string {
 
 /** 与 buildSmoothPath 同一条曲线在 x 处的 y；控制点在三等分处，x(t) 线性，t 可直接求得。 */
 export function curveYAt(points: ChartPoint[], x: number): number | null {
+  return onCurve(points, x)?.y ?? null;
+}
+
+function onCurve(points: ChartPoint[], x: number) {
   const n = points.length;
   const first = points[0];
   const last = points[n - 1];
   if (!first || !last || x < first.x || x > last.x) return null;
-  if (n === 1) return first.y;
+  if (n === 1) return { y: first.y, slope: 0 };
   let lo = 0;
   let hi = n - 1;
   while (hi - lo > 1) {
@@ -65,10 +69,51 @@ export function curveYAt(points: ChartPoint[], x: number): number | null {
   const p1 = points[lo];
   const p2 = points[hi];
   if (!p1 || !p2) return null;
-  if (p1.y === p2.y) return p1.y;
+  if (p1.y === p2.y) return { y: p1.y, slope: 0 };
   const s = segment(p1, p2, tangent(points, lo), tangent(points, hi));
   const span = p2.x - p1.x;
   const t = span > 0 ? (x - p1.x) / span : 0;
   const u = 1 - t;
-  return u * u * u * p1.y + 3 * u * u * t * s.c1y + 3 * u * t * t * s.c2y + t * t * t * p2.y;
+  const y = u * u * u * p1.y + 3 * u * u * t * s.c1y + 3 * u * t * t * s.c2y + t * t * t * p2.y;
+  const slope = span > 0 ? (3 * (u * u * (s.c1y - p1.y) + 2 * u * t * (s.c2y - s.c1y) + t * t * (p2.y - s.c2y))) / span : 0;
+  return { y, slope };
+}
+
+interface MarkerFrame {
+  y: number;
+  offset: number;
+  controls?: [number, number];
+}
+
+// x 随时间线性递增。把每段两端的斜率换算成单位区间的三次贝塞尔控制点，
+// 即使动画从曲线中间开始或结束，也能用原曲线精确插值。
+export function markerFrames(points: ChartPoint[], from: number, to: number): MarkerFrame[] | null {
+  const frames: MarkerFrame[] = [];
+  const first = onCurve(points, from);
+  if (!first || !(to > from)) return null;
+  let prev = first;
+  let x = from;
+  const append = (end: number, next: { y: number; slope: number }) => {
+    const dy = next.y - prev.y;
+    const frame: MarkerFrame = { y: prev.y, offset: (x - from) / (to - from) };
+    if (dy !== 0) {
+      const k = (end - x) / (3 * dy);
+      frame.controls = [prev.slope * k, 1 - next.slope * k];
+    }
+    frames.push(frame);
+    x = end;
+    prev = next;
+  };
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    if (!p || p.x <= x) continue;
+    if (p.x >= to) break;
+    append(p.x, { y: p.y, slope: tangent(points, i) });
+    if (frames.length >= 90) return null;
+  }
+  const last = onCurve(points, to);
+  if (!last) return null;
+  append(to, last);
+  frames.push({ y: last.y, offset: 1 });
+  return frames;
 }
