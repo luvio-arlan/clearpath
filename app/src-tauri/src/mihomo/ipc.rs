@@ -9,7 +9,7 @@ use tokio::net::TcpStream;
 const IPC_NAME_PREFIXES: [&str; 4] = ["verge-mihomo", "mihomo-party", "sparkle-mihomo", "mihomo"];
 const DEFAULT_TCP_CONTROLLERS: [&str; 2] = ["127.0.0.1:9097", "127.0.0.1:9090"];
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
-const DEFAULT_REQ_TIMEOUT: Duration = Duration::from_secs(3);
+pub(super) const DEFAULT_REQ_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_POOLED_CONNS: usize = 4;
 
 type PooledSender = hyper::client::conn::http1::SendRequest<http_body_util::Full<bytes::Bytes>>;
@@ -454,6 +454,14 @@ pub(super) async fn get_typed_with_timeout<T: DeserializeOwned>(
     endpoint: &str,
     req_timeout: Duration,
 ) -> Result<(T, &'static str), String> {
+    get_decoded(endpoint, req_timeout, |data| serde_json::from_slice(data)).await
+}
+
+pub(super) async fn get_decoded<T>(
+    endpoint: &str,
+    req_timeout: Duration,
+    decode: impl FnOnce(&[u8]) -> serde_json::Result<T>,
+) -> Result<(T, &'static str), String> {
     let (body, pooled, source) = open_pooled_with_timeout(endpoint, req_timeout).await?;
     let data = tokio::time::timeout(
         req_timeout.max(CONNECT_TIMEOUT),
@@ -466,7 +474,7 @@ pub(super) async fn get_typed_with_timeout<T: DeserializeOwned>(
     if let Some((ep, sender)) = pooled {
         return_pooled(ep, sender);
     }
-    serde_json::from_slice(&data)
+    decode(&data)
         .map(|v| (v, source))
         .map_err(|_| {
             remember(None);

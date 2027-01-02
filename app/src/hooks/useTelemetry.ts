@@ -3,7 +3,8 @@ import { api, browserPreview, isTauriRuntime, subscribeEvent } from "../lib/taur
 import { detectBrowserPlatform } from "../lib/platform";
 import { startPendingJob } from "../lib/pendingJobs";
 import { subscribeVisible } from "../lib/visibility";
-import { useNodeResults } from "./useNodeResults";
+import { createNodeSnapshots } from "../lib/nodeResults";
+import { useNodeResults, useNodeSnapshot } from "./useNodeResults";
 import { useWifiDiagnostics } from "./useWifiDiagnostics";
 import { renameNodeInList, reorderNodesByIds } from "../lib/nodeOrder";
 import { applyAppearance, normalizeGlassTransparency, normalizeTheme, readCachedGlassTransparency, readCachedTheme, type ThemeId } from "../lib/theme";
@@ -32,6 +33,7 @@ import { recover, reportError } from "../lib/report";
 
 interface UseTelemetryOptions {
   lightweight?: boolean;
+  deferSnapshot?: boolean;
 }
 
 const DEMO_FALLBACK_NODE: NodeConfig = {
@@ -55,7 +57,6 @@ const DEMO_FALLBACK_NODE: NodeConfig = {
   source: "demo",
 };
 
-const snapshotTime = (snapshot: TelemetrySnapshot) => snapshot.timestamp;
 const auditTime = (report: AuditReport) => Date.parse(report.checkedAt);
 const carrierTime = (quality: CarrierQualitySnapshot) => quality.updatedAt;
 const ipCareTime = (state: IpCareNodeState) => state.latest?.checkedAtMs ?? 0;
@@ -77,7 +78,9 @@ export function useTelemetry(options?: UseTelemetryOptions) {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const isDemo = Boolean(settings?.demoMode || nodes.length === 0);
   const activeNode = isDemo ? DEMO_FALLBACK_NODE : (nodes.find((n) => n.id === activeNodeId) ?? nodes[0] ?? DEMO_FALLBACK_NODE);
-  const [snapshot, storeSnapshot, clearSnapshot] = useNodeResults(activeNode.id, deleted, snapshotTime);
+  const [snapshots] = useState(() => createNodeSnapshots<TelemetrySnapshot>(deleted));
+  const { store: storeSnapshot, remove: clearSnapshot } = snapshots;
+  const snapshot = useNodeSnapshot(snapshots, options?.deferSnapshot ? null : activeNode.id);
   const [platformInfo, setPlatformInfo] = useState<PlatformInfo>(() => detectBrowserPlatform());
   const [aiProbes, setAiProbes] = useState<AiProbeResult[]>([]);
   const [leakResult, setLeakResult] = useState<LeakCheckResult | null>(null);
@@ -643,7 +646,8 @@ export function useTelemetry(options?: UseTelemetryOptions) {
     isDemo,
     theme,
     platformInfo,
-    snapshot: snapshot ?? null,
+    snapshots,
+    snapshot,
     settings,
     aiProbes,
     leakResult: leakResult?.nodeId && leakResult.nodeId !== activeNode.id ? null : leakResult,

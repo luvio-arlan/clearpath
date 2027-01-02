@@ -1,5 +1,6 @@
 import { FirstSubscription } from "../components/profiles/FirstSubscription";
 import type React from "react";
+import { memo, useMemo } from "react";
 import { ArrowDown, ArrowUp, Rss } from "lucide-react";
 import { CardHeader, RegionMark } from "../components/ui/Primitives";
 import { cleanLabel } from "../lib/display";
@@ -16,6 +17,7 @@ import { useThroughput } from "../hooks/useLiveTraffic";
 import { isEngineOn, normalizeMode } from "../lib/engine";
 import { describeShieldTile } from "../lib/exitProfile";
 import { LATENCY_DOT, latencyGrade } from "../lib/latency";
+import { describeQuota, type QuotaView } from "../lib/lines";
 import { formatBytes, formatCheckedAt, formatSpeed } from "../lib/format";
 import type { SubscriptionLive, SubscriptionProfile } from "../types/subscription";
 import type { TelemetrySnapshot } from "../types/telemetry";
@@ -118,7 +120,7 @@ const ConnectionPlan: React.FC<{ profile: SubscriptionProfile; engine: ReturnTyp
   );
 };
 
-const ProfilePreview: React.FC<{ profile: SubscriptionProfile }> = ({ profile }) => (
+const ProfilePreview = memo(({ profile }: { profile: SubscriptionProfile }) => (
   <section className="glass-card flex min-h-0 min-w-0 flex-1 flex-col gap-3 rounded-2xl p-5">
     <CardHeader
       title={cleanLabel(profile.name)}
@@ -135,7 +137,14 @@ const ProfilePreview: React.FC<{ profile: SubscriptionProfile }> = ({ profile })
       {profile.nodes.length > 30 && <div className="py-3 text-[12px] text-zinc-500">另有 {profile.nodes.length - 30} 条线路</div>}
     </div>
   </section>
-);
+));
+
+// 遥测每次都会带回新对象。只按面板可见的标量刷新，线路目录和搜索状态仍由 LinePicker 自行订阅。
+const ExitPanel = memo(ExitProfilePanel);
+const NO_QUOTA: QuotaView = { used: 0, total: 0, remaining: 0, pct: 0, expireDays: null };
+const OverviewLines = memo(function OverviewLines({ direct, profileName, ...quota }: { direct: boolean; profileName: string } & QuotaView) {
+  return <LinePicker direct={direct} footer={quota.total > 0 ? <SubscriptionFooter profileName={profileName} quota={quota} /> : null} />;
+});
 
 export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({ loading, profile, snapshot, live, isProbing, onProbe, onImport, onProfiles }) => {
   const engine = useEngine(onProbe);
@@ -160,7 +169,10 @@ export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({ loading, profi
     ipv6Summary: ipv6Src?.ipv6Summary,
     fakeIpEnabled: shield?.fakeIpEnabled,
   });
-  const shieldBadge: ShieldBadge = { label: shieldView.title, tone: shieldView.tone, detail: shieldView.detail };
+  const shieldBadge = useMemo<ShieldBadge>(
+    () => ({ label: shieldView.title, tone: shieldView.tone, detail: shieldView.detail }),
+    [shieldView.title, shieldView.tone, shieldView.detail],
+  );
   const busy = isProbing || exitProfile.loading;
   const handleRefresh = exitProfile.refresh;
 
@@ -180,7 +192,7 @@ export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({ loading, profi
       <ProfilePreview profile={profile} />
     ) : (
       <section className="glass-card line-panel flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl p-4">
-        <LinePicker direct={isDirect} footer={live ? <SubscriptionFooter live={live} /> : null} />
+        <OverviewLines direct={isDirect} profileName={live?.profileName ?? ""} {...(describeQuota(live?.userInfo, Date.now()) ?? NO_QUOTA)} />
       </section>
     );
   const traffic = showLive ? <TrafficCard snapshot={snapshot} isDirect={isDirect} live={live} /> : null;
@@ -195,7 +207,7 @@ export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({ loading, profi
           ) : (
             <>
               <section className="glass-card exit-panel flex min-h-0 flex-col overflow-hidden rounded-2xl">
-                <ExitProfilePanel {...details} shield={shieldBadge} />
+                <ExitPanel {...details} shield={shieldBadge} />
               </section>
               {traffic}
             </>

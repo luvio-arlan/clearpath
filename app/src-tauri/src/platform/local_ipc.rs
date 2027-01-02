@@ -27,30 +27,17 @@ async fn current_uid() -> Option<u32> {
 #[cfg(unix)]
 pub async fn candidates(is_core_name: fn(&str) -> bool) -> Vec<LocalEndpoint> {
     use std::path::PathBuf;
+    // 每轮都发现新启动的内核。目录遍历与存在性检查合并到同一个阻塞任务。
     let mut paths = Vec::new();
     if let Some(uid) = current_uid().await {
         paths.push(PathBuf::from(format!("/var/run/clash-verge-service/users/{uid}/verge-mihomo.sock")));
     }
     paths.push(PathBuf::from("/tmp/verge/verge-mihomo.sock"));
-    for dir in [PathBuf::from("/tmp"), std::env::temp_dir()] {
-        let Ok(mut rd) = tokio::fs::read_dir(&dir).await else {
-            continue;
-        };
-        while let Ok(Some(entry)) = rd.next_entry().await {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let path = entry.path();
-            if name.ends_with(".sock") && is_core_name(&name) && !paths.contains(&path) {
-                paths.push(path);
-            }
-        }
-    }
-    let mut existing = Vec::with_capacity(paths.len());
-    for p in paths {
-        if tokio::fs::try_exists(&p).await.unwrap_or(false) {
-            existing.push(p);
-        }
-    }
-    existing
+    tokio::task::spawn_blocking(move || {
+        super::fs_sec::scan_socket_paths(paths, [PathBuf::from("/tmp"), std::env::temp_dir()], is_core_name)
+    })
+    .await
+    .unwrap_or_default()
 }
 
 #[cfg(windows)]

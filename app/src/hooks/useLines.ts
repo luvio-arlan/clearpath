@@ -259,5 +259,5 @@ export function useCurrentLineDelay(live: SubscriptionLive | null): number | nul
   useEffect(() => {
     void load("if-stale");
   }, []);
-  return s.switching ? null : leafDelay(s.catalog, live);
+  return useMemo(() => (s.switching ? null : leafDelay(s.catalog, live)), [s.catalog, s.switching, live]);
 }

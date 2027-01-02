@@ -143,7 +143,9 @@ pub(crate) fn ensure_popover_window(app: &AppHandle) -> Option<WebviewWindow> {
             let _panel_guard = arm_next_popover_panel_conversion();
             tauri::window::WindowBuilder::from_config(app, cfg)?.build()?
         };
-        let child = tauri::webview::WebviewBuilder::from_config(cfg).auto_resize();
+        let child = tauri::webview::WebviewBuilder::from_config(cfg);
+        #[cfg(not(target_os = "macos"))]
+        let child = child.auto_resize();
         panel.add_child(child, tauri::LogicalPosition::new(0., 0.), panel.inner_size()?)?;
         Ok(())
     };
@@ -424,6 +426,21 @@ pub struct PopoverFrame {
 }
 
 #[cfg(target_os = "macos")]
+// AppKit resizes the NSPanel directly. A hidden host may start at zero size,
+// so a proportional child layout can leave the WebView at 0 × 0 forever.
+fn fit_popover_webview(win: &WebviewWindow, frame: PopoverFrame) {
+    if let Some(view) = win.app_handle().get_webview("popover") {
+        let bounds = tauri::Rect {
+            position: tauri::LogicalPosition::new(0., 0.).into(),
+            size: tauri::LogicalSize::new(frame.width, frame.height).into(),
+        };
+        if view.set_bounds(bounds).is_err() || view.show().is_err() {
+            crate::storage::log::record("warn", "popover content layout failed");
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
 pub fn present_popover_macos(
     window: &WebviewWindow,
     frame: PopoverFrame,
@@ -463,6 +480,7 @@ pub fn present_popover_macos(
         POPOVER_INTERACTIVE.store(interactive, Ordering::SeqCst);
         ns_win.setIgnoresMouseEvents(!interactive);
         ns_win.setFrame_display(rect, true);
+        fit_popover_webview(&win, frame);
         if interactive {
             // 非激活 NSPanel 必须用 orderFrontRegardless 浮显到当前活动/全屏空间之上，避免激活应用导致切空间或顶栏图标被刘海挤进「≫」。
             ns_win.orderFrontRegardless();
@@ -536,6 +554,7 @@ pub fn repin_popover_frame_macos(
             || (cur.size.height - target.size.height).abs() > 1.0
         {
             ns_win.setFrame_display(target, true);
+            fit_popover_webview(&win, frame);
             ns_win.invalidateShadow();
         }
     });

@@ -7,6 +7,7 @@ import {
   clampLag,
   COARSE_STEPS,
   FINE_STEPS,
+  flatWindow,
   medianInterval,
   nearestByTs,
   nextScale,
@@ -170,6 +171,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
     lagTarget: 0,
     lastFrame: 0,
     frozen: false,
+    parked: false,
     dirty: true,
     snapNext: false,
     max: {} as Partial<Record<Group, number>>,
@@ -191,6 +193,8 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
     const s = st.current;
     const reduce = prefersReducedMotion();
     s.dirty = true;
+    let previousShift = "";
+    let previousClip: string | undefined;
 
     const spanFor = (d: T[]) => {
       const cur = s.props.spanMs;
@@ -245,8 +249,12 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
           y = curveYAt(run, cx);
           if (y != null) break;
         }
-        g.style.opacity = y == null ? "0" : "1";
-        if (y != null) g.setAttribute("transform", `translate(${(PAD_X + headX).toFixed(2)} ${y.toFixed(2)})`);
+        const opacity = y == null ? "0" : "1";
+        if (g.style.opacity !== opacity) g.style.opacity = opacity;
+        if (y != null) {
+          const transform = `translate(${(PAD_X + headX).toFixed(2)} ${y.toFixed(2)})`;
+          if (g.getAttribute("transform") !== transform) g.setAttribute("transform", transform);
+        }
       }
     };
 
@@ -268,6 +276,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
       s.builtEnd = Number.NaN;
       s.lag = 0;
       s.lagTarget = 0;
+      s.parked = false;
       s.dirty = false;
     };
 
@@ -283,6 +292,14 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
     const needsRecenter = (span: number, latest: number) => {
       if (!Number.isFinite(s.builtEnd) || s.px !== plotW / span) return true;
       return (s.view - span - s.origin) * s.px < padPx * 0.25 || (Math.max(s.view, latest) - s.origin) * s.px > canvasW - padPx * 0.5;
+    };
+
+    // 长平台上平移没有可见变化。仅在新数据到达时判断，保留左侧一像素余量及所有尚未露出的样本。
+    const canPark = (span: number, first: number) => {
+      const { data, series, grow, spanMs, bands, gapMs } = s.props;
+      if (!s.dirty || !spanMs || !grow || bands?.length || s.end < first + span) return false;
+      const gap = gapMs ?? Math.max(3_500, medianInterval(data) * 3.5);
+      return flatWindow(data, series, s.end - span - span / plotW, gap);
     };
 
     const frame = (t: number) => {
@@ -318,8 +335,9 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
       let moving = false;
       let rescale = false;
       if (!s.frozen) {
-        if (s.snapNext || shouldSnapEnd(s.end, target, s.lag, live, reduce)) {
+        if (s.parked || s.snapNext || shouldSnapEnd(s.end, target, s.lag, live, reduce)) {
           s.end = target;
+          s.parked = false;
           s.snapNext = false;
         } else {
           s.end = ease(s.end, target, dt, FOLLOW_MS);
@@ -338,14 +356,27 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
       if (!Number.isFinite(s.end)) return;
 
       const span = spanFor(d);
+      if (moving && !rescale && canPark(span, first)) {
+        s.end = target;
+        s.parked = true;
+        moving = false;
+      }
       s.view = live && s.props.grow ? Math.max(s.end, first + span) : s.end;
       const recenter = needsRecenter(span, latest);
       if (s.dirty || rescale || recenter) build(span, recenter);
       const shift = plotW - (s.view - s.origin) * s.px;
       const headX = Math.max(0, plotW - (s.view - s.end) * s.px);
-      if (layerRef.current) layerRef.current.style.transform = `translate3d(${shift.toFixed(3)}px,0,0)`;
+      const transform = `translate3d(${shift.toFixed(3)}px,0,0)`;
+      if (layerRef.current && previousShift !== transform) {
+        layerRef.current.style.transform = transform;
+        previousShift = transform;
+      }
       // 生长阶段右侧尚未到达的样本（滞后缓冲）不能提前露出
-      if (clipRef.current) clipRef.current.style.clipPath = headX < plotW ? `inset(0 ${(plotW - headX).toFixed(2)}px 0 0)` : "";
+      const clip = headX < plotW ? `inset(0 ${(plotW - headX).toFixed(2)}px 0 0)` : "";
+      if (clipRef.current && previousClip !== clip) {
+        clipRef.current.style.clipPath = clip;
+        previousClip = clip;
+      }
       if (live) placeDots((s.end - s.origin) * s.px, headX);
 
       if (moving) s.raf = requestAnimationFrame(frame);
@@ -353,7 +384,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
 
     s.kick = () => {
       if (s.raf || (typeof document !== "undefined" && document.hidden)) return;
-      s.lastFrame = 0;
+      if (!s.parked) s.lastFrame = 0;
       s.raf = requestAnimationFrame(frame);
     };
     const onVisibility = () => {
@@ -396,6 +427,11 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
   /** 当前画面里已经露出的样本下标范围。 */
   const visibleRange = () => {
     const s = st.current;
+    // 即使静止期间没有下一帧，悬停与键盘检查也使用已推进的真实时间轴。
+    if (s.parked && !s.frozen) {
+      s.end = Math.max(s.end, Math.min(Date.now() - s.lag, tsAt(data, -1)));
+      s.view = s.end;
+    }
     return Number.isFinite(s.view) ? visibleSpan(data, s.view - plotW / s.px, s.end + 1) : null;
   };
 
@@ -413,7 +449,10 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
     if (!hit || !Number.isFinite(s.view)) return false;
     const x = PAD_X + plotW - (s.view - ts) * s.px;
     if (x < PAD_X - 1 || x > PAD_X + plotW + 1 || ts > s.end + 1) return false;
-    if (spanMs) s.frozen = true;
+    if (spanMs) {
+      s.parked = false;
+      s.frozen = true;
+    }
     const ys = series.map((ser) => {
       const v = ser.value(hit.row);
       const g = groupOf(ser);

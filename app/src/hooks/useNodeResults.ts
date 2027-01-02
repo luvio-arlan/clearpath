@@ -1,5 +1,14 @@
-import { useCallback, useState } from "react";
-import { withNodeResult } from "../lib/nodeResults";
+import { useCallback, useState, useSyncExternalStore } from "react";
+import { type createNodeSnapshots, withNodeResult } from "../lib/nodeResults";
+import type { TelemetrySnapshot } from "../types/telemetry";
+
+export type NodeSnapshots = ReturnType<typeof createNodeSnapshots<TelemetrySnapshot>>;
+
+export function useNodeSnapshot(snapshots: NodeSnapshots, nodeId: string | null) {
+  const subscribe = useCallback((fn: () => void) => (nodeId == null ? () => {} : snapshots.subscribe(nodeId, fn)), [snapshots, nodeId]);
+  const read = () => (nodeId == null ? null : snapshots.read(nodeId));
+  return useSyncExternalStore(subscribe, read, read);
+}
 
 export function useNodeResults<T>(activeId: string, deleted: Set<string>, timestamp?: (result: T) => number) {
   const [results, setResults] = useState(() => new Map<string, T>());

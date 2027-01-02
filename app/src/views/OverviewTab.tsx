@@ -123,13 +123,13 @@ const QuotaMetric: React.FC<Pick<OverviewTabProps, "node" | "snapshot"> & { pane
   );
 };
 
-export const OverviewTab: React.FC<OverviewTabProps> = ({ node, snapshot, ipCareReport, onOpenIpCare, onOpenSubDistribute }) => {
+// 1Hz 本机流量只刷新吞吐卡，节点健康、配额与服务器资源仍跟随 VPS 遥测。
+const Throughput: React.FC<{ snapshot: TelemetrySnapshot | null; panel: ReturnType<typeof vpsTray> }> = ({ snapshot, panel }) => {
   const [source, setSource] = useState<"local" | "vps">("local");
   const [chartRef, chartHeight] = useElementHeight<HTMLDivElement>(200);
 
   const isLocal = source === "local";
   const localOnline = Boolean(snapshot?.localShield.mihomoConnected);
-  const panel = vpsTray(node, snapshot);
   const xui = snapshot?.xui;
   const online = isLocal ? localOnline : panel.connected;
   const throughput = useThroughput(isLocal ? undefined : snapshot?.history, isLocal && localOnline, snapshot);
@@ -138,6 +138,72 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ node, snapshot, ipCare
   const upBps = isLocal ? throughput.tip?.up : xui?.netUpBps;
   const downFmt = online && downBps != null ? formatSpeed(downBps) : { value: unavailable, unit: "" };
   const upFmt = online && upBps != null ? formatSpeed(upBps) : { value: "—", unit: "" };
+  return (
+    <div className="glass-card flex min-h-[200px] flex-1 flex-col rounded-2xl px-4 pb-3 pt-3.5">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <div className="text-[12px] font-medium text-zinc-400">实时吞吐</div>
+          <div className="mt-1.5 flex items-baseline gap-5 font-mono-num">
+            <span className="flex items-baseline gap-1">
+              <ArrowDown className="h-4 w-4 self-center text-emerald-400" />
+              <span className="text-[28px] font-semibold leading-none tracking-[-0.02em] text-zinc-100">{downFmt.value}</span>
+              <span className="text-[13px] font-medium text-zinc-400">{downFmt.unit}</span>
+            </span>
+            <span className="flex items-baseline gap-1">
+              <ArrowUp className="h-3.5 w-3.5 self-center text-sky-400" />
+              <span className="text-[19px] font-semibold leading-none text-zinc-200">{upFmt.value}</span>
+              <span className="text-[12px] text-zinc-500">{upFmt.unit}</span>
+            </span>
+          </div>
+        </div>
+        <SegmentedControl
+          label="吞吐来源"
+          size="sm"
+          value={source}
+          options={[
+            { id: "local", label: "本机" },
+            { id: "vps", label: "VPS" },
+          ]}
+          onChange={setSource}
+        />
+      </div>
+
+      <div ref={chartRef} className="relative mt-2 min-h-0 flex-1">
+        <div className="absolute inset-0">
+          {throughput.data.length > 1 ? (
+            <TrafficChart data={throughput.data} spanMs={throughput.spanMs} grow={throughput.grow} height={Math.max(96, chartHeight)} />
+          ) : (
+            <div role="status" className="flex h-full items-center justify-center text-[13px] text-zinc-400">
+              {!snapshot || online ? "等待流量采样…" : isLocal ? "开启本机代理后显示实时网速" : panel.emptyTrafficText}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="mt-2 flex items-center justify-between gap-4 font-mono-num text-[11.5px] text-zinc-500">
+        {online && snapshot ? (
+          <>
+            <span>
+              ↑ {formatBytes(isLocal ? snapshot.localShield.localUpTotal : snapshot.xui.netSentTotal)}
+              <span className="mx-2 text-zinc-600">·</span>↓ {formatBytes(isLocal ? snapshot.localShield.localDownTotal : snapshot.xui.netRecvTotal)}
+            </span>
+            <span>
+              {isLocal
+                ? `代理 ${snapshot.localShield.proxyConnections} · 直连 ${snapshot.localShield.directConnections}`
+                : `TCP ${snapshot.xui.tcpCount} · UDP ${snapshot.xui.udpCount}`}
+            </span>
+          </>
+        ) : (
+          <span>{!snapshot ? "正在读取" : isLocal ? "本机代理未开启" : throughput.data.length ? "面板离线 · 仅显示历史采样" : "暂无实时数据"}</span>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export const OverviewTab: React.FC<OverviewTabProps> = ({ node, snapshot, ipCareReport, onOpenIpCare, onOpenSubDistribute }) => {
+  const panel = vpsTray(node, snapshot);
+  const xui = snapshot?.xui;
   const panelHint = !snapshot ? "正在读取主机数据…" : !panel.configured ? "未接入主机面板" : panel.subtitle;
 
   const memPct = xui && xui.memTotal > 0 ? (xui.memUsed / xui.memTotal) * 100 : 0;
@@ -193,65 +259,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ node, snapshot, ipCare
         </div>
       </div>
 
-      <div className="glass-card flex min-h-[200px] flex-1 flex-col rounded-2xl px-4 pb-3 pt-3.5">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <div className="text-[12px] font-medium text-zinc-400">实时吞吐</div>
-            <div className="mt-1.5 flex items-baseline gap-5 font-mono-num">
-              <span className="flex items-baseline gap-1">
-                <ArrowDown className="h-4 w-4 self-center text-emerald-400" />
-                <span className="text-[28px] font-semibold leading-none tracking-[-0.02em] text-zinc-100">{downFmt.value}</span>
-                <span className="text-[13px] font-medium text-zinc-400">{downFmt.unit}</span>
-              </span>
-              <span className="flex items-baseline gap-1">
-                <ArrowUp className="h-3.5 w-3.5 self-center text-sky-400" />
-                <span className="text-[19px] font-semibold leading-none text-zinc-200">{upFmt.value}</span>
-                <span className="text-[12px] text-zinc-500">{upFmt.unit}</span>
-              </span>
-            </div>
-          </div>
-          <SegmentedControl
-            label="吞吐来源"
-            size="sm"
-            value={source}
-            options={[
-              { id: "local", label: "本机" },
-              { id: "vps", label: "VPS" },
-            ]}
-            onChange={setSource}
-          />
-        </div>
-
-        <div ref={chartRef} className="relative mt-2 min-h-0 flex-1">
-          <div className="absolute inset-0">
-            {throughput.data.length > 1 ? (
-              <TrafficChart data={throughput.data} spanMs={throughput.spanMs} grow={throughput.grow} height={Math.max(96, chartHeight)} />
-            ) : (
-              <div role="status" className="flex h-full items-center justify-center text-[13px] text-zinc-400">
-                {!snapshot || online ? "等待流量采样…" : isLocal ? "开启本机代理后显示实时网速" : panel.emptyTrafficText}
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="mt-2 flex items-center justify-between gap-4 font-mono-num text-[11.5px] text-zinc-500">
-          {online && snapshot ? (
-            <>
-              <span>
-                ↑ {formatBytes(isLocal ? snapshot.localShield.localUpTotal : snapshot.xui.netSentTotal)}
-                <span className="mx-2 text-zinc-600">·</span>↓ {formatBytes(isLocal ? snapshot.localShield.localDownTotal : snapshot.xui.netRecvTotal)}
-              </span>
-              <span>
-                {isLocal
-                  ? `代理 ${snapshot.localShield.proxyConnections} · 直连 ${snapshot.localShield.directConnections}`
-                  : `TCP ${snapshot.xui.tcpCount} · UDP ${snapshot.xui.udpCount}`}
-              </span>
-            </>
-          ) : (
-            <span>{!snapshot ? "正在读取" : isLocal ? "本机代理未开启" : throughput.data.length ? "面板离线 · 仅显示历史采样" : "暂无实时数据"}</span>
-          )}
-        </div>
-      </div>
+      <Throughput snapshot={snapshot} panel={panel} />
 
       <div className="glass-card shrink-0 rounded-2xl px-4 py-3.5">
         <div className="mb-3 flex items-center justify-between gap-3">

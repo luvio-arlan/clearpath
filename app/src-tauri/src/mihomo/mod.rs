@@ -64,13 +64,13 @@ struct MihomoConnEntry {
 }
 
 #[derive(Deserialize)]
-struct MihomoConnectionsResp {
+struct MihomoConnectionsResp<T = Vec<MihomoConnEntry>> {
     #[serde(default, rename = "uploadTotal")]
     upload_total: u64,
     #[serde(default, rename = "downloadTotal")]
     download_total: u64,
     #[serde(default)]
-    connections: Option<Vec<MihomoConnEntry>>,
+    connections: Option<T>,
 }
 
 #[derive(Deserialize)]
@@ -185,7 +185,7 @@ pub async fn probe_local_shield(force_slow: bool, with_connections: bool) -> Loc
 
     let conns_fut = async {
         if with_connections {
-            Some(ipc::get_typed::<MihomoConnectionsResp>("/connections").await)
+            Some(ipc::get_typed::<MihomoConnectionsResp<ConnectionCounts>>("/connections").await)
         } else {
             None
         }
@@ -259,11 +259,10 @@ pub async fn probe_local_shield(force_slow: bool, with_connections: bool) -> Loc
                 }
             }
 
-            let connections = conns.connections.as_deref().unwrap_or_default();
-            shield.active_connections = connections.len();
-            let (direct, proxy) = split_direct_proxy(connections.iter().map(|c| c.chains.first()));
-            shield.direct_connections = direct;
-            shield.proxy_connections = proxy;
+            let counts = conns.connections.unwrap_or_default();
+            shield.active_connections = counts.active;
+            shield.direct_connections = counts.direct;
+            shield.proxy_connections = counts.proxy;
         }
     }
 
@@ -275,13 +274,75 @@ pub(crate) fn is_direct_outbound(name: &str) -> bool {
     t.eq_ignore_ascii_case("DIRECT") || t.eq_ignore_ascii_case("DIRECT-V4")
 }
 
-fn split_direct_proxy<'a>(outbounds: impl Iterator<Item = Option<&'a String>>) -> (usize, usize) {
-    outbounds.fold((0, 0), |(direct, proxy), out| match out {
-        Some(o) if is_direct_outbound(o) => (direct + 1, proxy),
-        Some(o) if is_non_proxy_outbound(o) => (direct, proxy),
-        Some(_) => (direct, proxy + 1),
-        None => (direct, proxy),
-    })
+/// 轮询只需要三个计数。逐条读取，连接详情和出口识别仍使用完整链。
+#[derive(Default)]
+struct ConnectionCounts {
+    active: usize,
+    direct: usize,
+    proxy: usize,
+}
+
+impl<'de> Deserialize<'de> for ConnectionCounts {
+    fn deserialize<D: serde::Deserializer<'de>>(decoder: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Entry {
+            #[serde(default, deserialize_with = "first_outbound")]
+            chains: Outbound,
+        }
+        struct Counts;
+        impl<'de> serde::de::Visitor<'de> for Counts {
+            type Value = ConnectionCounts;
+            fn expecting(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                fmt.write_str("连接列表")
+            }
+            fn visit_seq<S: serde::de::SeqAccess<'de>>(self, mut seq: S) -> Result<Self::Value, S::Error> {
+                let mut counts = ConnectionCounts::default();
+                while let Some(entry) = seq.next_element::<Entry>()? {
+                    counts.active += 1;
+                    match entry.chains {
+                        Outbound::Direct => counts.direct += 1,
+                        Outbound::Proxy => counts.proxy += 1,
+                        Outbound::Other => (),
+                    }
+                }
+                Ok(counts)
+            }
+        }
+        decoder.deserialize_seq(Counts)
+    }
+}
+
+#[derive(Default)]
+enum Outbound {
+    Direct,
+    Proxy,
+    #[default]
+    Other,
+}
+
+fn first_outbound<'de, D: serde::Deserializer<'de>>(decoder: D) -> Result<Outbound, D::Error> {
+    #[derive(Deserialize)]
+    struct Name<'a>(#[serde(borrow)] std::borrow::Cow<'a, str>);
+    struct Chain;
+    impl<'de> serde::de::Visitor<'de> for Chain {
+        type Value = Outbound;
+        fn expecting(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            fmt.write_str("出站链")
+        }
+        fn visit_seq<S: serde::de::SeqAccess<'de>>(self, mut seq: S) -> Result<Self::Value, S::Error> {
+            let Some(Name(first)) = seq.next_element()? else { return Ok(Outbound::Other) };
+            // 后续成员也必须是合法字符串，与读取 Vec<String> 时保持一致。
+            while seq.next_element::<Name<'_>>()?.is_some() {}
+            Ok(if is_direct_outbound(&first) {
+                Outbound::Direct
+            } else if is_non_proxy_outbound(&first) {
+                Outbound::Other
+            } else {
+                Outbound::Proxy
+            })
+        }
+    }
+    decoder.deserialize_seq(Chain)
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -550,20 +611,45 @@ mod tests {
 
     #[test]
     fn custom_route_names_and_idle_connections_are_preserved() {
-        let chains = ["REJECT-US", " Reject ", "reject-drop", "DIRECT", "Direct-V4", "PASS", "COMPATIBLE"].map(String::from);
-        assert_eq!(split_direct_proxy(chains[..1].iter().map(Some)), (0, 1));
-        assert_eq!(split_direct_proxy(chains.iter().map(Some)), (2, 1));
-        let idle: MihomoConnectionsResp = serde_json::from_str(r#"{"uploadTotal":24,"connections":null}"#).unwrap();
-        assert_eq!(idle.upload_total, 24);
+        let response = r#"{"connections":[
+            {"chains":["REJECT-US","DIRECT"]},{"chains":[" Reject "]},{"chains":["reject-drop"]},
+            {"chains":["DIRECT"]},{"chains":["Direct-V4"]},{"chains":["PASS"]},{"chains":["COMPATIBLE"]}
+        ]}"#;
+        assert_eq!(summary(response), (7, 2, 1));
+        assert_eq!(summary(r#"{"connections":null}"#), (0, 0, 0));
+        assert_eq!(summary("{}"), (0, 0, 0));
+        let idle: MihomoConnectionsResp<ConnectionCounts> =
+            serde_json::from_str(r#"{"uploadTotal":24,"downloadTotal":39,"connections":null}"#).unwrap();
+        assert_eq!((idle.upload_total, idle.download_total), (24, 39));
+    }
+
+    fn summary(response: &str) -> (usize, usize, usize) {
+        let stats: MihomoConnectionsResp<ConnectionCounts> = serde_json::from_str(response).unwrap();
+        let counts = stats.connections.unwrap_or_default();
+        (counts.active, counts.direct, counts.proxy)
+    }
+
+    #[test]
+    fn summary_uses_first_hop_and_validates_entire_chain() {
+        let response = r#"{"connections":[{},{"chains":[]},{"chains":["a\"b","DIRECT"]},{"chains":["DIRECT","a"]}]}"#;
+        assert_eq!(summary(response), (4, 1, 1));
+        for invalid in [
+            r#"{"connections":[{"chains":["A",42]}]}"#,
+            r#"{"connections":[{"chains":null}]}"#,
+            r#"{"connections":[{"chains":"DIRECT"}]}"#,
+        ] {
+            assert!(serde_json::from_str::<MihomoConnectionsResp>(invalid).is_err());
+            assert!(serde_json::from_str::<MihomoConnectionsResp<ConnectionCounts>>(invalid).is_err());
+        }
     }
 
     #[test]
     fn reject_outbounds_are_neither_direct_nor_proxied_and_direct_v4_counts_as_direct() {
-        let chains = ["DIRECT", "DIRECT-V4", "🇺🇸 US-1", "REJECT", "reject-drop", "direct"].map(String::from);
-        assert_eq!(
-            split_direct_proxy(chains.iter().map(Some).chain([None])),
-            (3, 1)
-        );
+        let response = r#"{"connections":[
+            {"chains":["DIRECT"]},{"chains":["DIRECT-V4"]},{"chains":["🇺🇸 US-1"]},
+            {"chains":["REJECT"]},{"chains":["reject-drop"]},{"chains":["direct"]},{}
+        ]}"#;
+        assert_eq!(summary(response), (7, 3, 1));
         let conns = vec![
             MihomoConnEntry { chains: vec!["DIRECT-V4".into()] },
             MihomoConnEntry { chains: vec!["DIRECT-V4".into()] },

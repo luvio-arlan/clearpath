@@ -10,13 +10,14 @@ const preview = () => {
   return import("../lib/previewActivity");
 };
 const message = (e: unknown): string => (typeof e === "string" ? e : e instanceof Error ? e.message : "读取失败");
+const EMPTY_ROWS: ConnRow[] = [];
 
 export function useConnections() {
-  const [rows, setRows] = useState<ConnRow[]>([]);
+  const [rows, setRows] = useState(EMPTY_ROWS);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const mounted = useRef(false);
-  const last = useRef<{ rows: ConnRow[]; at: number }>({ rows: [], at: 0 });
+  const last = useRef({ rows: EMPTY_ROWS, at: 0 });
   const gate = useRef(requestGate());
 
   const refresh = useCallback(async () => {
@@ -26,14 +27,14 @@ export function useConnections() {
       const snap: ConnectionsSnapshot = isTauriRuntime() ? await api.proxyConnections() : (await preview()).previewConnections(Date.now());
       if (!request.current()) return;
       const now = Date.now();
-      const next = withSpeeds(last.current.rows, snap.connections, last.current.at ? now - last.current.at : 0);
+      const next = snap.connections.length ? withSpeeds(last.current.rows, snap.connections, last.current.at ? now - last.current.at : 0) : EMPTY_ROWS;
       last.current = { rows: next, at: now };
       setRows(next);
       setError(null);
     } catch (e) {
       if (!request.current()) return;
-      last.current = { rows: [], at: 0 };
-      setRows([]);
+      last.current = { rows: EMPTY_ROWS, at: 0 };
+      setRows(EMPTY_ROWS);
       setError(message(e));
     } finally {
       if (request.current()) setLoaded(true);
@@ -84,8 +85,8 @@ export function useConnections() {
     if (isTauriRuntime()) await api.proxyCloseAllConnections();
     else (await preview()).previewCloseAll();
     gate.current.invalidate();
-    last.current = { rows: [], at: 0 };
-    setRows([]);
+    last.current = { rows: EMPTY_ROWS, at: 0 };
+    setRows(EMPTY_ROWS);
   }, []);
 
   return { rows, error, loaded, close, closeAll, closeMatches };
@@ -96,7 +97,8 @@ export function useKernelLogs(level: KernelLogLevel) {
   const [entries, setEntries] = useState<KernelLogEntry[]>([]);
   const [connected, setConnected] = useState(false);
   const [paused, setPaused] = useState(false);
-  const [frozen, setFrozen] = useState<KernelLogEntry[]>([]);
+  const buffer = useRef<KernelLogEntry[]>([]);
+  const frozen = useRef(false);
   const cursor = useRef(0);
   const gate = useRef(requestGate());
   // 后端默认收集 info 及以上。只在需要调试日志时扩大采集范围，筛选变化保留暂停快照和清空位置。
@@ -113,7 +115,10 @@ export function useKernelLogs(level: KernelLogLevel) {
       const tail = batch.entries[batch.entries.length - 1];
       if (tail) cursor.current = Math.max(cursor.current, tail.seq);
       setConnected(batch.connected);
-      if (batch.entries.length > 0) setEntries((buf) => mergeLogs(buf, batch.entries));
+      if (batch.entries.length > 0) {
+        buffer.current = mergeLogs(buffer.current, batch.entries);
+        if (!frozen.current) setEntries(buffer.current);
+      }
     } catch {
       if (request.current()) setConnected(false);
     } finally {
@@ -129,14 +134,15 @@ export function useKernelLogs(level: KernelLogLevel) {
   useVisibleInterval(() => void pull(), 1000);
 
   const togglePause = useCallback(() => {
-    setFrozen(paused ? [] : entries);
-    setPaused(!paused);
-  }, [entries, paused]);
-
-  const clear = useCallback(() => {
-    setEntries([]);
-    setFrozen([]);
+    frozen.current = !frozen.current;
+    setPaused(frozen.current);
+    if (!frozen.current) setEntries(buffer.current);
   }, []);
 
-  return { entries: paused ? frozen : entries, connected, paused, togglePause, clear };
+  const clear = useCallback(() => {
+    buffer.current = [];
+    setEntries(buffer.current);
+  }, []);
+
+  return { entries, connected, paused, togglePause, clear };
 }

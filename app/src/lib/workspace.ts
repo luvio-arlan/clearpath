@@ -1,3 +1,5 @@
+import type { EnginePhase } from "../types/engine.ts";
+
 const PROXY_PAGES = {
   proxy: "overview",
   profiles: "subs",
@@ -30,6 +32,13 @@ export function isPage(key: string | null): key is NavKey {
 
 export function proxyPage(key: NavKey): ProxyView | null {
   return PROXY_VIEW.get(key) ?? null;
+}
+
+/** 订阅和预览页依赖采样刷新相对时间与连接状态。尚未确认引擎状态时保留全部更新。 */
+export function observesProxySnapshot(view: ProxyView, profileCount: number, settled: EnginePhase | null): boolean {
+  if (view === "subs") return profileCount > 0;
+  if (view !== "overview") return view === "compose";
+  return profileCount > 0 || !settled || !["stopped", "notInstalled", "needsUpdate", "failed"].includes(settled);
 }
 
 export function switchWorkspace(mode: WorkspaceMode, page: NavKey): NavKey {

@@ -62,6 +62,7 @@ export const PopoverHud: React.FC = () => {
     <div className="h-screen w-screen overflow-hidden rounded-[var(--radius-shell)] bg-transparent">
       <div
         data-state={phase}
+        data-mode={mode}
         inert={phase !== "open"}
         data-placement={placement}
         style={{ transformOrigin }}

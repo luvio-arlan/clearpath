@@ -130,6 +130,7 @@ export const CockpitApp: React.FC = () => {
     isDemo,
     platformInfo,
     snapshot,
+    snapshots,
     settings,
     theme,
     aiProbes,
@@ -165,7 +166,7 @@ export const CockpitApp: React.FC = () => {
     runWifiDiag,
     runWifiSafeFix,
     saveSettings,
-  } = useTelemetry();
+  } = useTelemetry({ deferSnapshot: Boolean(proxyView) || page === "settings" });
   const confirmLeave = useCallback(() => {
     dirtyDraft.current = false;
     if (!leaveFor) return;
@@ -182,7 +183,6 @@ export const CockpitApp: React.FC = () => {
   const latestIpCare = ipCareState?.latest ?? null;
   const ipCareAlertLevel = readIpCareAlertLevel(latestIpCare);
 
-  const live = snapshot?.subscription ?? null;
   const hostless = nodes.length === 0;
   const nav = hostless && HOST_ONLY.has(page) ? "overview" : page;
   const updater = useUpdater(settings?.autoCheckUpdates === true, dirtyDraft);
@@ -372,8 +372,8 @@ export const CockpitApp: React.FC = () => {
                   onNavigate={setNav}
                   onDraftChange={recordDraft}
                   toolbarSlot={toolbarSlot}
-                  snapshot={snapshot}
-                  live={live}
+                  snapshots={snapshots}
+                  nodeId={activeNode.id}
                   isProbing={isProbing}
                   onProbe={runFullProbe}
                   onToast={showToast}

@@ -131,7 +131,7 @@ export function buildSections(nodes: ProxyNode[], query: string, sort: LineSort)
   return { groups, sections: list, total: list.reduce((n, s) => n + s.nodes.length, 0) };
 }
 
-interface QuotaView {
+export interface QuotaView {
   used: number;
   total: number;
   remaining: number;

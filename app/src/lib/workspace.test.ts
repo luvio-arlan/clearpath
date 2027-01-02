@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { HOST_PAGES, discardsProxyDraft, isPage, proxyPage, switchWorkspace, workspaceFor } from "./workspace.ts";
+import { HOST_PAGES, discardsProxyDraft, isPage, observesProxySnapshot, proxyPage, switchWorkspace, workspaceFor } from "./workspace.ts";
 
 test("separates subscription/proxy pages from VPS pages while sharing settings", () => {
   assert.equal(workspaceFor("settings", null), "proxy");
@@ -42,4 +42,18 @@ test("only destinations which unmount the profile editor need a draft warning", 
   assert.equal(discardsProxyDraft(true, "settings"), true);
   assert.equal(discardsProxyDraft(true, "overview"), true);
   assert.equal(discardsProxyDraft(false, "wifi"), false);
+});
+
+test("proxy pages subscribe where samples affect live readings, connection state or relative dates", () => {
+  for (const view of ["config", "rules", "activity"] as const) assert.equal(observesProxySnapshot(view, 1, "running"), false);
+  for (const phase of [null, "unsupported", "installing", "starting", "recovering", "running"] as const) {
+    assert.equal(observesProxySnapshot("overview", 0, phase), true);
+  }
+  for (const phase of ["stopped", "notInstalled", "failed", "needsUpdate"] as const) {
+    assert.equal(observesProxySnapshot("overview", 0, phase), false);
+    assert.equal(observesProxySnapshot("overview", 1, phase), true);
+  }
+  assert.equal(observesProxySnapshot("subs", 0, "running"), false);
+  assert.equal(observesProxySnapshot("subs", 1, "running"), true);
+  assert.equal(observesProxySnapshot("compose", 0, "running"), true);
 });

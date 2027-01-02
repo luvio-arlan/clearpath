@@ -63,10 +63,11 @@ function subscribe(fn: () => void) {
 }
 
 const snapshot = () => state;
+const profile = () => state.profile;
 
 /** 只读订阅出口画像（侧栏标注出口 VPS 用），不触发探测。 */
 export function useExitSnapshot(): ExitProfileSnapshot | null {
-  return useSyncExternalStore(subscribe, snapshot, snapshot).profile;
+  return useSyncExternalStore(subscribe, profile, profile);
 }
 
 function useDemand(triggerKey: string | null, fallback = false) {

@@ -1,8 +1,9 @@
 use super::ipc;
 use crate::subscription::{compose::{PROBE_GROUP, SELECT_GROUP}, parser};
-use serde::Serialize;
-use serde_json::{Map, Value};
-use std::collections::HashSet;
+use serde::{de::IgnoredAny, Deserialize, Serialize};
+use serde_json::{value::RawValue, Map, Value};
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 use std::sync::atomic::{AtomicI64, Ordering};
 
@@ -96,7 +97,11 @@ impl DelayWindow {
     }
 
     fn last_delay(self, entry: &Value) -> Option<u32> {
-        let mut history = entry.get("history")?.as_array()?.iter().rev();
+        self.last_in(entry.get("history")?)
+    }
+
+    fn last_in(self, history: &Value) -> Option<u32> {
+        let mut history = history.as_array()?.iter().rev();
         let latest = self.sample(history.next()?)?;
         if latest == 0 {
             return Some(0);
@@ -116,28 +121,37 @@ fn pick_group(map: &Map<String, Value>) -> Option<String> {
     if map.get(SELECT_GROUP).is_some_and(is_group) {
         return Some(SELECT_GROUP.to_string());
     }
-    map.iter()
-        .filter(|(name, entry)| name.as_str() != "GLOBAL" && name.as_str() != PROBE_GROUP && is_selector(entry) && is_group(entry))
-        .min_by_key(|(name, entry)| {
+    preferred_group(map.iter().filter_map(|(name, entry)| {
+        let members = entry.get("all")?.as_array()?;
+        is_selector(entry).then_some((name.as_str(), members.len()))
+    }))
+}
+
+fn preferred_group<'a>(groups: impl Iterator<Item = (&'a str, usize)>) -> Option<String> {
+    groups
+        .filter(|&(name, _)| name != "GLOBAL" && name != PROBE_GROUP)
+        .min_by_key(|&(name, size)| {
             let preferred = name.to_ascii_lowercase().contains("proxy") || name.contains("节点") || name.contains("选择");
-            let size = entry.get("all").and_then(Value::as_array).map_or(0, Vec::len);
-            (!preferred, std::cmp::Reverse(size), *name)
+            (!preferred, std::cmp::Reverse(size), name)
         })
-        .map(|(name, _)| name.clone())
+        .map(|(name, _)| name.to_owned())
 }
 
 fn follow_leaf(map: &Map<String, Value>, start: &str) -> Option<String> {
-    let mut curr = start.to_string();
-    let mut seen = HashSet::new();
+    follow_path(start, |name| {
+        let node = map.get(name)?;
+        Some((is_group(node), node.get("now").and_then(Value::as_str)))
+    })
+}
+
+fn follow_path<'a>(mut current: &'a str, lookup: impl Fn(&str) -> Option<(bool, Option<&'a str>)>) -> Option<String> {
+    // 查找只读，循环与过深嵌套都会在同一上限内停止。
     for _ in 0..8 {
-        if !seen.insert(curr.clone()) {
-            return None;
+        let (group, now) = lookup(current)?;
+        if !group {
+            return Some(current.to_owned());
         }
-        let entry = map.get(&curr)?;
-        if !is_group(entry) {
-            return Some(curr);
-        }
-        curr = entry.get("now").and_then(Value::as_str).filter(|s| !s.is_empty())?.to_string();
+        current = now.filter(|s| !s.is_empty())?;
     }
     None
 }
@@ -243,7 +257,7 @@ pub fn catalog_from(value: &Value) -> ProxyCatalog {
 }
 
 /// 后台轮询只需要当前出站。跳过其他策略组的成员展开、地区识别与延迟计算。
-#[derive(Default)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct ActiveRoute {
     pub connected: bool,
     pub now: Option<String>,
@@ -262,9 +276,56 @@ fn route_from(value: &Value) -> ActiveRoute {
     ActiveRoute { connected: true, now, leaf, delay_ms }
 }
 
+/// 遥测只需组大小和当前线路。IgnoredAny 为零大小类型，成员名不分配；
+/// 历史直接借用有上限的响应缓冲区，仅将出站叶子的历史解析为值。
+#[derive(Deserialize)]
+struct RouteIndex<'a> {
+    #[serde(borrow)]
+    proxies: HashMap<String, RouteNode<'a>>,
+}
+
+#[derive(Deserialize)]
+struct RouteNode<'a> {
+    #[serde(rename = "type", default, borrow)]
+    kind: Cow<'a, str>,
+    all: Option<Vec<IgnoredAny>>,
+    now: Option<String>,
+    #[serde(borrow)]
+    history: Option<&'a RawValue>,
+}
+
+fn route_from_bytes(data: &[u8]) -> serde_json::Result<ActiveRoute> {
+    let Ok(RouteIndex { proxies: map }) = serde_json::from_slice::<RouteIndex<'_>>(data) else {
+        // 兼容旧控制器的异构字段。损坏的 JSON 仍由 IPC 层判为失败并重新发现控制器。
+        return serde_json::from_slice::<Value>(data).map(|value| route_from(&value));
+    };
+    let group = if map.get(SELECT_GROUP).is_some_and(|node| node.all.is_some()) {
+        Some(SELECT_GROUP.to_owned())
+    } else {
+        preferred_group(map.iter().filter_map(|(name, node)| {
+            let members = node.all.as_ref()?;
+            node.kind.eq_ignore_ascii_case("selector").then_some((name.as_str(), members.len()))
+        }))
+    };
+    let Some(group) = group else {
+        return Ok(ActiveRoute { connected: true, ..Default::default() });
+    };
+    let now = map.get(&group).and_then(|node| node.now.clone());
+    let leaf = follow_path(&group, |name| {
+        let node = map.get(name)?;
+        Some((node.all.is_some(), node.now.as_deref()))
+    });
+    let history = leaf.as_ref().and_then(|name| map.get(name)?.history);
+    let delay_ms = match history {
+        Some(raw) => DelayWindow::current().last_in(&serde_json::from_str(raw.get())?),
+        None => None,
+    };
+    Ok(ActiveRoute { connected: true, now, leaf, delay_ms })
+}
+
 pub(crate) async fn active_route() -> ActiveRoute {
-    match ipc::get_typed::<Value>("/proxies").await {
-        Ok((value, _)) => route_from(&value),
+    match ipc::get_decoded("/proxies", ipc::DEFAULT_REQ_TIMEOUT, route_from_bytes).await {
+        Ok((route, _)) => route,
         Err(_) => ActiveRoute::default(),
     }
 }
@@ -445,12 +506,49 @@ mod tests {
         map.insert("auto".into(), serde_json::json!({"type":"URLTest","now":names.last(),"all":names}));
         map.insert("backup".into(), serde_json::json!({"type":"Selector","now":names.first(),"all":names}));
         let value = serde_json::json!({"proxies":map});
-        let route = route_from(&value);
+        let body = serde_json::to_vec(&value).unwrap();
+        {
+            let index: RouteIndex<'_> = serde_json::from_slice(&body).unwrap();
+            assert_eq!(index.proxies["auto"].all.as_ref().unwrap().len(), 5_000);
+            let history = index.proxies["Line-0"].history.unwrap().get();
+            assert!(body.as_ptr_range().contains(&history.as_ptr()));
+        }
+        let route = route_from_bytes(&body).unwrap();
+        assert_eq!(route, route_from(&value));
         let picker = catalog_from(&value);
         assert_eq!(picker.groups[1].nodes.len(), 5_000);
         assert_eq!((&route.now, &route.leaf), (&picker.now, &picker.leaf));
         assert_eq!(route.leaf, Some("Line-4999".into()));
         assert_eq!(route.delay_ms, Some(83));
+    }
+
+    #[test]
+    fn route_polling_preserves_foreign_groups_cycles_and_legacy_fields() {
+        for value in [
+            serde_json::json!({"proxies": {
+                "GLOBAL": {"type":"Selector","now":"other","all":[1,2,3]},
+                "Proxy B": {"type":"Selector","now":"other","all":["other","other"]},
+                "Proxy A": {"type":"seLectOr","now":"A\"B","all":["A\"B","other"]},
+                "A\"B": {"history":[{"delay":75},{"delay":0}]},
+                "other": {"history":[{"delay":20}]}
+            }}),
+            serde_json::json!({"proxies":{
+                "group":{"type":"Selector","now":"loop","all":["loop"]},
+                "loop":{"type":"URLTest","now":"group","all":["group"]}
+            }}),
+            serde_json::json!({"proxies":{
+                "group":{"type":"Selector","now":"node","all":["node"]},
+                "node":{"history":[{"delay":10},{"delay":80},{"delay":30}]},
+                "legacy":{"all":false}
+            }}),
+            serde_json::json!({"proxies":{"group":{"type":"Selector","now":"missing","all":[]}}}),
+            serde_json::json!({"proxies":{}}),
+            serde_json::json!({}),
+        ] {
+            let response = serde_json::to_vec(&value).unwrap();
+            assert_eq!(route_from_bytes(&response).unwrap(), route_from(&value));
+        }
+        assert!(route_from_bytes(br#"{"proxies":{"broken":"#).is_err());
     }
 
     #[test]

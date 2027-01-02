@@ -148,24 +148,23 @@ impl CockpitState {
     }
 
     pub(crate) async fn publish_snapshot(&self, app: &AppHandle, snapshot: TelemetrySnapshot) {
-        let mut windows = visible_windows(app).peekable();
-        // 缓存始终更新。没有界面消费时，不为发送事件复制整份历史和客户端列表。
-        let event = windows.peek().map(|_| snapshot.clone());
+        let mut windows = visible_windows(app);
+        // 前台只编码一次，避免深拷贝历史与客户端列表。后台只更新缓存。
+        let first = windows.next();
+        let event = first.and_then(|label| serde_json::to_string(&snapshot).ok().map(|json| (label, json)));
         *self.latest_snapshot.write().await = Some(snapshot);
-        if let Some(event) = event {
+        if let Some((first, json)) = event {
             for label in windows {
-                let _ = app.emit_to(EventTarget::webview_window(label), "cockpit://telemetry", &event);
+                emit_snapshot(app, label, json.clone());
             }
+            emit_snapshot(app, first, json);
         }
     }
 
     pub async fn push_snapshot_to_window(&self, app: &AppHandle, label: &str) {
-        if let Some(snap) = self.latest_snapshot.read().await.clone() {
-            let _ = app.emit_to(
-                EventTarget::webview_window(label),
-                "cockpit://telemetry",
-                &snap,
-            );
+        let payload = self.latest_snapshot.read().await.as_ref().and_then(|snap| serde_json::to_string(snap).ok());
+        if let Some(json) = payload {
+            emit_snapshot(app, label, json);
         }
         let carrier = self.latest_carrier_quality.read().await.clone();
         let _ = app.emit_to(
@@ -174,6 +173,10 @@ impl CockpitState {
             &carrier,
         );
     }
+}
+
+fn emit_snapshot(app: &AppHandle, label: &str, json: String) {
+    let _ = app.emit_str_to(EventTarget::webview_window(label), "cockpit://telemetry", json);
 }
 
 fn visible_windows(app: &AppHandle) -> impl Iterator<Item = &'static str> + '_ {

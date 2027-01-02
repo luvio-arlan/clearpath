@@ -1,12 +1,9 @@
 import type React from "react";
 import { cleanLabel } from "../../lib/display";
 import { formatBytes } from "../../lib/format";
-import { describeQuota, expireLabel } from "../../lib/lines";
-import type { SubscriptionLive } from "../../types/subscription";
+import { expireLabel, type QuotaView } from "../../lib/lines";
 
-export const SubscriptionFooter: React.FC<{ live: SubscriptionLive }> = ({ live }) => {
-  const q = describeQuota(live.userInfo, Date.now());
-  if (!q) return null;
+export const SubscriptionFooter: React.FC<{ profileName: string; quota: QuotaView }> = ({ profileName, quota: q }) => {
   const low = q.remaining < q.total * 0.1;
   const soon = q.expireDays != null && q.expireDays <= 7;
   return (
@@ -14,7 +11,7 @@ export const SubscriptionFooter: React.FC<{ live: SubscriptionLive }> = ({ live 
       <div className="flex items-baseline justify-between gap-2 text-[11.5px]">
         <span
           className={`truncate font-mono-num ${low ? "text-amber-300" : "text-zinc-300"}`}
-          title={`${cleanLabel(live.profileName) || "订阅"} · 已用 ${formatBytes(q.used)} / ${formatBytes(q.total)}`}
+          title={`${cleanLabel(profileName) || "订阅"} · 已用 ${formatBytes(q.used)} / ${formatBytes(q.total)}`}
         >
           已用 {Number(q.pct.toFixed(1))}% · 剩余 {formatBytes(q.remaining)}
         </span>

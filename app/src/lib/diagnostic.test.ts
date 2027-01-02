@@ -12,7 +12,7 @@ import {
   summarizeAudit,
 } from "./diagnostic.ts";
 import type { IpCareReport, LocalWifiReport, NodeConfig } from "../types/telemetry";
-import { withNodeResult } from "./nodeResults.ts";
+import { createNodeSnapshots, withNodeResult } from "./nodeResults.ts";
 
 const SAMPLE_NODE: NodeConfig = {
   id: "node-us-la",
@@ -240,6 +240,33 @@ test("node reports survive pre-activation delivery, late replies and slower star
   const timestamp = (result: { timestamp: number }) => result.timestamp;
   assert.equal(withNodeResult(latest, "new", { timestamp: 11 }, false, timestamp), latest);
   assert.equal(withNodeResult(latest, "new", { timestamp: 13 }, false, timestamp).get("new")?.timestamp, 13);
+});
+
+test("telemetry caches the latest sample off-page and only wakes subscribers of that node", () => {
+  const deleted = new Set<string>();
+  const snapshots = createNodeSnapshots<{ timestamp: number; value: number }>(deleted);
+  const seen: Array<number | null> = [];
+  const read = () => snapshots.read("local")?.value ?? null;
+  const record = () => seen.push(read());
+  const stop = snapshots.subscribe("local", record);
+  snapshots.store("local", { timestamp: 10, value: 1 });
+  snapshots.store("other", { timestamp: 11, value: 2 });
+  snapshots.store("local", { timestamp: 9, value: 3 });
+  snapshots.store("local", { timestamp: 11, value: 4 }, true);
+  assert.deepEqual(seen, [1]);
+  stop();
+  for (let i = 11; i <= 10_000; i++) snapshots.store("local", { timestamp: i, value: i });
+  assert.deepEqual(seen, [1]);
+  assert.equal(read(), 10_000);
+  const stopAgain = snapshots.subscribe("local", record);
+  snapshots.store("local", { timestamp: 10_000, value: 10_001 });
+  deleted.add("local");
+  snapshots.remove("local");
+  snapshots.store("local", { timestamp: 10_002, value: 10_002 });
+  assert.deepEqual(seen, [1, 10_001, null]);
+  assert.equal(read(), null);
+  assert.equal(snapshots.read("other")?.value, 2);
+  stopAgain();
 });
 
 test("partitionAudit puts failures before unverifiable items and folds passes", () => {

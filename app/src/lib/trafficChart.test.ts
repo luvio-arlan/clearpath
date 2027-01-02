@@ -7,6 +7,7 @@ import {
   buildRuns,
   buildSeriesGeometry,
   clampLag,
+  flatWindow,
   medianInterval,
   nearestByTs,
   nextScale,
@@ -24,6 +25,23 @@ import {
 import { placeFloating } from "./floating.ts";
 
 const pt = (ts: number, down = 0, up = 0) => ({ ts, down, up });
+
+test("a stationary chart needs complete, gap-free coverage on every series", () => {
+  const rows = Array.from({ length: 70 }, (_, i) => pt(i * 1000, 0, 9));
+  const series = [{ value: (r: ReturnType<typeof pt>) => r.down }, { value: (r: ReturnType<typeof pt>) => r.up }];
+  const flat = (data: typeof rows) => flatWindow(data, series, 5_500, 3500);
+  assert.ok(flat(rows));
+  assert.ok(flat([pt(0, 100), ...rows.slice(1)]));
+  assert.ok(!flat(rows.slice(6)));
+  assert.ok(!flat([...rows.slice(0, 5), pt(5000, 1, 9), ...rows.slice(6)]));
+  assert.ok(!flat([...rows, pt(70_000, 0, 10)]));
+  assert.ok(!flat([...rows, pt(70_000, Number.NaN, 9)]));
+  assert.ok(!flat([...rows, pt(73_000, 0, 9)]));
+  assert.ok(!flat([...rows, pt(69_000, 0, 9)]));
+  for (const missing of [null, undefined]) {
+    assert.ok(!flatWindow(rows, [{ value: (row) => (row.ts === 9000 ? missing : row.up) }], 5_500, 3500));
+  }
+});
 
 test("sqrt scale lifts small values and clamps above max", () => {
   assert.equal(scaleRatio(25, 100), 0.5);

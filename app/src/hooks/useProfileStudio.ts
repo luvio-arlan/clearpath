@@ -43,7 +43,7 @@ export function useProfileStudio(onToast: (msg: string) => void, view: ProxyView
   const [importingNodes, setImportingNodes] = useState(false);
   const [nodeQuery, setNodeQuery] = useState("");
   const [protoFilter, setProtoFilter] = useState("all");
-  const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set());
+  const [selectedIndices, setSelectedIndices] = useState(() => new Set<number>());
   const [lastSavedPath, setLastSavedPath] = useState<string | null>(null);
   const [copiedYaml, flashCopiedYaml] = useTransientFlag(2000, composeProfileId);
   const [savedFlash, flashSaved, clearSaved] = useTransientFlag(1800);
@@ -58,7 +58,7 @@ export function useProfileStudio(onToast: (msg: string) => void, view: ProxyView
     if (needsData) setStarted(true);
   }, [needsData]);
 
-  const dirty = useMemo(() => JSON.stringify(config) !== JSON.stringify(savedConfig), [config, savedConfig]);
+  const dirty = useMemo(() => config !== savedConfig && JSON.stringify(config) !== JSON.stringify(savedConfig), [config, savedConfig]);
   const editing = useRef(false);
   editing.current = dirty || savingConfig;
   const runningId = engine.status.phase === "running" ? engine.status.profileId : null;
@@ -98,6 +98,14 @@ export function useProfileStudio(onToast: (msg: string) => void, view: ProxyView
     },
     [onToast],
   );
+
+  // 每次进入预览都会重新合成。离开时释放整份 YAML，并挡住稍后返回的旧预览，保留配置草稿。
+  useEffect(() => {
+    if (view === "compose") return;
+    composeGate.current.invalidate();
+    setComposing(false);
+    setComposed(null);
+  }, [view]);
 
   const reload = useCallback(
     async (includeConfig: boolean) => {
@@ -285,7 +293,7 @@ export function useProfileStudio(onToast: (msg: string) => void, view: ProxyView
   };
 
   const persistConfig = useCallback(
-    async (nextCfg: CustomConfig, opts?: { goCompose?: boolean; toast?: boolean; keepDraftOnError?: boolean }) => {
+    async (nextCfg: CustomConfig, opts?: { toast?: boolean; keepDraftOnError?: boolean }) => {
       clearSaved();
       const cleaned = cleanRules(nextCfg);
       const error = configLimitError(cleaned);
@@ -306,7 +314,6 @@ export function useProfileStudio(onToast: (msg: string) => void, view: ProxyView
         if (opts?.toast) {
           onToast(isTauriRuntime() ? "已保存配置" : "已更新演示配置");
         }
-        if (opts?.goCompose) await runCompose(composeProfileId, persisted, profiles);
         return true;
       } catch (err) {
         if (saveSeqRef.current !== seq) return false;
@@ -321,7 +328,7 @@ export function useProfileStudio(onToast: (msg: string) => void, view: ProxyView
         if (saveSeqRef.current === seq) setSavingConfig(false);
       }
     },
-    [clearSaved, composeProfileId, flashSaved, onToast, profiles, runCompose, saveConfig],
+    [clearSaved, flashSaved, onToast, saveConfig],
   );
 
   const handleCopyYaml = async () => {
@@ -361,15 +368,9 @@ export function useProfileStudio(onToast: (msg: string) => void, view: ProxyView
     }
   };
 
-  const availableProtos = useMemo(
-    () => (activeProfile ? Array.from(new Set(activeProfile.nodes.map((n) => n.protocol.toLowerCase()))).sort() : []),
-    [activeProfile],
-  );
-  const filteredNodes = useMemo(
-    () => (activeProfile ? filterProxyNodes(activeProfile.nodes, nodeQuery, protoFilter) : []),
-    [activeProfile, nodeQuery, protoFilter],
-  );
-  const totalNodes = useMemo(() => profiles.reduce((acc, p) => acc + p.nodeCount, 0), [profiles]);
+  const listed = view === "subs" ? activeProfile?.nodes : null;
+  const availableProtos = useMemo(() => (listed ? Array.from(new Set(listed.map((n) => n.protocol.toLowerCase()))).sort() : []), [listed]);
+  const filteredNodes = useMemo(() => (listed ? filterProxyNodes(listed, nodeQuery, protoFilter) : []), [listed, nodeQuery, protoFilter]);
 
   const toggleNode = (index: number) =>
     setSelectedIndices((prev) => {
@@ -417,7 +418,6 @@ export function useProfileStudio(onToast: (msg: string) => void, view: ProxyView
     lastSavedPath,
     availableProtos,
     filteredNodes,
-    totalNodes,
     runCompose,
     persistConfig,
     handleImport,

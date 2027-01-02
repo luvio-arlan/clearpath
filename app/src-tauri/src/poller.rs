@@ -214,7 +214,10 @@ pub async fn poll_once(
         state.poll_lock.lock().await
     };
 
-    let settings = state.settings.read().await.clone();
+    let (demo_mode, active_secs, idle_secs) = {
+        let settings = state.settings.read().await;
+        (settings.demo_mode, settings.poll_active_secs, settings.poll_idle_secs)
+    };
     let active_node = {
         let nodes = state.nodes.read().await;
         let active_id = state.active_node_id.read().await;
@@ -226,7 +229,7 @@ pub async fn poll_once(
 
     let with_connections = state::any_window_visible(app);
     let epoch = state.engine.net_epoch();
-    let snapshot = if settings.demo_mode || active_node.is_none() {
+    let snapshot = if demo_mode || active_node.is_none() {
         let real_shield = mihomo::probe_local_shield(force_slow, with_connections).await;
         let live = match active_node {
             None => crate::subscription::live::build_snapshot(state, &real_shield).await,
@@ -296,11 +299,7 @@ pub async fn poll_once(
         };
 
         let (effective_state, stability_event, stability_persist) = {
-            let poll_secs = if with_connections {
-                settings.poll_active_secs
-            } else {
-                settings.poll_idle_secs
-            };
+            let poll_secs = if with_connections { active_secs } else { idle_secs };
             let log_snippet = stability::build_log_snippet(
                 now_ms,
                 raw_node_state,
@@ -399,11 +398,13 @@ pub async fn poll_once(
     };
 
     let current_settings = state.settings.read().await.clone();
-    let current_active = state.active_node_id.read().await.clone();
-    let still_target = if snapshot.node_id == demo::DEMO_NODE_ID {
-        current_settings.demo_mode || current_active.is_none()
-    } else {
-        !current_settings.demo_mode && current_active.as_deref() == Some(snapshot.node_id.as_str())
+    let still_target = {
+        let current_active = state.active_node_id.read().await;
+        if snapshot.node_id == demo::DEMO_NODE_ID {
+            current_settings.demo_mode || current_active.is_none()
+        } else {
+            !current_settings.demo_mode && current_active.as_deref() == Some(snapshot.node_id.as_str())
+        }
     };
     if !still_target || state.engine.net_epoch() != epoch || crate::platform::power::is_system_asleep() {
         return;

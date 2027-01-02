@@ -2,11 +2,11 @@ import type React from "react";
 import { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronLeft, ChevronRight, FileCode2, Loader2, Plus } from "lucide-react";
-import type { SubscriptionLive, SubscriptionProfile } from "../types/subscription";
+import type { SubscriptionProfile } from "../types/subscription";
 import type { DeepLinkImport } from "../types/engine";
-import type { TelemetrySnapshot } from "../types/telemetry";
+import { type NodeSnapshots, useNodeSnapshot } from "../hooks/useNodeResults";
 import { useProfileStudio } from "../hooks/useProfileStudio";
-import type { NavKey, ProxyView } from "../lib/workspace";
+import { type NavKey, observesProxySnapshot, type ProxyView } from "../lib/workspace";
 import { ConfirmModal } from "../components/AnimatedModal";
 import { ImportSubscriptionModal } from "../components/profiles/ImportSubscriptionModal";
 import { LineOverviewTab } from "./LineOverviewTab";
@@ -26,8 +26,8 @@ interface ProxyTabProps {
   onNavigate: (page: NavKey) => void;
   onDraftChange: (dirty: boolean) => void;
   toolbarSlot: HTMLElement | null;
-  snapshot: TelemetrySnapshot | null;
-  live: SubscriptionLive | null;
+  snapshots: NodeSnapshots;
+  nodeId: string;
   isProbing: boolean;
   onProbe: () => void;
   onToast: (msg: string) => void;
@@ -35,13 +35,20 @@ interface ProxyTabProps {
   onPendingImportTaken?: () => void;
 }
 
+function useProxySnapshot(snapshots: NodeSnapshots, nodeId: string, view: ProxyView, studio: ReturnType<typeof useProfileStudio>, calibrating: boolean) {
+  const settled = studio.engine.ready && !studio.engine.pending ? studio.engine.status.phase : null;
+  const observes = calibrating || observesProxySnapshot(view, studio.profiles.length, settled);
+  const snapshot = useNodeSnapshot(snapshots, observes ? nodeId : null);
+  return { snapshot, live: snapshot?.subscription ?? null };
+}
+
 export const ProxyTab: React.FC<ProxyTabProps> = ({
   view,
   onNavigate,
   onDraftChange,
   toolbarSlot,
-  snapshot,
-  live,
+  snapshots,
+  nodeId,
   isProbing,
   onProbe,
   onToast,
@@ -66,6 +73,7 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({
   const [quotaLoaded, setQuotaLoaded] = useState(false);
   const [calibrating, setCalibrating] = useState<SubscriptionProfile | null>(null);
   const editing = view === "rules" || view === "config";
+  const { snapshot, live } = useProxySnapshot(snapshots, nodeId, view, studio, Boolean(calibrating));
   const mihomoConnected = Boolean(snapshot?.localShield.mihomoConnected);
 
   const openCompose = (profileId: string) => {

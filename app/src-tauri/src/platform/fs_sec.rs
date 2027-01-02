@@ -1,10 +1,35 @@
 #[cfg(unix)]
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::{os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt}, path::PathBuf};
 use std::{
     fs,
     io::{self, Write},
     path::Path,
 };
+
+#[cfg(unix)]
+pub(super) fn scan_socket_paths(
+    mut paths: Vec<PathBuf>,
+    dirs: [PathBuf; 2],
+    is_core_name: fn(&str) -> bool,
+) -> Vec<PathBuf> {
+    for dir in dirs {
+        let Ok(rd) = fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in rd.map_while(Result::ok) {
+            let name = entry.file_name();
+            if !name.as_encoded_bytes().ends_with(b".sock") || !is_core_name(&name.to_string_lossy()) {
+                continue;
+            }
+            let path = entry.path();
+            if !paths.contains(&path) {
+                paths.push(path);
+            }
+        }
+    }
+    paths.retain(|path| path.exists());
+    paths
+}
 
 pub fn open_no_follow(path: &Path) -> io::Result<fs::File> {
     let mut options = fs::OpenOptions::new();
@@ -191,6 +216,35 @@ mod acl {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(all(test, unix))]
+mod socket_tests {
+    use super::*;
+
+    #[test]
+    fn discovery_preserves_priority_and_observes_new_and_removed_sockets() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir(&dir).unwrap();
+        let known = dir.join("core-known.sock");
+        let new = dir.join("core-new.sock");
+        let discover = || {
+            scan_socket_paths(
+                vec![known.clone(), dir.join("missing.sock")],
+                [dir.clone(), dir.clone()],
+                |name| name.starts_with("core-"),
+            )
+        };
+        for file in [&known, &dir.join("core-log.txt"), &dir.join("unrelated.sock")] {
+            fs::write(file, []).unwrap();
+        }
+        assert_eq!(discover().as_slice(), std::slice::from_ref(&known));
+        fs::write(&new, []).unwrap();
+        assert_eq!(discover(), [known.clone(), new.clone()]);
+        fs::remove_file(&known).unwrap();
+        assert_eq!(discover(), [new]);
+        fs::remove_dir_all(dir).unwrap();
     }
 }
 

@@ -147,6 +147,28 @@ export function windowPeak<T extends { ts: number }>(rows: T[], fromTs: number, 
   return peak;
 }
 
+/** 从最新样本回查到可视区域左侧。任一序列变化、缺数、断流或未铺满都不能停止滚动。 */
+export function flatWindow<T extends { ts: number }>(
+  rows: readonly T[],
+  series: readonly { value: (row: T) => SeriesValue }[],
+  from: number,
+  gap: number,
+): boolean {
+  const last = rows[rows.length - 1];
+  if (!last || !series.length || !(last.ts > from) || !(gap > 0)) return false;
+  const values = series.map((s) => s.value(last));
+  if (!values.every(finite)) return false;
+  let next = last.ts;
+  for (let i = rows.length - 2; i >= 0; i--) {
+    const row = rows[i];
+    if (!row || !(next > row.ts) || next - row.ts > gap) return false;
+    if (series.some((s, j) => s.value(row) !== values[j])) return false;
+    if (row.ts <= from) return true;
+    next = row.ts;
+  }
+  return false;
+}
+
 /** 最近若干样本间隔的中位数（毫秒），用于自适应渲染滞后与断流判定。 */
 export function medianInterval<T extends { ts: number }>(rows: T[], take = 9): number {
   const gaps: number[] = [];

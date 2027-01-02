@@ -2,6 +2,7 @@
 //! 持久化目录重定向到临时目录，不读写用户配置；不注册单实例、深链与全局快捷键，可与正在运行的实例并存。
 
 use crate::platform::process_stats;
+use crate::tray::PopoverMode;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
@@ -76,6 +77,10 @@ pub fn on_first_paint(app: &AppHandle, view: &str) {
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(SETTLE);
+        if check_panel && !panel_ready(&app, PopoverMode::Hover) {
+            finish(&app, serde_json::json!({ "ok": false, "error": "hover content not visible" }));
+            return;
+        }
         if std::env::args().any(|v| v == "--smoke-cycle") {
             if let Err(error) = exercise_reopen(&app) {
                 finish(&app, serde_json::json!({ "ok": false, "error": error }));
@@ -106,6 +111,45 @@ pub fn on_first_paint(app: &AppHandle, view: &str) {
     });
 }
 
+// A WKWebView with a 0 × 0 viewport still emits requestAnimationFrame and a first paint.
+// Verify the displayed panel's size, content and hit testing using only booleans.
+fn panel_ready(app: &AppHandle, mode: PopoverMode) -> bool {
+    let Some(pop) = app.get_webview_window("popover") else { return false };
+    let (w, h) = mode.logical_size();
+    let script = format!(r#"(() => {{
+      const shell = document.querySelector('.tray-shell[data-state="open"]');
+      if (!shell || shell.inert || shell.dataset.mode !== '{}' || Math.abs(innerWidth - {w}) > 1 ||
+          Math.abs(innerHeight - {h}) > 1 || Number(getComputedStyle(shell).opacity) < .95 ||
+          !shell.innerText.trim() || !shell.contains(document.elementFromPoint(innerWidth/2,innerHeight/2))) return false;
+      if (shell.dataset.mode === 'hover') return Boolean(shell.querySelector('svg'));
+      return [...shell.querySelectorAll('button:not(:disabled)')].some(b => {{
+        const r = b.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && b.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
+      }});
+    }})()"#, mode.as_str());
+    let (send, recv) = std::sync::mpsc::sync_channel(1);
+    pop.eval_with_callback(script, move |result| { let _ = send.try_send(result == "true"); }).is_ok()
+        && recv.recv_timeout(Duration::from_secs(2)).unwrap_or(false)
+}
+
+fn open_panel(app: &AppHandle, mode: PopoverMode) -> Result<(), &'static str> {
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        let state = handle.state::<std::sync::Arc<crate::state::CockpitState>>();
+        crate::tray::toggle_popover_at(&handle, 360., 0., 32., 22., mode, &state);
+    }).map_err(|_| "cannot open panel")?;
+    for _ in 0..15 {
+        std::thread::sleep(Duration::from_millis(250));
+        if panel_ready(app, mode) {
+            return Ok(());
+        }
+        if !app.get_webview_window("popover").is_some_and(|view| view.is_visible().unwrap_or(false)) {
+            return Err("panel dismissed during interactive check");
+        }
+    }
+    Err("panel content missing or not interactive")
+}
+
 // Exercise the normal close path, including the frontend permission and Wry last-window exit.
 fn exercise_reopen(app: &AppHandle) -> Result<(), &'static str> {
     let wait_for = |check: &dyn Fn() -> bool| {
@@ -115,7 +159,12 @@ fn exercise_reopen(app: &AppHandle) -> Result<(), &'static str> {
         }
         false
     };
-    for _ in 0..2 {
+    let panel = std::env::args().any(|v| v == "--smoke-tray");
+    if panel {
+        open_panel(app, PopoverMode::Hud)?;
+        open_panel(app, PopoverMode::Menu)?;
+    }
+    for mode in [PopoverMode::Hud, PopoverMode::Menu] {
         crate::tray::hide_popover_animated(app);
         let main = app.get_webview_window("main").ok_or("missing main window")?;
         MAIN_REPAINTED.store(false, Ordering::SeqCst);
@@ -133,13 +182,9 @@ fn exercise_reopen(app: &AppHandle) -> Result<(), &'static str> {
         if !wait_for(&|| MAIN_REPAINTED.load(Ordering::SeqCst)) {
             return Err("reopened main did not paint");
         }
-        if std::env::args().any(|v| v == "--smoke-tray") {
+        if panel {
             PANEL_PAINTED.store(false, Ordering::SeqCst);
-            let handle = app.clone();
-            app.run_on_main_thread(move || {
-                let state = handle.state::<std::sync::Arc<crate::state::CockpitState>>();
-                crate::tray::toggle_popover_at(&handle, 360., 0., 32., 22., crate::tray::PopoverMode::Hover, &state);
-            }).map_err(|_| "cannot open panel")?;
+            open_panel(app, mode)?;
             if !wait_for(&|| PANEL_PAINTED.load(Ordering::SeqCst)) {
                 return Err("reopened panel did not paint");
             }
