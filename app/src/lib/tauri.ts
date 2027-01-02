@@ -1,3 +1,4 @@
+import type { TrafficFrame } from "../types/traffic";
 import type { Sample } from "./inspection";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -79,8 +80,13 @@ function previewMain(tab: string): Promise<void> {
 // The main window can be recreated within the same UI process. Start a new
 // read above the preceding webview's id, including rapid remounts in one ms.
 let telemetryReader = 0;
+let chartSequence = 0;
 
 export const api = {
+  paintTraffic: (frame: TrafficFrame | null): Promise<boolean> => {
+    chartSequence = Math.max(chartSequence + 1, Date.now() * 1000);
+    return invoke("paint_traffic", { sequence: chartSequence, frame });
+  },
   listNodes: (): Promise<NodeConfig[]> => invoke("list_nodes"),
   getRecentLogs: (limit?: number): Promise<string[]> => invoke("get_recent_logs", { limit: limit ?? null }),
   recordUiError: (scope: string, message: string): Promise<void> => invoke("record_ui_error", { scope, message }),

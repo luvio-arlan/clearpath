@@ -12,13 +12,6 @@ interface Run {
   bridged: boolean;
 }
 
-interface SeriesGeometry {
-  runs: ChartPoint[][];
-  line: string;
-  area: string;
-  bridges: string;
-}
-
 const finite = (v: SeriesValue): v is number => typeof v === "number" && Number.isFinite(v);
 
 export const COARSE_STEPS = [1, 2, 5, 10] as const;
@@ -269,8 +262,12 @@ function plotPoints(run: Run, toX: (ts: number) => number, toY: (v: number) => n
 }
 
 /** 每段单调三次曲线；单点段画成零长度圆头线（可见的点）；area 闭合到 baseY。 */
-export function buildSeriesGeometry(runs: Run[], toX: (ts: number) => number, toY: (v: number) => number, baseY: number, fill = true): SeriesGeometry {
+export function buildSeriesGeometry(runs: Run[], toX: (ts: number) => number, toY: (v: number) => number, baseY: number, fill = true) {
   const pts = runs.map((run) => plotPoints(run, toX, toY));
+  return { runs: pts, svg: () => svgPaths(pts, runs, baseY, fill) };
+}
+
+function svgPaths(pts: ChartPoint[][], runs: Run[], baseY: number, fill: boolean) {
   let line = "";
   let area = "";
   let bridges = "";
@@ -291,7 +288,7 @@ export function buildSeriesGeometry(runs: Run[], toX: (ts: number) => number, to
       bridges += ` M ${fmt(p.x)} ${fmt(p.y)} L ${fmt(head.x)} ${fmt(head.y)}`;
     }
   });
-  return { runs: pts, line: line.trim(), area: area.trim(), bridges: bridges.trim() };
+  return { line: line.trim(), area: area.trim(), bridges: bridges.trim() };
 }
 
 export interface PairPoint {

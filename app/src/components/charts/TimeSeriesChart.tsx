@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { curveYAt, type ChartPoint } from "../../lib/chartPath";
+import { curveYAt, pathSegments, type ChartPoint } from "../../lib/chartPath";
 import {
   axisValue,
   buildRuns,
@@ -26,7 +26,10 @@ import {
   type ChartScale,
   type SeriesValue,
 } from "../../lib/timeSeries";
-import { prefersReducedMotion } from "../../lib/motion";
+import { prefersReducedMotion, subscribeReducedMotion } from "../../lib/motion";
+import { api, isTauriRuntime } from "../../lib/tauri";
+import { trafficSurface } from "../../lib/nativeTraffic";
+import type { TrafficLayer } from "../../types/traffic";
 
 export interface ChartSeries<T> {
   id: string;
@@ -66,6 +69,7 @@ interface TimeSeriesChartProps<T extends { ts: number }> {
   spanMs?: number;
   /** 实时窗口未填满时从左侧起画、按固定时间刻度向右生长，填满后再滚动。 */
   grow?: boolean;
+  nativeTraffic?: boolean;
   gapMs?: number;
   formatValue: (v: number) => string;
   formatTime?: (ts: number) => string;
@@ -183,6 +187,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
     geo: new Map<string, ChartPoint[][]>(),
     raf: 0,
     kick: () => {},
+    showWeb: () => {},
     settle: null as (() => void) | null,
   });
   st.current.props = props;
@@ -199,7 +204,37 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
   // biome-ignore lint/correctness/useExhaustiveDependencies: 动画循环只在画布几何变化时重建，数据与样式每帧经 st.current 读取最新值
   useLayoutEffect(() => {
     const s = st.current;
-    const reduce = prefersReducedMotion();
+    let reduce = prefersReducedMotion();
+    let scheduled: number | undefined;
+    const interrupt = () => {
+      s.settle?.();
+      s.dirty = true;
+      s.kick();
+    };
+    const pending = new Map<string, ReturnType<typeof buildSeriesGeometry>["svg"]>();
+    const applySvg = (id: string, render: ReturnType<typeof buildSeriesGeometry>["svg"]) => {
+      const { line, area, bridges } = render();
+      setPath(`${id}:line`, "d", line);
+      setPath(`${id}:area`, "d", area);
+      setPath(`${id}:bridge`, "d", bridges);
+    };
+    // 原生滚动时只保留最新一组几何。交还指针或键盘检查前，再同步补画 SVG。
+    const reveal = () => {
+      for (const [id, render] of pending) applySvg(id, render);
+      pending.clear();
+      placeLayer(s.props.spanMs);
+    };
+    const native =
+      props.nativeTraffic && mirror && isTauriRuntime() && wrapRef.current && clipRef.current && markerRail.current
+        ? trafficSurface(wrapRef.current, clipRef.current, markerRail.current, api.paintTraffic, interrupt, reveal)
+        : null;
+    s.showWeb = () => native?.clear();
+    const stopMotion = subscribeReducedMotion((value) => {
+      reduce = value;
+      native?.clear();
+      s.snapNext = true;
+      interrupt();
+    });
     s.dirty = true;
     let previousShift = "";
     let previousClip: string | undefined;
@@ -237,9 +272,8 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
           !!ser.area,
         );
         if (s.props.spanMs) s.geo.set(ser.id, geo.runs);
-        setPath(`${ser.id}:line`, "d", geo.line);
-        setPath(`${ser.id}:area`, "d", geo.area);
-        setPath(`${ser.id}:bridge`, "d", geo.bridges);
+        if (native?.covered()) pending.set(ser.id, geo.svg);
+        else applySvg(ser.id, geo.svg);
       }
       for (const g of groups) builtScale[g] = s.max[g];
       (bandList ?? []).forEach((b, i) => {
@@ -273,6 +307,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
     };
 
     const placeLayer = (live: number | undefined) => {
+      if (native?.covered()) return;
       const headX = Math.max(0, plotW - (s.view - s.end) * s.px);
       const shift = plotW - (s.view - s.origin) * s.px + (plotW - headX);
       const transform = live ? translate(shift) : `translateX(${shift.toFixed(3)}px)`;
@@ -301,24 +336,54 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
       const head = plotW - (s.view - s.end) * s.px;
       const dx = duration * s.px;
       const markers = [];
+      const layers: TrafficLayer[] = [];
+      const style = native && wrapRef.current ? getComputedStyle(wrapRef.current) : null;
       for (const ser of s.props.series) {
         const dot = paths.current.get(`${ser.id}:dot`);
         const heights = glideHeights(s.geo.get(ser.id) ?? [], cx, cx + dx, duration);
         if (!dot || !heights) return false;
-        if (heights.every(({ y }) => y === heights[0]?.y)) continue;
-        const keyframes = heights.map(({ y, offset, controls }) => ({
-          offset,
-          transform: translate(PAD_X + head, y),
-          easing: controls ? `cubic-bezier(0.33333333,${controls[0]},0.66666667,${controls[1]})` : "linear",
-        }));
-        markers.push({ dot, keyframes });
+        if (style) {
+          const color = style.getPropertyValue(ser.side === "below" ? "--chart-up" : "--chart-down").trim();
+          const runs = pathSegments(s.geo.get(ser.id) ?? []);
+          if (runs && /^#[0-9a-f]{6}$/i.test(color)) {
+            layers.push({
+              color: Number.parseInt(color.slice(1), 16),
+              runs,
+              keys: heights.map(({ offset, y, controls }) => [offset, y, controls?.[0] ?? 0, controls?.[1] ?? 1]),
+            });
+          }
+        }
+        if (!heights.every(({ y }) => y === heights[0]?.y)) markers.push({ dot, heights });
       }
+      if (
+        layers.length === 2 &&
+        native?.paint({ mid: f.mid, head, shift: head - cx, advance: growing ? dx : 0, scroll: growing ? 0 : dx, duration, lines: layers })
+      ) {
+        const start = performance.now();
+        const timer = window.setTimeout(() => s.kick(), duration);
+        s.settle = () => {
+          window.clearTimeout(timer);
+          s.end += Math.min(duration, performance.now() - start);
+          if (!growing) s.view = s.end;
+          s.settle = null;
+          placeLayer(live);
+        };
+        return true;
+      }
+      native?.clear();
       const options = { duration, fill: "both" } as const;
       const motion = layer.animate({ transform: [previousShift, translate(plotW - cx - dx)] }, options);
       const reveal = growing ? clip.animate({ transform: [translate(head - plotW), translate(head + dx - plotW)] }, options) : null;
       // 生长时横向匀速，纵向单独使用各条曲线的缓动。
       const advance = growing ? rail.animate({ transform: [translate(0), translate(dx)] }, options) : null;
-      const dots = markers.map(({ dot, keyframes }) => dot.animate(keyframes, options));
+      const dots = markers.map(({ dot, heights }) => {
+        const keyframes = heights.map(({ y, offset, controls }) => ({
+          offset,
+          transform: translate(PAD_X + head, y),
+          easing: controls ? `cubic-bezier(0.33333333,${controls[0]},0.66666667,${controls[1]})` : "linear",
+        }));
+        return dot.animate(keyframes, options);
+      });
       motion.onfinish = () => s.kick();
       s.settle = () => {
         const elapsed = Math.min(duration, Number(motion.currentTime ?? 0));
@@ -336,6 +401,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
     };
 
     const clearCanvas = () => {
+      native?.clear();
       for (const ser of s.props.series) {
         setPath(`${ser.id}:line`, "d", "");
         setPath(`${ser.id}:area`, "d", "");
@@ -445,16 +511,25 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
       placeLayer(live);
       if (moving && live && s.props.grow && !rescale && Math.abs(target - s.end) < 220 && Math.abs(s.lagTarget - s.lag) < 10 && glide(live, first, latest))
         return;
+      native?.clear();
       if (moving) s.raf = requestAnimationFrame(frame);
     };
 
     s.kick = () => {
-      if (s.raf || (typeof document !== "undefined" && document.hidden)) return;
+      if (s.raf || scheduled != null || (typeof document !== "undefined" && document.hidden)) return;
       if (!s.parked) s.lastFrame = 0;
-      s.raf = requestAnimationFrame(frame);
+      if (native?.active()) {
+        scheduled = window.setTimeout(() => {
+          scheduled = undefined;
+          frame(performance.now());
+        }, 0);
+      } else s.raf = requestAnimationFrame(frame);
     };
     const onVisibility = () => {
       if (document.hidden) {
+        window.clearTimeout(scheduled);
+        scheduled = undefined;
+        native?.clear();
         s.settle?.();
         cancelAnimationFrame(s.raf);
         s.raf = 0;
@@ -469,12 +544,16 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
     frame(performance.now());
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
+      window.clearTimeout(scheduled);
+      stopMotion();
+      native?.dispose();
+      s.showWeb = () => {};
       s.settle?.();
       cancelAnimationFrame(s.raf);
       s.raf = 0;
       s.kick = () => {};
     };
-  }, [h, mirror, plotW, padPx, canvasW]);
+  }, [h, mirror, plotW, padPx, canvasW, props.nativeTraffic]);
 
   const seriesKey = series.map((x) => `${x.id}:${x.side ?? ""}`).join("|");
   // biome-ignore lint/correctness/useExhaustiveDependencies: 这些值只用作重绘信号，循环内经 st.current 读取
@@ -496,6 +575,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
   const visibleRange = () => {
     const s = st.current;
     if (s.settle) {
+      s.showWeb();
       s.settle();
       s.kick();
     }

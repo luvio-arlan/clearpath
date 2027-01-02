@@ -30,21 +30,48 @@ function segment(p1: ChartPoint, p2: ChartPoint, m1: number, m2: number) {
   return { c1x: p1.x + dx, c1y: p1.y + m1 * dx, c2x: p2.x - dx, c2y: p2.y - m2 * dx };
 }
 
-export function buildSmoothPath(points: ChartPoint[]): string {
-  const [first] = points;
-  if (!first) return "";
-  if (points.length === 1) return `M ${first.x} ${first.y}`;
+function visitCubics(points: ChartPoint[], visit: (control: ReturnType<typeof segment>, end: ChartPoint) => void) {
   let m = tangent(points, 0);
-  let d = `M ${first.x.toFixed(1)} ${first.y.toFixed(1)}`;
   for (let i = 1; i < points.length; i++) {
     const p1 = points[i - 1];
     const p2 = points[i];
     if (!p1 || !p2) continue;
     const next = tangent(points, i);
-    const s = segment(p1, p2, m, next);
+    visit(segment(p1, p2, m, next), p2);
     m = next;
-    d += ` C ${s.c1x.toFixed(1)} ${s.c1y.toFixed(1)}, ${s.c2x.toFixed(1)} ${s.c2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
   }
+}
+
+/** 原生曲线使用与 SVG 一样的三次控制点和 0.1px 精度，无须先生成、再解析路径字符串。 */
+function cubicCoordinates(points: ChartPoint[]): number[] {
+  const first = points[0];
+  if (!first) return [];
+  const rounded = (v: number) => Number(v.toFixed(1));
+  const values = [rounded(first.x), rounded(first.y)];
+  visitCubics(points, (s, p) => {
+    values.push(rounded(s.c1x), rounded(s.c1y), rounded(s.c2x), rounded(s.c2y), rounded(p.x), rounded(p.y));
+  });
+  return values;
+}
+
+/** Keep the same 0.1px rounding as the path under the inspection cursor. */
+export function pathSegments(runs: ChartPoint[][]) {
+  const paths: number[][] = [];
+  for (const run of runs) {
+    if (!run.length || run.length > 256 || run.some(({ x, y }) => !Number.isFinite(x) || !Number.isFinite(y))) return null;
+    paths.push(cubicCoordinates(run));
+  }
+  return paths;
+}
+
+export function buildSmoothPath(points: ChartPoint[]): string {
+  const [first] = points;
+  if (!first) return "";
+  if (points.length === 1) return `M ${first.x} ${first.y}`;
+  let d = `M ${first.x.toFixed(1)} ${first.y.toFixed(1)}`;
+  visitCubics(points, (s, p2) => {
+    d += ` C ${s.c1x.toFixed(1)} ${s.c1y.toFixed(1)}, ${s.c2x.toFixed(1)} ${s.c2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+  });
   return d;
 }
 

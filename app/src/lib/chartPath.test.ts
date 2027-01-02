@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildSmoothPath, curveYAt } from "./chartPath.ts";
+import { buildSmoothPath, curveYAt, pathSegments } from "./chartPath.ts";
 import { buildRuns, buildSeriesGeometry, glideHeights } from "./timeSeries.ts";
 
 function ys(path: string): number[] {
@@ -121,4 +121,19 @@ test("invalid or unusually dense marker intervals use the existing frame rendere
   assert.equal(glideHeights([data], 2, 1, 300), null);
   assert.equal(glideHeights([data], 0, 91, 1500), null);
   assert.equal(glideHeights([data], 0, 90, 1500)?.length, 91);
+});
+
+test("native traffic geometry shares the exact cubic controls and disjoint runs of the SVG renderer", () => {
+  const run = [
+    { x: 0, y: 0 },
+    { x: 9, y: 10 },
+    { x: 33, y: 15 },
+    { x: 46, y: 2 },
+  ];
+  const values = buildSmoothPath(run)
+    .match(/-?\d+\.\d+/g)
+    ?.map(Number);
+  const paths = pathSegments([run, [{ x: 99, y: 20 }]]);
+  assert.deepEqual(paths, [values, [99, 20]]);
+  assert.equal(pathSegments([[{ x: 0, y: NaN }]]), null);
 });

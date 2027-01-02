@@ -216,6 +216,7 @@ pub fn run() {
 fn run_ui(context: tauri::Context<tauri::Wry>, socket: std::os::unix::net::UnixStream, mut home: Option<storage::SmokeHome>) {
     use desktop::client;
     let local: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
+        commands::paint_traffic,
         commands::approve_idle_release,
         commands::report_first_paint,
         commands::play_ui_sound,
@@ -250,14 +251,15 @@ fn run_ui(context: tauri::Context<tauri::Wry>, socket: std::os::unix::net::UnixS
         })
         .invoke_handler(move |invoke| {
             if invoke.message.webview_ref().label() != "main"
-                && matches!(invoke.message.command(), "collapse_to_tray" | "approve_idle_release")
+                && matches!(invoke.message.command(), "collapse_to_tray" | "approve_idle_release" | "paint_traffic")
             {
                 invoke.resolver.reject("仅可在主窗口操作");
                 return true;
             }
             if matches!(
                 invoke.message.command(),
-                "approve_idle_release"
+                "paint_traffic"
+                    | "approve_idle_release"
                     | "report_first_paint"
                     | "play_ui_sound"
                     | "open_main_tab"

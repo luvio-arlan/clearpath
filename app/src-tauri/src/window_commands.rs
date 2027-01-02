@@ -59,3 +59,15 @@ pub fn report_first_paint(app: tauri::AppHandle, view: String) {
 pub fn record_ui_error(scope: String, message: String) -> Result<(), String> {
     crate::storage::log::record_ui(&scope, &message)
 }
+
+#[tauri::command]
+pub(crate) async fn paint_traffic(
+    window: tauri::WebviewWindow,
+    sequence: u64,
+    frame: Option<crate::platform::traffic::Frame>,
+) -> bool {
+    if window.label() != "main" {
+        return false;
+    }
+    crate::platform::traffic::update(window, sequence, frame).await
+}

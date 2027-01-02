@@ -96,7 +96,7 @@ test("series geometry follows the time axis and closes areas to the baseline", (
   );
   assert.equal(g.runs.length, 1);
   assert.ok(g.runs[0]?.every((p) => p.y <= 60 && p.y >= 0));
-  assert.ok(g.area.endsWith("Z"));
+  assert.ok(g.svg().area.endsWith("Z"));
   assert.equal(g.runs[0]?.[0]?.x, 0);
   assert.equal(g.runs[0]?.[11]?.x, 110);
 });
@@ -127,9 +127,10 @@ test("runs break on null and long gaps, and bridge only across unobserved sample
     (v) => v,
     0,
   );
-  assert.match(g.bridges, /^M 1\.0 2\.0 L 3\.0 3\.0$/);
-  assert.ok(g.line.includes("h 0.01"), "single-sample runs stay visible as a dot");
-  assert.equal(g.line.split("M").length - 1, 4);
+  const { bridges, line } = g.svg();
+  assert.match(bridges, /^M 1\.0 2\.0 L 3\.0 3\.0$/);
+  assert.ok(line.includes("h 0.01"), "single-sample runs stay visible as a dot");
+  assert.equal(line.split("M").length - 1, 4);
 });
 
 test("axis labels invert the scale and sampling cadence is detected from the median", () => {

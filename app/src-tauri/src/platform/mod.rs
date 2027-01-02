@@ -22,6 +22,7 @@ pub mod process;
 pub mod process_stats;
 pub mod sound;
 pub mod sys_proxy;
+pub(crate) mod traffic;
 pub mod tun_guard;
 #[cfg(any(target_os = "macos", windows, test))]
 pub mod uplink;

@@ -12,11 +12,12 @@ const SERIES: ChartSeries<ChartTrafficPoint>[] = [
 ];
 
 /** 镜像吞吐图（下行在中线之上、上行在中线之下）：代理页、节点总览、托盘 HUD 共用。 */
-export const TrafficChart: React.FC<{ data: ChartTrafficPoint[]; height: number; spanMs?: number; grow?: boolean }> = ({
+export const TrafficChart: React.FC<{ data: ChartTrafficPoint[]; height: number; spanMs?: number; grow?: boolean; nativeTraffic?: boolean }> = ({
   data,
   height,
   spanMs = 60_000,
   grow = true,
+  nativeTraffic = false,
 }) => (
   <TimeSeriesChart
     label="流量曲线"
@@ -28,6 +29,7 @@ export const TrafficChart: React.FC<{ data: ChartTrafficPoint[]; height: number;
     floor={MIN_SCALE_BPS}
     spanMs={spanMs}
     grow={grow}
+    nativeTraffic={nativeTraffic}
     formatValue={formatSpeedInline}
   />
 );

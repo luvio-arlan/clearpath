@@ -65,7 +65,7 @@ const TrafficCard: React.FC<{ snapshot: ProxySnapshot | null; isDirect: boolean;
       </div>
       <div ref={chartRef} className="relative min-h-0 flex-1 overflow-y-clip">
         {data.length > 1 ? (
-          <TrafficChart data={data} height={chartHeight} />
+          <TrafficChart data={data} height={chartHeight} nativeTraffic />
         ) : (
           <div className="flex h-full items-center justify-center text-[12px] text-zinc-500">正在等待流量数据…</div>
         )}
