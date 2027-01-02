@@ -117,14 +117,26 @@ fn quic_guard(rules: &[MihomoRuleEntry]) -> Option<bool> {
     (!uncertain).then_some(false)
 }
 
-async fn refresh_slow_shield_cache() -> Option<CachedSlowShield> {
-    let generation = SHIELD_GENERATION.load(Ordering::Acquire);
-    let (cfg_res, rules_res) = tokio::join!(
-        ipc::get_typed::<MihomoConfigsResp>("/configs"),
-        ipc::get_typed::<MihomoRulesResp>("/rules"),
-    );
+// 尚未发现内核时，先由 /configs 探明控制端。失败就不再为同一轮的每个端点
+// 重复扫描套接字目录和连接默认端口。托管或已找到的控制端保持并发。
+async fn with_config<C, E, T>(
+    known: bool,
+    config: impl std::future::Future<Output = Result<C, E>>,
+    details: impl std::future::Future<Output = T>,
+) -> Option<(C, T)> {
+    if known {
+        let (config, details) = tokio::join!(config, details);
+        Some((config.ok()?, details))
+    } else {
+        Some((config.await.ok()?, details.await))
+    }
+}
 
-    let (cfg, src) = cfg_res.ok()?;
+fn cache_shield(
+    generation: u64,
+    (cfg, src): (MihomoConfigsResp, &'static str),
+    rules_res: Result<(MihomoRulesResp, &'static str), String>,
+) -> Option<CachedSlowShield> {
     let quic_blocked = rules_res.ok()
         .filter(|(_, source)| *source == src && cfg.mode.as_deref().is_some_and(|m| m.eq_ignore_ascii_case("rule")))
         .and_then(|(rules, _)| quic_guard(&rules.rules));
@@ -189,7 +201,15 @@ pub async fn probe_local_shield(force_slow: bool, with_connections: bool) -> Loc
             conns => (Some(cached), conns),
         }
     } else {
-        tokio::join!(refresh_slow_shield_cache(), conns_fut)
+        let generation = SHIELD_GENERATION.load(Ordering::Acquire);
+        let Some((config, (rules, conns))) = with_config(
+            ipc::has_known_controller(),
+            ipc::get_typed::<MihomoConfigsResp>("/configs"),
+            async { tokio::join!(ipc::get_typed::<MihomoRulesResp>("/rules"), conns_fut) },
+        ).await else {
+            return shield;
+        };
+        (cache_shield(generation, config, rules), conns)
     };
 
     if let Some(slow) = slow_opt {
@@ -365,12 +385,16 @@ fn resolve_active_proxy_name(
 }
 
 pub async fn detect_active_proxy() -> ActiveProxyInfo {
-    let (cfg_res, proxies_res, conns_res) = tokio::join!(
+    let Some(((cfg, _), (proxies_res, conns_res))) = with_config(
+        ipc::has_known_controller(),
         ipc::get_typed::<MihomoConfigsResp>("/configs"),
-        ipc::get_typed::<serde_json::Value>("/proxies"),
-        ipc::get_typed::<MihomoConnectionsResp>("/connections"),
-    );
-    let Ok((cfg, _)) = cfg_res else {
+        async {
+            tokio::join!(
+                ipc::get_typed::<serde_json::Value>("/proxies"),
+                ipc::get_typed::<MihomoConnectionsResp>("/connections"),
+            )
+        },
+    ).await else {
         return ActiveProxyInfo::default();
     };
     let proxies_val = proxies_res.ok().map(|(v, _)| v);
@@ -470,6 +494,28 @@ pub(crate) fn invalidate_slow_shield() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn cold_probe_discovers_once_and_recovers_on_the_next_sample() {
+        let requests = std::cell::Cell::new(0);
+        let details = || async {
+            requests.set(requests.get() + 1);
+            42
+        };
+        assert_eq!(with_config(false, async { Err::<u8, _>(()) }, details()).await, None);
+        assert_eq!(requests.get(), 0);
+        assert_eq!(with_config(false, async { Ok::<_, ()>(1) }, details()).await, Some((1, 42)));
+        assert_eq!(requests.get(), 1);
+    }
+
+    #[tokio::test]
+    async fn known_controller_keeps_concurrent_config_and_detail_requests() {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let observed = tokio::time::timeout(Duration::from_secs(1),
+            with_config(true, rx, async { tx.send(10).unwrap(); 20 }),
+        ).await.unwrap();
+        assert_eq!(observed, Some((10, 20)));
+    }
 
     #[test]
     fn rule_probe_matches_core_payloads_and_ignores_disabled_or_unreachable_rules() {

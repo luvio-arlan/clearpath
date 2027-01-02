@@ -2,7 +2,7 @@ use crate::models::{HandoffPayload, NodeConfig};
 use crate::storage;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime};
 use tokio::io::AsyncReadExt;
 
 static LEGACY_DIR_READY: AtomicBool = AtomicBool::new(false);
@@ -15,6 +15,32 @@ const MAX_DRAIN_PER_TICK: usize = 16;
 pub struct InboxDrain {
     pub imported: Vec<NodeConfig>,
     pub rejected: Vec<String>,
+    retry: bool,
+}
+
+const RESCAN_INTERVAL: Duration = Duration::from_secs(30);
+type InboxTimes = [Option<SystemTime>; 2];
+
+#[derive(Default)]
+pub(crate) struct InboxWatch {
+    last_scan: Option<(InboxTimes, Instant)>,
+}
+
+impl InboxWatch {
+    fn due(&mut self, times: Option<InboxTimes>, now: Instant) -> bool {
+        if self.last_scan.is_some_and(|(old, at)| {
+            Some(old) == times && now.duration_since(at) < RESCAN_INTERVAL
+        }) {
+            return false;
+        }
+        self.last_scan = times.map(|t| (t, now));
+        true
+    }
+
+    pub(crate) async fn changed(&mut self) -> bool {
+        let times = tokio::task::spawn_blocking(storage::inbox_mtimes).await.ok().and_then(Result::ok);
+        self.due(times, Instant::now())
+    }
 }
 
 async fn shred_file_async(path: &Path) {
@@ -51,18 +77,28 @@ async fn quarantine(claimed: &Path, original: &Path, reason: &str, out: &mut Inb
 }
 
 async fn drain_dir(dir: &Path, out: &mut InboxDrain) {
-    let Ok(mut entries) = tokio::fs::read_dir(dir).await else {
-        return;
+    let mut entries = match tokio::fs::read_dir(dir).await {
+        Ok(entries) => entries,
+        Err(err) => {
+            out.retry |= err.kind() != std::io::ErrorKind::NotFound;
+            return;
+        }
     };
 
     let mut processed = 0usize;
     while processed < MAX_DRAIN_PER_TICK {
-        let Ok(Some(entry)) = entries.next_entry().await else {
-            break;
+        let entry = match entries.next_entry().await {
+            Ok(Some(entry)) => entry,
+            Ok(None) => break,
+            Err(_) => {
+                out.retry = true;
+                break;
+            }
         };
         let path = entry.path();
         if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
             if let Some(stem) = name.split_once(".json.claiming-").map(|(s, _)| s) {
+                out.retry = true;
                 let stale = tokio::fs::symlink_metadata(&path)
                     .await
                     .ok()
@@ -82,11 +118,14 @@ async fn drain_dir(dir: &Path, out: &mut InboxDrain) {
             continue;
         }
         let Ok(meta) = tokio::fs::symlink_metadata(&path).await else {
+            out.retry = true;
             continue;
         };
         if !meta.file_type().is_file() {
             continue;
         }
+        // 文件内容的继续写入未必会更新目录时间。候选项清空前保持原有每秒重试。
+        out.retry = true;
         processed += 1;
         let settled = meta
             .modified()
@@ -155,15 +194,24 @@ async fn drain_dir(dir: &Path, out: &mut InboxDrain) {
     }
 }
 
-pub async fn drain_inbox_async() -> InboxDrain {
+pub(crate) async fn drain_inbox_async(watch: &mut InboxWatch) -> InboxDrain {
     let mut out = InboxDrain::default();
     let primary = storage::inbox_dir();
     drain_dir(&primary, &mut out).await;
+    drain_legacy(&mut out).await;
+    if out.retry {
+        watch.last_scan = None;
+    }
+    out
+}
 
+async fn drain_legacy(out: &mut InboxDrain) {
     let legacy = storage::legacy_inbox_dir();
-    if !tokio::fs::try_exists(&legacy).await.unwrap_or(false) {
+    let exists = tokio::fs::try_exists(&legacy).await;
+    if !matches!(exists, Ok(true)) {
+        out.retry |= exists.is_err();
         LEGACY_DIR_READY.store(false, Ordering::Relaxed);
-        return out;
+        return;
     }
     if !LEGACY_DIR_READY.load(Ordering::Relaxed) {
         let dir = legacy.clone();
@@ -172,17 +220,54 @@ pub async fn drain_inbox_async() -> InboxDrain {
         })
         .await;
         if !matches!(secured, Ok(Ok(()))) {
-            return out;
+            out.retry = true;
+            return;
         }
         LEGACY_DIR_READY.store(true, Ordering::Relaxed);
     }
-    drain_dir(&legacy, &mut out).await;
-    out
+    drain_dir(&legacy, out).await;
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn idle_inbox_skips_enumeration_but_rescans_on_change_error_and_timeout() {
+        let now = Instant::now();
+        let mut watch = InboxWatch::default();
+        let primary = Some(SystemTime::UNIX_EPOCH);
+        assert!(watch.due(Some([primary, None]), now));
+        for i in 1..30 {
+            assert!(!watch.due(Some([primary, None]), now + Duration::from_secs(i)));
+        }
+        let later = now + RESCAN_INTERVAL;
+        assert!(watch.due(Some([primary, None]), later));
+        assert!(watch.due(Some([primary, primary]), later));
+        assert!(watch.due(Some([None, primary]), later));
+        assert!(watch.due(None, later));
+        assert!(watch.due(None, later));
+        assert!(watch.due(Some([None, primary]), later));
+    }
+
+    #[tokio::test]
+    async fn incomplete_handoff_and_orphan_claim_keep_one_second_retries() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        tokio::fs::create_dir(&dir).await.unwrap();
+        for file in ["node.json", "node.json.claiming-test"] {
+            let path = dir.join(file);
+            tokio::fs::write(&path, b"{").await.unwrap();
+            let mut batch = InboxDrain::default();
+            drain_dir(&dir, &mut batch).await;
+            assert!(batch.retry);
+            assert!(batch.imported.is_empty() && batch.rejected.is_empty());
+            tokio::fs::remove_file(&path).await.unwrap();
+        }
+        let mut empty = InboxDrain::default();
+        drain_dir(&dir, &mut empty).await;
+        assert!(!empty.retry);
+        tokio::fs::remove_dir(&dir).await.unwrap();
+    }
 
     #[tokio::test]
     async fn oversized_repeat_handoff_preserves_previous_quarantine() {

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useReducer, useSyncExternalStore } from "react";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
+import { subscribeVisible, whileVisible } from "../lib/visibility";
 import {
   appendSample,
   currentSession,
@@ -17,6 +18,7 @@ import { reportError } from "../lib/report";
 const KEEP_MS = 10 * 60_000;
 const BACKFILL_COOLDOWN_MS = 500;
 const EMPTY: TrafficPoint[] = [];
+const isPanel = () => new URLSearchParams(window.location.search).get("view") === "popover";
 
 let series: TrafficPoint[] = EMPTY;
 let stop: (() => void) | null = null;
@@ -36,7 +38,7 @@ function appendNow(pt: TrafficPoint) {
   notify();
 }
 
-function backfill(force = false) {
+function backfill(force = false, active?: () => boolean) {
   if (!isTauriRuntime()) return;
   const now = Date.now();
   if (!force && now >= lastBackfillAt && now - lastBackfillAt < BACKFILL_COOLDOWN_MS) return;
@@ -45,7 +47,7 @@ function backfill(force = false) {
   void api
     .getLiveTrafficHistory()
     .then((events) => {
-      if (id !== backfillId || !listeners.size || !events.length) return;
+      if (id !== backfillId || !listeners.size || !events.length || (active && !active()) || (document.hidden && !isPanel())) return;
       // Live samples keep flowing during a slow IPC read. Only use history to fill gaps.
       const end = Date.now();
       const history = events.filter((ev) => ev.ts <= end && ev.ts >= end - KEEP_MS).map(toPoint);
@@ -75,46 +77,46 @@ function previewSample(ts: number): TrafficPoint {
 }
 
 function start(): () => void {
+  const page = isPanel() ? null : document;
   if (!isTauriRuntime()) {
-    const now = Date.now();
-    for (let t = now - 70_000; t <= now; t += 1000) appendNow(previewSample(t));
-    const id = window.setInterval(() => appendNow(previewSample(Date.now())), 1000);
-    return () => window.clearInterval(id);
+    return whileVisible(() => {
+      const now = Date.now();
+      series = Array.from({ length: 71 }, (_, i) => previewSample(now - (70 - i) * 1000));
+      notify();
+      const id = window.setInterval(() => appendNow(previewSample(Date.now())), 1000);
+      return () => window.clearInterval(id);
+    }, page);
   }
   let alive = true;
-  let unlistenTraffic: (() => void) | null = null;
-  let unlistenPopover: (() => void) | null = null;
-  backfill(true);
-  void subscribeEvent<LiveTrafficEvent>("cockpit://live-traffic", (ev) => {
-    if (alive) ingest(toPoint(ev));
-  })
-    .then((fn) => {
-      if (alive) unlistenTraffic = fn;
-      else fn();
+  const traffic = subscribeVisible<LiveTrafficEvent>(
+    (receive) => subscribeEvent("cockpit://live-traffic", receive),
+    (ev) => ingest(toPoint(ev)),
+    (_, active) => backfill(true, active),
+    reportError("traffic.subscribe"),
+    page,
+  );
+  let unlistenPopover: (() => void) | undefined;
+  if (!page) {
+    void subscribeEvent<{ open?: boolean } | boolean>("cockpit://popover-visibility", (payload) => {
+      if (alive && (typeof payload === "boolean" ? payload : payload?.open)) backfill(true);
     })
-    .catch(reportError("traffic.subscribe"));
-  void subscribeEvent<{ open?: boolean } | boolean>("cockpit://popover-visibility", (payload) => {
-    if (!alive) return;
-    const open = typeof payload === "boolean" ? payload : Boolean(payload?.open);
-    if (open) backfill(true);
-  })
-    .then((fn) => {
-      if (alive) unlistenPopover = fn;
-      else fn();
-    })
-    .catch(reportError("traffic.history"));
+      .then((fn) => {
+        if (alive) unlistenPopover = fn;
+        else fn();
+      })
+      .catch(reportError("traffic.history"));
+  }
   const syncIfStale = () => {
-    if (!alive || document.hidden) return;
+    if (!alive || page?.hidden) return;
     const last = series[series.length - 1];
     if (!last || !isFreshSample(last.ts, Date.now())) backfill();
   };
-  document.addEventListener("visibilitychange", syncIfStale);
   window.addEventListener("focus", syncIfStale);
   return () => {
     alive = false;
-    unlistenTraffic?.();
+    backfillId++;
+    traffic.stop();
     unlistenPopover?.();
-    document.removeEventListener("visibilitychange", syncIfStale);
     window.removeEventListener("focus", syncIfStale);
   };
 }
@@ -122,7 +124,7 @@ function start(): () => void {
 function subscribe(fn: () => void) {
   listeners.add(fn);
   if (!stop) stop = start();
-  else {
+  else if (!document.hidden || isPanel()) {
     const last = series[series.length - 1];
     if (!last || !isFreshSample(last.ts, Date.now())) backfill();
   }

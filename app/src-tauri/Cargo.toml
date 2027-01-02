@@ -3,7 +3,7 @@ members = [".", "../helper", "../serde-with-macros"]
 default-members = [".", "../helper"]
 
 [workspace.package]
-version = "12.1.0"
+version = "12.2.0"
 
 [package]
 name = "native-isp-cockpit"
@@ -27,7 +27,7 @@ hex = "0.4"
 [dependencies]
 age = "0.13"
 sha2 = "0.10"
-tauri = { version = "2.13", features = ["tray-icon", "macos-private-api", "image-png"] }
+tauri = { version = "2.13", features = ["tray-icon", "macos-private-api", "image-png", "unstable"] }
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 # Keep the four related plugins on the same zbus 6 revision until crates.io catches up.

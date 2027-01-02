@@ -70,6 +70,10 @@ const engineListeners = new Set<() => void>();
 let lastFetch = 0;
 const reads = requestGate();
 
+export function isEngineBusy() {
+  return operation !== null || changing || !!shared.dnsPending || ["installing", "starting", "recovering"].includes(shared.phase);
+}
+
 const notify = () => {
   for (const fn of engineListeners) fn();
 };

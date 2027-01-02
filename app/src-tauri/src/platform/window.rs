@@ -132,18 +132,50 @@ pub(crate) fn ensure_popover_window(app: &AppHandle) -> Option<WebviewWindow> {
         .windows
         .iter()
         .find(|w| w.label == "popover")?;
-    #[cfg(target_os = "macos")]
-    let _panel_guard = arm_next_popover_panel_conversion();
-    match tauri::WebviewWindowBuilder::from_config(app, cfg).and_then(|b| b.build()) {
-        Ok(win) => {
+    // The NSPanel owns AppKit observers for its entire lifetime. Keep the
+    // native host and replace only its child WKWebView when the panel is idle.
+    let first = app.get_window("popover").is_none();
+    let create = || -> tauri::Result<()> {
+        let panel = if let Some(host) = app.get_window("popover") {
+            host
+        } else {
             #[cfg(target_os = "macos")]
-            make_popover_nonactivating(&win);
+            let _panel_guard = arm_next_popover_panel_conversion();
+            tauri::window::WindowBuilder::from_config(app, cfg)?.build()?
+        };
+        let child = tauri::webview::WebviewBuilder::from_config(cfg).auto_resize();
+        panel.add_child(child, tauri::LogicalPosition::new(0., 0.), panel.inner_size()?)?;
+        Ok(())
+    };
+    if let Err(err) = create() {
+        crate::storage::log::record("warn", &format!("popover webview build failed: {err}"));
+        return None;
+    }
+    let win = app.get_webview_window("popover")?;
+    let theme = if APPLIED_APPEARANCE_KEY.load(Ordering::SeqCst) == 1 { "obsidian" } else { "titanium" };
+    if first {
+        #[cfg(target_os = "macos")]
+        make_popover_nonactivating(&win);
+        apply_glass_surface(&win, theme, Some(POPOVER_GLASS_RADIUS));
+    } else {
+        set_window_theme(&win, theme);
+    }
+    Some(win)
+}
+
+pub(crate) fn rebuild_main(app: &AppHandle, tab: &str) -> Option<WebviewWindow> {
+    let mut cfg = app.config().app.windows.iter().find(|w| w.label == "main")?.clone();
+    // Only internal navigation keys reach this function, never a URL or a draft.
+    cfg.url = tauri::WebviewUrl::App(format!("index.html?tab={tab}").into());
+    cfg.visible = false;
+    match tauri::WebviewWindowBuilder::from_config(app, &cfg).and_then(|b| b.build()) {
+        Ok(win) => {
             let theme = if APPLIED_APPEARANCE_KEY.load(Ordering::SeqCst) == 1 { "obsidian" } else { "titanium" };
-            apply_glass_surface(&win, theme, Some(POPOVER_GLASS_RADIUS));
+            apply_glass_surface(&win, theme, None);
             Some(win)
-        },
+        }
         Err(err) => {
-            crate::storage::log::record("warn", &format!("popover window build failed: {err}"));
+            crate::storage::log::record("warn", &format!("main window rebuild failed: {err}"));
             None
         }
     }

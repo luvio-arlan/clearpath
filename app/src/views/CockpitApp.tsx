@@ -6,7 +6,8 @@ import { HOST_ONLY, MODE_KEY, discardsProxyDraft, isPage, proxyPage, switchWorks
 import { useTelemetry } from "../hooks/useTelemetry";
 import { useUpdater } from "../hooks/useUpdater";
 import { useExitSnapshot } from "../hooks/useExitProfile";
-import { useEngineStatus } from "../hooks/useEngine";
+import { areLinesBusy } from "../hooks/useLines";
+import { isEngineBusy, useEngineStatus } from "../hooks/useEngine";
 import { useScrollFade } from "../hooks/useScrollFade";
 import { normalizeMode } from "../lib/engine";
 import { AppConfirmDialogs, type LeaveTarget } from "../components/AppConfirmDialogs";
@@ -20,7 +21,7 @@ import { usePaletteActions } from "../hooks/usePaletteActions";
 import { useAppShortcuts } from "../hooks/useAppShortcuts";
 import { WelcomeCard } from "../components/WelcomeCard";
 import { cleanLabel } from "../lib/display";
-import { isTauriRuntime, subscribeEvent } from "../lib/tauri";
+import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import { useDeepLinkImport } from "../hooks/useDeepLinkImport";
 import { ipCareAlertLevel as readIpCareAlertLevel, summarizeAudit } from "../lib/diagnostic";
 import { reportError } from "../lib/report";
@@ -124,6 +125,7 @@ export const CockpitApp: React.FC = () => {
   const {
     nodes,
     nodesLoading,
+    hasPendingJobs,
     activeNode,
     isDemo,
     platformInfo,
@@ -247,6 +249,34 @@ export const CockpitApp: React.FC = () => {
   }, [nav, workspace, scrollRef]);
 
   const deepLink = useDeepLinkImport();
+  const idleTab = useRef<NavKey | null>(null);
+  useLayoutEffect(() => {
+    const busy = isProbing || isProbingCarriers || isAuditing || isRunningIpCare || isRunningWifiDiag || isRunningWifiFix;
+    const dialogOpen = addModalOpen || pendingDeleteNode || leaveFor || dialog?.open || deepLink.pending || updater.overlayOpen;
+    const updating = updater.stage === "downloading" || updater.stage === "installing";
+    idleTab.current = !busy && !dialogOpen && !updating && (page === "proxy" || page === "overview") ? page : null;
+  });
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let active = true;
+    const unlisten = subscribeEvent<number>("cockpit://prepare-idle", (ticket) => {
+      const tab = idleTab.current;
+      if (!active || !tab || dirtyDraft.current || hasPendingJobs() || isEngineBusy() || areLinesBusy()) return;
+      const live = (el: Element) => !el.closest('[role="dialog"][inert][data-state="closed"]');
+      if (Array.from(document.querySelectorAll('[role="dialog"],[role="alertdialog"],[aria-modal="true"],[aria-busy="true"]')).some(live)) return;
+      if (
+        Array.from(document.querySelectorAll<HTMLInputElement>("input, textarea")).some(
+          (el) => live(el) && el.value && el.type !== "checkbox" && el.type !== "range",
+        )
+      )
+        return;
+      void api.approveIdleRelease(ticket, tab).catch(reportError("window.idle"));
+    });
+    return () => {
+      active = false;
+      void unlisten.then((fn) => fn()).catch(reportError("window.idle-unlisten"));
+    };
+  }, [hasPendingJobs]);
   useEffect(() => {
     if (deepLink.pending) setNav("profiles");
   }, [deepLink.pending, setNav]);

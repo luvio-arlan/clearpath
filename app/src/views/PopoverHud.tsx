@@ -3,7 +3,7 @@ import { Suspense, lazy, useEffect, useState } from "react";
 import { useTelemetry } from "../hooks/useTelemetry";
 import { usePopoverMotion } from "../hooks/usePopoverMotion";
 import { isWindowsPlatform } from "../lib/platform";
-import { subscribeEvent } from "../lib/tauri";
+import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import { formatTagVersion } from "../lib/updater";
 import type { GitHubReleaseInfo } from "../types/telemetry";
 import { TrayHoverCard } from "./TrayHoverCard";
@@ -25,14 +25,20 @@ const panelLoading = (
 function useUpdateTag() {
   const [tag, setTag] = useState<string | null>(null);
   useEffect(() => {
+    if (!isTauriRuntime()) return;
     let active = true;
+    let received = false;
     let unlisten: (() => void) | null = null;
     subscribeEvent<GitHubReleaseInfo>("cockpit://update-available", (info) => {
-      if (active && info.hasUpdate) setTag(formatTagVersion(info.latestVersion));
+      received = true;
+      if (active) setTag(info.hasUpdate ? formatTagVersion(info.latestVersion) : null);
     })
-      .then((fn) => {
-        if (active) unlisten = fn;
-        else fn();
+      .then(async (fn) => {
+        if (!active) return fn();
+        unlisten = fn;
+        if (received) return;
+        const cached = await api.getCachedRelease();
+        if (active && !received && cached?.info.hasUpdate) setTag(formatTagVersion(cached.info.latestVersion));
       })
       .catch(reportError("popover.load-panel"));
     return () => {

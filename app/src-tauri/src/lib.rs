@@ -177,7 +177,16 @@ pub fn run() {
             }
             Ok(())
         })
+        .on_window_event(|win, event| {
+            if win.label() == "main" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    tray::collapse_to_tray_internal(win.app_handle());
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
+            commands::approve_idle_release,
             commands::list_nodes,
             commands::get_recent_logs,
             commands::record_ui_error,
@@ -210,6 +219,7 @@ pub fn run() {
             commands::get_settings,
             commands::update_settings,
             commands::check_github_release_cmd,
+            commands::get_cached_release,
             commands::prepare_for_update,
             commands::open_main_tab,
             commands::collapse_to_tray,
@@ -277,6 +287,12 @@ pub fn run() {
             if let Some(state) = _app_handle.try_state::<Arc<CockpitState>>() {
                 tray::show_main_window_internal(_app_handle, &state);
             }
+        }
+        tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::Destroyed, .. } if label == "main" => {
+            tray::idle::on_main_destroyed(_app_handle);
+        }
+        tauri::RunEvent::ExitRequested { code: None, api, .. } if tray::idle::keep_running(_app_handle) => {
+            api.prevent_exit();
         }
         tauri::RunEvent::Exit => {
             if smoke::active() {

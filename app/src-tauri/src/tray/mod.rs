@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{App, AppHandle, Emitter, EventTarget, Manager, PhysicalPosition, WindowEvent};
 
+pub(crate) mod idle;
 mod indicator;
 mod layout;
 pub use indicator::*;
@@ -213,6 +214,7 @@ pub fn hide_popover_animated(app: &AppHandle) {
             },
         );
         if !was_open && !pop.is_visible().unwrap_or(false) {
+            idle::defer_panel(app, seq);
             return;
         }
         let app_clone = app.clone();
@@ -223,6 +225,7 @@ pub fn hide_popover_animated(app: &AppHandle) {
                 if POPOVER_SEQ.load(Ordering::SeqCst) == seq && !POPOVER_OPEN.load(Ordering::SeqCst) {
                     if let Some(p) = app_for_main.get_webview_window("popover") {
                         let _ = p.hide();
+                        idle::defer_panel(&app_for_main, seq);
                     }
                 }
             });
@@ -231,28 +234,29 @@ pub fn hide_popover_animated(app: &AppHandle) {
 }
 
 pub fn show_main_window_internal(app: &AppHandle, state: &Arc<CockpitState>) {
+    idle::show(app, state, None);
+}
+
+fn present_main(app: &AppHandle, state: &Arc<CockpitState>, win: &tauri::WebviewWindow) {
     #[cfg(target_os = "macos")]
     {
         let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
     }
     hide_popover_animated(app);
-    if let Some(win) = app.get_webview_window("main") {
-        let _ = win.show();
-        let _ = win.unminimize();
-        let _ = win.set_focus();
-        state.wake_on_window_shown();
-        let app_clone = app.clone();
-        let state_clone = Arc::clone(state);
-        tauri::async_runtime::spawn(async move {
-            state_clone
-                .push_snapshot_to_window(&app_clone, "main")
-                .await;
-        });
-    }
+    let _ = win.show();
+    let _ = win.unminimize();
+    let _ = win.set_focus();
+    state.wake_on_window_shown();
+    let app_clone = app.clone();
+    let state_clone = Arc::clone(state);
+    tauri::async_runtime::spawn(async move {
+        state_clone.push_snapshot_to_window(&app_clone, "main").await;
+    });
 }
 
 pub fn collapse_to_tray_internal(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
+        idle::ask_main(app);
         let _ = win.hide();
     }
     #[cfg(target_os = "macos")]
@@ -456,8 +460,9 @@ fn open_popover_window(
 
 fn panel(app: &AppHandle) -> Option<tauri::WebviewWindow> {
     if let Some(win) = app.get_webview_window("popover") { return Some(win); }
+    let first = app.get_window("popover").is_none();
     let pop_win = crate::platform::window::ensure_popover_window(app)?;
-    {
+    if first {
         let _ = pop_win.set_shadow(true);
         #[cfg(target_os = "macos")]
         {
@@ -643,16 +648,6 @@ pub fn setup_tray_and_windows(app: &App, state: Arc<CockpitState>) -> tauri::Res
     }
     apply_macos_tray_layout(&tray, initial_mode);
     drop(settings);
-
-    if let Some(main_win) = app.get_webview_window("main") {
-        let handle = app.handle().clone();
-        main_win.on_window_event(move |event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                collapse_to_tray_internal(&handle);
-            }
-        });
-    }
 
     Ok(())
 }

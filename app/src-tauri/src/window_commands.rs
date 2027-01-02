@@ -1,7 +1,7 @@
 use crate::state::CockpitState;
 use crate::tray;
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, EventTarget, State};
+use tauri::{AppHandle, State};
 
 const NAV_TABS: [&str; 13] = [
     "overview", "proxy", "rules", "activity", "config", "network", "profiles", "ipcare", "wifi", "users", "audit", "shield", "settings",
@@ -14,12 +14,14 @@ pub fn open_main_tab(tab: String, app: AppHandle, state: State<'_, Arc<CockpitSt
     } else {
         "proxy".to_string()
     };
-    tray::show_main_window_internal(&app, &state);
-    let _ = app.emit_to(
-        EventTarget::webview_window("main"),
-        "cockpit://navigate-tab",
-        target,
-    );
+    tray::idle::show(&app, &state, Some(target));
+}
+
+#[tauri::command]
+pub fn approve_idle_release(window: tauri::WebviewWindow, app: AppHandle, ticket: u64, tab: String) {
+    if window.label() == "main" {
+        tray::idle::allow_main(app, ticket, tab);
+    }
 }
 
 #[tauri::command]

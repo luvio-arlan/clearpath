@@ -222,6 +222,16 @@ pub fn legacy_inbox_dir() -> PathBuf {
         .join("inbox")
 }
 
+// 仅从阻塞线程读取目录元数据。缺失的旧目录是正常情况，其他错误交给调用方重试。
+pub(crate) fn inbox_mtimes() -> std::io::Result<[Option<std::time::SystemTime>; 2]> {
+    let modified = |dir| match fs::metadata(dir) {
+        Ok(meta) => meta.modified().map(Some),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    };
+    Ok([modified(inbox_dir())?, modified(legacy_inbox_dir())?])
+}
+
 fn migrate_legacy_dir_inner(legacy: &Path, target: &Path) -> Result<(), String> {
     let marker = target.join(".legacy-migrated");
     if marker.try_exists().map_err(|e| format!("检查迁移记录失败: {e}"))?

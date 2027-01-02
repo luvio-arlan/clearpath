@@ -15,6 +15,7 @@ const FIRST_PAINT_TIMEOUT: Duration = Duration::from_secs(90);
 static START: OnceLock<Instant> = OnceLock::new();
 static OUT: OnceLock<PathBuf> = OnceLock::new();
 static MEASURING: AtomicBool = AtomicBool::new(false);
+static MAIN_REPAINTED: AtomicBool = AtomicBool::new(false);
 static PANEL_PAINTED: AtomicBool = AtomicBool::new(false);
 static DONE: AtomicBool = AtomicBool::new(false);
 
@@ -42,7 +43,7 @@ pub fn enable(out: PathBuf) -> std::io::Result<crate::storage::SmokeHome> {
 fn idle_window() -> Duration {
     let mut args = std::env::args().skip_while(|arg| arg != "--smoke-idle-secs");
     args.nth(1).and_then(|v| v.parse::<u64>().ok())
-        .filter(|secs| (10..=3600).contains(secs))
+        .filter(|secs| (10..=90_000).contains(secs))
         .map_or(IDLE_WINDOW, Duration::from_secs)
 }
 
@@ -57,7 +58,11 @@ pub fn on_first_paint(app: &AppHandle, view: &str) {
     if view == "popover" && active() {
         PANEL_PAINTED.store(true, Ordering::SeqCst);
     }
-    if view != "main" || !active() || MEASURING.swap(true, Ordering::SeqCst) {
+    if view != "main" || !active() {
+        return;
+    }
+    if MEASURING.swap(true, Ordering::SeqCst) {
+        MAIN_REPAINTED.store(true, Ordering::SeqCst);
         return;
     }
     let check_panel = std::env::args().any(|v| v == "--smoke-tray");
@@ -71,6 +76,12 @@ pub fn on_first_paint(app: &AppHandle, view: &str) {
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(SETTLE);
+        if std::env::args().any(|v| v == "--smoke-cycle") {
+            if let Err(error) = exercise_reopen(&app) {
+                finish(&app, serde_json::json!({ "ok": false, "error": error }));
+                return;
+            }
+        }
         let before = process_stats::sample();
         let window = Instant::now();
         let idle = idle_window();
@@ -93,6 +104,49 @@ pub fn on_first_paint(app: &AppHandle, view: &str) {
             finish(&app, report);
         }
     });
+}
+
+// Exercise the normal close path, including the frontend permission and Wry last-window exit.
+fn exercise_reopen(app: &AppHandle) -> Result<(), &'static str> {
+    let wait_for = |check: &dyn Fn() -> bool| {
+        for _ in 0..350 {
+            if check() { return true; }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        false
+    };
+    for _ in 0..2 {
+        crate::tray::hide_popover_animated(app);
+        let main = app.get_webview_window("main").ok_or("missing main window")?;
+        MAIN_REPAINTED.store(false, Ordering::SeqCst);
+        main.close().map_err(|_| "close failed")?;
+        drop(main);
+        if !wait_for(&|| app.webview_windows().is_empty()) {
+            return Err(if app.get_webview_window("main").is_some() {
+                "idle main did not retire"
+            } else {
+                "hidden panel did not release its webview"
+            });
+        }
+        let state = app.state::<std::sync::Arc<crate::state::CockpitState>>();
+        crate::tray::show_main_window_internal(app, &state);
+        if !wait_for(&|| MAIN_REPAINTED.load(Ordering::SeqCst)) {
+            return Err("reopened main did not paint");
+        }
+        if std::env::args().any(|v| v == "--smoke-tray") {
+            PANEL_PAINTED.store(false, Ordering::SeqCst);
+            let handle = app.clone();
+            app.run_on_main_thread(move || {
+                let state = handle.state::<std::sync::Arc<crate::state::CockpitState>>();
+                crate::tray::toggle_popover_at(&handle, 360., 0., 32., 22., crate::tray::PopoverMode::Hover, &state);
+            }).map_err(|_| "cannot open panel")?;
+            if !wait_for(&|| PANEL_PAINTED.load(Ordering::SeqCst)) {
+                return Err("reopened panel did not paint");
+            }
+        }
+        std::thread::sleep(SETTLE);
+    }
+    Ok(())
 }
 
 /// 首帧迟迟不来（白屏、前端崩溃）时按失败退出，避免 CI 挂死。

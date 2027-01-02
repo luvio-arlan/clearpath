@@ -54,6 +54,12 @@ import type {
 
 export const isTauriRuntime = (): boolean => import.meta.env?.MODE === "desktop" || (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window);
 
+interface ReleaseCheck {
+  info: GitHubReleaseInfo;
+  checkedAtMs: number;
+  cached: boolean;
+}
+
 export async function browserPreview() {
   if (import.meta.env.MODE === "desktop") throw new Error("预览数据仅供浏览器使用");
   return import("./preview");
@@ -72,6 +78,7 @@ export const api = {
   listNodes: (): Promise<NodeConfig[]> => invoke("list_nodes"),
   getRecentLogs: (limit?: number): Promise<string[]> => invoke("get_recent_logs", { limit: limit ?? null }),
   recordUiError: (scope: string, message: string): Promise<void> => invoke("record_ui_error", { scope, message }),
+  approveIdleRelease: (ticket: number, tab: string): Promise<void> => invoke("approve_idle_release", { ticket, tab }),
   reportFirstPaint: (view: "main" | "popover"): Promise<void> => invoke("report_first_paint", { view }),
   getActiveNodeId: (): Promise<string | null> => invoke("get_active_node_id"),
   setActiveNode: (nodeId: string): Promise<void> => invoke("set_active_node", { nodeId }),
@@ -101,7 +108,8 @@ export const api = {
   updateSettings: (patch: AppSettingsPatch): Promise<AppSettings> => invoke("update_settings", { patch }),
   getPlatformInfo: (): Promise<PlatformInfo> => invoke("get_platform_info"),
   playUiSound: (cue: string): Promise<boolean> => invoke("play_ui_sound", { cue }),
-  checkGitHubRelease: (): Promise<GitHubReleaseInfo> => invoke("check_github_release_cmd"),
+  getCachedRelease: (): Promise<ReleaseCheck | null> => invoke("get_cached_release"),
+  checkGitHubRelease: (automatic: boolean): Promise<ReleaseCheck> => invoke("check_github_release_cmd", { automatic }),
   prepareForUpdate: (): Promise<void> => invoke("prepare_for_update"),
   openMainTab: (tab: string): Promise<void> => (isTauriRuntime() ? invoke("open_main_tab", { tab }) : previewMain(tab)),
   collapseToTray: (): Promise<void> => invoke("collapse_to_tray"),

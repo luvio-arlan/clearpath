@@ -3,8 +3,7 @@ use crate::state::{self, CockpitState};
 use semver::Version;
 use serde_json::Value;
 use std::env::consts::{ARCH, OS};
-use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_notification::NotificationExt;
@@ -18,8 +17,7 @@ const REPO_MANIFEST_URLS: [&str; 2] = [
     "https://github.com/luvio-arlan/clearpath/releases/latest/download/latest.json",
     "https://github.com/luvio-arlan/native-isp-vps/releases/latest/download/latest.json",
 ];
-static LAST_SUCCESS_SECS: AtomicI64 = AtomicI64::new(0);
-const PERIODIC_CHECK_INTERVAL_SECS: i64 = 6 * 60 * 60;
+const PERIODIC_CHECK_INTERVAL_MS: i64 = 6 * 60 * 60 * 1000;
 const PERIODIC_WAKE_TICK_SECS: u64 = 30 * 60;
 
 fn default_release_info(current: &str) -> GitHubReleaseInfo {
@@ -137,14 +135,77 @@ fn parse_manifest_info_for(current: &str, json: &Value, os: &str, arch: &str) ->
     info
 }
 
-fn should_run_periodic_check(enabled: bool, last_checked_secs: i64, now_secs: i64) -> bool {
-    enabled
-        && (last_checked_secs == 0
-            || now_secs < last_checked_secs
-            || now_secs.saturating_sub(last_checked_secs) >= PERIODIC_CHECK_INTERVAL_SECS)
+// A window can be recreated repeatedly during one app session. Keep successful
+// release metadata in the native process only. Update handles are never cached here.
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseCheck {
+    pub info: GitHubReleaseInfo,
+    checked_at_ms: i64,
+    pub cached: bool,
 }
 
-pub async fn check_github_release() -> GitHubReleaseInfo {
+struct ReleaseCache {
+    last: Mutex<Option<ReleaseCheck>>,
+    flight: tokio::sync::Mutex<()>,
+}
+
+impl ReleaseCache {
+    const fn new() -> Self {
+        Self {
+            last: Mutex::new(None),
+            flight: tokio::sync::Mutex::const_new(()),
+        }
+    }
+
+    fn get(&self, now: i64) -> Option<ReleaseCheck> {
+        let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
+        let hit = last.as_ref()?;
+        if !crate::clock::is_fresh(now, hit.checked_at_ms, PERIODIC_CHECK_INTERVAL_MS) {
+            *last = None;
+            return None;
+        }
+        Some(hit.clone())
+    }
+
+    async fn check(
+        &self,
+        automatic: bool,
+        fetch: impl std::future::Future<Output = GitHubReleaseInfo>,
+    ) -> ReleaseCheck {
+        // Recheck freshness after any overlapping background query has completed.
+        let _flight = self.flight.lock().await;
+        if automatic {
+            if let Some(hit) = self.get(crate::clock::now_ms()) {
+                return hit;
+            }
+        }
+        let result = ReleaseCheck {
+            info: fetch.await,
+            checked_at_ms: crate::clock::now_ms(),
+            cached: false,
+        };
+        if result.info.latest_version.is_some() {
+            *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(ReleaseCheck {
+                cached: true,
+                ..result.clone()
+            });
+        }
+        result
+    }
+}
+
+static RELEASES: ReleaseCache = ReleaseCache::new();
+
+pub fn cached_release() -> Option<ReleaseCheck> {
+    RELEASES.get(crate::clock::now_ms())
+}
+
+pub async fn check_github_release(automatic: bool) -> ReleaseCheck {
+    RELEASES.check(automatic, fetch_github_release()).await
+}
+
+async fn fetch_github_release() -> GitHubReleaseInfo {
     let current = env!("CARGO_PKG_VERSION");
     let Ok(client) = crate::platform::http::client_builder()
         .connect_timeout(Duration::from_secs(4))
@@ -180,10 +241,6 @@ pub async fn check_github_release() -> GitHubReleaseInfo {
                 parse_release_info_for(current, &parsed, OS, ARCH)
             };
             if info.latest_version.is_some() {
-                LAST_SUCCESS_SECS.store(
-                    time::OffsetDateTime::now_utc().unix_timestamp(),
-                    Ordering::Relaxed,
-                );
                 return info;
             }
         }
@@ -200,20 +257,19 @@ pub fn spawn_periodic_check(app: AppHandle, state: Arc<CockpitState>) {
         loop {
             tokio::time::sleep(Duration::from_secs(delay_secs)).await;
             delay_secs = PERIODIC_WAKE_TICK_SECS;
-            let enabled = state.settings.read().await.auto_check_updates;
-            let now_secs = time::OffsetDateTime::now_utc().unix_timestamp();
-            if !should_run_periodic_check(
-                enabled,
-                LAST_SUCCESS_SECS.load(Ordering::Relaxed),
-                now_secs,
-            ) {
+            if !state.settings.read().await.auto_check_updates {
                 continue;
             }
-            let info = check_github_release().await;
-            if !info.has_update {
+            let result = check_github_release(true).await;
+            if result.cached || result.info.latest_version.is_none() {
                 continue;
             }
+            let info = result.info;
             let _ = app.emit("cockpit://update-available", &info);
+            if !info.has_update {
+                last_notified_version = None;
+                continue;
+            }
             if let Some(latest) = info.latest_version.as_deref() {
                 let already_notified = last_notified_version.as_deref() == Some(latest);
                 if info.updater_ready && !already_notified && !state::any_window_visible(&app) {
@@ -365,26 +421,36 @@ mod tests {
         assert!(!info.updater_ready);
     }
 
-    #[test]
-    fn periodic_check_respects_toggle_and_six_hour_interval() {
-        let base = 1_700_000_000_i64;
-        assert!(should_run_periodic_check(true, 0, 45));
-        assert!(should_run_periodic_check(true, base, base - 1));
-        assert!(!should_run_periodic_check(false, 0, 45));
-        assert!(!should_run_periodic_check(
-            false,
-            base,
-            base + PERIODIC_CHECK_INTERVAL_SECS
-        ));
-        assert!(!should_run_periodic_check(
-            true,
-            base,
-            base + PERIODIC_CHECK_INTERVAL_SECS - 1
-        ));
-        assert!(should_run_periodic_check(
-            true,
-            base,
-            base + PERIODIC_CHECK_INTERVAL_SECS
-        ));
+    #[tokio::test]
+    async fn automatic_updates_share_a_success_but_manual_checks_always_fetch() {
+        let cache = ReleaseCache::new();
+        let response = async {
+            tokio::task::yield_now().await;
+            version_info("1.0.0", &json!("1.1.0"))
+        };
+        let (a, b) = tokio::join!(
+            biased;
+            cache.check(true, response),
+            cache.check(true, async { panic!("duplicate query") }),
+        );
+        assert!(!a.cached && b.cached && b.info.has_update);
+        assert_eq!(a.checked_at_ms, b.checked_at_ms);
+        let manual = cache.check(false, async { version_info("1.0.0", &json!("1.0.0")) }).await;
+        assert!(!manual.cached && !manual.info.has_update);
+        assert!(!cache.get(manual.checked_at_ms).unwrap().info.has_update);
+    }
+
+    #[tokio::test]
+    async fn failures_never_fill_the_cache_and_six_hours_or_clock_rollback_expire_it() {
+        let cache = ReleaseCache::new();
+        let failed = cache.check(true, async { default_release_info("1.0.0") }).await;
+        assert!(cache.get(failed.checked_at_ms).is_none());
+        let success = cache.check(true, async { version_info("1.0.0", &json!("1.1.0")) }).await;
+        let expiry = success.checked_at_ms + PERIODIC_CHECK_INTERVAL_MS;
+        assert!(cache.get(expiry - 1).is_some());
+        assert!(cache.get(expiry).is_none());
+        let next = cache.check(true, async { version_info("1.0.0", &json!("1.1.0")) }).await;
+        assert!(cache.get(next.checked_at_ms - 1).is_none());
+        assert!(cache.get(next.checked_at_ms).is_none());
     }
 }

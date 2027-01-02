@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { api, browserPreview, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import { AUTO_PROBE_INTERVAL_MS, RESUME_PROBE_STALE_MS, catalogGroups, leafDelay, resolveActiveGroup, shouldAutoProbe } from "../lib/lines";
 import { requestGate } from "../lib/requestGate";
+import { visibleInterval } from "../lib/visibility";
 import { recover, reportError } from "../lib/report";
 import type { ProxyCatalog } from "../types/engine";
 import type { SubscriptionLive } from "../types/subscription";
@@ -33,8 +34,12 @@ let refreshAfterSwitch = false;
 let lastLoadedAt = 0;
 let lastProbedAt = 0;
 let lastProbedGroup: string | null = null;
-let pollTimer: number | null = null;
+let stopAutoProbe: (() => void) | null = null;
 const listeners = new Set<() => void>();
+
+export function areLinesBusy() {
+  return probing !== null || queuedTest !== null || st.switching !== null || st.testing;
+}
 
 const set = (patch: Partial<LinesState>) => {
   st = { ...st, ...patch };
@@ -179,18 +184,9 @@ const onResume = () => {
 };
 
 function startAutoProbe() {
-  if (pollTimer != null || typeof window === "undefined") return;
-  pollTimer = window.setInterval(() => maybeAutoProbe(AUTO_PROBE_INTERVAL_MS), AUTO_PROBE_INTERVAL_MS);
-  document.addEventListener("visibilitychange", onResume);
+  if (stopAutoProbe || typeof window === "undefined") return;
+  stopAutoProbe = visibleInterval(() => maybeAutoProbe(), AUTO_PROBE_INTERVAL_MS, document, onResume);
   window.addEventListener("focus", onResume);
-}
-
-function stopAutoProbe() {
-  if (pollTimer == null || typeof window === "undefined") return;
-  window.clearInterval(pollTimer);
-  pollTimer = null;
-  document.removeEventListener("visibilitychange", onResume);
-  window.removeEventListener("focus", onResume);
 }
 
 function subscribe(fn: () => void) {
@@ -225,7 +221,11 @@ function subscribe(fn: () => void) {
   }
   return () => {
     listeners.delete(fn);
-    if (listeners.size === 0) stopAutoProbe();
+    if (listeners.size === 0) {
+      stopAutoProbe?.();
+      stopAutoProbe = null;
+      window.removeEventListener("focus", onResume);
+    }
   };
 }
 

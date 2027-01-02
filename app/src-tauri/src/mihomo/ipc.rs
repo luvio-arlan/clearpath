@@ -63,6 +63,10 @@ impl Endpoint {
 static LAST_GOOD: Mutex<Option<Endpoint>> = Mutex::new(None);
 static MANAGED: Mutex<Option<(String, String)>> = Mutex::new(None);
 
+pub(super) fn has_known_controller() -> bool {
+    is_managed_active() || LAST_GOOD.lock().is_ok_and(|g| g.is_some())
+}
+
 pub fn set_managed_controller(controller: Option<(String, String)>) -> bool {
     if let Ok(mut g) = MANAGED.lock() {
         if *g != controller {

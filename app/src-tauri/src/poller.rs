@@ -151,9 +151,12 @@ pub async fn recent_snapshot(state: &CockpitState, max_age_ms: i64) -> Option<Te
         .then(|| snap.clone())
 }
 
-pub async fn process_inbox(app: &AppHandle, state: &Arc<CockpitState>) -> bool {
+async fn process_inbox(app: &AppHandle, state: &Arc<CockpitState>, watch: &mut inbox::InboxWatch) -> bool {
+    if !watch.changed().await {
+        return false;
+    }
     let _change = state.node_change_lock.lock().await;
-    let inbox::InboxDrain { imported, rejected } = inbox::drain_inbox_async().await;
+    let inbox::InboxDrain { imported, rejected, .. } = inbox::drain_inbox_async(watch).await;
     if !rejected.is_empty() {
         let _ = app
             .notification()
@@ -411,11 +414,7 @@ pub async fn poll_once(
     let needs_auto_leak = snapshot.local_shield.mihomo_connected
         && !snapshot.local_shield.mode.eq_ignore_ascii_case("direct")
         && snapshot.local_shield.ipv6_leak.is_none();
-    {
-        let mut latest = state.latest_snapshot.write().await;
-        *latest = Some(snapshot.clone());
-    }
-    state::emit_to_visible_windows(app, "cockpit://telemetry", &snapshot);
+    state.publish_snapshot(app, snapshot).await;
     if needs_auto_leak {
         spawn_auto_leak_check_if_needed(app.clone(), Arc::clone(state), 0);
     }
@@ -444,11 +443,12 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
     let inbox_app = app_handle.clone();
     let inbox_state = Arc::clone(&state);
     tauri::async_runtime::spawn(async move {
+        let mut watch = inbox::InboxWatch::default();
         let mut interval = tokio::time::interval(Duration::from_secs(1));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             interval.tick().await;
-            if process_inbox(&inbox_app, &inbox_state).await {
+            if process_inbox(&inbox_app, &inbox_state, &mut watch).await {
                 poll_once(&inbox_app, &inbox_state, false, true).await;
             }
         }

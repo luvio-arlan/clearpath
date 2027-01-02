@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, browserPreview, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import { detectBrowserPlatform } from "../lib/platform";
 import { startPendingJob } from "../lib/pendingJobs";
+import { subscribeVisible } from "../lib/visibility";
 import { useNodeResults } from "./useNodeResults";
 import { useWifiDiagnostics } from "./useWifiDiagnostics";
 import { renameNodeInList, reorderNodesByIds } from "../lib/nodeOrder";
@@ -63,6 +64,7 @@ export function useTelemetry(options?: UseTelemetryOptions) {
   const lightweight = options?.lightweight ?? false;
   const [deleted] = useState(() => new Set<string>());
   const jobs = useRef(new Map<string, symbol>());
+  const hasPendingJobs = useCallback(() => jobs.current.size > 0, []);
   const activeGeneration = useRef(0);
   const selectedId = useRef<string | null>(null);
   const settingsDemoRef = useRef(false);
@@ -218,11 +220,23 @@ export function useTelemetry(options?: UseTelemetryOptions) {
       );
     };
 
-    register(
-      subscribeEvent<TelemetrySnapshot>("cockpit://telemetry", (snap) => {
-        storeSnapshot(snap.nodeId, snap);
-      }),
+    const telemetry = subscribeVisible<TelemetrySnapshot>(
+      (receive) => subscribeEvent("cockpit://telemetry", receive),
+      (snap) => storeSnapshot(snap.nodeId, snap),
+      (resumed, active) => {
+        if (!resumed || !isTauriRuntime()) return;
+        void api
+          .getLatestTelemetry()
+          .then((snap) => {
+            if (snap && active()) storeSnapshot(snap.nodeId, snap);
+          })
+          .catch(reportError("telemetry.resume"));
+      },
+      reportError("telemetry.subscribe"),
+      lightweight ? null : document,
     );
+    registrations.push(telemetry.ready);
+    unlisteners.push(telemetry.stop);
     register(
       subscribeEvent<NodeConfig[]>("cockpit://nodes-updated", (updated) => {
         received.add("nodes");
@@ -621,6 +635,7 @@ export function useTelemetry(options?: UseTelemetryOptions) {
   }, [theme, glassTransparency]);
 
   return {
+    hasPendingJobs,
     nodesLoading,
     nodes,
     activeNode,

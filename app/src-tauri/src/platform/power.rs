@@ -53,11 +53,11 @@ impl PowerTracker {
 
     #[cfg(any(target_os = "macos", test))]
     pub fn mark_screen_wake(&self, now_ms: i64) -> bool {
-        self.screen_asleep.store(false, Ordering::SeqCst);
+        let was_dark = self.screen_asleep.swap(false, Ordering::SeqCst);
         if self.system_asleep.load(Ordering::SeqCst) {
             return self.mark_wake(now_ms);
         }
-        false
+        was_dark
     }
 
     pub fn record_resume(&self, wake_ms: i64) {
@@ -250,7 +250,10 @@ mod tests {
 
         p.mark_screen_sleep();
         assert!(p.is_screen_asleep() && !p.is_system_asleep());
-        assert!(!p.mark_screen_wake(550_000));
+        assert!(p.mark_screen_wake(550_000));
+        assert!(!p.mark_screen_wake(550_001));
+        assert!(p.take_pending_resume().is_none());
+        assert_eq!(p.wake_epoch(), 1);
         assert!(!p.is_screen_asleep());
 
         p.mark_sleep(600_000);

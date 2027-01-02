@@ -4,7 +4,7 @@ use crate::exit_profile::{self, ExitProfileSnapshot};
 use crate::local_probe;
 use crate::models::{
     AiProbeResult, AppSettings, AppSettingsPatch, AuditReport, CachedDiagnostics,
-    CarrierQualitySnapshot, DetectedExitNode, GitHubReleaseInfo, HandoffPayload, HistoryBucket,
+    CarrierQualitySnapshot, DetectedExitNode, HandoffPayload, HistoryBucket,
     IpCareNodeState, IpIntelKeysPatch, IpIntelKeysStatus, LeakCheckResult, LocalWifiReport,
     NodeConfig, StabilityReport, TelemetrySnapshot, WifiQuickFixResult,
 };
@@ -671,10 +671,15 @@ pub async fn prepare_for_update(state: State<'_, Arc<CockpitState>>) -> Result<(
 }
 
 #[tauri::command]
-pub async fn check_github_release_cmd(app: AppHandle) -> Result<GitHubReleaseInfo, String> {
-    let info = updater::check_github_release().await;
-    if info.has_update {
-        let _ = app.emit_to(EventTarget::webview_window("popover"), "cockpit://update-available", &info);
+pub fn get_cached_release() -> Option<updater::ReleaseCheck> {
+    updater::cached_release()
+}
+
+#[tauri::command]
+pub async fn check_github_release_cmd(app: AppHandle, automatic: bool) -> Result<updater::ReleaseCheck, String> {
+    let result = updater::check_github_release(automatic).await;
+    if !result.cached && result.info.latest_version.is_some() {
+        let _ = app.emit_to(EventTarget::webview_window("popover"), "cockpit://update-available", &result.info);
     }
-    Ok(info)
+    Ok(result)
 }

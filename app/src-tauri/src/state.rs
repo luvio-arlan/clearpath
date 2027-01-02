@@ -147,6 +147,18 @@ impl CockpitState {
         self.carrier_wake.notify_one();
     }
 
+    pub(crate) async fn publish_snapshot(&self, app: &AppHandle, snapshot: TelemetrySnapshot) {
+        let mut windows = visible_windows(app).peekable();
+        // 缓存始终更新。没有界面消费时，不为发送事件复制整份历史和客户端列表。
+        let event = windows.peek().map(|_| snapshot.clone());
+        *self.latest_snapshot.write().await = Some(snapshot);
+        if let Some(event) = event {
+            for label in windows {
+                let _ = app.emit_to(EventTarget::webview_window(label), "cockpit://telemetry", &event);
+            }
+        }
+    }
+
     pub async fn push_snapshot_to_window(&self, app: &AppHandle, label: &str) {
         if let Some(snap) = self.latest_snapshot.read().await.clone() {
             let _ = app.emit_to(
@@ -164,25 +176,23 @@ impl CockpitState {
     }
 }
 
+fn visible_windows(app: &AppHandle) -> impl Iterator<Item = &'static str> + '_ {
+    let awake = !crate::platform::power::is_system_asleep() && !crate::platform::power::is_screen_asleep();
+    WINDOW_LABELS.into_iter().filter(move |&label| {
+        awake && app.get_webview_window(label).is_some_and(|win| {
+            win.is_visible().unwrap_or(false) && (label != "main" || !win.is_minimized().unwrap_or(false))
+        })
+    })
+}
+
 pub fn emit_to_visible_windows<T: Serialize + Clone>(app: &AppHandle, event: &str, payload: &T) {
-    for label in WINDOW_LABELS {
-        if let Some(win) = app.get_webview_window(label) {
-            if win.is_visible().unwrap_or(false) {
-                let _ = app.emit_to(EventTarget::webview_window(label), event, payload);
-            }
-        }
+    for label in visible_windows(app) {
+        let _ = app.emit_to(EventTarget::webview_window(label), event, payload);
     }
 }
 
 pub fn any_window_visible(app: &AppHandle) -> bool {
-    if crate::platform::power::is_system_asleep() || crate::platform::power::is_screen_asleep() {
-        return false;
-    }
-    WINDOW_LABELS.iter().any(|label| {
-        app.get_webview_window(label)
-            .and_then(|w| w.is_visible().ok())
-            .unwrap_or(false)
-    })
+    visible_windows(app).next().is_some()
 }
 
 #[cfg(test)]

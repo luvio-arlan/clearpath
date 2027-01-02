@@ -73,6 +73,8 @@ Clearpath 是 Tauri v2 桌面应用：React 前端运行在系统 WebView 里，
 - **桌面构建**：Tauri 和启动依赖检查使用 `vite build --mode desktop`，排除浏览器预览样本。[启动检查](../scripts/check-startup.mjs)验证两种窗口能独立加载、工具页面按需导入及静态资源完整。日志按文件去重，报告菜单栏预载（面板、右键菜单、提示层）、主窗口默认连接页（含提示层）及全部 JS 和 CSS 的字节数。浏览器调试使用 `pnpm dev:web`。线路列表超过 150 条时按可视范围渲染；调整地区标题高度、行间距时须同步 `visibleSections` 和两档窗口的滚动测试。
 
 - **本机与 VPS 数据不串**：代理页只展示本机视角（1Hz `cockpit://live-traffic` + `get_live_traffic_history`，延迟取当前出站线路），不得读取按 VPS 节点存储的 `snapshot.history` / `rttMs`；`useEngine`、`useLines`、`useExitProfile`、`useLiveTraffic` 为模块级共享缓存。
+- **关窗与恢复**　[窗口回收](../app/src-tauri/src/tray/idle.rs)只响应明确关窗。主页面要在关闭时确认处于空闲概览，20 秒后主线程复查关闭序号、隐藏、全屏和最大化状态。缺少确认就保留页面。只在内存保留导航键和窗口几何信息，重建时按菜单栏指定的目标页优先导航。浮窗有独立序号。保留原生 NSPanel，通过 Tauri 的 `unstable` 子视图接口只关闭并重建 WKWebView，避免面板销毁时触发 AppKit 的 KVO 异常。Wry 销毁最后一个窗口时继续运行 Rust 服务，主动退出仍执行退出策略。
+- **后台工作**　[页面可见性](../app/src/lib/visibility.ts)控制主窗口遥测和速率订阅，恢复时先监听再补读缓存。非激活浮窗沿用原生事件控制。内核流量采集、看门狗、通知和网络接管独立运行。后台每秒检查收件箱目录修改时间，未完成交接及读取错误保留逐秒重试，空目录每 30 秒兜底扫描。自动更新检查复用 6 小时内的成功结果，手动刷新始终查询服务器。
 - **轮询与缓存**：可见窗口轮询用 `useVisibleInterval`，恢复时至多补一次。后端用 `clock::is_fresh` 排除未来时间戳和已过期的记录。主机轮询、订阅快照和即时检测统一用 `LocalShieldStatus::apply_exit` 更新出口字段，DNS 结果单独处理。
 - **复用既有原语与最小 diff**：优先复用既有组件与工具（`Controls.tsx`、`Select.tsx`、`Primitives.tsx`、`RegionMark.tsx`、`charts/TimeSeriesChart`、`lib/display.ts`、`lib/floating.ts`、`ssh::run_output_bounded`、`storage::SaveGate`）；界面零 emoji（`lib/display.ts` 剥离换 `RegionMark`），静音区加 `data-sound="off"`。
 - **macOS 浮窗暗坑**：托盘浮窗（`tauri.conf.json` 中 `"create": false`）必须在 `platform/window.rs` 中于挂入 `WKWebView` 前先转非激活 `NSPanel`（保持与 `TaoWindow` 等大 ivar 布局），否则 WebKit KVO 会跳过改类或导致切主题闪退。

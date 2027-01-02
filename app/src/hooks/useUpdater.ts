@@ -77,8 +77,8 @@ export function useUpdater(autoCheck: boolean, dirtyDraft: RefObject<boolean>) {
   const checkRef = useRef<{ silent: boolean } | null>(null);
   const mountedRef = useRef(false);
 
-  const publishRelease = useCallback((info: GitHubReleaseInfo) => {
-    lastCheckedAtRef.current = Date.now();
+  const publishRelease = useCallback((info: GitHubReleaseInfo, checkedAt = Date.now()) => {
+    lastCheckedAtRef.current = checkedAt;
     releaseInfoRef.current = info;
     setReleaseInfo(info);
   }, []);
@@ -119,6 +119,19 @@ export function useUpdater(autoCheck: boolean, dirtyDraft: RefObject<boolean>) {
         .catch(reportError("updater.check"));
     },
     [replaceTauriUpdate],
+  );
+
+  const applyRelease = useCallback(
+    (info: GitHubReleaseInfo, seq: number, checkedAt = Date.now(), cached = false) => {
+      publishRelease(info, checkedAt);
+      if (!info.hasUpdate || !info.updaterReady || tauriUpdateRef.current?.version !== info.latestVersion) replaceTauriUpdate(null);
+      setStage(info.hasUpdate ? "available" : "up-to-date");
+      setStageDetail(null);
+      setErrorMsg(null);
+      // Cache hits restore the badge. Installation still obtains and validates a fresh signed handle.
+      if (info.hasUpdate && info.updaterReady && !cached) hydrateTauriHandle(seq, info.latestVersion);
+    },
+    [hydrateTauriHandle, publishRelease, replaceTauriUpdate],
   );
 
   // 浏览器预览：模拟一次检查，得到样例新版本，便于目测更新卡片。
@@ -162,25 +175,17 @@ export function useUpdater(autoCheck: boolean, dirtyDraft: RefObject<boolean>) {
       checkRef.current = request;
 
       try {
-        const gh = await api.checkGitHubRelease();
+        let result = await api.checkGitHubRelease(silent);
         if (seq !== requestSeqRef.current) return;
-
-        if (gh.latestVersion && !gh.hasUpdate) {
-          publishRelease(gh);
-          replaceTauriUpdate(null);
-          setStage("up-to-date");
-          setStageDetail(null);
-          return;
+        // A manual request taking over a cache hit must still consult the server.
+        if (result.cached && !request.silent) {
+          result = await api.checkGitHubRelease(false);
+          if (seq !== requestSeqRef.current) return;
         }
+        const gh = result.info;
 
-        if (gh.hasUpdate) {
-          publishRelease(gh);
-          if (tauriUpdateRef.current?.version !== gh.latestVersion || !gh.updaterReady) replaceTauriUpdate(null);
-          setStage("available");
-          setStageDetail(null);
-          if (gh.updaterReady) {
-            hydrateTauriHandle(seq, gh.latestVersion);
-          }
+        if (gh.latestVersion) {
+          applyRelease(gh, seq, result.checkedAtMs, result.cached);
           return;
         }
 
@@ -206,7 +211,7 @@ export function useUpdater(autoCheck: boolean, dirtyDraft: RefObject<boolean>) {
         if (checkRef.current === request) checkRef.current = null;
       }
     },
-    [hydrateTauriHandle, markUnreachable, publishRelease, replaceTauriUpdate, simulatePreviewCheck],
+    [applyRelease, markUnreachable, publishRelease, replaceTauriUpdate, simulatePreviewCheck],
   );
 
   const checkInOverlay = useCallback(() => {
@@ -217,10 +222,6 @@ export function useUpdater(autoCheck: boolean, dirtyDraft: RefObject<boolean>) {
   useEffect(() => {
     if (!autoCheck || !isTauriRuntime()) return;
 
-    const startupTimer = window.setTimeout(() => {
-      void checkForUpdates(true);
-    }, 1500);
-
     const maybeRecheck = () => {
       if (installingRef.current) return;
       if (isPeriodicCheckDue(lastCheckedAtRef.current, Date.now())) {
@@ -228,6 +229,7 @@ export function useUpdater(autoCheck: boolean, dirtyDraft: RefObject<boolean>) {
       }
     };
 
+    const startupTimer = window.setTimeout(maybeRecheck, 1500);
     const interval = window.setInterval(maybeRecheck, PERIODIC_WAKE_POLL_MS);
     const onVisible = () => {
       if (document.visibilityState === "visible") maybeRecheck();
@@ -246,30 +248,26 @@ export function useUpdater(autoCheck: boolean, dirtyDraft: RefObject<boolean>) {
   useEffect(() => {
     if (!isTauriRuntime()) return;
     let active = true;
+    const initial = requestSeqRef.current;
     let unlisten: (() => void) | null = null;
     subscribeEvent<GitHubReleaseInfo>("cockpit://update-available", (info) => {
-      if (!active || !info.hasUpdate || installingRef.current) return;
-      const seq = ++requestSeqRef.current;
-      checkRef.current = null;
-      publishRelease(info);
-      if (tauriUpdateRef.current?.version !== info.latestVersion || !info.updaterReady) replaceTauriUpdate(null);
-      setStage("available");
-      setStageDetail(null);
-      setErrorMsg(null);
-      if (info.updaterReady) {
-        hydrateTauriHandle(seq, info.latestVersion);
-      }
+      if (!active || !info.latestVersion || installingRef.current || checkRef.current) return;
+      applyRelease(info, ++requestSeqRef.current);
     })
-      .then((fn) => {
-        if (active) unlisten = fn;
-        else fn();
+      .then(async (fn) => {
+        if (!active) return fn();
+        unlisten = fn;
+        if (initial !== requestSeqRef.current) return;
+        const cached = await api.getCachedRelease();
+        if (!active || !cached || initial !== requestSeqRef.current) return;
+        applyRelease(cached.info, initial, cached.checkedAtMs, true);
       })
       .catch(reportError("updater.subscribe"));
     return () => {
       active = false;
       unlisten?.();
     };
-  }, [hydrateTauriHandle, publishRelease, replaceTauriUpdate]);
+  }, [applyRelease]);
 
   useEffect(() => {
     if (!previewMode || !overlayOpen) return;
