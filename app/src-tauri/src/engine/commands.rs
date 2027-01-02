@@ -25,7 +25,8 @@ fn sys_proxy_bypass(entries: &[BypassEntry]) -> Vec<String> {
 }
 use std::sync::Arc;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, State};
+use crate::desktop::ServiceEmitter;
+use tauri::{AppHandle, State};
 
 const BUSY: &str = "引擎正在处理上一个操作，请稍候";
 
@@ -101,7 +102,7 @@ async fn clear_cached_leak(app: &AppHandle, state: &Arc<CockpitState>, recheck: 
     {
         let mut guard = state.latest_leak.write().await;
         if guard.take().is_some() {
-            let _ = app.emit(
+            let _ = app.broadcast(
                 "cockpit://leak-updated",
                 Option::<crate::models::LeakCheckResult>::None,
             );
@@ -109,7 +110,7 @@ async fn clear_cached_leak(app: &AppHandle, state: &Arc<CockpitState>, recheck: 
     }
     *state.latest_exit_profile.write().await = None;
     // 隐藏窗口也要清掉旧出口，重新显示时由前端按需探测。
-    let _ = app.emit("cockpit://exit-profile-updated", Option::<crate::exit_profile::ExitProfileSnapshot>::None);
+    let _ = app.broadcast("cockpit://exit-profile-updated", Option::<crate::exit_profile::ExitProfileSnapshot>::None);
     if recheck {
         crate::jobs::spawn_auto_leak_check_if_needed(app.clone(), Arc::clone(state), 1);
     }
@@ -189,7 +190,6 @@ pub(crate) async fn apply_candidate_locked(
     reload_running_locked(app, state, cfg, cur.temporary_tun()).await
 }
 
-#[tauri::command]
 pub async fn engine_status(
     app: AppHandle,
     state: State<'_, Arc<CockpitState>>,
@@ -208,7 +208,6 @@ async fn install_and_wait(update: bool) -> Result<(), String> {
     Err("网络服务已安装但未在预期时间内就绪，请稍后重试".into())
 }
 
-#[tauri::command]
 pub async fn engine_install_helper(
     app: AppHandle,
     state: State<'_, Arc<CockpitState>>,
@@ -252,7 +251,6 @@ pub async fn auto_update(app: AppHandle, state: Arc<CockpitState>) {
     state.engine.refresh(&app).await;
 }
 
-#[tauri::command]
 pub async fn engine_uninstall_helper(
     app: AppHandle,
     state: State<'_, Arc<CockpitState>>,
@@ -275,7 +273,6 @@ pub async fn engine_uninstall_helper(
     Ok(state.engine.refresh(&app).await)
 }
 
-#[tauri::command]
 pub async fn engine_start(
     profile_id: Option<String>,
     app: AppHandle,
@@ -375,7 +372,6 @@ async fn release_proxy(cur: &EngineStatus) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
 pub async fn engine_stop(
     app: AppHandle,
     state: State<'_, Arc<CockpitState>>,
@@ -401,7 +397,6 @@ pub async fn engine_stop(
 #[path = "preferences.rs"]
 mod preferences;
 
-#[tauri::command]
 pub async fn engine_set_mode(
     mode: String,
     app: AppHandle,
@@ -413,7 +408,6 @@ pub async fn engine_set_mode(
     preferences::change(&app, &state, preferences::Change::Mode(mode)).await
 }
 
-#[tauri::command]
 pub async fn engine_set_tun(
     enabled: bool,
     app: AppHandle,
@@ -422,7 +416,6 @@ pub async fn engine_set_tun(
     preferences::change(&app, &state, preferences::Change::Tun(enabled)).await
 }
 
-#[tauri::command]
 pub async fn engine_set_system_proxy(
     enabled: bool,
     app: AppHandle,
@@ -431,12 +424,10 @@ pub async fn engine_set_system_proxy(
     preferences::change(&app, &state, preferences::Change::Proxy(enabled)).await
 }
 
-#[tauri::command]
 pub async fn proxy_catalog() -> Result<ProxyCatalog, String> {
     Ok(proxies::catalog().await)
 }
 
-#[tauri::command]
 pub async fn proxy_select(
     group: String,
     name: String,
@@ -446,7 +437,7 @@ pub async fn proxy_select(
     let _op = state.engine.op_lock.try_lock().map_err(|_| BUSY)?;
     let ids = proxies::select(&group, &name).await?;
     clear_cached_leak(&app, &state, true).await;
-    let _ = app.emit("engine://selection", ());
+    let _ = app.broadcast("engine://selection", ());
     state.poll_wake.notify_one();
     let (catalog, _) = tokio::join!(proxies::catalog(), crate::mihomo::reset_snapshot(ids));
     if !catalog.connected {
@@ -455,22 +446,18 @@ pub async fn proxy_select(
     Ok(catalog)
 }
 
-#[tauri::command]
 pub async fn proxy_rules() -> Result<Option<Vec<crate::mihomo::LiveRule>>, String> {
     Ok(crate::mihomo::live_rules().await)
 }
 
-#[tauri::command]
 pub async fn update_geo_data() -> Result<(), String> {
     crate::mihomo::update_geo_data().await
 }
 
-#[tauri::command]
 pub async fn trace_route(host: String) -> Result<crate::mihomo::trace::RouteTrace, String> {
     crate::mihomo::trace::trace_host(&host).await
 }
 
-#[tauri::command]
 pub async fn probe_node_exit(
     name: String,
     fresh: Option<bool>,
@@ -483,34 +470,28 @@ pub async fn probe_node_exit(
     crate::mihomo::trace::probe_node_exit(&name, fresh.unwrap_or(false), host.as_deref()).await
 }
 
-#[tauri::command]
 pub async fn proxy_test(group: String) -> Result<ProxyCatalog, String> {
     proxies::test_group(&group).await
 }
 
-#[tauri::command]
 pub async fn proxy_connections() -> Result<crate::mihomo::connections::ConnectionsSnapshot, String> {
     crate::mihomo::connections::list().await
 }
 
-#[tauri::command]
 pub async fn proxy_close_connection(id: String) -> Result<(), String> {
     crate::mihomo::connections::close(&id).await
 }
 
-#[tauri::command]
 pub async fn proxy_close_connections(
     targets: Vec<crate::mihomo::connections::CloseTarget>,
 ) -> Result<crate::mihomo::connections::CloseReport, String> {
     crate::mihomo::connections::close_matching(targets).await
 }
 
-#[tauri::command]
 pub async fn proxy_close_all_connections() -> Result<(), String> {
     crate::mihomo::connections::close_all().await
 }
 
-#[tauri::command]
 pub async fn proxy_kernel_logs(after: u64, level: String) -> Result<crate::mihomo::logs::KernelLogBatch, String> {
     crate::mihomo::logs::poll(after, &level)
 }
@@ -522,7 +503,6 @@ fn lan_ipv4(ip: std::net::IpAddr) -> Option<String> {
     }
 }
 
-#[tauri::command]
 pub async fn lan_address() -> Result<Option<String>, String> {
     // UDP connect() only consults the routing table; TUN (198.18/15) addresses are filtered out.
     let probe = || {

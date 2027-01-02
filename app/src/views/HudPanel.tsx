@@ -121,7 +121,8 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
   const up = vps ? (vpsInfo.connected ? xui?.netUpBps : null) : throughput.tip?.up;
   const url = vps ? activeNode.subUrl : null;
   const copy = async () => {
-    if (url && (await copyText(url))) flashCopied();
+    const ok = activeNode.hasSubscription ? await api.copyActiveSubscription(activeNode.id).catch(() => false) : url && (await copyText(url));
+    if (ok) flashCopied();
     else flashFailure();
   };
   return (
@@ -207,7 +208,7 @@ export const HudPanel: React.FC<HudPanelProps> = ({ activeNode, isDemo, snapshot
               <Route className="h-4 w-4" />
               切换线路
             </button>
-          ) : url ? (
+          ) : url || (vps && activeNode.hasSubscription) ? (
             <button type="button" className="lg-glass-pill" onClick={copy}>
               {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
               {copied ? "已复制" : "复制订阅"}

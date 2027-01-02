@@ -177,6 +177,7 @@ pub(super) fn arm_on_main(
     mtm: objc2::MainThreadMarker,
     win: &WebviewWindow,
     seq: u64,
+    status: ScreenRect,
     on_dismiss: Arc<dyn Fn() + Send + Sync>,
 ) {
     use block2::RcBlock;
@@ -196,6 +197,9 @@ pub(super) fn arm_on_main(
     let win_global = win.clone();
     let global_block = RcBlock::new(move |_event: NonNull<NSEvent>| {
         let loc = NSEvent::mouseLocation();
+        // The status item now belongs to the service. Its mouse-down is a
+        // global event here. Only the service should toggle or switch the panel.
+        if status.contains(loc.x, loc.y) { return; }
         let (pop_num, pop_frame) =
             live_popover_geometry(&win_global).map_or((0, None), |(n, f)| (n, Some(f)));
         let (hit_num, hit_own) = MainThreadMarker::new().map_or((0, None), |m| {

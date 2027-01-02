@@ -26,29 +26,35 @@ pub use crate::webdav::*;
 pub use crate::window_commands::*;
 use crate::xui;
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, EventTarget, State};
+use crate::desktop::ServiceEmitter;
+use tauri::{AppHandle, State};
 
 const REFRESH_COALESCE_MS: i64 = 1500;
 
-#[tauri::command]
 pub async fn get_recent_logs(limit: Option<usize>) -> Result<Vec<String>, String> {
     let n = limit.unwrap_or(40).min(200);
     tokio::task::spawn_blocking(move || storage::log::recent(n)).await.map_err(|e| e.to_string())
 }
 
-#[tauri::command]
 pub async fn list_nodes(state: State<'_, Arc<CockpitState>>) -> Result<Vec<NodeConfig>, String> {
     Ok(state.nodes.read().await.clone())
 }
 
-#[tauri::command]
+pub async fn copy_active_subscription(node_id: String, state: State<'_, Arc<CockpitState>>) -> Result<bool, String> {
+    if !crate::desktop::visible("popover") { return Ok(false); }
+    let _change = state.node_change_lock.lock().await;
+    if state.active_node_id.read().await.as_ref() != Some(&node_id) { return Ok(false); }
+    let link = state.nodes.read().await.iter().find(|node| node.id == node_id)
+        .and_then(|node| node.sub_url.clone()).filter(|link| !link.is_empty());
+    Ok(link.is_some_and(|link| crate::platform::window::copy_subscription(&link)))
+}
+
 pub async fn get_active_node_id(
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<Option<String>, String> {
     Ok(state.active_node_id.read().await.clone())
 }
 
-#[tauri::command]
 pub async fn set_active_node(
     node_id: String,
     app: AppHandle,
@@ -65,7 +71,6 @@ pub async fn set_active_node(
     Ok(())
 }
 
-#[tauri::command]
 pub async fn detect_current_exit_node(
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<DetectedExitNode, String> {
@@ -79,7 +84,6 @@ pub async fn detect_current_exit_node(
     Ok(detected)
 }
 
-#[tauri::command]
 pub async fn upsert_node(
     payload: HandoffPayload,
     app: AppHandle,
@@ -97,14 +101,13 @@ pub async fn upsert_node(
         let mut guard = state.nodes.write().await;
         *guard = nodes.clone();
     }
-    let _ = app.emit("cockpit://nodes-updated", &nodes);
+    crate::desktop::nodes_changed(&nodes);
     poller::set_demo_mode(&app, &state, false).await;
     poller::activate_node_state(&app, &state, Some(node.id.clone())).await;
     poller::spawn_forced_poll(&app, &state);
     Ok(node)
 }
 
-#[tauri::command]
 pub async fn delete_node(
     node_id: String,
     app: AppHandle,
@@ -210,7 +213,7 @@ pub async fn delete_node(
             Err(e) => storage::log::record("warn", &format!("cleanup ip_care_store join: {e}")),
         }
     }
-    let _ = app.emit("cockpit://nodes-updated", &nodes);
+    crate::desktop::nodes_changed(&nodes);
     let state = Arc::clone(&state);
     let current = state.active_node_id.read().await.clone();
     if nodes.is_empty() {
@@ -224,10 +227,8 @@ pub async fn delete_node(
     Ok(nodes)
 }
 
-#[tauri::command]
 pub async fn reorder_nodes(
     node_ids: Vec<String>,
-    app: AppHandle,
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<Vec<NodeConfig>, String> {
     let _change = state.node_change_lock.lock().await;
@@ -238,15 +239,13 @@ pub async fn reorder_nodes(
         let mut guard = state.nodes.write().await;
         *guard = nodes.clone();
     }
-    let _ = app.emit("cockpit://nodes-updated", &nodes);
+    crate::desktop::nodes_changed(&nodes);
     Ok(nodes)
 }
 
-#[tauri::command]
 pub async fn rename_node(
     node_id: String,
     name: String,
-    app: AppHandle,
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<Vec<NodeConfig>, String> {
     let _change = state.node_change_lock.lock().await;
@@ -257,30 +256,26 @@ pub async fn rename_node(
         let mut guard = state.nodes.write().await;
         *guard = nodes.clone();
     }
-    let _ = app.emit("cockpit://nodes-updated", &nodes);
+    crate::desktop::nodes_changed(&nodes);
     Ok(nodes)
 }
 
-#[tauri::command]
 pub async fn get_latest_telemetry(
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<Option<TelemetrySnapshot>, String> {
     Ok(state.latest_snapshot.read().await.clone())
 }
 
-#[tauri::command]
 pub fn get_live_traffic_history() -> Vec<crate::mihomo::LiveTrafficEvent> {
     crate::mihomo::live_traffic_history()
 }
 
-#[tauri::command]
 pub async fn get_cached_diagnostics(
     state: State<'_, Arc<CockpitState>>,
 ) -> Result<CachedDiagnostics, String> {
     Ok(state.get_cached_diagnostics().await)
 }
 
-#[tauri::command]
 pub async fn get_history_24h(
     node_id: Option<String>,
     state: State<'_, Arc<CockpitState>>,
@@ -298,7 +293,6 @@ pub async fn get_history_24h(
     Ok(store.get_24h_buckets(&id, crate::clock::now_ms()))
 }
 
-#[tauri::command]
 pub async fn get_stability_report(
     node_id: Option<String>,
     range: Option<String>,
@@ -324,7 +318,6 @@ pub async fn get_stability_report(
     Ok(stab.build_report(&id, range_str, now_ms, &minute_buckets))
 }
 
-#[tauri::command]
 pub async fn trigger_refresh(
     app: AppHandle,
     force_clients: Option<bool>,
@@ -361,7 +354,6 @@ pub async fn trigger_refresh(
     Ok(state.latest_snapshot.read().await.clone())
 }
 
-#[tauri::command]
 pub async fn probe_ai_endpoints_cmd(
     app: AppHandle,
     state: State<'_, Arc<CockpitState>>,
@@ -371,11 +363,10 @@ pub async fn probe_ai_endpoints_cmd(
         let mut cache = state.latest_ai_probes.write().await;
         *cache = results.clone();
     }
-    let _ = app.emit("cockpit://ai-probes-updated", &results);
+    let _ = app.broadcast("cockpit://ai-probes-updated", &results);
     Ok(results)
 }
 
-#[tauri::command]
 pub async fn run_leak_check_cmd(
     app: AppHandle,
     state: State<'_, Arc<CockpitState>>,
@@ -385,7 +376,6 @@ pub async fn run_leak_check_cmd(
         .ok_or_else(|| "防泄露检测未完成".into())
 }
 
-#[tauri::command]
 pub async fn probe_exit_profile_cmd(
     force: Option<bool>,
     app: AppHandle,
@@ -476,7 +466,6 @@ pub async fn probe_exit_profile_cmd(
     Ok(result)
 }
 
-#[tauri::command]
 pub async fn run_ssh_audit_cmd(
     node_id: Option<String>,
     app: AppHandle,
@@ -487,7 +476,6 @@ pub async fn run_ssh_audit_cmd(
         .ok_or_else(|| "未找到目标节点".to_string())
 }
 
-#[tauri::command]
 pub async fn run_ip_care_cmd(
     node_id: Option<String>,
     app: AppHandle,
@@ -498,21 +486,18 @@ pub async fn run_ip_care_cmd(
         .ok_or_else(|| "未找到目标节点".to_string())
 }
 
-#[tauri::command]
 pub async fn get_intel_keys_status() -> Result<IpIntelKeysStatus, String> {
     tokio::task::spawn_blocking(storage::get_intel_keys_status)
         .await
         .map_err(|e| format!("读取情报 Key 状态失败: {e}"))
 }
 
-#[tauri::command]
 pub async fn save_intel_keys(patch: IpIntelKeysPatch) -> Result<IpIntelKeysStatus, String> {
     tokio::task::spawn_blocking(move || storage::update_intel_keys(patch))
         .await
         .map_err(|e| format!("保存情报 Key 失败: {e}"))?
 }
 
-#[tauri::command]
 pub async fn probe_carrier_quality_cmd(
     app: AppHandle,
     state: State<'_, Arc<CockpitState>>,
@@ -520,7 +505,6 @@ pub async fn probe_carrier_quality_cmd(
     Ok(jobs::poll_carriers_once(&app, &state, false).await)
 }
 
-#[tauri::command]
 pub async fn run_local_wifi_diag_cmd(
     include_speed_test: bool,
     app: AppHandle,
@@ -543,11 +527,10 @@ pub async fn run_local_wifi_diag_cmd(
         let mut cache = state.latest_wifi_report.write().await;
         *cache = Some(report.clone());
     }
-    let _ = app.emit("cockpit://wifi-diag-updated", &report);
+    let _ = app.broadcast("cockpit://wifi-diag-updated", &report);
     Ok(report)
 }
 
-#[tauri::command]
 pub async fn run_wifi_safe_fix_cmd(
     action: String,
     app: AppHandle,
@@ -572,7 +555,6 @@ pub fn get_platform_info() -> crate::models::PlatformInfo {
     crate::platform::platform_info()
 }
 
-#[tauri::command]
 pub async fn get_settings(
     app: AppHandle,
     state: State<'_, Arc<CockpitState>>,
@@ -589,7 +571,6 @@ pub async fn get_settings(
     Ok(state.settings.read().await.clone())
 }
 
-#[tauri::command]
 pub async fn update_settings(
     patch: AppSettingsPatch,
     app: AppHandle,
@@ -648,10 +629,7 @@ pub async fn update_settings(
         guard.engine_profile_id = engine_profile_id;
         guard.clone()
     };
-    if patch.theme.is_some() {
-        crate::platform::window::sync_window_appearance(&app, &final_settings.theme);
-    }
-    let _ = app.emit("cockpit://settings-updated", &final_settings);
+    let _ = app.broadcast("cockpit://settings-updated", &final_settings);
     if prev_demo != final_settings.demo_mode {
         let state = Arc::clone(&state);
         let active_id = state.active_node_id.read().await.clone();
@@ -664,22 +642,19 @@ pub async fn update_settings(
     Ok(final_settings)
 }
 
-#[tauri::command]
 pub async fn prepare_for_update(state: State<'_, Arc<CockpitState>>) -> Result<(), String> {
     let state = Arc::clone(state.inner());
     tokio::task::spawn_blocking(move || crate::persist_on_exit(&state)).await.map_err(|e| e.to_string())
 }
 
-#[tauri::command]
 pub fn get_cached_release() -> Option<updater::ReleaseCheck> {
     updater::cached_release()
 }
 
-#[tauri::command]
-pub async fn check_github_release_cmd(app: AppHandle, automatic: bool) -> Result<updater::ReleaseCheck, String> {
+pub async fn check_github_release_cmd(automatic: bool) -> Result<updater::ReleaseCheck, String> {
     let result = updater::check_github_release(automatic).await;
     if !result.cached && result.info.latest_version.is_some() {
-        let _ = app.emit_to(EventTarget::webview_window("popover"), "cockpit://update-available", &result.info);
+        if let Ok(json) = serde_json::to_string(&result.info) { crate::desktop::event(Some("popover"), "cockpit://update-available", json); }
     }
     Ok(result)
 }

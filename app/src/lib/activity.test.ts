@@ -67,6 +67,31 @@ test("reused ids, clock changes and long sampling gaps have unknown rates", () =
   }
 });
 
+test("steady connection rows are reused only when all fields and rate semantics match", () => {
+  const fresh = withSpeeds([], [conn({})], 0);
+  const idle = withSpeeds(fresh, [conn({})], 1000);
+  assert.notEqual(fresh[0], idle[0]);
+  assert.equal(withSpeeds(idle, [conn({})], 1000)[0], idle[0]);
+  const changes: LiveConnection = {
+    id: "b",
+    startMs: 10,
+    download: 1,
+    upload: 1,
+    chains: ["DIRECT"],
+    process: "demo",
+    host: "example.org",
+    port: "80",
+    rule: "Domain",
+    rulePayload: "example.org",
+    inbound: "Test",
+    network: "udp",
+  };
+  for (const [key, value] of Object.entries(changes)) {
+    assert.notEqual(withSpeeds(idle, [conn({ [key]: value })], 1000)[0], idle[0], key);
+  }
+  assert.notEqual(withSpeeds(idle, [conn({})], 10_000)[0], idle[0]);
+});
+
 test("tone, route path and rule text read like the rest of the proxy page", () => {
   assert.equal(connTone(["DIRECT"]), "direct");
   assert.equal(connTone(["REJECT-DROP"]), "reject");

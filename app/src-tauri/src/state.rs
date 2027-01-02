@@ -10,7 +10,7 @@ use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
-use tauri::{AppHandle, Emitter, EventTarget, Manager};
+use tauri::AppHandle;
 use tokio::sync::{Mutex as AsyncMutex, Notify, RwLock};
 
 pub const WINDOW_LABELS: [&str; 2] = ["main", "popover"];
@@ -148,49 +148,38 @@ impl CockpitState {
     }
 
     pub(crate) async fn publish_snapshot(&self, app: &AppHandle, snapshot: TelemetrySnapshot) {
-        let mut windows = visible_windows(app);
-        // 前台只编码一次，避免深拷贝历史与客户端列表。后台只更新缓存。
-        let first = windows.next();
-        let event = first.and_then(|label| serde_json::to_string(&snapshot).ok().map(|json| (label, json)));
+        // Only a visible panel needs a trimmed copy. No JSON work while the UI is idle.
+        let targets = visible_windows(app).filter_map(|label| {
+            crate::desktop::snapshot_json(label, &snapshot).map(|json| (label, json))
+        }).collect::<Vec<_>>();
         *self.latest_snapshot.write().await = Some(snapshot);
-        if let Some((first, json)) = event {
-            for label in windows {
-                emit_snapshot(app, label, json.clone());
-            }
-            emit_snapshot(app, first, json);
-        }
+        for (label, json) in targets { emit_snapshot(app, label, json); }
     }
 
     pub async fn push_snapshot_to_window(&self, app: &AppHandle, label: &str) {
-        let payload = self.latest_snapshot.read().await.as_ref().and_then(|snap| serde_json::to_string(snap).ok());
+        let payload = self.latest_snapshot.read().await.as_ref().and_then(|snap| crate::desktop::snapshot_json(label, snap));
         if let Some(json) = payload {
             emit_snapshot(app, label, json);
         }
         let carrier = self.latest_carrier_quality.read().await.clone();
-        let _ = app.emit_to(
-            EventTarget::webview_window(label),
-            "cockpit://carrier-quality-updated",
-            &carrier,
-        );
+        if let Ok(json) = serde_json::to_string(&carrier) {
+            crate::desktop::event(Some(label), "cockpit://carrier-quality-updated", json);
+        }
     }
 }
 
-fn emit_snapshot(app: &AppHandle, label: &str, json: String) {
-    let _ = app.emit_str_to(EventTarget::webview_window(label), "cockpit://telemetry", json);
+fn emit_snapshot(_app: &AppHandle, label: &str, json: String) {
+    crate::desktop::event(Some(label), "cockpit://telemetry", json);
 }
 
-fn visible_windows(app: &AppHandle) -> impl Iterator<Item = &'static str> + '_ {
+fn visible_windows(_app: &AppHandle) -> impl Iterator<Item = &'static str> {
     let awake = !crate::platform::power::is_system_asleep() && !crate::platform::power::is_screen_asleep();
-    WINDOW_LABELS.into_iter().filter(move |&label| {
-        awake && app.get_webview_window(label).is_some_and(|win| {
-            win.is_visible().unwrap_or(false) && (label != "main" || !win.is_minimized().unwrap_or(false))
-        })
-    })
+    WINDOW_LABELS.into_iter().filter(move |&label| awake && crate::desktop::visible(label))
 }
 
-pub fn emit_to_visible_windows<T: Serialize + Clone>(app: &AppHandle, event: &str, payload: &T) {
+pub fn emit_to_visible_windows<T: Serialize>(app: &AppHandle, event: &str, payload: &T) {
     for label in visible_windows(app) {
-        let _ = app.emit_to(EventTarget::webview_window(label), event, payload);
+        if let Ok(json) = serde_json::to_string(payload) { crate::desktop::event(Some(label), event, json); }
     }
 }
 

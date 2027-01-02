@@ -88,7 +88,7 @@ pub fn resolve_tray_anchor(
     (x, y, w, h)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PopoverMode {
     Hud,
     Menu,

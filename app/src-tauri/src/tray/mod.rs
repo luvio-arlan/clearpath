@@ -1,3 +1,4 @@
+use crate::desktop::{self, Action};
 use crate::state::CockpitState;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -32,7 +33,6 @@ static LAST_POPOVER_PLACEMENT: AtomicBool = AtomicBool::new(false);
 static POPOVER_OPEN: AtomicBool = AtomicBool::new(false);
 static POPOVER_MODE: AtomicU8 = AtomicU8::new(0);
 static POPOVER_SEQ: AtomicU64 = AtomicU64::new(0);
-static HOVER_INSIDE: AtomicBool = AtomicBool::new(false);
 static HOVER_SEQ: AtomicU64 = AtomicU64::new(0);
 static LAST_POPOVER_ANCHOR_X_TENTHS: AtomicU32 = AtomicU32::new(500);
 
@@ -225,6 +225,7 @@ pub fn hide_popover_animated(app: &AppHandle) {
                 if POPOVER_SEQ.load(Ordering::SeqCst) == seq && !POPOVER_OPEN.load(Ordering::SeqCst) {
                     if let Some(p) = app_for_main.get_webview_window("popover") {
                         let _ = p.hide();
+                        desktop::client::visibility(&app_for_main);
                         idle::defer_panel(&app_for_main, seq);
                     }
                 }
@@ -233,11 +234,7 @@ pub fn hide_popover_animated(app: &AppHandle) {
     }
 }
 
-pub fn show_main_window_internal(app: &AppHandle, state: &Arc<CockpitState>) {
-    idle::show(app, state, None);
-}
-
-fn present_main(app: &AppHandle, state: &Arc<CockpitState>, win: &tauri::WebviewWindow) {
+fn present_main(app: &AppHandle, win: &tauri::WebviewWindow) {
     #[cfg(target_os = "macos")]
     {
         let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
@@ -246,18 +243,14 @@ fn present_main(app: &AppHandle, state: &Arc<CockpitState>, win: &tauri::Webview
     let _ = win.show();
     let _ = win.unminimize();
     let _ = win.set_focus();
-    state.wake_on_window_shown();
-    let app_clone = app.clone();
-    let state_clone = Arc::clone(state);
-    tauri::async_runtime::spawn(async move {
-        state_clone.push_snapshot_to_window(&app_clone, "main").await;
-    });
+    desktop::client::refresh(app, true, true);
 }
 
 pub fn collapse_to_tray_internal(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
         idle::ask_main(app);
         let _ = win.hide();
+        desktop::client::visibility(app);
     }
     #[cfg(target_os = "macos")]
     {
@@ -332,7 +325,6 @@ fn open_popover_window(
     tray_w: f64,
     tray_h: f64,
     mode: PopoverMode,
-    state: &Arc<CockpitState>,
 ) {
     let monitors = collect_monitors(app);
     let target_monitor = pick_monitor_for_point(&monitors, tray_x + tray_w / 2.0, tray_y + tray_h / 2.0)
@@ -383,6 +375,12 @@ fn open_popover_window(
         crate::platform::window::present_popover_macos(
             pop,
             frame,
+            crate::platform::window::PopoverFrame {
+                x: tray_x / scale,
+                y: tray_y / scale,
+                width: tray_w / scale,
+                height: tray_h / scale,
+            },
             interactive,
             seq,
             Arc::clone(&is_current),
@@ -446,16 +444,7 @@ fn open_popover_window(
         },
     );
 
-    let app_clone = app.clone();
-    let state_clone = Arc::clone(state);
-    tauri::async_runtime::spawn(async move {
-        state_clone
-            .push_snapshot_to_window(&app_clone, "popover")
-            .await;
-    });
-    if interactive {
-        state.wake_on_window_shown();
-    }
+    desktop::client::refresh(app, false, interactive);
 }
 
 fn panel(app: &AppHandle) -> Option<tauri::WebviewWindow> {
@@ -501,7 +490,6 @@ pub fn toggle_popover_at(
     tray_w: f64,
     tray_h: f64,
     mode: PopoverMode,
-    state: &Arc<CockpitState>,
 ) {
     if let Some(pop) = panel(app) {
         let is_open = POPOVER_OPEN.load(Ordering::SeqCst);
@@ -517,22 +505,26 @@ pub fn toggle_popover_at(
             return;
         }
 
-        open_popover_window(app, &pop, tray_x, tray_y, tray_w, tray_h, mode, state);
+        open_popover_window(app, &pop, tray_x, tray_y, tray_w, tray_h, mode);
     }
 }
 
-fn show_hover_preview_at(
+pub(crate) fn leave(app: &AppHandle) {
+    if POPOVER_OPEN.load(Ordering::SeqCst) && PopoverMode::from_u8(POPOVER_MODE.load(Ordering::SeqCst)) == PopoverMode::Hover {
+        hide_popover_animated(app);
+    }
+}
+
+pub(crate) fn show_hover_preview_at(
     app: &AppHandle,
     tray_x: f64,
     tray_y: f64,
     tray_w: f64,
     tray_h: f64,
-    state: &Arc<CockpitState>,
 ) {
     let is_open = POPOVER_OPEN.load(Ordering::SeqCst);
     let current_mode = PopoverMode::from_u8(POPOVER_MODE.load(Ordering::SeqCst));
-    let inside = HOVER_INSIDE.load(Ordering::SeqCst);
-    if !should_show_hover(is_open, current_mode, inside) {
+    if !should_show_hover(is_open, current_mode, true) {
         return;
     }
     if let Some(pop) = panel(app) {
@@ -544,14 +536,12 @@ fn show_hover_preview_at(
             tray_w,
             tray_h,
             PopoverMode::Hover,
-            state,
         );
     }
 }
 
 pub fn setup_tray_and_windows(app: &App, state: Arc<CockpitState>) -> tauri::Result<()> {
     let (tray_icon, template) = crate::platform::window::load_tray_icon(app)?;
-    let state_for_tray = Arc::clone(&state);
 
     let settings = state.settings.try_read().ok();
     let initial_mode = settings
@@ -569,46 +559,26 @@ pub fn setup_tray_and_windows(app: &App, state: Arc<CockpitState>) -> tauri::Res
         .title(initial_title)
         .on_tray_icon_event(move |tray, event| match event {
             TrayIconEvent::Enter { position, rect, .. } => {
-                HOVER_INSIDE.store(true, Ordering::SeqCst);
-                let is_open = POPOVER_OPEN.load(Ordering::SeqCst);
-                let current_mode = PopoverMode::from_u8(POPOVER_MODE.load(Ordering::SeqCst));
-                if !should_show_hover(is_open, current_mode, true) {
-                    return;
-                }
                 let seq = HOVER_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
                 let app_handle = tray.app_handle().clone();
                 let (ax, ay, aw, ah) = resolve_event_anchor(&app_handle, tray, position, rect);
-                let state_clone = Arc::clone(&state_for_tray);
                 tauri::async_runtime::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(HOVER_SHOW_DELAY_MS)).await;
                     let app_for_main = app_handle.clone();
                     let _ = app_handle.run_on_main_thread(move || {
                         if HOVER_SEQ.load(Ordering::SeqCst) == seq {
-                            show_hover_preview_at(&app_for_main, ax, ay, aw, ah, &state_clone);
+                            desktop::action(&app_for_main, Action::Panel(ax, ay, aw, ah, PopoverMode::Hover));
                         }
                     });
                 });
             }
             TrayIconEvent::Leave { .. } => {
-                HOVER_INSIDE.store(false, Ordering::SeqCst);
                 let seq = HOVER_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
-                let is_open = POPOVER_OPEN.load(Ordering::SeqCst);
-                let current_mode = PopoverMode::from_u8(POPOVER_MODE.load(Ordering::SeqCst));
-                if is_open && current_mode == PopoverMode::Hover {
-                    let app_handle = tray.app_handle().clone();
-                    tauri::async_runtime::spawn(async move {
-                        tokio::time::sleep(Duration::from_millis(HOVER_HIDE_DELAY_MS)).await;
-                        let app_for_main = app_handle.clone();
-                        let _ = app_handle.run_on_main_thread(move || {
-                            if HOVER_SEQ.load(Ordering::SeqCst) == seq
-                                && PopoverMode::from_u8(POPOVER_MODE.load(Ordering::SeqCst))
-                                    == PopoverMode::Hover
-                            {
-                                hide_popover_animated(&app_for_main);
-                            }
-                        });
-                    });
-                }
+                let app = tray.app_handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(HOVER_HIDE_DELAY_MS)).await;
+                    if HOVER_SEQ.load(Ordering::SeqCst) == seq { desktop::action(&app, Action::Leave); }
+                });
             }
             TrayIconEvent::Click {
                 button,
@@ -617,7 +587,6 @@ pub fn setup_tray_and_windows(app: &App, state: Arc<CockpitState>) -> tauri::Res
                 rect,
                 ..
             } => {
-                HOVER_INSIDE.store(false, Ordering::SeqCst);
                 HOVER_SEQ.fetch_add(1, Ordering::SeqCst);
                 let mode = match button {
                     MouseButton::Left => PopoverMode::Hud,
@@ -634,7 +603,7 @@ pub fn setup_tray_and_windows(app: &App, state: Arc<CockpitState>) -> tauri::Res
                 }
 
                 let (ax, ay, aw, ah) = resolve_event_anchor(app_handle, tray, position, rect);
-                toggle_popover_at(app_handle, ax, ay, aw, ah, mode, &state_for_tray);
+                desktop::action(app_handle, Action::Panel(ax, ay, aw, ah, mode));
             }
             _ => {}
         })

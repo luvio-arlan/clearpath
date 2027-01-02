@@ -1,4 +1,4 @@
-import { FirstSubscription } from "../components/profiles/FirstSubscription";
+import { overviewPlaceholder } from "../components/profiles/FirstSubscription";
 import type React from "react";
 import { memo, useMemo } from "react";
 import { ArrowDown, ArrowUp, Rss } from "lucide-react";
@@ -14,7 +14,7 @@ import { useEngine } from "../hooks/useEngine";
 import { useExitProfile } from "../hooks/useExitProfile";
 import { useCurrentLineDelay } from "../hooks/useLines";
 import { useThroughput } from "../hooks/useLiveTraffic";
-import { isEngineOn, normalizeMode } from "../lib/engine";
+import { normalizeMode } from "../lib/engine";
 import { describeShieldTile } from "../lib/exitProfile";
 import { LATENCY_DOT, latencyGrade } from "../lib/latency";
 import { describeQuota, type QuotaView } from "../lib/lines";
@@ -176,15 +176,8 @@ export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({ loading, profi
   const busy = isProbing || exitProfile.loading;
   const handleRefresh = exitProfile.refresh;
 
-  if (loading && !profile && !showLive && !engine.unavailable)
-    return (
-      <div role="status" className="page-loading">
-        正在读取订阅…
-      </div>
-    );
-  if (!profile && !showLive && !engine.pending && engine.ready && !isEngineOn(engine.status.phase) && engine.status.phase !== "installing") {
-    return <FirstSubscription onImport={onImport} />;
-  }
+  const placeholder = overviewPlaceholder(engine, loading, Boolean(profile), Boolean(shield?.mihomoConnected), onImport);
+  if (placeholder) return placeholder;
 
   const details = { profile: exitProfile.profile, loading: busy, error: exitProfile.error, onRefresh: handleRefresh };
   const lines =

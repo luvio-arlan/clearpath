@@ -3,7 +3,8 @@ use crate::models::{CustomConfig, ImportSubscriptionRequest};
 use crate::state::CockpitState;
 use serde_json::{json, Map, Value};
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, Manager};
+use crate::desktop::ServiceEmitter;
+use tauri::{AppHandle, Manager};
 
 pub struct ToolSpec {
     pub name: &'static str,
@@ -159,7 +160,7 @@ pub async fn call(app: &AppHandle, name: &str, args: &Value) -> Result<Value, St
     let mut out = dispatch(app, name, args).await.map_err(|e| super::privacy::text(&e))?;
     super::privacy::clean(&mut out);
     if spec.mutates {
-        let _ = app.emit("cockpit://ai-bridge-changed", name);
+        let _ = app.broadcast("cockpit://ai-bridge-changed", name);
     }
     Ok(out)
 }

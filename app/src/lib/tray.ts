@@ -12,7 +12,7 @@ export const TRAY_OPTIONS = [
 export function vpsTray(node: NodeConfig, snapshot: TelemetrySnapshot | null) {
   const xui = snapshot?.xui;
   const connected = Boolean(xui?.connected);
-  const configured = Boolean(node.panelUrl.trim()) || Boolean(xui?.panelTransport && xui.panelTransport !== "none");
+  const configured = Boolean(node.panelConfigured || node.panelUrl.trim()) || Boolean(xui?.panelTransport && xui.panelTransport !== "none");
   const transport = describePanelTransport(xui?.panelTransport);
   const xray = xui?.xrayState === "running" ? "Xray 运行中" : xui?.xrayState && xui.xrayState !== "unknown" ? `Xray ${xui.xrayState}` : "面板已连接";
   const subtitle = connected

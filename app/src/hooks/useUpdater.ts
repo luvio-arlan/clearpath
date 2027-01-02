@@ -1,6 +1,5 @@
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { check, type Update } from "@tauri-apps/plugin-updater";
-import { relaunch } from "@tauri-apps/plugin-process";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import { CHECK_UNREACHABLE, FALLBACK_RELEASES_URL, formatUpdateError, isPeriodicCheckDue, nextPreviewVersion } from "../lib/updater";
 import type { GitHubReleaseInfo } from "../types/telemetry";
@@ -432,7 +431,7 @@ export function useUpdater(autoCheck: boolean, dirtyDraft: RefObject<boolean>) {
       if (seq !== requestSeqRef.current || protectDraft()) return;
       await upd.install({ restartAfterInstall: true });
       setStageDetail("安装完成，正在自动重启 Clearpath…");
-      await relaunch();
+      await api.restartApp();
     } catch (err) {
       if (seq !== requestSeqRef.current) return;
       setStage("error");

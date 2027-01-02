@@ -9,31 +9,20 @@ const sign = (v: number) => (v > 0 ? 1 : v < 0 ? -1 : 0);
  * 单调三次插值（Fritsch–Carlson，同 d3 curveMonotoneX）：控制点 x 固定在各段三等分处，
  * 采样间隔不均（1s 实时流 + 2s/15s 轮询历史）也不会回卷打圈，y 不越过相邻数据点。
  */
-function tangents(points: ChartPoint[]): number[] {
-  const n = points.length;
-  const h: number[] = [];
-  const s: number[] = [];
-  points.forEach((b, i) => {
-    const a = points[i - 1];
-    if (!a) return;
-    const dx = b.x - a.x;
-    h.push(dx);
-    s.push(dx > 0 ? (b.y - a.y) / dx : 0);
-  });
-  const m = new Array<number>(n).fill(0);
-  if (n < 2) return m;
-  m[0] = s[0] ?? 0;
-  m[n - 1] = s[n - 2] ?? 0;
-  for (let i = 1; i < n - 1; i++) {
-    const h0 = h[i - 1] ?? 0;
-    const h1 = h[i] ?? 0;
-    const s0 = s[i - 1] ?? 0;
-    const s1 = s[i] ?? 0;
-    if (s0 * s1 <= 0 || h0 + h1 <= 0) continue;
-    const p = (s0 * h1 + s1 * h0) / (h0 + h1);
-    m[i] = (sign(s0) + sign(s1)) * Math.min(Math.abs(s0), Math.abs(s1), 0.5 * Math.abs(p));
-  }
-  return m;
+function tangent(points: ChartPoint[], i: number): number {
+  const left = points[i - 1];
+  const mid = points[i];
+  const right = points[i + 1];
+  if (!mid) return 0;
+  const h0 = left ? mid.x - left.x : 0;
+  const h1 = right ? right.x - mid.x : 0;
+  const s0 = left && h0 > 0 ? (mid.y - left.y) / h0 : 0;
+  const s1 = right && h1 > 0 ? (right.y - mid.y) / h1 : 0;
+  if (!left) return s1;
+  if (!right) return s0;
+  if (s0 * s1 <= 0 || h0 + h1 <= 0) return 0;
+  const p = (s0 * h1 + s1 * h0) / (h0 + h1);
+  return (sign(s0) + sign(s1)) * Math.min(Math.abs(s0), Math.abs(s1), 0.5 * Math.abs(p));
 }
 
 function segment(p1: ChartPoint, p2: ChartPoint, m1: number, m2: number) {
@@ -45,13 +34,15 @@ export function buildSmoothPath(points: ChartPoint[]): string {
   const [first] = points;
   if (!first) return "";
   if (points.length === 1) return `M ${first.x} ${first.y}`;
-  const m = tangents(points);
+  let m = tangent(points, 0);
   let d = `M ${first.x.toFixed(1)} ${first.y.toFixed(1)}`;
   for (let i = 1; i < points.length; i++) {
     const p1 = points[i - 1];
     const p2 = points[i];
     if (!p1 || !p2) continue;
-    const s = segment(p1, p2, m[i - 1] ?? 0, m[i] ?? 0);
+    const next = tangent(points, i);
+    const s = segment(p1, p2, m, next);
+    m = next;
     d += ` C ${s.c1x.toFixed(1)} ${s.c1y.toFixed(1)}, ${s.c2x.toFixed(1)} ${s.c2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
   }
   return d;
@@ -71,14 +62,11 @@ export function curveYAt(points: ChartPoint[], x: number): number | null {
     if ((points[mid]?.x ?? x) <= x) lo = mid;
     else hi = mid;
   }
-  const from = Math.max(0, lo - 1);
-  const local = points.slice(from, Math.min(n, lo + 3));
-  const m = tangents(local);
-  const k = lo - from;
-  const p1 = local[k];
-  const p2 = local[k + 1];
+  const p1 = points[lo];
+  const p2 = points[hi];
   if (!p1 || !p2) return null;
-  const s = segment(p1, p2, m[k] ?? 0, m[k + 1] ?? 0);
+  if (p1.y === p2.y) return p1.y;
+  const s = segment(p1, p2, tangent(points, lo), tangent(points, hi));
   const span = p2.x - p1.x;
   const t = span > 0 ? (x - p1.x) / span : 0;
   const u = 1 - t;

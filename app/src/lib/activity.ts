@@ -26,6 +26,20 @@ export function connTone(chains: readonly string[]): ConnTone {
   return outboundTone(chains[0] ?? "");
 }
 
+function sameDetails(a: LiveConnection, b: LiveConnection) {
+  return (
+    a.host === b.host &&
+    a.port === b.port &&
+    a.process === b.process &&
+    a.network === b.network &&
+    a.inbound === b.inbound &&
+    a.rule === b.rule &&
+    a.rulePayload === b.rulePayload &&
+    a.chains.length === b.chains.length &&
+    a.chains.every((name, i) => name === b.chains[i])
+  );
+}
+
 /** 内核只给累计字节：按 id 对比上一拍得出每条连接的实时速率。 */
 export function withSpeeds(prev: readonly ConnRow[], next: readonly LiveConnection[], dtMs: number): ConnRow[] {
   const before = new Map<string, ConnRow>();
@@ -34,6 +48,7 @@ export function withSpeeds(prev: readonly ConnRow[], next: readonly LiveConnecti
   return next.map((c) => {
     const p = before.get(c.id);
     if (!p || p.startMs !== c.startMs) return { ...c, downBps: null, upBps: null };
+    if (p.downBps === 0 && p.upBps === 0 && c.download === p.download && c.upload === p.upload && sameDetails(c, p)) return p;
     return {
       ...c,
       downBps: c.download >= p.download ? (c.download - p.download) / secs : null,

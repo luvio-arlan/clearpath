@@ -12,7 +12,8 @@ use crate::state::{self, CockpitState};
 use crate::storage;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter};
+use crate::desktop::ServiceEmitter;
+use tauri::{AppHandle};
 use tauri_plugin_notification::NotificationExt;
 
 const IP_CARE_HISTORY_MAX: usize = 30;
@@ -165,7 +166,7 @@ pub async fn run_audit_once(
             let mut cache = state.latest_audit.write().await;
             *cache = Some(report.clone());
         }
-        let _ = app.emit("cockpit://audit-updated", Some(&report));
+        let _ = app.broadcast("cockpit://audit-updated", Some(&report));
         return Ok(Some(report));
     }
 
@@ -187,7 +188,7 @@ pub async fn run_audit_once(
                     let mut cache = state.latest_audit.write().await;
                     if cache.as_ref().map(|r| r.node_id.as_str()) != Some(node.id.as_str()) {
                         *cache = Some(existing.clone());
-                        let _ = app.emit("cockpit://audit-updated", Some(&existing));
+                        let _ = app.broadcast("cockpit://audit-updated", Some(&existing));
                     }
                 }
                 return Ok(Some(existing));
@@ -203,7 +204,7 @@ pub async fn run_audit_once(
         }
     }
 
-    let _ = app.emit(
+    let _ = app.broadcast(
         "cockpit://audit-status",
         &AuditStatusEvent {
             running: true,
@@ -221,7 +222,7 @@ pub async fn run_audit_once(
         storage::log::record("warn", &format!("ssh audit: {err}"));
     }
 
-    let _ = app.emit(
+    let _ = app.broadcast(
         "cockpit://audit-status",
         &AuditStatusEvent {
             running: false,
@@ -263,7 +264,7 @@ pub async fn run_audit_once(
         if should_surface {
             let mut cache = state.latest_audit.write().await;
             *cache = Some(report.clone());
-            let _ = app.emit("cockpit://audit-updated", Some(&report));
+            let _ = app.broadcast("cockpit://audit-updated", Some(&report));
         }
     }
 
@@ -298,7 +299,7 @@ pub async fn run_ip_care_once(
         }
         let demo_state = demo::build_demo_ip_care_state();
         *state.latest_ip_care.write().await = Some(demo_state.clone());
-        let _ = app.emit("cockpit://ip-care-updated", Some(&demo_state));
+        let _ = app.broadcast("cockpit://ip-care-updated", Some(&demo_state));
         return Ok(Some(demo_state));
     }
     drop(settings);
@@ -321,7 +322,7 @@ pub async fn run_ip_care_once(
 
     let keys = tokio::task::spawn_blocking(storage::load_intel_keys)
         .await.map_err(|e| e.to_string())?;
-    let _ = app.emit(
+    let _ = app.broadcast(
         "cockpit://ip-care-status",
         &IpCareStatusEvent {
             running: true,
@@ -337,7 +338,7 @@ pub async fn run_ip_care_once(
         storage::log::record("warn", &format!("ip care: {err}"));
     }
 
-    let _ = app.emit(
+    let _ = app.broadcast(
         "cockpit://ip-care-status",
         &IpCareStatusEvent {
             running: false,
@@ -379,7 +380,7 @@ pub async fn run_ip_care_once(
         return Ok(Some(updated_node_state));
     };
     *state.latest_ip_care.write().await = Some(updated_node_state.clone());
-    let _ = app.emit("cockpit://ip-care-updated", Some(&updated_node_state));
+    let _ = app.broadcast("cockpit://ip-care-updated", Some(&updated_node_state));
 
     let has_critical = report.google_radar.status == "cn_locked" || report.dnsbl_listed > 0;
     let should_notify = if is_auto {
@@ -459,7 +460,7 @@ pub async fn apply_leak_result(
             return false;
         }
         *latest = Some(result.clone());
-        let _ = app.emit("cockpit://leak-updated", Some(&result));
+        let _ = app.broadcast("cockpit://leak-updated", Some(&result));
     }
     let patched = {
         let mut snap_guard = state.latest_snapshot.write().await;

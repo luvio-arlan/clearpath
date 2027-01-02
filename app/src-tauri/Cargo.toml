@@ -3,7 +3,7 @@ members = [".", "../helper", "../serde-with-macros"]
 default-members = [".", "../helper"]
 
 [workspace.package]
-version = "12.2.1"
+version = "12.3.0"
 
 [package]
 name = "native-isp-cockpit"
@@ -17,7 +17,7 @@ rust-version = "1.92"
 
 [lib]
 name = "native_isp_cockpit_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -29,7 +29,6 @@ age = "0.13"
 sha2 = "0.10"
 tauri = { version = "2.13", features = ["tray-icon", "macos-private-api", "image-png", "unstable"] }
 tauri-plugin-updater = "2"
-tauri-plugin-process = "2"
 # Keep the four related plugins on the same zbus 6 revision until crates.io catches up.
 tauri-plugin-notification = { git = "https://github.com/tauri-apps/plugins-workspace", rev = "307b83c0147bae367573c32554fb964c500e008d" }
 tauri-plugin-opener = { git = "https://github.com/tauri-apps/plugins-workspace", rev = "307b83c0147bae367573c32554fb964c500e008d" }

@@ -1,6 +1,7 @@
 use crate::platform::{clash_verge_config_dir, local_ipc};
 use http_body_util::BodyExt;
 use serde::de::DeserializeOwned;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -457,20 +458,69 @@ pub(super) async fn get_typed_with_timeout<T: DeserializeOwned>(
     get_decoded(endpoint, req_timeout, |data| serde_json::from_slice(data)).await
 }
 
+/// 单帧直接借用 Hyper 的缓冲，多帧边读边释放，避免整批分片和拼接结果同时驻留。
+async fn read_json_body<B>(body: B, limit: usize, hint: Option<&AtomicUsize>) -> Result<bytes::Bytes, ()>
+where
+    B: hyper::body::Body<Data = bytes::Bytes> + Unpin,
+    B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    let expected = body.size_hint().exact()
+        .and_then(|n| usize::try_from(n).ok())
+        .filter(|n| *n <= limit);
+    let mut body = http_body_util::Limited::new(body, limit);
+    let mut first: Option<bytes::Bytes> = None;
+    let mut joined = Vec::new();
+    while let Some(frame) = body.frame().await {
+        let Ok(chunk) = frame.map_err(|_| ())?.into_data() else { continue };
+        if chunk.is_empty() {
+            continue;
+        }
+        if joined.is_empty() {
+            let Some(start) = first.take() else {
+                first = Some(chunk);
+                continue;
+            };
+            // 分块传输没有精确长度，仅复用上一次的字节数。异常大响应也限制预留量。
+            let capacity = expected.unwrap_or_else(|| {
+                hint.map_or(0, |n| n.load(Ordering::Relaxed).saturating_add(16 * 1024))
+            }).min(limit).min(4 * 1024 * 1024);
+            joined.reserve_exact(capacity.max(start.len() + chunk.len()));
+            joined.extend_from_slice(&start);
+        }
+        if joined.len() + chunk.len() > joined.capacity() {
+            // 未提供 Content-Length 时限制每次预留的空闲空间，仍由 Limited 强制总上限。
+            let growth = (joined.capacity() / 2).clamp(32 * 1024, 4 * 1024 * 1024);
+            joined.reserve_exact(growth.max(chunk.len()).min(limit - joined.len()));
+        }
+        joined.extend_from_slice(&chunk);
+    }
+    let data = first.unwrap_or_else(|| joined.into());
+    if let Some(size) = hint {
+        size.store(data.len(), Ordering::Relaxed);
+    }
+    Ok(data)
+}
+
 pub(super) async fn get_decoded<T>(
     endpoint: &str,
     req_timeout: Duration,
     decode: impl FnOnce(&[u8]) -> serde_json::Result<T>,
 ) -> Result<(T, &'static str), String> {
+    static PROXY_BYTES: AtomicUsize = AtomicUsize::new(0);
+    static CONNECTION_BYTES: AtomicUsize = AtomicUsize::new(0);
+    let hint = match endpoint {
+        "/proxies" => Some(&PROXY_BYTES),
+        "/connections" => Some(&CONNECTION_BYTES),
+        _ => None,
+    };
     let (body, pooled, source) = open_pooled_with_timeout(endpoint, req_timeout).await?;
     let data = tokio::time::timeout(
         req_timeout.max(CONNECT_TIMEOUT),
-        http_body_util::Limited::new(body, 32 * 1024 * 1024).collect(),
+        read_json_body(body, 32 * 1024 * 1024, hint),
     )
     .await
     .map_err(|_| "读取代理内核响应超时".to_string())?
-    .map_err(|_| "读取代理内核响应失败".to_string())?
-    .to_bytes();
+    .map_err(|_| "读取代理内核响应失败".to_string())?;
     if let Some((ep, sender)) = pooled {
         return_pooled(ep, sender);
     }
@@ -485,6 +535,56 @@ pub(super) async fn get_decoded<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn json_body_borrows_single_frames_and_bounds_fragmented_responses() {
+        use bytes::Bytes;
+        use http_body_util::{Full, StreamBody};
+        use hyper::body::Frame;
+
+        let single = Bytes::from_static(br#"{"ok":1}"#);
+        let result = read_json_body(Full::new(single.clone()), single.len(), None).await.unwrap();
+        assert_eq!(result.as_ptr(), single.as_ptr());
+        let split = || {
+            let frames = [
+                Frame::data(Bytes::new()),
+                Frame::data(single.slice(..2)),
+                Frame::data(single.slice(2..6)),
+                Frame::data(single.slice(6..)),
+                Frame::trailers(hyper::HeaderMap::new()),
+            ];
+            StreamBody::new(futures_util::stream::iter(frames.map(Ok::<_, std::io::Error>)))
+        };
+        let hint = AtomicUsize::new(usize::MAX);
+        assert_eq!(read_json_body(split(), single.len(), Some(&hint)).await.unwrap(), single);
+        assert_eq!(hint.load(Ordering::Relaxed), single.len());
+        assert!(read_json_body(split(), single.len() - 1, Some(&hint)).await.is_err());
+        assert_eq!(hint.load(Ordering::Relaxed), single.len());
+        let broken = StreamBody::new(futures_util::stream::iter([
+            Ok(Frame::data(single)),
+            Err(std::io::Error::other("interrupted")),
+        ]));
+        assert!(read_json_body(broken, 1024, None).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn response_size_hint_never_truncates_larger_or_smaller_samples() {
+        use bytes::Bytes;
+        use http_body_util::StreamBody;
+        use hyper::body::Frame;
+
+        let hint = AtomicUsize::new(0);
+        let sample: Vec<u8> = (0..700_001).map(|i| (i % 251) as u8).collect();
+        for size in [17_001, sample.len(), 21_020] {
+            let frames = sample[..size].chunks(8192).map(|part| {
+                Ok::<_, std::io::Error>(Frame::data(Bytes::copy_from_slice(part)))
+            });
+            let body = StreamBody::new(futures_util::stream::iter(frames));
+            let received = read_json_body(body, sample.len(), Some(&hint)).await.unwrap();
+            assert_eq!(&received[..], &sample[..size]);
+            assert_eq!(hint.load(Ordering::Relaxed), size);
+        }
+    }
 
     #[test]
     fn controller_yaml() {

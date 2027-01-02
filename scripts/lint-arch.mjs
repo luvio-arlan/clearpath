@@ -294,21 +294,23 @@ if (fs.existsSync(tauriTsPath) && fs.existsSync(rustLibPath)) {
       : [],
   );
 
+  const router = fs.readFileSync(path.join(ROOT, "app/src-tauri/src/desktop/router.rs"), "utf8");
+  for (const [, name] of router.slice(router.indexOf("async fn dispatch(")).matchAll(/^\s*"([a-z0-9_]+)"\s*=>/gm)) registeredCmds.add(name);
   const invokedCmds = new Set([...tsText.matchAll(/invoke\("([a-z0-9_]+)"/g)].map((m) => m[1]));
   for (const cmd of invokedCmds) {
     if (!registeredCmds.has(cmd)) {
       failures.push(
-        `[IPC_CONTRACT_PARITY] app/src/lib/tauri.ts invokes '${cmd}' which is missing from tauri::generate_handler![] in app/src-tauri/src/lib.rs.\n` +
-          `  Fix: Register 'commands::${cmd}' in app/src-tauri/src/lib.rs or fix the command name in app/src/lib/tauri.ts.`,
+        `[IPC_CONTRACT_PARITY] app/src/lib/tauri.ts invokes '${cmd}' which is missing from both the local and service routers.\n` +
+          `  Fix: Register 'commands::${cmd}' in lib.rs or desktop/router.rs or fix the command name in app/src/lib/tauri.ts.`,
       );
     }
   }
   for (const cmd of registeredCmds) {
     if (!invokedCmds.has(cmd)) {
       failures.push(
-        `[IPC_DEAD_COMMAND] app/src-tauri/src/lib.rs registers 'commands::${cmd}' but app/src/lib/tauri.ts never invokes it.\n` +
+        `[IPC_DEAD_COMMAND] The desktop application registers 'commands::${cmd}' but app/src/lib/tauri.ts never invokes it.\n` +
           `  Why: Unused IPC commands widen the WebView attack surface and drift silently.\n` +
-          `  Fix: Add a typed method to 'api' in app/src/lib/tauri.ts, or remove the command from generate_handler![].`,
+          `  Fix: Add a typed method to 'api' in app/src/lib/tauri.ts, or remove the command from its router.`,
       );
     }
   }

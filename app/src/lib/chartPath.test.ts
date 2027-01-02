@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildSmoothPath, curveYAt } from "./chartPath.ts";
+import { buildRuns, buildSeriesGeometry } from "./timeSeries.ts";
 
 function ys(path: string): number[] {
   return [...path.matchAll(/(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)/g)].map((m) => Number(m[2]));
@@ -45,5 +46,34 @@ test("uneven sample spacing never loops back or overshoots neighbours", () => {
     const lo = Math.min(a, b);
     const hi = Math.max(a, b);
     assert.ok(y >= lo - 1e-9 && y <= hi + 1e-9, `y ${y} escapes [${lo}, ${hi}] at x=${x}`);
+  }
+});
+
+test("horizontal geometry keeps both bends, gap edges and every inspection sample", () => {
+  const rows = [2, 8, 10, 10, 10, 10, 7, 2, 2, 2, null, 6, 6, 6].map((v, ts) => ({ ts: ts * (ts + 1), v }));
+  const runs = buildRuns(rows, (r) => r.v, 100);
+  const geometry = buildSeriesGeometry(
+    runs,
+    (x) => x,
+    (y) => y,
+    0,
+  );
+  assert.deepEqual(
+    geometry.runs.map((run) => run.map((p) => p.x)),
+    [
+      [0, 2, 6, 30, 42, 56, 90],
+      [132, 182],
+    ],
+  );
+  assert.equal(runs[0]?.pts.length, 10);
+  for (const [i, run] of runs.entries()) {
+    const raw = run.pts.map((p) => ({ x: p.ts, y: p.v }));
+    const compressed = geometry.runs[i] ?? [];
+    for (let x = 0; x < 190; x += 0.5) {
+      const actual = curveYAt(compressed, x);
+      const expected = curveYAt(raw, x);
+      if (expected == null) assert.equal(actual, null);
+      else assert.ok(actual != null && Math.abs(actual - expected) < 1e-9);
+    }
   }
 });

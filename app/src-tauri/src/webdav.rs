@@ -101,12 +101,10 @@ async fn loaded() -> Result<(WebDavConfig, Url), String> {
     Ok((cfg, base))
 }
 
-#[tauri::command]
 pub async fn webdav_status() -> Result<WebDavStatus, String> {
     tokio::task::spawn_blocking(storage::webdav_status).await.map_err(|e| e.to_string())
 }
 
-#[tauri::command]
 pub async fn webdav_save(url: String, username: String, password: Option<String>) -> Result<WebDavStatus, String> {
     let _guard = TRANSFER.try_lock().map_err(|_| "正在处理备份，请稍后再保存")?;
     let url = check_url(&url)?.to_string();
@@ -211,7 +209,6 @@ impl Cloud {
     }
 }
 
-#[tauri::command]
 pub async fn webdav_backup(passphrase: String) -> Result<WebDavStatus, String> {
     let _guard = TRANSFER.try_lock().map_err(|_| "已有备份或恢复任务正在进行")?;
     let cloud = Cloud::open().await?;
@@ -229,14 +226,13 @@ pub async fn webdav_backup(passphrase: String) -> Result<WebDavStatus, String> {
     webdav_status().await
 }
 
-#[tauri::command]
 pub async fn webdav_restore(
     source: RestoreSource,
     passphrase: String,
     app: tauri::AppHandle,
     state: tauri::State<'_, Arc<crate::state::CockpitState>>,
 ) -> Result<RestoreSummary, String> {
-    use tauri::Emitter;
+    use crate::desktop::ServiceEmitter;
     let _guard = TRANSFER.try_lock().map_err(|_| "已有备份或恢复任务正在进行")?;
     let cloud = Cloud::open().await?;
     let encrypted = !matches!(source, RestoreSource::Legacy);
@@ -278,9 +274,9 @@ pub async fn webdav_restore(
         }
         active.clone()
     };
-    let _ = app.emit("cockpit://nodes-updated", &nodes);
-    let _ = app.emit("cockpit://active-node-updated", &next_active);
-    let _ = app.emit("cockpit://subscriptions-changed", ());
+    crate::desktop::nodes_changed(&nodes);
+    let _ = app.broadcast("cockpit://active-node-updated", &next_active);
+    let _ = app.broadcast("cockpit://subscriptions-changed", ());
     state.engine.sync_config(&app, &cfg).await;
     state.poll_wake.notify_one();
     Ok(summary)

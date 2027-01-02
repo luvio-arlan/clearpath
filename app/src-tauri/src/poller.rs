@@ -16,7 +16,8 @@ use crate::tray;
 use crate::xui;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter};
+use crate::desktop::ServiceEmitter;
+use tauri::{AppHandle};
 use tauri_plugin_notification::NotificationExt;
 
 const RESUME_GAP_SLACK_MS: i64 = 30_000;
@@ -36,7 +37,7 @@ pub async fn set_demo_mode(app: &AppHandle, state: &CockpitState, demo: bool) {
         }
     };
     if let Some((gen, snapshot)) = changed {
-        let _ = app.emit("cockpit://settings-updated", &snapshot);
+        let _ = app.broadcast("cockpit://settings-updated", &snapshot);
         let _ = tokio::task::spawn_blocking(move || {
             storage::log::warn_on_err(
                 "save_settings",
@@ -85,7 +86,7 @@ pub async fn activate_node_state(app: &AppHandle, state: &Arc<CockpitState>, nod
         let mut latest = state.latest_audit.write().await;
         *latest = cached_audit.clone();
     }
-    let _ = app.emit("cockpit://audit-updated", &cached_audit);
+    let _ = app.broadcast("cockpit://audit-updated", &cached_audit);
 
     let cached_ip_care = match node_id.as_deref() {
         Some(id) if !demo => state.ip_care_store.read().await.get(id).cloned(),
@@ -95,7 +96,7 @@ pub async fn activate_node_state(app: &AppHandle, state: &Arc<CockpitState>, nod
         let mut latest = state.latest_ip_care.write().await;
         *latest = cached_ip_care.clone();
     }
-    let _ = app.emit("cockpit://ip-care-updated", &cached_ip_care);
+    let _ = app.broadcast("cockpit://ip-care-updated", &cached_ip_care);
     {
         let mut leak_guard = state.latest_leak.write().await;
         let matches = !demo
@@ -104,10 +105,10 @@ pub async fn activate_node_state(app: &AppHandle, state: &Arc<CockpitState>, nod
         if !matches && leak_guard.is_some() {
             *leak_guard = None;
             *state.last_auto_leak_at.write().await = None;
-            let _ = app.emit("cockpit://leak-updated", Option::<crate::models::LeakCheckResult>::None);
+            let _ = app.broadcast("cockpit://leak-updated", Option::<crate::models::LeakCheckResult>::None);
         }
     }
-    let _ = app.emit("cockpit://active-node-updated", &node_id);
+    let _ = app.broadcast("cockpit://active-node-updated", &node_id);
     drop(active);
     drop(nodes);
     drop(settings);
@@ -181,11 +182,11 @@ async fn process_inbox(app: &AppHandle, state: &Arc<CockpitState>, watch: &mut i
         let mut nodes_guard = state.nodes.write().await;
         *nodes_guard = fresh_nodes.clone();
     }
-    let _ = app.emit("cockpit://nodes-updated", &fresh_nodes);
+    crate::desktop::nodes_changed(&fresh_nodes);
     if let Some(node) = imported.last() {
         set_demo_mode(app, state, false).await;
         activate_node_state(app, state, Some(node.id.clone())).await;
-        let _ = app.emit("cockpit://node-imported", node);
+        let _ = app.broadcast("cockpit://node-imported", node);
         let _ = app
             .notification()
             .builder()
@@ -586,16 +587,16 @@ async fn invalidate_network(app: &AppHandle, state: &Arc<CockpitState>) {
     let now = crate::clock::now_ms();
     mihomo::proxies::network_changed(now);
     state.history.write().await.mark_rtt_epoch(crate::subscription::live::HISTORY_KEY, now);
-    let _ = app.emit("engine://network-changed", ());
+    let _ = app.broadcast("engine://network-changed", ());
     crate::mihomo::trace::invalidate_exit_cache();
     local_probe::reset_network_state();
     mihomo::reconnect_traffic_stream();
     crate::subscription::live::invalidate_delay_cache();
     *state.latest_exit_profile.write().await = None;
     // 隐藏窗口也要清掉旧出口，重新显示时由前端按需探测。
-    let _ = app.emit("cockpit://exit-profile-updated", Option::<crate::exit_profile::ExitProfileSnapshot>::None);
+    let _ = app.broadcast("cockpit://exit-profile-updated", Option::<crate::exit_profile::ExitProfileSnapshot>::None);
     *state.latest_leak.write().await = None;
-    let _ = app.emit("cockpit://leak-updated", Option::<crate::models::LeakCheckResult>::None);
+    let _ = app.broadcast("cockpit://leak-updated", Option::<crate::models::LeakCheckResult>::None);
     *state.last_auto_leak_at.write().await = None;
     state.engine.wake.notify_one();
 }

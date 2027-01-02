@@ -6,6 +6,7 @@ mod clock;
 mod commands;
 mod deep_link;
 mod demo;
+mod desktop;
 pub mod dns_leak;
 mod engine;
 mod exit_detect;
@@ -62,8 +63,7 @@ pub(crate) fn persist_on_exit(state: &CockpitState) {
             let gen = storage::HISTORY_SAVE.bump();
             storage::log::warn_on_err(
                 "save_history_buckets",
-                storage::HISTORY_SAVE
-                    .save_if_latest(gen, || storage::save_history_buckets(&buckets)),
+                storage::HISTORY_SAVE.save_if_latest(gen, || storage::save_history_buckets(&buckets)),
             );
         }
     }
@@ -96,6 +96,13 @@ pub fn run() {
         ai_bridge::mcp::run_stdio();
         return;
     }
+    let ui = std::env::args().nth(1).is_some_and(|arg| arg == "--clearpath-ui");
+    let channel = ui.then(|| {
+        platform::process::inherited_service().unwrap_or_else(|e| {
+            eprintln!("Clearpath: {e}");
+            std::process::exit(2);
+        })
+    });
     let mut smoke_home = smoke::requested().map(|out| {
         smoke::enable(out).unwrap_or_else(|err| {
             eprintln!("smoke: cannot prepare isolated data dir: {err}");
@@ -103,19 +110,31 @@ pub fn run() {
         })
     });
     storage::log::install_panic_hook();
-    storage::log::record(
-        "info",
-        concat!("clearpath v", env!("CARGO_PKG_VERSION"), " starting"),
-    );
-    let builder = tauri::Builder::default();
+    // The UI only handles window RPCs. Keep background worker parallelism unchanged.
+    let ui_runtime = channel.as_ref().and_then(|_| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .ok()
+    });
+    if let Some(rt) = &ui_runtime {
+        tauri::async_runtime::set(rt.handle().clone());
+    }
+    let context = tauri::generate_context!();
+    platform::process::release_startup_buffers();
+    if let Some(socket) = channel {
+        run_ui(context, socket, smoke_home);
+        return;
+    }
+    storage::log::record("info", concat!("clearpath v", env!("CARGO_PKG_VERSION"), " starting"));
+    let builder = tauri::Builder::default().enable_macos_default_menu(false);
     // 冒烟模式要能与正在运行的实例并存，所以不注册单实例。
     let builder = if smoke::active() {
         builder
     } else {
         builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(state) = app.try_state::<Arc<CockpitState>>() {
-                tray::show_main_window_internal(app, &state);
-            }
+            desktop::show_main(app);
         }))
     };
     let builder = builder
@@ -125,33 +144,21 @@ pub fn run() {
                 .with_handler(shortcuts::on_shortcut)
                 .build(),
         )
-        .plugin(
-            tauri_plugin_autostart::Builder::new()
-                .app_name("Native ISP Cockpit")
-                .build(),
-        )
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_opener::init());
-    #[cfg(target_os = "macos")]
-    let builder = builder.menu(platform::window::compact_app_menu);
+        .plugin(tauri_plugin_autostart::Builder::new().app_name("Native ISP Cockpit").build())
+        .plugin(tauri_plugin_notification::init());
     let app = builder
         .setup(move |app| {
             storage::initialize()?;
             let state = Arc::new(CockpitState::new());
             app.manage(Arc::clone(&state));
-            let (initial_theme, hotkeys) = {
-                let s = state.settings.try_read()?;
-                (s.theme.clone(), s.global_shortcuts)
-            };
-            platform::window::configure_main_window(app, &initial_theme);
+            let hotkeys = state.settings.try_read()?.global_shortcuts;
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             platform::power::install(app.handle(), Arc::clone(&state.poll_wake));
             tray::setup_tray_and_windows(app, Arc::clone(&state))?;
             engine::spawn(app.handle().clone(), Arc::clone(&state));
             engine::watchdog::spawn(Arc::clone(&state));
             poller::spawn_background_loops(app.handle().clone(), state);
-            smoke::arm_timeout(app.handle());
+            desktop::show_main(app.handle());
             if smoke::active() {
                 return Ok(());
             }
@@ -177,101 +184,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .on_window_event(|win, event| {
-            if win.label() == "main" {
-                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                    api.prevent_close();
-                    tray::collapse_to_tray_internal(win.app_handle());
-                }
-            }
-        })
-        .invoke_handler(tauri::generate_handler![
-            commands::approve_idle_release,
-            commands::list_nodes,
-            commands::get_recent_logs,
-            commands::record_ui_error,
-            commands::report_first_paint,
-            commands::get_active_node_id,
-            commands::set_active_node,
-            commands::detect_current_exit_node,
-            commands::upsert_node,
-            commands::delete_node,
-            commands::reorder_nodes,
-            commands::rename_node,
-            commands::get_latest_telemetry,
-            commands::get_live_traffic_history,
-            commands::get_cached_diagnostics,
-            commands::get_history_24h,
-            commands::get_stability_report,
-            commands::trigger_refresh,
-            commands::probe_ai_endpoints_cmd,
-            commands::probe_carrier_quality_cmd,
-            commands::run_leak_check_cmd,
-            commands::probe_exit_profile_cmd,
-            commands::run_ssh_audit_cmd,
-            commands::run_ip_care_cmd,
-            commands::get_intel_keys_status,
-            commands::save_intel_keys,
-            commands::run_local_wifi_diag_cmd,
-            commands::run_wifi_safe_fix_cmd,
-            commands::get_platform_info,
-            commands::play_ui_sound,
-            commands::get_settings,
-            commands::update_settings,
-            commands::check_github_release_cmd,
-            commands::get_cached_release,
-            commands::prepare_for_update,
-            commands::open_main_tab,
-            commands::collapse_to_tray,
-            commands::popover_visibility,
-            commands::hide_popover,
-            commands::quit_app,
-            commands::list_subscriptions,
-            commands::import_subscription,
-            commands::refresh_subscription,
-            commands::update_subscription_quota,
-            commands::delete_subscription,
-            commands::import_subscription_nodes,
-            commands::get_custom_config,
-            commands::save_custom_config,
-            commands::compose_clash_config,
-            commands::export_clash_config,
-            commands::engine_status,
-            commands::engine_install_helper,
-            commands::engine_uninstall_helper,
-            commands::engine_start,
-            commands::engine_stop,
-            commands::engine_set_mode,
-            commands::engine_set_tun,
-            commands::engine_set_system_proxy,
-            commands::proxy_catalog,
-            commands::proxy_select,
-            commands::proxy_test,
-            commands::proxy_rules,
-            commands::trace_route,
-            commands::update_geo_data,
-            commands::take_deep_link_import,
-            commands::webdav_status,
-            commands::webdav_save,
-            commands::webdav_backup,
-            commands::webdav_restore,
-            commands::probe_node_exit,
-            commands::lan_address,
-            commands::inspect_request,
-            commands::stop_inspection,
-            commands::ai_bridge_status,
-            commands::ai_bridge_grant,
-            commands::ai_bridge_undo,
-            commands::ai_bridge_set_enabled,
-            commands::ai_bridge_install,
-            commands::ai_bridge_uninstall,
-            commands::proxy_connections,
-            commands::proxy_close_connection,
-            commands::proxy_close_connections,
-            commands::proxy_close_all_connections,
-            commands::proxy_kernel_logs
-        ])
-        .build(tauri::generate_context!());
+        .build(context);
     let app = match app {
         Ok(app) => app,
         Err(err) => {
@@ -283,17 +196,7 @@ pub fn run() {
     };
     app.run(move |_app_handle, event| match event {
         #[cfg(target_os = "macos")]
-        tauri::RunEvent::Reopen { .. } => {
-            if let Some(state) = _app_handle.try_state::<Arc<CockpitState>>() {
-                tray::show_main_window_internal(_app_handle, &state);
-            }
-        }
-        tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::Destroyed, .. } if label == "main" => {
-            tray::idle::on_main_destroyed(_app_handle);
-        }
-        tauri::RunEvent::ExitRequested { code: None, api, .. } if tray::idle::keep_running(_app_handle) => {
-            api.prevent_exit();
-        }
+        tauri::RunEvent::Reopen { .. } => desktop::show_main(_app_handle),
         tauri::RunEvent::Exit => {
             if smoke::active() {
                 drop(smoke_home.take());
@@ -306,6 +209,96 @@ pub fn run() {
                 }
             }
         }
+        _ => {}
+    });
+}
+
+fn run_ui(context: tauri::Context<tauri::Wry>, socket: std::os::unix::net::UnixStream, mut home: Option<storage::SmokeHome>) {
+    use desktop::client;
+    let local: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
+        commands::approve_idle_release,
+        commands::report_first_paint,
+        commands::play_ui_sound,
+        commands::open_main_tab,
+        commands::collapse_to_tray,
+        commands::popover_visibility,
+        commands::hide_popover,
+        commands::inspect_request,
+        commands::stop_inspection
+    ];
+    let result = tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_opener::init())
+        .menu(platform::window::compact_app_menu)
+        .setup(move |app| {
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            client::attach(app.handle(), socket)?;
+            smoke::arm_timeout(app.handle());
+            Ok(())
+        })
+        .on_window_event(|win, event| {
+            if win.label() == "main" {
+                match event {
+                    tauri::WindowEvent::CloseRequested { api, .. } => {
+                        api.prevent_close();
+                        tray::collapse_to_tray_internal(win.app_handle());
+                    }
+                    tauri::WindowEvent::Focused(_) | tauri::WindowEvent::Resized(_) => client::visibility(win.app_handle()),
+                    _ => {}
+                }
+            }
+        })
+        .invoke_handler(move |invoke| {
+            if invoke.message.webview_ref().label() != "main"
+                && matches!(invoke.message.command(), "collapse_to_tray" | "approve_idle_release")
+            {
+                invoke.resolver.reject("仅可在主窗口操作");
+                return true;
+            }
+            if matches!(
+                invoke.message.command(),
+                "approve_idle_release"
+                    | "report_first_paint"
+                    | "play_ui_sound"
+                    | "open_main_tab"
+                    | "collapse_to_tray"
+                    | "popover_visibility"
+                    | "hide_popover"
+                    | "inspect_request"
+                    | "stop_inspection"
+            ) {
+                local(invoke)
+            } else {
+                client::forward(invoke)
+            }
+        })
+        .build(context);
+    let app = result.unwrap_or_else(|e| {
+        eprintln!("Clearpath UI: {e}");
+        std::process::exit(1);
+    });
+    app.run(move |app, event| match event {
+        tauri::RunEvent::Reopen { .. } => tray::idle::show(app, None),
+        tauri::RunEvent::Opened { urls } => {
+            for url in urls {
+                client::opened(url.to_string());
+            }
+        }
+        tauri::RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::Destroyed,
+            ..
+        } if label == "main" => {
+            tray::idle::on_main_destroyed(app);
+            client::retire_if_empty(app);
+        }
+        tauri::RunEvent::ExitRequested { code: None, api, .. } => {
+            api.prevent_exit();
+            if !tray::idle::keep_running(app) {
+                client::quit();
+            }
+        }
+        tauri::RunEvent::Exit => drop(home.take()),
         _ => {}
     });
 }

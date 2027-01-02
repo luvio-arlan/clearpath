@@ -5,14 +5,13 @@
   "windows": ["main", "popover"],
   "permissions": [
     "core:default",
+    "core:event:deny-emit",
+    "core:event:deny-emit-to",
     "core:window:allow-start-dragging",
     "core:window:allow-toggle-maximize",
     "core:window:allow-minimize",
     "core:window:allow-close",
     "core:window:allow-is-maximized",
-    "autostart:default",
-    "updater:default",
-    "process:allow-restart",
     "opener:allow-open-url",
     "opener:allow-default-urls"
   ]

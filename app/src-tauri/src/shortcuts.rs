@@ -34,7 +34,7 @@ fn notify(app: &AppHandle, body: &str) {
 async fn run(app: AppHandle, action: Action) {
     let Some(state) = app.try_state::<Arc<CockpitState>>().map(|s| Arc::clone(&s)) else { return };
     if action == Action::ShowMain {
-        crate::tray::show_main_window_internal(&app, &state);
+        crate::desktop::show_main(&app);
         return;
     }
     let status = state.engine.snapshot().await;

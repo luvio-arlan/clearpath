@@ -1,7 +1,6 @@
 import type React from "react";
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, CloudDownload, CloudUpload, Loader2, RefreshCw } from "lucide-react";
-import { relaunch } from "@tauri-apps/plugin-process";
 import { api, isTauriRuntime } from "../../lib/tauri";
 import type { WebDavStatus } from "../../types/engine";
 import { FormSection } from "../ui/Controls";
@@ -300,7 +299,7 @@ export const BackupSection: React.FC<{ onToast: (msg: string) => void }> = ({ on
       // 恢复成功后保持 busy 直到应用重启，避免旧界面继续改动刚恢复的数据。
       window.setTimeout(
         () =>
-          void relaunch().catch(() => {
+          void api.restartApp().catch(() => {
             setBusy(false);
             onToast("已恢复，请手动重启应用");
           }),

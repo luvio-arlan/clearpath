@@ -9,19 +9,18 @@ export function useDeepLinkImport() {
   useEffect(() => {
     if (!isTauriRuntime()) return;
     let alive = true;
-    let received = false;
-    const unlisten = subscribeEvent<DeepLinkImport>("cockpit://deep-link-import", (req) => {
-      if (!alive) return;
-      received = true;
-      setPending(req);
-      void api.takeDeepLinkImport().catch(reportError("deeplink.take"));
-    });
-    // Register first so a link arriving during window creation cannot fall between take and listen.
-    void unlisten
-      .catch(reportError("deeplink.listen"))
-      .then(() => (alive && !received ? api.takeDeepLinkImport() : null))
-      .then((req) => alive && !received && req && setPending(req))
-      .catch(reportError("deeplink.take"));
+    // Drain serially. A late startup response must not replace a newer link.
+    let pendingRead = Promise.resolve();
+    const drain = () => {
+      pendingRead = pendingRead
+        .then(() => (alive ? api.takeDeepLinkImport() : null))
+        .then((req) => {
+          if (alive && req) setPending(req);
+        })
+        .catch(reportError("deeplink.take"));
+    };
+    const unlisten = subscribeEvent<null>("cockpit://deep-link-import", drain);
+    void unlisten.catch(reportError("deeplink.listen")).then(drain);
     return () => {
       alive = false;
       void unlisten.then((fn) => fn()).catch(reportError("deeplink.unlisten"));

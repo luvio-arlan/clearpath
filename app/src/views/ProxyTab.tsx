@@ -8,9 +8,10 @@ import { type NodeSnapshots, useNodeSnapshot } from "../hooks/useNodeResults";
 import { useProfileStudio } from "../hooks/useProfileStudio";
 import { type NavKey, observesProxySnapshot, type ProxyView } from "../lib/workspace";
 import { ConfirmModal } from "../components/AnimatedModal";
-import { ImportSubscriptionModal } from "../components/profiles/ImportSubscriptionModal";
-import { LineOverviewTab } from "./LineOverviewTab";
+import { overviewPlaceholder } from "../components/profiles/FirstSubscription";
 
+const LineOverviewTab = lazy(() => import("./LineOverviewTab").then((m) => ({ default: m.LineOverviewTab })));
+const ImportSubscriptionModal = lazy(() => import("../components/profiles/ImportSubscriptionModal").then((m) => ({ default: m.ImportSubscriptionModal })));
 const SubscriptionQuotaModal = lazy(() => import("../components/profiles/SubscriptionQuotaModal").then((m) => ({ default: m.SubscriptionQuotaModal })));
 const CustomConfigEditor = lazy(() => import("../components/profiles/CustomConfigEditor").then((m) => ({ default: m.CustomConfigEditor })));
 const RoutingEditor = lazy(() => import("../components/profiles/RoutingEditor").then((m) => ({ default: m.RoutingEditor })));
@@ -42,6 +43,11 @@ function useProxySnapshot(snapshots: NodeSnapshots, nodeId: string, view: ProxyV
   return { snapshot, live: snapshot?.subscription ?? null };
 }
 
+function Overview({ engine, ...props }: React.ComponentProps<typeof LineOverviewTab> & { engine: ReturnType<typeof useProfileStudio>["engine"] }) {
+  const placeholder = overviewPlaceholder(engine, props.loading, Boolean(props.profile), Boolean(props.snapshot?.localShield.mihomoConnected), props.onImport);
+  return placeholder ?? <LineOverviewTab {...props} />;
+}
+
 export const ProxyTab: React.FC<ProxyTabProps> = ({
   view,
   onNavigate,
@@ -60,14 +66,15 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({
     onDraftChange(studio.dirty || studio.savingConfig);
     return () => onDraftChange(false);
   }, [onDraftChange, studio.dirty, studio.savingConfig]);
-  const [importOpen, setImportOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState<boolean | null>(null);
   const [prefill, setPrefill] = useState<DeepLinkImport | null>(null);
   useEffect(() => {
-    if (!pendingImport) return;
+    // 更换预填内容会重置整个表单，等用户完成或取消当前导入后再接收深链。
+    if (!pendingImport || importOpen) return;
     setPrefill(pendingImport);
     setImportOpen(true);
     onPendingImportTaken?.();
-  }, [pendingImport, onPendingImportTaken]);
+  }, [pendingImport, importOpen, onPendingImportTaken]);
   const [backTo, setBackTo] = useState<"profiles" | "config">("config");
   const [pendingDelete, setPendingDelete] = useState<SubscriptionProfile | null>(null);
   const [quotaLoaded, setQuotaLoaded] = useState(false);
@@ -155,7 +162,8 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({
         }
       >
         {view === "overview" && (
-          <LineOverviewTab
+          <Overview
+            engine={studio.engine}
             snapshot={snapshot}
             live={live}
             loading={studio.loading}
@@ -262,18 +270,22 @@ export const ProxyTab: React.FC<ProxyTabProps> = ({
           />
         )}
       </Suspense>
-      <ImportSubscriptionModal
-        open={importOpen}
-        prefill={prefill}
-        onClose={() => {
-          setImportOpen(false);
-          setPrefill(null);
-        }}
-        onImport={async (request) => {
-          await studio.handleImport(request);
-          onNavigate("profiles");
-        }}
-      />
+      {importOpen !== null && (
+        <Suspense fallback={null}>
+          <ImportSubscriptionModal
+            open={importOpen}
+            prefill={prefill}
+            onClose={() => {
+              setImportOpen(false);
+              setPrefill(null);
+            }}
+            onImport={async (request) => {
+              await studio.handleImport(request);
+              onNavigate("profiles");
+            }}
+          />
+        </Suspense>
+      )}
       {quotaLoaded && (
         <Suspense fallback={null}>
           <SubscriptionQuotaModal profile={calibrating} onClose={() => setCalibrating(null)} onSave={studio.handleUpdateQuota} />

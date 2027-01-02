@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use tauri::window::{Color, Effect, EffectsBuilder};
 #[cfg(target_os = "macos")]
 use tauri::window::EffectState;
-use tauri::{App, AppHandle, Manager, Theme, WebviewWindow};
+use tauri::{AppHandle, Manager, Theme, WebviewWindow};
 
 #[cfg(windows)]
 use windows_sys::Win32::{
@@ -30,6 +30,17 @@ static SUPER_SET_CONTENT_VIEW: std::sync::atomic::AtomicPtr<std::ffi::c_void> =
     std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
 #[cfg(target_os = "macos")]
 static INSTALL_PANEL_HOOK: std::sync::Once = std::sync::Once::new();
+
+pub fn copy_subscription(link: &str) -> bool {
+    use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
+    use objc2_foundation::NSString;
+    objc2::rc::autoreleasepool(|_| {
+        let board = NSPasteboard::generalPasteboard();
+        board.clearContents();
+        // SAFETY: AppKit exports the immutable standard string pasteboard type.
+        board.setString_forType(&NSString::from_str(link), unsafe { NSPasteboardTypeString })
+    })
+}
 
 fn appearance_key(theme: &str) -> u8 {
     u8::from(theme == "obsidian")
@@ -168,7 +179,7 @@ pub(crate) fn ensure_popover_window(app: &AppHandle) -> Option<WebviewWindow> {
 pub(crate) fn rebuild_main(app: &AppHandle, tab: &str) -> Option<WebviewWindow> {
     let mut cfg = app.config().app.windows.iter().find(|w| w.label == "main")?.clone();
     // Only internal navigation keys reach this function, never a URL or a draft.
-    cfg.url = tauri::WebviewUrl::App(format!("index.html?tab={tab}").into());
+    if !tab.is_empty() { cfg.url = tauri::WebviewUrl::App(format!("index.html?tab={tab}").into()); }
     cfg.visible = false;
     match tauri::WebviewWindowBuilder::from_config(app, &cfg).and_then(|b| b.build()) {
         Ok(win) => {
@@ -181,15 +192,6 @@ pub(crate) fn rebuild_main(app: &AppHandle, tab: &str) -> Option<WebviewWindow> 
             None
         }
     }
-}
-
-pub fn configure_main_window(app: &App, theme: &str) {
-    if let Some(window) = app.get_webview_window("main") {
-        #[cfg(windows)]
-        let _ = window.set_decorations(false);
-        apply_glass_surface(&window, theme, None);
-    }
-    APPLIED_APPEARANCE_KEY.store(appearance_key(theme), Ordering::SeqCst);
 }
 
 pub fn sync_window_appearance(app: &AppHandle, theme: &str) {
@@ -444,6 +446,7 @@ fn fit_popover_webview(win: &WebviewWindow, frame: PopoverFrame) {
 pub fn present_popover_macos(
     window: &WebviewWindow,
     frame: PopoverFrame,
+    anchor: PopoverFrame,
     interactive: bool,
     seq: u64,
     is_current: std::sync::Arc<dyn Fn() -> bool + Send + Sync>,
@@ -485,7 +488,13 @@ pub fn present_popover_macos(
             // 非激活 NSPanel 必须用 orderFrontRegardless 浮显到当前活动/全屏空间之上，避免激活应用导致切空间或顶栏图标被刘海挤进「≫」。
             ns_win.orderFrontRegardless();
             if let Some(cb) = on_dismiss {
-                super::popover_dismiss::arm_on_main(mtm, &win, seq, cb);
+                let status = super::popover_dismiss::ScreenRect {
+                    x: anchor.x,
+                    y: primary_h - anchor.y - anchor.height,
+                    width: anchor.width,
+                    height: anchor.height,
+                };
+                super::popover_dismiss::arm_on_main(mtm, &win, seq, status, cb);
             }
         } else {
             super::popover_dismiss::disarm_on_main(Some(seq));

@@ -29,6 +29,8 @@ export interface NodeConfig {
   host: string;
   vlessPort: number;
   panelUrl: string;
+  panelConfigured?: boolean;
+  hasSubscription?: boolean;
   panelUsername?: string | null;
   subUrl?: string | null;
   mihomoSubUrl?: string | null;

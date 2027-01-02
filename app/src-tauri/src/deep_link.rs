@@ -1,7 +1,6 @@
-use crate::state::CockpitState;
 use serde::Serialize;
-use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter, Manager};
+use std::sync::Mutex;
+use tauri::AppHandle;
 
 /// `clash://install-config?url=…&name=…`（Clash Verge / Mihomo Party / 机场面板通用）与同格式的 `clearpath://`。
 /// 只把订阅地址交给前端导入窗口，由用户确认后才拉取，外部网页不能静默写入订阅。
@@ -49,12 +48,11 @@ pub fn handle(app: &AppHandle, raw: &str) {
         return;
     };
     if let Ok(mut slot) = PENDING.lock() {
-        *slot = Some(req.clone());
+        *slot = Some(req);
     }
-    if let Some(state) = app.try_state::<Arc<CockpitState>>() {
-        crate::tray::show_main_window_internal(app, &state);
-    }
-    let _ = app.emit_to("main", EVENT, req);
+    crate::desktop::show_main(app);
+    // The event only wakes the authorized reader. Never publish the subscription URL.
+    crate::desktop::event(Some("main"), EVENT, "null".into());
 }
 
 pub fn take_pending() -> Option<DeepLinkImport> {
@@ -62,7 +60,6 @@ pub fn take_pending() -> Option<DeepLinkImport> {
 }
 
 pub mod commands {
-    #[tauri::command]
     pub async fn take_deep_link_import() -> Result<Option<super::DeepLinkImport>, String> {
         Ok(super::take_pending())
     }

@@ -1,4 +1,4 @@
-//! 冒烟模式 `--smoke [--smoke-out <file>]`：启动到主窗口首帧，静置后采样主进程 CPU 与常驻内存，写出 JSON 并退出。
+//! 冒烟模式 `--smoke [--smoke-out <file>]`：启动到主窗口首帧，静置后采样服务与界面宿主的合计 CPU 与常驻内存，写出 JSON 并退出。
 //! 持久化目录重定向到临时目录，不读写用户配置；不注册单实例、深链与全局快捷键，可与正在运行的实例并存。
 
 use crate::platform::process_stats;
@@ -12,6 +12,16 @@ use tauri::{AppHandle, Manager};
 const SETTLE: Duration = Duration::from_secs(5);
 const IDLE_WINDOW: Duration = Duration::from_secs(10);
 const FIRST_PAINT_TIMEOUT: Duration = Duration::from_secs(90);
+
+static GENERATION: OnceLock<u64> = OnceLock::new();
+
+pub fn split() -> bool {
+    active() && std::env::args().any(|v| v == "--smoke-split")
+}
+
+pub fn set_generation(generation: u64) {
+    let _ = GENERATION.set(generation);
+}
 
 static START: OnceLock<Instant> = OnceLock::new();
 static OUT: OnceLock<PathBuf> = OnceLock::new();
@@ -54,7 +64,7 @@ pub fn active() -> bool {
 
 /// 前端首帧回报。平时只写一行启动耗时日志；冒烟模式下以主窗口首帧为起点测空闲开销。
 pub fn on_first_paint(app: &AppHandle, view: &str) {
-    let first_paint_ms = START.get().map_or(0, |s| s.elapsed().as_millis());
+    let first_paint_ms = process_stats::since_launch().or_else(|| START.get().map(Instant::elapsed)).unwrap_or_default().as_millis();
     crate::storage::log::record("info", &format!("startup: {view} first paint after {first_paint_ms} ms"));
     if view == "popover" && active() {
         PANEL_PAINTED.store(true, Ordering::SeqCst);
@@ -70,13 +80,26 @@ pub fn on_first_paint(app: &AppHandle, view: &str) {
     if check_panel {
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || {
-            let state = handle.state::<std::sync::Arc<crate::state::CockpitState>>();
-            crate::tray::toggle_popover_at(&handle, 360., 0., 32., 22., crate::tray::PopoverMode::Hover, &state);
+            crate::tray::toggle_popover_at(&handle, 360., 0., 32., 22., crate::tray::PopoverMode::Hover);
         });
     }
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(SETTLE);
+        if split() {
+            if GENERATION.get() == Some(&1) {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.close();
+                }
+                std::thread::sleep(Duration::from_secs(35));
+                finish(&app, serde_json::json!({"ok":false,"error":"first UI was not reclaimed"}));
+                return;
+            }
+            if GENERATION.get() != Some(&2) || !PANEL_PAINTED.load(Ordering::SeqCst) {
+                finish(&app, serde_json::json!({"ok":false,"error":"cold panel or second UI did not paint"}));
+                return;
+            }
+        }
         if check_panel && !panel_ready(&app, PopoverMode::Hover) {
             finish(&app, serde_json::json!({ "ok": false, "error": "hover content not visible" }));
             return;
@@ -87,11 +110,11 @@ pub fn on_first_paint(app: &AppHandle, view: &str) {
                 return;
             }
         }
-        let before = process_stats::sample();
+        let before = process_stats::with_service();
         let window = Instant::now();
         let idle = idle_window();
         std::thread::sleep(idle);
-        let after = process_stats::sample();
+        let after = process_stats::with_service();
         let wall = window.elapsed().as_secs_f64();
         let report = match (before, after) {
             (Some(b), Some(a)) => serde_json::json!({
@@ -135,8 +158,7 @@ fn panel_ready(app: &AppHandle, mode: PopoverMode) -> bool {
 fn open_panel(app: &AppHandle, mode: PopoverMode) -> Result<(), &'static str> {
     let handle = app.clone();
     app.run_on_main_thread(move || {
-        let state = handle.state::<std::sync::Arc<crate::state::CockpitState>>();
-        crate::tray::toggle_popover_at(&handle, 360., 0., 32., 22., mode, &state);
+        crate::tray::toggle_popover_at(&handle, 360., 0., 32., 22., mode);
     }).map_err(|_| "cannot open panel")?;
     for _ in 0..15 {
         std::thread::sleep(Duration::from_millis(250));
@@ -177,8 +199,7 @@ fn exercise_reopen(app: &AppHandle) -> Result<(), &'static str> {
                 "hidden panel did not release its webview"
             });
         }
-        let state = app.state::<std::sync::Arc<crate::state::CockpitState>>();
-        crate::tray::show_main_window_internal(app, &state);
+        crate::tray::idle::show(app, None);
         if !wait_for(&|| MAIN_REPAINTED.load(Ordering::SeqCst)) {
             return Err("reopened main did not paint");
         }
@@ -214,6 +235,7 @@ fn finish(app: &AppHandle, mut report: serde_json::Value) {
         return;
     }
     report["version"] = env!("CARGO_PKG_VERSION").into();
+    if split() { report["uiGeneration"] = GENERATION.get().copied().into(); }
     report["os"] = std::env::consts::OS.into();
     report["arch"] = std::env::consts::ARCH.into();
     let ok = report["ok"].as_bool().unwrap_or(false);

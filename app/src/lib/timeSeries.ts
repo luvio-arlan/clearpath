@@ -238,9 +238,23 @@ export function buildRuns<T extends { ts: number }>(rows: T[], value: (r: T) => 
 
 const fmt = (n: number) => n.toFixed(1);
 
+/** 水平段两端的切线都为零。只省掉中间的绘图点，原始的悬停样本和断流边界不动。 */
+function plotPoints(run: Run, toX: (ts: number) => number, toY: (v: number) => number) {
+  const points: ChartPoint[] = [];
+  for (const p of run.pts) {
+    const x = toX(p.ts);
+    const y = toY(p.v);
+    const n = points.length;
+    const tail = points[n - 1];
+    if (tail && tail.y === y && points[n - 2]?.y === y && x > tail.x) tail.x = x;
+    else points.push({ x, y });
+  }
+  return points;
+}
+
 /** 每段单调三次曲线；单点段画成零长度圆头线（可见的点）；area 闭合到 baseY。 */
-export function buildSeriesGeometry(runs: Run[], toX: (ts: number) => number, toY: (v: number) => number, baseY: number): SeriesGeometry {
-  const pts = runs.map((run) => run.pts.map((p) => ({ x: toX(p.ts), y: toY(p.v) })));
+export function buildSeriesGeometry(runs: Run[], toX: (ts: number) => number, toY: (v: number) => number, baseY: number, fill = true): SeriesGeometry {
+  const pts = runs.map((run) => plotPoints(run, toX, toY));
   let line = "";
   let area = "";
   let bridges = "";
@@ -253,7 +267,7 @@ export function buildSeriesGeometry(runs: Run[], toX: (ts: number) => number, to
     } else {
       const d = buildSmoothPath(seg);
       line += ` ${d}`;
-      area += ` ${d} L ${fmt(tail.x)} ${fmt(baseY)} L ${fmt(head.x)} ${fmt(baseY)} Z`;
+      if (fill) area += ` ${d} L ${fmt(tail.x)} ${fmt(baseY)} L ${fmt(head.x)} ${fmt(baseY)} Z`;
     }
     const prev = pts[i - 1];
     const p = prev?.[prev.length - 1];

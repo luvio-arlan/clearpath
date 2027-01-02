@@ -182,7 +182,10 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
   });
   st.current.props = props;
 
-  const setPath = (key: string, attr: string, value: string) => paths.current.get(key)?.setAttribute(attr, value);
+  const setPath = (key: string, attr: string, value: string) => {
+    const el = paths.current.get(key);
+    if (el && el.getAttribute(attr) !== value) el.setAttribute(attr, value);
+  };
   const pathRef = (key: string) => (el: SVGElement | null) => {
     if (el) paths.current.set(key, el);
     else paths.current.delete(key);
@@ -195,6 +198,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
     s.dirty = true;
     let previousShift = "";
     let previousClip: string | undefined;
+    const builtScale: Partial<Record<Group, number>> = {};
 
     const spanFor = (d: T[]) => {
       const cur = s.props.spanMs;
@@ -212,22 +216,27 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
       while (i0 < d.length - 1 && tsAt(d, i0 + 1) < origin) i0++;
       let i1 = d.length - 1;
       while (i1 > 0 && tsAt(d, i1 - 1) > until) i1--;
-      const slice = d.slice(i0, i1 + 1);
+      const slice = i0 === 0 && i1 === d.length - 1 ? d : d.slice(i0, i1 + 1);
       const toX = (ts: number) => (ts - origin) * px;
       const gap = gapMs ?? Math.max(3_500, medianInterval(d) * 3.5);
+      if (s.dirty) s.geo.clear();
       for (const ser of list) {
         const g = groupOf(ser);
+        // 上下行独立缩放。只有刻度变化时，另一侧可继续使用上帧的路径与标记几何。
+        if (!s.dirty && !recenter && builtScale[g] === s.max[g]) continue;
         const geo = buildSeriesGeometry(
           buildRuns(slice, ser.value, gap),
           toX,
           yFor(f, g, s.max[g] ?? 1, s.props.scale ?? "linear"),
           g === "main" ? f.base : f.mid,
+          !!ser.area,
         );
-        s.geo.set(ser.id, geo.runs);
+        if (s.props.spanMs) s.geo.set(ser.id, geo.runs);
         setPath(`${ser.id}:line`, "d", geo.line);
         setPath(`${ser.id}:area`, "d", geo.area);
         setPath(`${ser.id}:bridge`, "d", geo.bridges);
       }
+      for (const g of groups) builtScale[g] = s.max[g];
       (bandList ?? []).forEach((b, i) => {
         const x0 = toX(b.from);
         const x1 = Math.max(x0 + 3, toX(b.to));
@@ -256,6 +265,23 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
           if (g.getAttribute("transform") !== transform) g.setAttribute("transform", transform);
         }
       }
+    };
+
+    const placeLayer = (live: number | undefined) => {
+      const shift = plotW - (s.view - s.origin) * s.px;
+      const headX = Math.max(0, plotW - (s.view - s.end) * s.px);
+      const transform = live ? `translate3d(${shift.toFixed(3)}px,0,0)` : `translateX(${shift.toFixed(3)}px)`;
+      if (layerRef.current && previousShift !== transform) {
+        layerRef.current.style.transform = transform;
+        previousShift = transform;
+      }
+      // 生长阶段右侧尚未到达的样本（滞后缓冲）不能提前露出
+      const clip = headX < plotW ? `inset(0 ${(plotW - headX).toFixed(2)}px 0 0)` : "";
+      if (clipRef.current && previousClip !== clip) {
+        clipRef.current.style.clipPath = clip;
+        previousClip = clip;
+      }
+      if (live) placeDots((s.end - s.origin) * s.px, headX);
     };
 
     const clearCanvas = () => {
@@ -364,21 +390,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
       s.view = live && s.props.grow ? Math.max(s.end, first + span) : s.end;
       const recenter = needsRecenter(span, latest);
       if (s.dirty || rescale || recenter) build(span, recenter);
-      const shift = plotW - (s.view - s.origin) * s.px;
-      const headX = Math.max(0, plotW - (s.view - s.end) * s.px);
-      const transform = `translate3d(${shift.toFixed(3)}px,0,0)`;
-      if (layerRef.current && previousShift !== transform) {
-        layerRef.current.style.transform = transform;
-        previousShift = transform;
-      }
-      // 生长阶段右侧尚未到达的样本（滞后缓冲）不能提前露出
-      const clip = headX < plotW ? `inset(0 ${(plotW - headX).toFixed(2)}px 0 0)` : "";
-      if (clipRef.current && previousClip !== clip) {
-        clipRef.current.style.clipPath = clip;
-        previousClip = clip;
-      }
-      if (live) placeDots((s.end - s.origin) * s.px, headX);
-
+      placeLayer(live);
       if (moving) s.raf = requestAnimationFrame(frame);
     };
 
@@ -564,7 +576,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
             height={h}
             viewBox={`0 0 ${canvasW} ${h}`}
             className="absolute left-0 top-0 block"
-            style={{ willChange: "transform" }}
+            style={spanMs ? { willChange: "transform" } : undefined}
           >
             <defs>
               {series.map((ser) => {

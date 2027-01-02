@@ -1,5 +1,5 @@
 import type React from "react";
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, memo, Suspense, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Ban, Cable, Check, ChevronRight, CircleHelp, Network, Route, Unplug, Waypoints, X, type LucideIcon } from "lucide-react";
 import { ConfirmModal } from "../AnimatedModal";
 import { SegmentedControl } from "../ui/Controls";
@@ -46,13 +46,12 @@ const METRICS: { id: ConnTone | null; label: string; icon: LucideIcon }[] = [
   { id: "other", label: "其他", icon: CircleHelp },
 ];
 
-const ConnectionRow: React.FC<{ row: ConnRow; now: number; closing: boolean; onClose: () => void }> = ({ row, now, closing, onClose }) => {
+const ConnectionDetails = memo(function ConnectionDetails({ row, address }: { row: ConnRow; address: string }) {
   const tone = connTone(row.chains);
   const route = routePath(row.chains);
-  const address = connectionAddress(row);
   const meta = [row.network.toUpperCase(), ruleText(row), route].filter(Boolean).join(" · ");
   return (
-    <div className="activity-connection flex h-[58px] items-center gap-3.5 px-4 hover:bg-hover">
+    <>
       <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-zinc-400">
         <StatusDot tone={TONE_DOT[tone]} />
         {ROUTE_LABEL[tone]}
@@ -88,6 +87,15 @@ const ConnectionRow: React.FC<{ row: ConnRow; now: number; closing: boolean; onC
         <span className="whitespace-nowrap">{formatBytes(row.download)}</span>
         <span className="whitespace-nowrap text-zinc-500">{formatBytes(row.upload)}</span>
       </div>
+    </>
+  );
+});
+
+const ConnectionRow: React.FC<{ row: ConnRow; now: number; closing: boolean; onClose: () => void }> = ({ row, now, closing, onClose }) => {
+  const address = connectionAddress(row);
+  return (
+    <div className="activity-connection flex h-[58px] items-center gap-3.5 px-4 hover:bg-hover">
+      <ConnectionDetails row={row} address={address} />
       <span className="w-[48px] shrink-0 whitespace-nowrap text-right font-mono-num text-[12px] text-zinc-400">
         {row.startMs > 0 ? formatDuration(now - row.startMs) : "—"}
       </span>

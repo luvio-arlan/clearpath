@@ -487,7 +487,7 @@ dependencies = [
 
 [[package]]
 name = "clearpath-helper"
-version = "12.2.1"
+version = "12.3.0"
 dependencies = [
  "getrandom 0.3.4",
  "hex",
@@ -2696,7 +2696,7 @@ dependencies = [
 
 [[package]]
 name = "native-isp-cockpit"
-version = "12.2.1"
+version = "12.3.0"
 dependencies = [
  "age",
  "block2",
@@ -2725,7 +2725,6 @@ dependencies = [
  "tauri-plugin-global-shortcut",
  "tauri-plugin-notification",
  "tauri-plugin-opener",
- "tauri-plugin-process",
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "time",
@@ -4891,16 +4890,6 @@ dependencies = [
  "url",
  "windows",
  "zbus",
-]
-
-[[package]]
-name = "tauri-plugin-process"
-version = "2.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "74ae3d8549ae564c0397377373e262f340908eb23a5b9fbe03f2a00007dc0038"
-dependencies = [
- "tauri",
- "tauri-plugin",
 ]
 
 [[package]]

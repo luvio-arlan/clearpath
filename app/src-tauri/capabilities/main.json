@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "Only the main window may download and install updates",
+  "windows": ["main"],
+  "permissions": ["updater:default"]
+}

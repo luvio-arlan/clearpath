@@ -276,12 +276,24 @@ fn route_from(value: &Value) -> ActiveRoute {
     ActiveRoute { connected: true, now, leaf, delay_ms }
 }
 
-/// 遥测只需组大小和当前线路。IgnoredAny 为零大小类型，成员名不分配；
-/// 历史直接借用有上限的响应缓冲区，仅将出站叶子的历史解析为值。
+/// 组需要反复查找，叶子只查一次，分开存放避免为每条线路建立完整的散列表项。
+/// 普通名称与历史直接借用响应，含转义的名称由 Cow 持有。
 #[derive(Deserialize)]
 struct RouteIndex<'a> {
     #[serde(borrow)]
-    proxies: HashMap<String, RouteNode<'a>>,
+    proxies: RouteMap<'a>,
+}
+
+#[derive(Default)]
+struct RouteMap<'a> {
+    groups: HashMap<Cow<'a, str>, RouteGroup>,
+    leaves: Vec<(Cow<'a, str>, Option<&'a RawValue>)>,
+}
+
+struct RouteGroup {
+    selector: bool,
+    size: usize,
+    now: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -294,28 +306,61 @@ struct RouteNode<'a> {
     history: Option<&'a RawValue>,
 }
 
+impl<'de: 'a, 'a> Deserialize<'de> for RouteMap<'a> {
+    fn deserialize<D: serde::Deserializer<'de>>(decoder: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Name<'a>(#[serde(borrow)] Cow<'a, str>);
+        struct Routes;
+        impl<'de> serde::de::Visitor<'de> for Routes {
+            type Value = RouteMap<'de>;
+            fn expecting(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                fmt.write_str("线路目录")
+            }
+            fn visit_map<M: serde::de::MapAccess<'de>>(self, mut map: M) -> Result<Self::Value, M::Error> {
+                let mut routes = RouteMap::default();
+                while let Some((Name(name), entry)) = map.next_entry::<Name<'_>, RouteNode<'_>>()? {
+                    if let Some(members) = entry.all {
+                        routes.groups.insert(name, RouteGroup {
+                            selector: entry.kind.eq_ignore_ascii_case("selector"),
+                            size: members.len(),
+                            now: entry.now,
+                        });
+                    } else {
+                        // 与 JSON 对象一致，同名线路以最后一项为准。
+                        routes.groups.remove(name.as_ref());
+                        routes.leaves.push((name, entry.history));
+                    }
+                }
+                Ok(routes)
+            }
+        }
+        decoder.deserialize_map(Routes)
+    }
+}
+
 fn route_from_bytes(data: &[u8]) -> serde_json::Result<ActiveRoute> {
     let Ok(RouteIndex { proxies: map }) = serde_json::from_slice::<RouteIndex<'_>>(data) else {
         // 兼容旧控制器的异构字段。损坏的 JSON 仍由 IPC 层判为失败并重新发现控制器。
         return serde_json::from_slice::<Value>(data).map(|value| route_from(&value));
     };
-    let group = if map.get(SELECT_GROUP).is_some_and(|node| node.all.is_some()) {
+    let group = if map.groups.contains_key(SELECT_GROUP) {
         Some(SELECT_GROUP.to_owned())
     } else {
-        preferred_group(map.iter().filter_map(|(name, node)| {
-            let members = node.all.as_ref()?;
-            node.kind.eq_ignore_ascii_case("selector").then_some((name.as_str(), members.len()))
+        preferred_group(map.groups.iter().filter_map(|(name, group)| {
+            group.selector.then_some((name.as_ref(), group.size))
         }))
     };
     let Some(group) = group else {
         return Ok(ActiveRoute { connected: true, ..Default::default() });
     };
-    let now = map.get(&group).and_then(|node| node.now.clone());
-    let leaf = follow_path(&group, |name| {
-        let node = map.get(name)?;
-        Some((node.all.is_some(), node.now.as_deref()))
+    let now = map.groups.get(group.as_str()).and_then(|node| node.now.clone());
+    let target = follow_path(&group, |name| {
+        let group = map.groups.get(name);
+        Some((group.is_some(), group.and_then(|node| node.now.as_deref())))
     });
-    let history = leaf.as_ref().and_then(|name| map.get(name)?.history);
+    let entry = target.as_deref().and_then(|name| map.leaves.iter().rev().find(|(key, _)| key == name));
+    let leaf = entry.and(target);
+    let history = entry.and_then(|(_, history)| *history);
     let delay_ms = match history {
         Some(raw) => DelayWindow::current().last_in(&serde_json::from_str(raw.get())?),
         None => None,
@@ -509,8 +554,12 @@ mod tests {
         let body = serde_json::to_vec(&value).unwrap();
         {
             let index: RouteIndex<'_> = serde_json::from_slice(&body).unwrap();
-            assert_eq!(index.proxies["auto"].all.as_ref().unwrap().len(), 5_000);
-            let history = index.proxies["Line-0"].history.unwrap().get();
+            assert_eq!(index.proxies.groups["auto"].size, 5_000);
+            assert_eq!(index.proxies.groups.len(), 3);
+            assert_eq!(index.proxies.leaves.len(), 5_000);
+            let (name, history) = &index.proxies.leaves[0];
+            assert!(matches!(name, Cow::Borrowed(_)));
+            let history = history.unwrap().get();
             assert!(body.as_ptr_range().contains(&history.as_ptr()));
         }
         let route = route_from_bytes(&body).unwrap();
@@ -549,6 +598,21 @@ mod tests {
             assert_eq!(route_from_bytes(&response).unwrap(), route_from(&value));
         }
         assert!(route_from_bytes(br#"{"proxies":{"broken":"#).is_err());
+    }
+
+    #[test]
+    fn last_duplicate_definition_wins_when_a_node_changes_kind() {
+        for repeated in [
+            r#""A":{"all":["B"],"now":"B"},"A":{"history":[{"delay":5}]}"#,
+            r#""A":{"history":[{"delay":5}]},"A":{"all":["B"],"now":"B"}"#,
+            r#""A":{"history":[{"delay":5}]},"A":{"history":[{"delay":12}]}"#,
+        ] {
+            let data = format!(
+                r#"{{"proxies":{{"Proxy":{{"type":"Selector","all":["A"],"now":"A"}},"B":{{}},{repeated}}}}}"#
+            );
+            let original = serde_json::from_str(&data).unwrap();
+            assert_eq!(route_from_bytes(data.as_bytes()).unwrap(), route_from(&original));
+        }
     }
 
     #[test]

@@ -5,7 +5,8 @@ use serde_json::Value;
 use std::env::consts::{ARCH, OS};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::{AppHandle, Emitter};
+use crate::desktop::ServiceEmitter;
+use tauri::{AppHandle};
 use tauri_plugin_notification::NotificationExt;
 
 const REPO_RELEASES_APIS: [&str; 2] = [
@@ -265,7 +266,7 @@ pub fn spawn_periodic_check(app: AppHandle, state: Arc<CockpitState>) {
                 continue;
             }
             let info = result.info;
-            let _ = app.emit("cockpit://update-available", &info);
+            let _ = app.broadcast("cockpit://update-available", &info);
             if !info.has_update {
                 last_notified_version = None;
                 continue;

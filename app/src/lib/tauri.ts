@@ -1,5 +1,6 @@
 import type { Sample } from "./inspection";
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { CloseReport, CloseTarget, ConnectionsSnapshot, KernelLogBatch, KernelLogLevel } from "../types/activity";
 import type {
@@ -80,6 +81,7 @@ export const api = {
   recordUiError: (scope: string, message: string): Promise<void> => invoke("record_ui_error", { scope, message }),
   approveIdleRelease: (ticket: number, tab: string): Promise<void> => invoke("approve_idle_release", { ticket, tab }),
   reportFirstPaint: (view: "main" | "popover"): Promise<void> => invoke("report_first_paint", { view }),
+  copyActiveSubscription: (nodeId: string): Promise<boolean> => invoke("copy_active_subscription", { nodeId }),
   getActiveNodeId: (): Promise<string | null> => invoke("get_active_node_id"),
   setActiveNode: (nodeId: string): Promise<void> => invoke("set_active_node", { nodeId }),
   detectCurrentExitNode: (): Promise<DetectedExitNode> => invoke("detect_current_exit_node"),
@@ -115,6 +117,7 @@ export const api = {
   collapseToTray: (): Promise<void> => invoke("collapse_to_tray"),
   popoverVisibility: (): Promise<{ seq: number; open: boolean; anchorX: number; placement: string; mode: string }> => invoke("popover_visibility"),
   hidePopover: (): Promise<void> => invoke("hide_popover"),
+  restartApp: (): Promise<void> => (isTauriRuntime() ? invoke("restart_app") : previewMain("proxy")),
   quitApp: (): Promise<void> => (isTauriRuntime() ? invoke("quit_app") : previewMain("proxy")),
   listSubscriptions: (): Promise<SubscriptionProfile[]> => invoke("list_subscriptions"),
   importSubscription: (request: ImportSubscriptionRequest): Promise<SubscriptionProfile> => invoke("import_subscription", { request }),
@@ -170,5 +173,5 @@ export async function subscribeEvent<T>(event: string, handler: (payload: T) => 
   if (!isTauriRuntime()) {
     return () => {};
   }
-  return listen<T>(event, (ev) => handler(ev.payload));
+  return listen<T>(event, (ev) => handler(ev.payload), { target: { kind: "WebviewWindow", label: getCurrentWindow().label } });
 }

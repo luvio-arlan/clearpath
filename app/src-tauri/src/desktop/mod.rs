@@ -1,0 +1,56 @@
+//! Private, short-lived UI session. The service never constructs a webview.
+pub(crate) mod client;
+mod router;
+mod service;
+mod wire;
+
+use crate::tray::{idle::Resume, PopoverMode};
+use serde::{Deserialize, Serialize};
+pub(crate) use service::{action, event, nodes_changed, visible, ServiceEmitter};
+
+pub fn snapshot_json(label: &str, snap: &crate::models::TelemetrySnapshot) -> Option<String> {
+    if label == "main" {
+        return serde_json::to_string(snap).ok();
+    }
+    let mut panel = snap.clone();
+    router::panel_snapshot(&mut panel);
+    serde_json::to_string(&panel).ok()
+}
+
+pub fn show_main(app: &tauri::AppHandle) {
+    action(app, Action::Main);
+}
+
+#[derive(Serialize, Deserialize)]
+pub enum Action {
+    Main,
+    Panel(f64, f64, f64, f64, PopoverMode),
+    Leave,
+}
+
+#[derive(Serialize, Deserialize)]
+enum ToUi {
+    Start(Option<Resume>, String, u64),
+    Show(u64, Action),
+    Event(Option<String>, String, String),
+    Reply(u64, router::Reply),
+    Retired,
+}
+
+#[derive(Serialize, Deserialize)]
+enum ToService {
+    Invoke {
+        id: u64,
+        main: bool,
+        name: String,
+        args: serde_json::Value,
+    },
+    Visible(u8),
+    Refresh {
+        main: bool,
+        wake: bool,
+    },
+    Retire(u64, Option<Resume>),
+    Open(String),
+    Quit,
+}

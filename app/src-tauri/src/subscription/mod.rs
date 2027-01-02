@@ -74,7 +74,8 @@ pub mod commands {
     use crate::state::CockpitState;
     use crate::storage;
     use crate::xui;
-    use tauri::{AppHandle, Emitter, State};
+    use crate::desktop::ServiceEmitter;
+    use tauri::{AppHandle, State};
     use uuid::Uuid;
 
     async fn fleet_hosts(state: &CockpitState) -> HashSet<String> {
@@ -87,7 +88,6 @@ pub mod commands {
             .collect()
     }
 
-    #[tauri::command]
     pub async fn list_subscriptions(
         state: State<'_, Arc<CockpitState>>,
     ) -> Result<Vec<SubscriptionProfile>, String> {
@@ -102,7 +102,6 @@ pub mod commands {
         .map_err(|e| format!("读取订阅列表失败: {e}"))?
     }
 
-    #[tauri::command]
     pub async fn import_subscription(
         request: ImportSubscriptionRequest,
         state: State<'_, Arc<CockpitState>>,
@@ -290,11 +289,10 @@ pub mod commands {
             }
         }
         if attempted {
-            let _ = app.emit("cockpit://subscriptions-changed", ());
+            let _ = app.broadcast("cockpit://subscriptions-changed", ());
         }
     }
 
-    #[tauri::command]
     pub async fn refresh_subscription(
         profile_id: String,
         app: AppHandle,
@@ -308,7 +306,6 @@ pub mod commands {
             .map_err(|e| format!("构建订阅预览失败: {e}"))
     }
 
-    #[tauri::command]
     pub async fn update_subscription_quota(
         request: UpdateSubscriptionQuotaRequest,
         app: AppHandle,
@@ -361,7 +358,7 @@ pub mod commands {
         .await
         .map_err(|e| format!("保存流量校准失败: {e}"))??;
 
-        let _ = app.emit("cockpit://subscriptions-changed", ());
+        let _ = app.broadcast("cockpit://subscriptions-changed", ());
         state.poll_wake.notify_one();
         let hosts = fleet_hosts(&state).await;
         tokio::task::spawn_blocking(move || build_profile_dto(updated, &hosts))
@@ -369,7 +366,6 @@ pub mod commands {
             .map_err(|e| format!("构建订阅预览失败: {e}"))
     }
 
-    #[tauri::command]
     pub async fn delete_subscription(
         profile_id: String,
         app: AppHandle,
@@ -416,7 +412,6 @@ pub mod commands {
         .map_err(|e| format!("构建订阅列表失败: {e}"))
     }
 
-    #[tauri::command]
     pub async fn import_subscription_nodes(
         request: BatchImportNodesRequest,
         app: AppHandle,
@@ -490,7 +485,7 @@ pub mod commands {
             let mut guard = state.nodes.write().await;
             *guard = nodes.clone();
         }
-        let _ = app.emit("cockpit://nodes-updated", &nodes);
+        crate::desktop::nodes_changed(&nodes);
         if let Some(first) = touched.first() {
             if !had_active || was_demo {
                 let st = Arc::clone(&state);
@@ -507,14 +502,12 @@ pub mod commands {
         })
     }
 
-    #[tauri::command]
     pub async fn get_custom_config() -> Result<CustomConfig, String> {
         tokio::task::spawn_blocking(storage::try_load_custom_config)
             .await
             .map_err(|e| format!("读取自定义配置失败: {e}"))?
     }
 
-    #[tauri::command]
     pub async fn save_custom_config(
         config: CustomConfig,
         expected: CustomConfig,
@@ -526,7 +519,6 @@ pub mod commands {
             .await.map_err(|_| "配置保存任务异常".to_string())?
     }
 
-    #[tauri::command]
     pub async fn compose_clash_config(
         profile_id: Option<String>,
         config: Option<CustomConfig>,
@@ -552,7 +544,6 @@ pub mod commands {
         .map_err(|e| format!("合成 Clash 配置失败: {e}"))?
     }
 
-    #[tauri::command]
     pub async fn export_clash_config(
         request: ExportClashConfigRequest,
         app: AppHandle,
