@@ -8,6 +8,8 @@ import {
   buildSeriesGeometry,
   clampLag,
   flatWindow,
+  glideDuration,
+  glideHeights,
   medianInterval,
   nearestByTs,
   nextScale,
@@ -25,6 +27,34 @@ import {
 import { placeFloating } from "./floating.ts";
 
 const pt = (ts: number, down = 0, up = 0) => ({ ts, down, up });
+
+test("native chart movement stops at the growing edge, latest sample and gaps", () => {
+  assert.equal(glideDuration(0, 4_000, 1_000, 60_000), 0);
+  assert.equal(glideDuration(60_800, 64_000, 1_000, 60_000), 200);
+  assert.equal(glideDuration(61_000, 64_000, 1_000, 60_000), 1_500);
+  assert.equal(glideDuration(63_900, 64_000, 1_000, 60_000), 100);
+  assert.equal(glideDuration(64_001, 64_000, 1_000, 60_000), 0);
+  const runs = [
+    [
+      { x: 0, y: 4 },
+      { x: 10, y: 8 },
+      { x: 20, y: 4 },
+    ],
+    [
+      { x: 40, y: 4 },
+      { x: 50, y: 4 },
+    ],
+  ];
+  assert.equal(glideHeights(runs, 5, 42, 1000), null);
+  assert.equal(glideHeights(runs, 5, 9, Infinity), null);
+  const heights = glideHeights(runs, 0, 20, 1000);
+  assert.ok(heights);
+  assert.equal(heights[0], 4);
+  assert.equal(heights[30], 8);
+  assert.equal(heights[60], 4);
+  assert.ok(heights.every((y) => y >= 4 && y <= 8));
+  assert.ok(glideHeights(runs, 40, 50, 1000)?.every((y) => y === 4));
+});
 
 test("a stationary chart needs complete, gap-free coverage on every series", () => {
   const rows = Array.from({ length: 70 }, (_, i) => pt(i * 1000, 0, 9));

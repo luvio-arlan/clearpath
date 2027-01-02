@@ -462,23 +462,15 @@ pub async fn apply_leak_result(
         *latest = Some(result.clone());
         let _ = app.broadcast("cockpit://leak-updated", Some(&result));
     }
-    let patched = {
-        let mut snap_guard = state.latest_snapshot.write().await;
-        let expected_snap_node = target_node_id.unwrap_or(demo::DEMO_NODE_ID);
-        snap_guard
-            .as_mut()
-            .filter(|s| s.node_id == expected_snap_node && state.engine.net_epoch() == epoch)
-            .map(|snap| {
-                snap.local_shield.apply_exit(&result);
-                if result.dns_leak.is_some() {
-                    snap.local_shield.dns_leak = result.dns_leak;
-                    snap.local_shield.dns_summary = result.dns_summary.clone();
-                }
-                snap.clone()
-            })
-    };
-    if let Some(snap) = patched {
-        state::emit_to_visible_windows(app, "cockpit://telemetry", &snap);
+    let mut latest = state.latest_snapshot.write().await;
+    let expected = target_node_id.unwrap_or(demo::DEMO_NODE_ID);
+    if let Some(snap) = latest.as_mut().filter(|s| s.node_id == expected && state.engine.net_epoch() == epoch) {
+        snap.local_shield.apply_exit(&result);
+        if result.dns_leak.is_some() {
+            snap.local_shield.dns_leak = result.dns_leak;
+            snap.local_shield.dns_summary = result.dns_summary.clone();
+        }
+        state::emit_visible_snapshot(app, snap);
     }
     true
 }

@@ -140,6 +140,7 @@ pub fn forward(invoke: Invoke<tauri::Wry>) -> bool {
     let (tx, rx) = oneshot::channel();
     let mut pending = PENDING.lock().unwrap_or_else(|e| e.into_inner());
     if pending.len() >= 64 {
+        drop(pending);
         invoke.resolver.reject("请求过多，请稍后重试");
         return true;
     }
@@ -151,6 +152,9 @@ pub fn forward(invoke: Invoke<tauri::Wry>) -> bool {
         args: args.clone(),
     }) {
         pending.remove(&id);
+        drop(pending);
+        invoke.resolver.reject("请求未送达，服务繁忙或已断开");
+        return true;
     }
     drop(pending);
     invoke.resolver.respond_async_serialized(async move {

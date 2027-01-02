@@ -34,11 +34,11 @@ export function proxyPage(key: NavKey): ProxyView | null {
   return PROXY_VIEW.get(key) ?? null;
 }
 
-/** 订阅和预览页依赖采样刷新相对时间与连接状态。尚未确认引擎状态时保留全部更新。 */
+/** 断开时概览只依赖本地订阅和引擎状态。尚未确认引擎状态时保留全部更新。 */
 export function observesProxySnapshot(view: ProxyView, profileCount: number, settled: EnginePhase | null): boolean {
   if (view === "subs") return profileCount > 0;
   if (view !== "overview") return view === "compose";
-  return profileCount > 0 || !settled || !["stopped", "notInstalled", "needsUpdate", "failed"].includes(settled);
+  return !settled || !["stopped", "notInstalled", "needsUpdate", "failed"].includes(settled);
 }
 
 export function switchWorkspace(mode: WorkspaceMode, page: NavKey): NavKey {

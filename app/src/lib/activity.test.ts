@@ -67,6 +67,23 @@ test("reused ids, clock changes and long sampling gaps have unknown rates", () =
   }
 });
 
+test("a stable prefix does not hide reordered, replaced, removed or newly appended connections", () => {
+  const source = ["a", "b", "c", "d", "e"].map((id, i) => conn({ id, startMs: 10, download: i * 100 }));
+  const prev = withSpeeds([], source, 0);
+  const next = ["a", "b", "e", "c", "f", "g"].map((id) => conn({ id, startMs: id === "c" ? 11 : 10, download: 500 }));
+  const rows = withSpeeds(prev, next, 500);
+  assert.deepEqual(
+    rows.map((row) => row.downBps),
+    [1000, 800, 200, null, null, null],
+  );
+  assert.deepEqual(
+    rows.map(({ downBps: _, upBps: __, ...row }) => row),
+    next,
+  );
+  assert.equal(prev[2]?.download, 200);
+  assert.equal(prev[2]?.downBps, null);
+});
+
 test("steady connection rows are reused only when all fields and rate semantics match", () => {
   const fresh = withSpeeds([], [conn({})], 0);
   const idle = withSpeeds(fresh, [conn({})], 1000);

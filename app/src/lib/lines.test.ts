@@ -131,6 +131,18 @@ test("multi-group catalog resolves active group and keeps DIRECT option in group
   assert.equal(total, 1);
 });
 
+test("primary nodes can travel only once while legacy catalogs still work", () => {
+  const nodes = [node("line", "日本", 32)];
+  const base = { connected: true, group: "main", now: "line", leaf: "line" };
+  for (const catalog of [
+    { ...base, groups: [{ ...base, name: "main", nodes }] },
+    { ...base, nodes },
+  ]) {
+    assert.equal(leafDelay(catalog), 32);
+    assert.equal(resolveActiveGroup(catalog, null)?.nodes, nodes);
+  }
+});
+
 test("virtualized lines cover all 5,000 nodes at both desktop sizes without rendering distant rows", () => {
   const nodes = Array.from({ length: 5000 }, (_, i) => node(String(i), String(Math.floor(i / 250)), i));
   const { sections } = buildSections(nodes, "", "default");

@@ -1,8 +1,9 @@
 use super::ipc;
 use crate::subscription::{compose::{PROBE_GROUP, SELECT_GROUP}, parser};
 use serde::{de::IgnoredAny, Deserialize, Serialize};
-use serde_json::{value::RawValue, Map, Value};
+use serde_json::{value::RawValue, Value};
 use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -40,7 +41,6 @@ pub struct ProxyCatalog {
     pub group: Option<String>,
     pub now: Option<String>,
     pub leaf: Option<String>,
-    pub nodes: Vec<ProxyNode>,
     pub groups: Vec<ProxyGroup>,
 }
 
@@ -53,15 +53,87 @@ pub fn encode_segment(raw: &str) -> String {
         .collect()
 }
 
-fn is_group(entry: &Value) -> bool {
-    entry.get("all").is_some_and(Value::is_array)
+// 只保存组和显示字段，历史借用响应字节。相同线路出现在多个组时只解析一次历史。
+type CatalogMap<'a> = HashMap<String, CatalogEntry<'a>>;
+
+#[derive(Deserialize)]
+struct Member<'a>(#[serde(borrow)] Cow<'a, str>);
+
+#[derive(Default, Deserialize)]
+struct CatalogEntry<'a> {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    #[serde(borrow)]
+    all: Option<Vec<Option<Member<'a>>>>,
+    now: Option<String>,
+    #[serde(borrow)]
+    history: Option<&'a RawValue>,
+    #[serde(skip)]
+    delay: OnceCell<Option<u32>>,
+    #[serde(skip)]
+    flag: OnceCell<Option<String>>,
 }
 
-fn is_selector(entry: &Value) -> bool {
-    entry
-        .get("type")
-        .and_then(Value::as_str)
-        .is_some_and(|t| t.eq_ignore_ascii_case("selector"))
+impl CatalogEntry<'_> {
+    fn is_selector(&self) -> bool {
+        self.kind.as_deref().is_some_and(|t| t.eq_ignore_ascii_case("selector"))
+    }
+
+    fn members(&self) -> impl Iterator<Item = &str> {
+        self.all.iter().flatten().flatten().map(|m| m.0.as_ref())
+    }
+
+    fn last_delay(&self, window: DelayWindow) -> Option<u32> {
+        *self.delay.get_or_init(|| {
+            let history = serde_json::from_str(self.history?.get()).ok()?;
+            window.last_in(&history)
+        })
+    }
+
+    fn legacy(entry: &Value, window: DelayWindow) -> Self {
+        let text = |v: &Value| v.as_str().map(str::to_owned);
+        Self {
+            kind: entry.get("type").and_then(text),
+            now: entry.get("now").and_then(text),
+            // 非字符串成员不展示，但仍计入主组选择时的原始长度。
+            all: entry.get("all").and_then(Value::as_array).map(|a| {
+                a.iter().map(|v| text(v).map(|s| Member(Cow::Owned(s)))).collect()
+            }),
+            delay: OnceCell::from(window.last_delay(entry)),
+            ..Default::default()
+        }
+    }
+}
+
+fn legacy_map(value: &Value, window: DelayWindow) -> CatalogMap<'static> {
+    value.get("proxies").and_then(Value::as_object).into_iter().flatten()
+        .map(|(name, entry)| (name.clone(), CatalogEntry::legacy(entry, window)))
+        .collect()
+}
+
+fn catalog_map(data: &[u8], window: DelayWindow) -> serde_json::Result<CatalogMap<'_>> {
+    #[derive(Deserialize)]
+    struct Index<'a> {
+        #[serde(borrow)]
+        proxies: HashMap<String, &'a RawValue>,
+    }
+    if data.iter().find(|c| !c.is_ascii_whitespace()) != Some(&b'{') {
+        return serde_json::from_slice::<IgnoredAny>(data).map(|_| HashMap::new());
+    }
+    let Ok(index) = serde_json::from_slice::<Index<'_>>(data) else {
+        return serde_json::from_slice(data).map(|value| legacy_map(&value, window));
+    };
+    // 同名线路只保留末项。旧控制器字段类型不一致时仅回退解析这一条。
+    index.proxies.into_iter().map(|(name, raw)| {
+        if !raw.get().starts_with('{') {
+            return Ok((name, CatalogEntry::default()));
+        }
+        let entry = match serde_json::from_str(raw.get()) {
+            Ok(entry) => entry,
+            Err(_) => CatalogEntry::legacy(&serde_json::from_str(raw.get())?, window),
+        };
+        Ok((name, entry))
+    }).collect()
 }
 
 /// 单次 URL 测试易被偶发握手/抖动拉高（如 220ms 线路偶尔测出 400ms+），
@@ -117,13 +189,13 @@ impl DelayWindow {
     }
 }
 
-fn pick_group(map: &Map<String, Value>) -> Option<String> {
-    if map.get(SELECT_GROUP).is_some_and(is_group) {
+fn pick_group(map: &CatalogMap) -> Option<String> {
+    if map.get(SELECT_GROUP).is_some_and(|e| e.all.is_some()) {
         return Some(SELECT_GROUP.to_string());
     }
     preferred_group(map.iter().filter_map(|(name, entry)| {
-        let members = entry.get("all")?.as_array()?;
-        is_selector(entry).then_some((name.as_str(), members.len()))
+        let members = entry.all.as_ref()?;
+        entry.is_selector().then_some((name.as_str(), members.len()))
     }))
 }
 
@@ -137,10 +209,10 @@ fn preferred_group<'a>(groups: impl Iterator<Item = (&'a str, usize)>) -> Option
         .map(|(name, _)| name.to_owned())
 }
 
-fn follow_leaf(map: &Map<String, Value>, start: &str) -> Option<String> {
+fn follow_leaf(map: &CatalogMap, start: &str) -> Option<String> {
     follow_path(start, |name| {
         let node = map.get(name)?;
-        Some((is_group(node), node.get("now").and_then(Value::as_str)))
+        Some((node.all.is_some(), node.now.as_deref()))
     })
 }
 
@@ -156,58 +228,58 @@ fn follow_path<'a>(mut current: &'a str, lookup: impl Fn(&str) -> Option<(bool, 
     None
 }
 
-fn build_group_nodes(map: &Map<String, Value>, entry: &Value, include_direct: bool, window: DelayWindow) -> Vec<ProxyNode> {
-    entry
-        .get("all")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .filter(|name| {
-            let builtin_blocked = matches!(*name, "REJECT" | "REJECT-DROP" | "PASS" | "COMPATIBLE" | "DIRECT-V4");
-            let direct_blocked = !include_direct && *name == "DIRECT";
-            !builtin_blocked && !direct_blocked && !parser::is_info_node(name)
-        })
-        .map(|name| {
-            if name == "DIRECT" {
-                return ProxyNode {
+fn build_group_nodes(map: &CatalogMap, entry: &CatalogEntry, include_direct: bool, window: DelayWindow) -> Vec<ProxyNode> {
+    let mut nodes = Vec::with_capacity(entry.all.as_ref().map_or(0, Vec::len));
+    for name in entry.members() {
+        if matches!(name, "REJECT" | "REJECT-DROP" | "PASS" | "COMPATIBLE" | "DIRECT-V4") {
+            continue;
+        }
+        if name == "DIRECT" {
+            if include_direct {
+                nodes.push(ProxyNode {
                     name: name.to_string(),
                     kind: "direct".into(),
                     delay_ms: None,
                     flag: "🔗".into(),
                     region: String::new(),
-                };
+                });
             }
-            let member = map.get(name);
-            let group_member = member.is_some_and(is_group);
-            let (flag, _) = parser::infer_flag_and_city(name, "");
-            ProxyNode {
-                name: name.to_string(),
-                kind: if group_member {
-                    "group".into()
-                } else {
-                    member.and_then(|m| m.get("type")).and_then(Value::as_str).unwrap_or("Proxy").to_string()
-                },
-                delay_ms: member.and_then(|m| window.last_delay(m)),
-                region: if group_member { String::new() } else { parser::region_label(&flag).to_string() },
-                flag,
-            }
-        })
-        .collect()
+            continue;
+        }
+        let member = map.get(name);
+        let infer = || (!parser::is_info_node(name)).then(|| parser::infer_flag_and_city(name, "").0);
+        let flag = match member {
+            Some(m) => m.flag.get_or_init(infer).clone(),
+            None => infer(),
+        };
+        let Some(flag) = flag else { continue };
+        let group_member = member.is_some_and(|e| e.all.is_some());
+        nodes.push(ProxyNode {
+            name: name.to_string(),
+            kind: if group_member {
+                "group".into()
+            } else {
+                member.and_then(|m| m.kind.as_deref()).unwrap_or("Proxy").to_string()
+            },
+            delay_ms: member.and_then(|m| m.last_delay(window)),
+            region: if group_member { String::new() } else { parser::region_label(&flag).to_string() },
+            flag,
+        });
+    }
+    nodes.shrink_to_fit();
+    nodes
 }
 
-fn build_group(map: &Map<String, Value>, name: &str, primary: bool, window: DelayWindow) -> Option<ProxyGroup> {
+fn build_group(map: &CatalogMap, name: &str, primary: bool, window: DelayWindow) -> Option<ProxyGroup> {
     let entry = map.get(name)?;
-    if !is_group(entry) {
-        return None;
-    }
-    let kind = entry.get("type").and_then(Value::as_str).unwrap_or("Selector").to_string();
-    let now = entry.get("now").and_then(Value::as_str).map(str::to_string);
+    entry.all.as_ref()?;
+    let kind = entry.kind.as_deref().unwrap_or("Selector").to_string();
+    let now = entry.now.clone();
     let leaf = follow_leaf(map, name);
     let nodes = build_group_nodes(map, entry, !primary, window);
     Some(ProxyGroup {
         name: name.to_string(),
-        selectable: is_selector(entry),
+        selectable: entry.is_selector(),
         kind,
         now,
         leaf,
@@ -215,12 +287,12 @@ fn build_group(map: &Map<String, Value>, name: &str, primary: bool, window: Dela
     })
 }
 
-fn ordered_selector_names(map: &Map<String, Value>, primary: &str) -> Vec<String> {
+fn ordered_selector_names(map: &CatalogMap, primary: &str) -> Vec<String> {
     let mut out = vec![primary.to_string()];
     let mut seen = HashSet::from([primary.to_string(), "GLOBAL".to_string(), PROBE_GROUP.to_string()]);
-    if let Some(global_all) = map.get("GLOBAL").and_then(|g| g.get("all")).and_then(Value::as_array) {
-        for name in global_all.iter().filter_map(Value::as_str) {
-            if !seen.contains(name) && map.get(name).is_some_and(is_selector) {
+    if let Some(global_all) = map.get("GLOBAL") {
+        for name in global_all.members() {
+            if !seen.contains(name) && map.get(name).is_some_and(CatalogEntry::is_selector) {
                 seen.insert(name.to_string());
                 out.push(name.to_string());
             }
@@ -228,7 +300,7 @@ fn ordered_selector_names(map: &Map<String, Value>, primary: &str) -> Vec<String
     }
     let mut rest: Vec<String> = map
         .iter()
-        .filter(|(name, e)| !seen.contains(name.as_str()) && is_selector(e))
+        .filter(|(name, e)| !seen.contains(name.as_str()) && e.is_selector())
         .map(|(name, _)| name.clone())
         .collect();
     rest.sort();
@@ -236,14 +308,15 @@ fn ordered_selector_names(map: &Map<String, Value>, primary: &str) -> Vec<String
     out
 }
 
-pub fn catalog_from(value: &Value) -> ProxyCatalog {
-    let Some(map) = value.get("proxies").and_then(Value::as_object) else {
-        return ProxyCatalog { connected: true, ..Default::default() };
-    };
+fn catalog_from_bytes(data: &[u8]) -> serde_json::Result<ProxyCatalog> {
+    let window = DelayWindow::current();
+    Ok(build_catalog(&catalog_map(data, window)?, window))
+}
+
+fn build_catalog(map: &CatalogMap, window: DelayWindow) -> ProxyCatalog {
     let Some(group) = pick_group(map) else {
         return ProxyCatalog { connected: true, ..Default::default() };
     };
-    let window = DelayWindow::current();
     let groups: Vec<ProxyGroup> = ordered_selector_names(map, &group)
         .into_iter()
         .enumerate()
@@ -252,8 +325,7 @@ pub fn catalog_from(value: &Value) -> ProxyCatalog {
     let primary = groups.first();
     let now = primary.and_then(|g| g.now.clone());
     let leaf = primary.and_then(|g| g.leaf.clone());
-    let nodes = primary.map(|g| g.nodes.clone()).unwrap_or_default();
-    ProxyCatalog { connected: true, leaf, group: Some(group), now, nodes, groups }
+    ProxyCatalog { connected: true, leaf, group: Some(group), now, groups }
 }
 
 /// 后台轮询只需要当前出站。跳过其他策略组的成员展开、地区识别与延迟计算。
@@ -267,12 +339,12 @@ pub(crate) struct ActiveRoute {
 
 fn route_from(value: &Value) -> ActiveRoute {
     let empty = ActiveRoute { connected: true, ..Default::default() };
-    let Some(map) = value.get("proxies").and_then(Value::as_object) else { return empty };
-    let Some(group) = pick_group(map) else { return empty };
-    let Some(entry) = map.get(&group).filter(|e| is_group(e)) else { return empty };
-    let now = entry.get("now").and_then(Value::as_str).map(str::to_owned);
-    let leaf = follow_leaf(map, &group);
-    let delay_ms = leaf.as_ref().and_then(|n| map.get(n)).and_then(|node| DelayWindow::current().last_delay(node));
+    let window = DelayWindow::current();
+    let map = legacy_map(value, window);
+    let Some(group) = pick_group(&map) else { return empty };
+    let now = map.get(&group).and_then(|entry| entry.now.clone());
+    let leaf = follow_leaf(&map, &group);
+    let delay_ms = leaf.as_ref().and_then(|n| map.get(n)).and_then(|node| node.last_delay(window));
     ActiveRoute { connected: true, now, leaf, delay_ms }
 }
 
@@ -376,33 +448,21 @@ pub(crate) async fn active_route() -> ActiveRoute {
 }
 
 pub async fn catalog() -> ProxyCatalog {
-    match ipc::get_typed::<Value>("/proxies").await {
-        Ok((value, _)) => catalog_from(&value),
+    match ipc::get_decoded("/proxies", ipc::DEFAULT_REQ_TIMEOUT, catalog_from_bytes).await {
+        Ok((catalog, _)) => catalog,
         Err(_) => ProxyCatalog::default(),
     }
 }
 
+fn global_target(map: &CatalogMap) -> Option<String> {
+    let primary = pick_group(map)?;
+    let global = map.get("GLOBAL").filter(|e| e.is_selector())?;
+    (global.now.as_ref() != Some(&primary) && global.members().any(|name| name == primary)).then_some(primary)
+}
+
 pub async fn sync_global_to_primary() {
-    let Ok((value, _)) = ipc::get_typed::<Value>("/proxies").await else {
-        return;
-    };
-    let Some(map) = value.get("proxies").and_then(Value::as_object) else {
-        return;
-    };
-    let Some(primary) = pick_group(map) else {
-        return;
-    };
-    let Some(global) = map.get("GLOBAL").filter(|g| is_selector(g)) else {
-        return;
-    };
-    if global.get("now").and_then(Value::as_str) == Some(primary.as_str()) {
-        return;
-    }
-    let has_primary = global
-        .get("all")
-        .and_then(Value::as_array)
-        .is_some_and(|all| all.iter().any(|v| v.as_str() == Some(primary.as_str())));
-    if has_primary {
+    let target = |data: &[u8]| catalog_map(data, DelayWindow::current()).map(|map| global_target(&map));
+    if let Ok((Some(primary), _)) = ipc::get_decoded("/proxies", ipc::DEFAULT_REQ_TIMEOUT, target).await {
         let body = serde_json::json!({ "name": primary }).to_string();
         let _ = ipc::send_json(hyper::Method::PUT, "/proxies/GLOBAL", bytes::Bytes::from(body)).await;
     }
@@ -478,6 +538,12 @@ pub async fn delay_of(name: &str) -> Option<f64> {
 mod tests {
     use super::*;
 
+    fn catalog_from(value: &Value) -> ProxyCatalog {
+        let window = DelayWindow::current();
+        build_catalog(&legacy_map(value, window), window)
+    }
+
+
     #[test]
     fn missing_group_cannot_confirm_a_test() {
         assert!(checked_catalog(ProxyCatalog::default(), "main").is_err());
@@ -506,9 +572,9 @@ mod tests {
         assert_eq!(c.group.as_deref(), Some("🚀 节点选择"));
         assert_eq!(c.leaf.as_deref(), Some("🇯🇵 东京 01"));
         assert_eq!(route.delay_ms, Some(87));
-        assert_eq!(c.nodes.len(), 2, "DIRECT and provider info entries are hidden in primary group");
-        assert_eq!((c.nodes[0].kind.as_str(), c.nodes[0].region.as_str()), ("group", ""));
-        assert_eq!((c.nodes[1].delay_ms, c.nodes[1].region.as_str()), (Some(87), "日本"));
+        assert_eq!(c.groups[0].nodes.len(), 2, "DIRECT and provider info entries are hidden in primary group");
+        assert_eq!((c.groups[0].nodes[0].kind.as_str(), c.groups[0].nodes[0].region.as_str()), ("group", ""));
+        assert_eq!((c.groups[0].nodes[1].delay_ms, c.groups[0].nodes[1].region.as_str()), (Some(87), "日本"));
         let names: Vec<&str> = c.groups.iter().map(|g| g.name.as_str()).collect();
         assert_eq!(names, ["🚀 节点选择", "🤖 AI 专用", "🎬 流媒体"]);
         assert!(c.groups[1].nodes.iter().any(|n| n.name == "DIRECT" && n.kind == "direct"));
@@ -543,7 +609,7 @@ mod tests {
     #[test]
     fn background_route_and_picker_agree_on_large_nested_groups() {
         let names: Vec<_> = (0..5_000).map(|i| format!("Line-{i}")).collect();
-        let mut map = Map::new();
+        let mut map = serde_json::Map::new();
         for name in &names {
             map.insert(name.clone(), serde_json::json!({"type":"Vless","history":[{"delay":83}]}));
         }
@@ -565,7 +631,11 @@ mod tests {
         let route = route_from_bytes(&body).unwrap();
         assert_eq!(route, route_from(&value));
         let picker = catalog_from(&value);
+        assert_eq!(catalog_from_bytes(&body).unwrap(), picker);
         assert_eq!(picker.groups[1].nodes.len(), 5_000);
+        let json = serde_json::to_value(&picker).unwrap();
+        assert!(json.get("nodes").is_none(), "never transmit primary nodes twice");
+        assert_eq!(json["groups"][1]["nodes"].as_array().unwrap().len(), 5_000);
         assert_eq!((&route.now, &route.leaf), (&picker.now, &picker.leaf));
         assert_eq!(route.leaf, Some("Line-4999".into()));
         assert_eq!(route.delay_ms, Some(83));
@@ -596,8 +666,10 @@ mod tests {
         ] {
             let response = serde_json::to_vec(&value).unwrap();
             assert_eq!(route_from_bytes(&response).unwrap(), route_from(&value));
+            assert_eq!(catalog_from_bytes(&response).unwrap(), catalog_from(&value));
         }
         assert!(route_from_bytes(br#"{"proxies":{"broken":"#).is_err());
+        assert!(catalog_from_bytes(br#"{"proxies":{"broken":"#).is_err());
     }
 
     #[test]
@@ -612,6 +684,42 @@ mod tests {
             );
             let original = serde_json::from_str(&data).unwrap();
             assert_eq!(route_from_bytes(data.as_bytes()).unwrap(), route_from(&original));
+            assert_eq!(catalog_from_bytes(data.as_bytes()).unwrap(), catalog_from(&original));
+        }
+    }
+
+    #[test]
+    fn catalog_keeps_mixed_members_and_global_sync_uses_the_last_definition() {
+        let data = br#"{"proxies":{
+            "GLOBAL":{"type":"Selector","now":"Proxy B","all":["Proxy B",2,"Proxy A"]},
+            "Proxy A":{"type":"Selector","all":["bad","node"]},
+            "Proxy B":{"type":"Selector","now":"node","all":[false,"node","bad","node"]},
+            "node":{"type":23,"history":[{"delay":21}],"history":[{"delay":5}]},
+            "bad":["Selector",["node"]]
+        }}"#;
+        let value = serde_json::from_slice(data).unwrap();
+        let picker = catalog_from_bytes(data).unwrap();
+        assert_eq!(picker, catalog_from(&value));
+        assert_eq!(picker.group.as_deref(), Some("Proxy B"));
+        assert_eq!(picker.groups[0].nodes.len(), 3);
+        assert_eq!(picker.groups[0].nodes[0].delay_ms, Some(5));
+        assert_eq!(picker.groups[0].nodes[1].kind, "Proxy");
+        assert_eq!(picker.groups[0].nodes[2], picker.groups[0].nodes[0]);
+        assert!(global_target(&catalog_map(data, DelayWindow::current()).unwrap()).is_none());
+        for (global, target) in [
+            (r#"{"type":"Selector","all":["Proxy"]}"#, Some("Proxy")),
+            (r#"{"type":"Selector","all":["missing"]}"#, None),
+            (r#"{"type":"URLTest","all":["Proxy"]}"#, None),
+            (r#"{"type":"Selector","all":["Proxy"],"now":"Proxy"}"#, None),
+        ] {
+            let body = format!(r#"{{"proxies":{{
+                "GLOBAL":{{}}, "GLOBAL":{global},
+                "Proxy":{{"type":"Selector","all":["node"]}},
+                "node":{{"history":[{{"delay":21}}]}}
+            }}}}"#);
+            let map = catalog_map(body.as_bytes(), DelayWindow::current()).unwrap();
+            assert_eq!(global_target(&map).as_deref(), target);
+            assert!(map["node"].delay.get().is_none(), "GLOBAL 同步不需要解码历史");
         }
     }
 
@@ -626,7 +734,7 @@ mod tests {
         let route = route_from(&v);
         assert_eq!((&route.leaf, &route.now, route.connected), (&c.leaf, &c.now, c.connected));
         assert_eq!((c.group.as_deref(), c.leaf.as_deref()), (Some("Proxy"), Some("B")));
-        assert_eq!(c.nodes[1].delay_ms, None);
+        assert_eq!(c.groups[0].nodes[1].delay_ms, None);
         assert_eq!(c.groups.len(), 2);
         assert_eq!(catalog_from(&serde_json::json!({})).group, None);
     }
@@ -645,7 +753,6 @@ mod tests {
             group: Some("PROXY".into()),
             now: Some("自动选路 (v6/v4)".into()),
             leaf: Some(leaf.into()),
-            nodes: nodes.clone(),
             groups: vec![ProxyGroup {
                 name: "PROXY".into(),
                 kind: "Selector".into(),

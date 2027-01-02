@@ -1,4 +1,4 @@
-import { buildSmoothPath, type ChartPoint } from "./chartPath.ts";
+import { buildSmoothPath, curveYAt, type ChartPoint } from "./chartPath.ts";
 
 /** 统一时间序列几何：全站曲线（实时流量、链路 RTT、稳定性、IP 纯净分）共用，x 轴一律按真实时间。 */
 
@@ -204,6 +204,29 @@ export function shouldSnapEnd(cur: number, target: number, lag: number, live?: n
   if (!Number.isFinite(cur) || reduce || !live) return true;
   if (target < cur) return true;
   return target - cur > Math.max(3_000, lag * 1.5);
+}
+
+const MAX_GLIDE_MS = 1_500;
+
+/** 匀速段不能越过最新样本或从生长切换到平移的边界。 */
+export function glideDuration(end: number, latest: number, first: number, span: number): number {
+  if (end < first || !(latest > end)) return 0;
+  const boundary = first + span;
+  return Math.min(MAX_GLIDE_MS, latest - end, end < boundary ? boundary - end : Infinity);
+}
+
+/** 标记按曲线每秒取 60 个关键帧，最多预备 1.5 秒。遇到缺口时返回 null，交回逐帧绘制。 */
+export function glideHeights(runs: ChartPoint[][], from: number, to: number, duration: number): number[] | null {
+  const run = runs.find((r) => (r[0]?.x ?? Infinity) <= from && (r[r.length - 1]?.x ?? -Infinity) >= to);
+  if (!run || !(to > from) || !(duration > 0 && duration <= MAX_GLIDE_MS)) return null;
+  const steps = Math.ceil(duration / (1000 / 60));
+  const heights = [];
+  for (let i = 0; i <= steps; i++) {
+    const y = curveYAt(run, i === steps ? to : from + ((to - from) * i) / steps);
+    if (y == null) return null;
+    heights.push(y);
+  }
+  return heights;
 }
 
 /** 切段：null 或时间间隔超过 gapMs 处断开；中间只有 undefined（未观测）时标记为可桥接。 */

@@ -55,7 +55,7 @@ flowchart TD
 仅维护 Apple Silicon Mac（`aarch64-apple-darwin`）。支持范围见 [ADR-0011](#adr-0011)。
 
 - 前端通过 `get_platform_info` 读取 `framelessWindow` 和 `supportsTrayTitle`。主窗口使用系统标题栏，菜单栏显示网速或延迟，浮窗使用非激活 `NSPanel`。离线预览见 [主窗口](./images/parity/main-macos.png) 和 [托盘浮窗](./images/parity/popover-macos.png)。
-- `platform/sys_proxy.rs` 通过 `networksetup` 逐服务设置并回读校验。特权 helper 由 `launchd` 管理，使用 Unix 域套接字与应用通信。
+- `platform/sys_proxy.rs` 通过 `networksetup` 逐服务设置代理。巡检与写入后校验直接读取系统动态存储中的 HTTP、HTTPS 和 SOCKS 设置，读取失败或字段格式异常时回退到 `scutil --proxy`。特权 helper 由 `launchd` 管理，使用 Unix 域套接字与应用通信。
 - 睡眠与唤醒优先使用系统通知，时钟跳变检测作为兜底。由轮询器统一处理唤醒，只清理可确认在休眠前建立的代理连接。检测到局域网地址变化时刷新网络缓存并重新检测出口，不主动断开会话。切网或唤醒时隐藏窗口也清空旧出口和线路目录。后台轮询只读取主策略组和当前出站，前台线路列表按需展开所有组。带时间戳的测速样本须来自本次网络且在最近 3 分钟内，兼容未提供时间戳的内核。平台实现见 [power.rs](../app/src-tauri/src/platform/power.rs)。
 
 修改 `tray/mod.rs` 的平台分支时保持 [ADR-0001](#adr-0001) 的依赖约束，在真机回归非激活 `NSPanel` 的焦点和收起行为。
@@ -65,10 +65,10 @@ flowchart TD
 - **桌面构建**：Tauri 和启动依赖检查使用 `vite build --mode desktop`，排除浏览器预览样本。[启动检查](../scripts/check-startup.mjs)验证两种窗口能独立加载、工具页面按需导入及静态资源完整。日志按文件去重，报告菜单栏预载（面板、右键菜单、提示层）、主窗口默认连接页（含提示层）及全部 JS 和 CSS 的字节数。浏览器调试使用 `pnpm dev:web`。线路列表超过 150 条时按可视范围渲染；调整地区标题高度、行间距时须同步 `visibleSections` 和两档窗口的滚动测试。
 
 - **本机与 VPS 数据不串**：代理页只展示本机视角（1Hz `cockpit://live-traffic` + `get_live_traffic_history`，延迟取当前出站线路），不得读取按 VPS 节点存储的 `snapshot.history` / `rttMs`；`useEngine`、`useLines`、`useExitProfile`、`useLiveTraffic` 为模块级共享缓存。
-- **进程边界**　[常驻服务](../app/src-tauri/src/desktop/service.rs)持有采样、MCP 授权、网络状态、配置、菜单栏图标和快捷键，不创建 WebView。服务通过匿名 Unix 套接字对启动同一可执行文件的[界面进程](../app/src-tauri/src/desktop/client.rs)。子进程验证对端 PID、父进程和映像路径，分离标准输入。通道限制在途请求、帧长度与队列容量。窗口身份取自原生 WebView，[服务路由](../app/src-tauri/src/desktop/router.rs)默认拒绝浮窗未列明的操作。订阅深链只投递通知，由主窗口取走待确认内容。两个进程使用同一登录用户，进程分离不提供系统级文件沙箱。
+- **进程边界**　[常驻服务](../app/src-tauri/src/desktop/service.rs)持有采样、MCP 授权、网络状态、配置、菜单栏图标和快捷键，不创建 WebView。服务通过匿名 Unix 套接字对启动同一可执行文件的[界面进程](../app/src-tauri/src/desktop/client.rs)。子进程验证对端 PID、父进程和映像路径，分离标准输入。通道限制在途请求、帧长度与队列容量。成功响应把请求号与原始 JSON 分帧头和正文发送，接收方校验方向、长度与 JSON。数据帧与窗口控制命令共用有序通道。为显示和回收等短指令预留 8 个队列位置，事件还须为最多 64 个命令回执预留位置。拥堵时小回执等待投递，过大的结果改为提示核对操作状态。窗口身份取自原生 WebView，[服务路由](../app/src-tauri/src/desktop/router.rs)默认拒绝浮窗未列明的操作。订阅深链只投递通知，由主窗口取走待确认内容。两个进程使用同一登录用户，进程分离不提供系统级文件沙箱。
 - **关窗与恢复**　[窗口回收](../app/src-tauri/src/tray/idle.rs)只响应明确关窗。主页面确认处于安全的空闲概览后等待 12 秒，再检查序号、可见性和全屏状态。缺少确认时保留页面。浮窗隐藏 5 秒后释放 WKWebView，宿主尚在时保留原生 NSPanel 和 AppKit 观察者。重新挂载时按逻辑点设置子视图边界，避免继承零尺寸。所有页面释放后，服务核对会话和最后一次显示请求，保存导航键、窗口几何与最大化状态，允许子进程退出。重新打开时优先使用菜单栏指定的目标页。主动退出和更新由服务执行，界面意外终止不改变代理状态。
-- **后台工作**　[页面可见性](../app/src/lib/visibility.ts)控制主窗口遥测和速率订阅，恢复时先监听再补读缓存。非激活浮窗沿用原生事件控制。内核流量采集、看门狗、通知和网络接管独立运行。后台每秒检查收件箱目录修改时间，未完成交接及读取错误保留逐秒重试，空目录每 30 秒兜底扫描。自动更新检查复用 6 小时内的成功结果，手动刷新始终查询服务器。
-- **轮询与缓存**：可见窗口轮询用 `useVisibleInterval`，恢复时至多补一次。后端用 `clock::is_fresh` 排除未来时间戳和已过期的记录。主机轮询、订阅快照和即时检测统一用 `LocalShieldStatus::apply_exit` 更新出口字段，DNS 结果单独处理。
+- **后台工作**　[页面可见性](../app/src/lib/visibility.ts)控制主窗口遥测和速率订阅，恢复时先监听再补读缓存。非激活浮窗沿用原生事件控制。内核流量采集、看门狗、通知和网络接管独立运行。空闲时通过 [kqueue](../app/src-tauri/src/platform/inbox_events.rs) 等待新旧收件箱目录变化，每 30 秒兜底扫描。未完成交接、读取错误或监听不可用时保留逐秒检查。自动更新检查复用 6 小时内的成功结果，手动刷新始终查询服务器。
+- **轮询与缓存**：可见窗口轮询用 `useVisibleInterval`，恢复时至多补一次。首个快照读者订阅后补读，最后一个读者离开时取消订阅，同一采样的补丁按发布顺序应用。主窗和浮窗各自过滤快照，常驻服务持续采样。后端用 `clock::is_fresh` 排除未来时间戳和已过期的记录。主机轮询、订阅快照和即时检测统一用 `LocalShieldStatus::apply_exit` 更新出口字段，DNS 结果单独处理。
 - **复用既有原语与最小 diff**：优先复用既有组件与工具（`Controls.tsx`、`Select.tsx`、`Primitives.tsx`、`RegionMark.tsx`、`charts/TimeSeriesChart`、`lib/display.ts`、`lib/floating.ts`、`ssh::run_output_bounded`、`storage::SaveGate`）；界面零 emoji（`lib/display.ts` 剥离换 `RegionMark`），静音区加 `data-sound="off"`。
 - **macOS 浮窗暗坑**：托盘浮窗（`tauri.conf.json` 中 `"create": false`）必须在 `platform/window.rs` 中于挂入 `WKWebView` 前先转非激活 `NSPanel`（保持与 `TaoWindow` 等大 ivar 布局），否则 WebKit KVO 会跳过改类或导致切主题闪退。
 

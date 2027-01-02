@@ -277,6 +277,21 @@ mod tests {
         assert!(!out[0].to_string().contains("private"));
     }
     #[test]
+    fn panel_snapshot_event_and_replay_remove_client_details() {
+        let sample = serde_json::from_value(serde_json::json!({
+            "nodeId":"demo", "timestamp":1, "healthScore":0, "healthStatus":"demo",
+            "jitterMs":0.0, "packetLossPct":0.0, "history":[],
+            "xui":crate::models::XuiStatus::default(),
+            "localShield":crate::models::LocalShieldStatus::default(),
+            "clients":[{"email":"private","subUrl":"private","subId":"private",
+              "enable":true,"upBytes":7,"downBytes":0,"totalBytes":0,"resetDay":1,"online":true}]
+        })).unwrap();
+        let panel = super::super::snapshot_json("popover", &sample).unwrap();
+        assert!(!panel.contains("private"));
+        assert!(super::super::snapshot_json("main", &sample).unwrap().contains("private"));
+        assert_eq!(snapshot_reply(false, Some(sample)).unwrap().get(), panel);
+    }
+    #[test]
     fn argument_errors_do_not_leak_values() {
         let mut input = serde_json::json!({"id":"private"});
         assert!(arg::<u32>(&mut input, "id").unwrap_err().ends_with("错误 id"));

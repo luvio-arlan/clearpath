@@ -1,6 +1,19 @@
 pub mod elevate;
 pub mod fs_sec;
 pub mod http;
+#[cfg(target_os = "macos")]
+pub(crate) mod inbox_events;
+#[cfg(not(target_os = "macos"))]
+pub(crate) mod inbox_events {
+    use std::{io, path::Path};
+    pub(crate) struct InboxEvents;
+    impl InboxEvents {
+        pub(crate) fn arm(_: &Path, _: &Path) -> io::Result<Self> {
+            Err(io::ErrorKind::Unsupported.into())
+        }
+        pub(crate) async fn wait(self) {}
+    }
+}
 pub mod local_ipc;
 #[cfg(any(target_os = "macos", test))]
 mod popover_dismiss;

@@ -43,7 +43,7 @@ export function catalogGroups(catalog: ProxyCatalog | null): ProxyGroup[] {
   if (!catalog?.connected) return [];
   if (catalog.groups && catalog.groups.length > 0) return catalog.groups;
   if (!catalog.group) return [];
-  return [{ name: catalog.group, now: catalog.now, leaf: catalog.leaf, nodes: catalog.nodes }];
+  return [{ name: catalog.group, now: catalog.now, leaf: catalog.leaf, nodes: catalog.nodes ?? [] }];
 }
 
 export function resolveActiveGroup(catalog: ProxyCatalog | null, selectedGroup: string | null): ProxyGroup | null {
@@ -56,7 +56,8 @@ export function resolveActiveGroup(catalog: ProxyCatalog | null, selectedGroup: 
 export function leafDelay(catalog: ProxyCatalog | null, live?: SubscriptionLive | null): number | null {
   if (!catalog?.connected || !catalog.leaf) return null;
   if (live?.mihomoConnected && live.proxyName === catalog.leaf) return live.delayMs ?? null;
-  for (const g of [{ nodes: catalog.nodes }, ...(catalog.groups ?? [])]) {
+  const groups = catalog.nodes ? [{ nodes: catalog.nodes }, ...(catalog.groups ?? [])] : (catalog.groups ?? []);
+  for (const g of groups) {
     const hit = g.nodes.find((n) => n.name === catalog.leaf && n.kind !== "group" && n.kind !== "direct");
     if (hit) return hit.delayMs != null && hit.delayMs > 0 ? hit.delayMs : null;
   }

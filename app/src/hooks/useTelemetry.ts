@@ -78,7 +78,27 @@ export function useTelemetry(options?: UseTelemetryOptions) {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const isDemo = Boolean(settings?.demoMode || nodes.length === 0);
   const activeNode = isDemo ? DEMO_FALLBACK_NODE : (nodes.find((n) => n.id === activeNodeId) ?? nodes[0] ?? DEMO_FALLBACK_NODE);
-  const [snapshots] = useState(() => createNodeSnapshots<TelemetrySnapshot>(deleted));
+  const [snapshots] = useState(() =>
+    createNodeSnapshots<TelemetrySnapshot>(deleted, (store, beginRead) => {
+      const update = (snap: TelemetrySnapshot) => store(snap.nodeId, snap);
+      return subscribeVisible<TelemetrySnapshot>(
+        (receive) => subscribeEvent("cockpit://telemetry", receive),
+        update,
+        (_, active) => {
+          if (!isTauriRuntime()) return;
+          const publish = beginRead();
+          void api
+            .getLatestTelemetry()
+            .then((snap) => {
+              if (snap && active()) publish(snap.nodeId, snap);
+            })
+            .catch(reportError("telemetry.resume"));
+        },
+        reportError("telemetry.subscribe"),
+        lightweight ? null : document,
+      ).stop;
+    }),
+  );
   const { store: storeSnapshot, remove: clearSnapshot } = snapshots;
   const snapshot = useNodeSnapshot(snapshots, options?.deferSnapshot ? null : activeNode.id);
   const [platformInfo, setPlatformInfo] = useState<PlatformInfo>(() => detectBrowserPlatform());
@@ -183,12 +203,7 @@ export function useTelemetry(options?: UseTelemetryOptions) {
           if (!signal.aborted && !received.has("settings")) showToast("载入偏好失败，已暂停自动检查更新");
         });
       try {
-        const [n, active, snap, pInfo] = await Promise.all([
-          api.listNodes(),
-          api.getActiveNodeId(),
-          api.getLatestTelemetry(),
-          api.getPlatformInfo().catch(() => detectBrowserPlatform()),
-        ]);
+        const [n, active, pInfo] = await Promise.all([api.listNodes(), api.getActiveNodeId(), api.getPlatformInfo().catch(() => detectBrowserPlatform())]);
         if (signal.aborted) return;
         if (!received.has("nodes")) setNodes(n);
         if (!received.has("active")) {
@@ -196,7 +211,6 @@ export function useTelemetry(options?: UseTelemetryOptions) {
           setActiveNodeId(active);
         }
         setPlatformInfo(pInfo);
-        if (snap) storeSnapshot(snap.nodeId, snap, true);
       } catch {
         if (!signal.aborted) showToast("初始化遥测状态失败，请稍后重试");
       }
@@ -223,23 +237,6 @@ export function useTelemetry(options?: UseTelemetryOptions) {
       );
     };
 
-    const telemetry = subscribeVisible<TelemetrySnapshot>(
-      (receive) => subscribeEvent("cockpit://telemetry", receive),
-      (snap) => storeSnapshot(snap.nodeId, snap),
-      (resumed, active) => {
-        if (!resumed || !isTauriRuntime()) return;
-        void api
-          .getLatestTelemetry()
-          .then((snap) => {
-            if (snap && active()) storeSnapshot(snap.nodeId, snap);
-          })
-          .catch(reportError("telemetry.resume"));
-      },
-      reportError("telemetry.subscribe"),
-      lightweight ? null : document,
-    );
-    registrations.push(telemetry.ready);
-    unlisteners.push(telemetry.stop);
     register(
       subscribeEvent<NodeConfig[]>("cockpit://nodes-updated", (updated) => {
         received.add("nodes");
@@ -345,20 +342,7 @@ export function useTelemetry(options?: UseTelemetryOptions) {
         toastTimerRef.current = null;
       }
     };
-  }, [
-    deleted,
-    hydrate,
-    lightweight,
-    receiveWifi,
-    setAuditRunning,
-    setIpCareRunning,
-    setWifiProgress,
-    showToast,
-    storeAudit,
-    storeCarrier,
-    storeIpCare,
-    storeSnapshot,
-  ]);
+  }, [deleted, hydrate, lightweight, receiveWifi, setAuditRunning, setIpCareRunning, setWifiProgress, showToast, storeAudit, storeCarrier, storeIpCare]);
 
   const selectNode = useCallback(
     async (id: string) => {
@@ -627,9 +611,10 @@ export function useTelemetry(options?: UseTelemetryOptions) {
 
   const refreshNow = useCallback(async () => {
     if (!isTauriRuntime()) return;
+    const publish = snapshots.beginRead();
     const s = await api.triggerRefresh();
-    if (s) storeSnapshot(s.nodeId, s);
-  }, [storeSnapshot]);
+    if (s) publish(s.nodeId, s);
+  }, [snapshots]);
 
   const theme: ThemeId = settings ? normalizeTheme(settings.theme) : readCachedTheme();
   const glassTransparency = settings ? normalizeGlassTransparency(settings.glassTransparency) : readCachedGlassTransparency();

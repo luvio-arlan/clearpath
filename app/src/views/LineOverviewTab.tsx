@@ -1,6 +1,7 @@
 import { overviewPlaceholder } from "../components/profiles/FirstSubscription";
 import type React from "react";
-import { memo, useMemo } from "react";
+import { memo, useMemo, useState } from "react";
+import { useVisibleInterval } from "../hooks/useVisibleInterval";
 import { ArrowDown, ArrowUp, Rss } from "lucide-react";
 import { CardHeader, RegionMark } from "../components/ui/Primitives";
 import { cleanLabel } from "../lib/display";
@@ -91,13 +92,17 @@ interface LineOverviewTabProps {
 }
 
 const ConnectionPlan: React.FC<{ profile: SubscriptionProfile; engine: ReturnType<typeof useEngine> }> = ({ profile, engine }) => {
+  // 断开后不订阅整份遥测。仅在相对时间的分钟边界更新预览。
+  const [now, setNow] = useState(Date.now);
+  const updated = Date.parse(profile.updatedAt);
+  useVisibleInterval(() => setNow(Date.now()), Number.isFinite(updated) ? 60_000 - (Math.max(0, now - updated) % 60_000) : null);
   const { status } = engine;
   const capture = status.tunEnabled ? "TUN 虚拟网卡" : status.systemProxy ? "系统代理" : "仅代理端口";
   const details = [
     ["接入方式", capture],
     ["本机端口", String(status.mixedPort)],
     ["配置来源", profile.hasUrl ? "订阅链接" : "本地配置"],
-    ["上次更新", formatCheckedAt(profile.updatedAt)?.relative ?? "—"],
+    ["上次更新", formatCheckedAt(profile.updatedAt, new Date(now))?.relative ?? "—"],
   ];
   return (
     <section className="glass-card flex min-h-0 flex-1 flex-col gap-4 rounded-2xl p-5">
@@ -196,7 +201,7 @@ export const LineOverviewTab: React.FC<LineOverviewTabProps> = ({ loading, profi
         {lines}
         <div className="dashboard-stack flex min-h-0 min-w-0 flex-col">
           {!showLive && profile ? (
-            <ConnectionPlan profile={profile} engine={engine} />
+            <ConnectionPlan key={profile.updatedAt} profile={profile} engine={engine} />
           ) : (
             <>
               <section className="glass-card exit-panel flex min-h-0 flex-col overflow-hidden rounded-2xl">

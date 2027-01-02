@@ -616,8 +616,12 @@ mod tests {
         );
     }
 
+    // Controller switches clear the shared idle pool. Keep those tests independent.
+    static POOL_TEST: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     #[tokio::test]
     async fn managed_controller_is_isolated_and_fails_closed() {
+        let _guard = POOL_TEST.lock().await;
         assert!(set_managed_controller(Some(("127.0.0.1:41000".into(), "s".into()))));
         assert!(!set_managed_controller(Some(("127.0.0.1:41000".into(), "s".into()))));
         assert!(is_managed_active());
@@ -640,7 +644,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn keep_alive_pool_reuses_single_tcp_connection() {
+    async fn controller_bursts_reuse_single_tcp_connection() {
+        let _guard = POOL_TEST.lock().await;
         use std::sync::atomic::{AtomicUsize, Ordering};
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -665,7 +670,8 @@ mod tests {
             }
         });
         let ep = Endpoint::Tcp(addr);
-        for _ in 0..3 {
+        // Five back-to-back batches, without retries in the test driver.
+        for _ in 0..(5 * 728) {
             let (body, pooled) = connect(&ep, hyper::Method::GET, "/version", None, None, Duration::from_secs(2), true).await.unwrap();
             assert_eq!(&body.collect().await.unwrap().to_bytes()[..], br#"{"ok":1}"#);
             let (p_ep, p_sender) = pooled.unwrap();

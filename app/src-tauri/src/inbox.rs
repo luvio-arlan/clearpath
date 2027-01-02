@@ -1,4 +1,5 @@
 use crate::models::{HandoffPayload, NodeConfig};
+use crate::platform::inbox_events::InboxEvents;
 use crate::storage;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -24,6 +25,7 @@ type InboxTimes = [Option<SystemTime>; 2];
 #[derive(Default)]
 pub(crate) struct InboxWatch {
     last_scan: Option<(InboxTimes, Instant)>,
+    events: Option<InboxEvents>,
 }
 
 impl InboxWatch {
@@ -38,8 +40,20 @@ impl InboxWatch {
     }
 
     pub(crate) async fn changed(&mut self) -> bool {
-        let times = tokio::task::spawn_blocking(storage::inbox_mtimes).await.ok().and_then(Result::ok);
+        let (events, times) = tokio::task::spawn_blocking(|| {
+            // 先注册再取目录时间，避免新文件在检查与订阅的间隙被漏掉。
+            let events = InboxEvents::arm(&storage::inbox_dir(), &storage::legacy_inbox_dir());
+            (events.ok(), storage::inbox_mtimes().ok())
+        }).await.unwrap_or_default();
+        self.events = events;
         self.due(times, Instant::now())
+    }
+
+    pub(crate) async fn wait_for_change(&mut self) {
+        // 仅在没有待重试文件且监听可用时休眠，否则保留原有的一秒检查。
+        if let (Some((_, at)), Some(events)) = (self.last_scan, self.events.take()) {
+            let _ = tokio::time::timeout(RESCAN_INTERVAL.saturating_sub(at.elapsed()), events.wait()).await;
+        }
     }
 }
 
@@ -248,6 +262,24 @@ mod tests {
         assert!(watch.due(None, later));
         assert!(watch.due(None, later));
         assert!(watch.due(Some([None, primary]), later));
+    }
+
+    #[tokio::test]
+    #[cfg(target_os = "macos")]
+    async fn incomplete_or_unwatched_inbox_never_waits_for_a_directory_event() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        tokio::fs::create_dir(&dir).await.unwrap();
+        let mut watch = InboxWatch {
+            last_scan: None,
+            events: Some(InboxEvents::arm(&dir, &dir).unwrap()),
+        };
+        let quick = Duration::from_millis(100);
+        tokio::time::timeout(quick, watch.wait_for_change()).await.unwrap();
+        assert!(watch.due(Some([None, None]), Instant::now()));
+        tokio::time::timeout(quick, watch.wait_for_change()).await.unwrap();
+        watch.events = Some(InboxEvents::arm(&dir, &dir).unwrap());
+        assert!(tokio::time::timeout(quick, watch.wait_for_change()).await.is_err());
+        tokio::fs::remove_dir(&dir).await.unwrap();
     }
 
     #[tokio::test]

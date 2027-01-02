@@ -28,7 +28,7 @@ impl Session {
             return;
         }
         if let Some(tx) = &self.channel {
-            if tx.try_send(ToUi::Retired).is_err() {
+            if tx.window(ToUi::Retired).is_err() {
                 return;
             }
         }
@@ -49,7 +49,8 @@ pub fn visible(label: &str) -> bool {
 }
 
 pub fn event(target: Option<&str>, name: &str, payload: String) {
-    if let Some(tx) = &session().channel {
+    let channel = session().channel.clone();
+    if let Some(tx) = channel {
         tx.event(ToUi::Event(target.map(str::to_owned), name.to_owned(), payload));
     }
 }
@@ -100,7 +101,7 @@ pub fn action(app: &AppHandle, action: Action) {
     }
     if let Some(tx) = &s.channel {
         let next = s.ticket.wrapping_add(1);
-        if tx.try_send(ToUi::Show(next, action)).is_ok() {
+        if tx.window(ToUi::Show(next, action)).is_ok() {
             s.ticket = next;
         }
     }
@@ -144,7 +145,7 @@ fn start(app: &AppHandle, s: &mut Session) -> std::io::Result<()> {
         }
     });
     let theme = state.settings.try_read().map(|v| v.theme.clone()).unwrap_or_default();
-    let _ = tx.try_send(ToUi::Start(s.resume.clone(), theme, generation));
+    let _ = tx.window(ToUi::Start(s.resume.clone(), theme, generation));
     s.generation = generation;
     s.channel = Some(tx);
     Ok(())
@@ -175,14 +176,15 @@ fn receive(app: &AppHandle, generation: u64, msg: ToService) -> bool {
             let Some(tx) = s.channel.clone() else { return false };
             drop(s);
             let Ok(permit) = LIMIT.try_acquire() else {
-                tx.reply(id, Err("服务繁忙，请稍后重试".into()));
+                // This reader is a dedicated OS thread, outside the async runtime.
+                tauri::async_runtime::block_on(tx.reply(id, Err("服务繁忙，请稍后重试".into())));
                 return true;
             };
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
                 let _permit = permit;
                 let result = Box::pin(router::dispatch(&app, main, &name, args)).await;
-                tx.reply(id, result);
+                tx.reply(id, result).await;
             });
         }
         ToService::Open(url) => {

@@ -127,7 +127,10 @@ function subscribeEngine(fn: () => void) {
   if (!wakeListening && isTauriRuntime()) {
     wakeListening = true;
     window.addEventListener("focus", () => fetchStatus());
-    document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && fetchStatus());
+    document.addEventListener("visibilitychange", () => {
+      // 隐藏期间不会收到引擎事件。即使从菜单栏快速切回，也要核对是否已重新连接。
+      if (document.visibilityState === "visible" && !operation && !changing) fetchStatus(true);
+    });
   }
   return () => {
     engineListeners.delete(fn);

@@ -27,6 +27,8 @@ export function connTone(chains: readonly string[]): ConnTone {
 }
 
 function sameDetails(a: LiveConnection, b: LiveConnection) {
+  if (a.chains.length !== b.chains.length) return false;
+  for (let i = 0; i < a.chains.length; i++) if (a.chains[i] !== b.chains[i]) return false;
   return (
     a.host === b.host &&
     a.port === b.port &&
@@ -34,25 +36,47 @@ function sameDetails(a: LiveConnection, b: LiveConnection) {
     a.network === b.network &&
     a.inbound === b.inbound &&
     a.rule === b.rule &&
-    a.rulePayload === b.rulePayload &&
-    a.chains.length === b.chains.length &&
-    a.chains.every((name, i) => name === b.chains[i])
+    a.rulePayload === b.rulePayload
   );
 }
 
 /** 内核只给累计字节：按 id 对比上一拍得出每条连接的实时速率。 */
 export function withSpeeds(prev: readonly ConnRow[], next: readonly LiveConnection[], dtMs: number): ConnRow[] {
-  const before = new Map<string, ConnRow>();
-  if (dtMs > 0 && dtMs <= LIVE_GAP_MS) for (const row of prev) before.set(row.id, row);
+  const valid = dtMs > 0 && dtMs <= LIVE_GAP_MS && prev.length > 0;
+  let before: Map<string, ConnRow> | undefined;
   const secs = dtMs / 1000;
-  return next.map((c) => {
-    const p = before.get(c.id);
-    if (!p || p.startMs !== c.startMs) return { ...c, downBps: null, upBps: null };
-    if (p.downBps === 0 && p.upBps === 0 && c.download === p.download && c.upload === p.upload && sameDetails(c, p)) return p;
+  return next.map((c, index) => {
+    // 大批连接顺序不变时免建索引，一旦增删或乱序仍按完整 ID 和开始时间核对。
+    let p = valid ? prev[index] : undefined;
+    if (valid && p?.id !== c.id) {
+      if (!before) {
+        before = new Map();
+        for (const row of prev) before.set(row.id, row);
+      }
+      p = before.get(c.id);
+    }
+    let downBps: number | null = null;
+    let upBps: number | null = null;
+    if (p && p.startMs === c.startMs) {
+      if (p.downBps === 0 && p.upBps === 0 && c.download === p.download && c.upload === p.upload && sameDetails(c, p)) return p;
+      if (c.download >= p.download) downBps = (c.download - p.download) / secs;
+      if (c.upload >= p.upload) upBps = (c.upload - p.upload) / secs;
+    }
     return {
-      ...c,
-      downBps: c.download >= p.download ? (c.download - p.download) / secs : null,
-      upBps: c.upload >= p.upload ? (c.upload - p.upload) / secs : null,
+      id: c.id,
+      host: c.host,
+      port: c.port,
+      network: c.network,
+      inbound: c.inbound,
+      process: c.process,
+      rule: c.rule,
+      rulePayload: c.rulePayload,
+      chains: c.chains,
+      upload: c.upload,
+      download: c.download,
+      startMs: c.startMs,
+      downBps,
+      upBps,
     };
   });
 }

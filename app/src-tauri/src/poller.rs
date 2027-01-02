@@ -449,6 +449,7 @@ pub fn spawn_background_loops(app_handle: AppHandle, state: Arc<CockpitState>) {
         let mut interval = tokio::time::interval(Duration::from_secs(1));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
+            watch.wait_for_change().await;
             interval.tick().await;
             if process_inbox(&inbox_app, &inbox_state, &mut watch).await {
                 poll_once(&inbox_app, &inbox_state, false, true).await;

@@ -269,6 +269,53 @@ test("telemetry caches the latest sample off-page and only wakes subscribers of 
   stopAgain();
 });
 
+test("late telemetry reads respect same-sample patches, node boundaries and newer timestamps", () => {
+  const snapshots = createNodeSnapshots<{ timestamp: number; value: number }>(new Set());
+  const sample = { timestamp: 10, value: 1 };
+  const patched = { ...sample, value: 2 };
+  const resume = snapshots.beginRead();
+  snapshots.store("local", patched);
+  resume("local", sample);
+  assert.equal(snapshots.read("local"), patched);
+  const duplicate = snapshots.beginRead();
+  snapshots.store("local", patched);
+  duplicate("local", sample);
+  assert.equal(snapshots.read("local"), patched);
+
+  const refresh = snapshots.beginRead();
+  snapshots.store("other", patched);
+  refresh("local", sample);
+  assert.equal(snapshots.read("local"), sample);
+  const earlier = snapshots.beginRead();
+  snapshots.beginRead()("local", patched);
+  earlier("local", sample);
+  assert.equal(snapshots.read("local"), patched);
+  const delayed = snapshots.beginRead();
+  snapshots.store("local", sample);
+  const newer = { timestamp: 11, value: 3 };
+  delayed("local", newer);
+  assert.equal(snapshots.read("local"), newer);
+});
+
+test("one telemetry listener per window, renewed on return, never restored by a stale cleanup", () => {
+  const transitions: boolean[] = [];
+  const store = createNodeSnapshots(new Set<string>(), (publish) => {
+    transitions.push(true);
+    publish("local", { timestamp: transitions.length });
+    return () => transitions.push(false);
+  });
+  const a = store.subscribe("local", () => {});
+  const b = store.subscribe("other", () => {});
+  a();
+  assert.deepEqual(transitions, [true]);
+  b();
+  const c = store.subscribe("local", () => {});
+  a();
+  assert.equal(store.read("local")?.timestamp, 3);
+  c();
+  assert.deepEqual(transitions, [true, false, true, false]);
+});
+
 test("partitionAudit puts failures before unverifiable items and folds passes", () => {
   const item = (key: string, passed: boolean, actual = "x") => ({ key, label: key, passed, actual, expected: "y", severity: "warn" });
   const { attention, passed } = partitionAudit([item("a", true), item("bt_block", true, "无法核验"), item("c", false), item("d", true)]);

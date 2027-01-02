@@ -30,6 +30,8 @@ const connections = lines.map((line, i) => ({
 const before = withSpeeds([], connections, 0);
 const after = connections.map((r, i) => ({ ...r, download: r.download + (i % 13) * 4096 }));
 const rows = withSpeeds(before, after, 1000);
+const reversed = after.toReversed();
+const idle = withSpeeds(before, connections, 1000);
 
 function measure(label, fn, expected) {
   for (let i = 0; i < 10; i++) assert.equal(fn(), expected);
@@ -45,6 +47,8 @@ function measure(label, fn, expected) {
 }
 
 measure("Group 5,000 connections by app and sort", () => sortConnections(groupByProcess(rows), "speed").length, 100);
+measure("Compute rates for 5,000 reordered connections", () => withSpeeds(before, reversed, 1000)[0].downBps, ((count - 1) % 13) * 4096);
+measure("Refresh 5,000 idle connections", () => withSpeeds(idle, connections, 1000).length, count);
 measure(
   "Compute rates, filter and sort 5,000 connections",
   () => sortConnections(filterConnections(withSpeeds(before, after, 1000), "example-", null), "speed").length,

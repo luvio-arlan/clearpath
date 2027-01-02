@@ -8,6 +8,8 @@ import {
   COARSE_STEPS,
   FINE_STEPS,
   flatWindow,
+  glideDuration,
+  glideHeights,
   medianInterval,
   nearestByTs,
   nextScale,
@@ -84,6 +86,7 @@ const AXIS_RATIOS = [1, 0.5] as const;
 
 const clock = (ts: number) => new Date(ts).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const ease = (from: number, to: number, dt: number, tau: number) => from + (to - from) * (1 - Math.exp(-dt / tau));
+const translate = (x: number, y = 0) => `translate3d(${x.toFixed(3)}px,${y.toFixed(3)}px,0)`;
 
 interface Frame {
   top: number;
@@ -124,7 +127,7 @@ interface Hover {
 
 /**
  * 全站唯一曲线引擎：时间轴、单调三次曲线、断流断线、坐标轴留边不压线。
- * 曲线画在独立合成层上，rAF 只改 translate3d；路径仅在新样本、刻度或尺寸变化时重建。
+ * 曲线画在独立合成层上，匀速段交给 WebKit 平移；路径仅在新样本、刻度或尺寸变化时重建。
  */
 function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartProps<T>) {
   const { label, data, series, height, layout = "overlay", scale = "linear", spanMs, bands, tooltip, formatValue, formatTime, timeAxis } = props;
@@ -156,7 +159,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
   const f = frameFor(h, mirror);
   const plotW = Math.max(1, width - PAD_X * 2 - (axis ? GUTTER : 0));
   const padPx = Math.ceil(plotW * 0.1);
-  const canvasW = spanMs ? Math.ceil(plotW * 1.6) + padPx : plotW + padPx * 2;
+  const canvasW = spanMs ? Math.ceil(plotW * 1.26) + padPx : plotW + padPx * 2;
   const groups: readonly [Group, ...Group[]] = mirror ? ["above", "below"] : ["main"];
   const groupOf = (s: ChartSeries<T>): Group => (mirror ? (s.side ?? "above") : "main");
 
@@ -179,6 +182,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
     geo: new Map<string, ChartPoint[][]>(),
     raf: 0,
     kick: () => {},
+    settle: null as (() => void) | null,
   });
   st.current.props = props;
 
@@ -261,27 +265,64 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
         const opacity = y == null ? "0" : "1";
         if (g.style.opacity !== opacity) g.style.opacity = opacity;
         if (y != null) {
-          const transform = `translate(${(PAD_X + headX).toFixed(2)} ${y.toFixed(2)})`;
-          if (g.getAttribute("transform") !== transform) g.setAttribute("transform", transform);
+          const transform = translate(PAD_X + headX, y);
+          if (g.style.transform !== transform) g.style.transform = transform;
         }
       }
     };
 
     const placeLayer = (live: number | undefined) => {
-      const shift = plotW - (s.view - s.origin) * s.px;
       const headX = Math.max(0, plotW - (s.view - s.end) * s.px);
-      const transform = live ? `translate3d(${shift.toFixed(3)}px,0,0)` : `translateX(${shift.toFixed(3)}px)`;
+      const shift = plotW - (s.view - s.origin) * s.px + (plotW - headX);
+      const transform = live ? translate(shift) : `translateX(${shift.toFixed(3)}px)`;
       if (layerRef.current && previousShift !== transform) {
         layerRef.current.style.transform = transform;
         previousShift = transform;
       }
-      // 生长阶段右侧尚未到达的样本（滞后缓冲）不能提前露出
-      const clip = headX < plotW ? `inset(0 ${(plotW - headX).toFixed(2)}px 0 0)` : "";
+      // 两层反向平移使生长阶段的轨迹保持静止，只露出已到达的样本。
+      const clip = headX < plotW ? translate(headX - plotW) : "";
       if (clipRef.current && previousClip !== clip) {
-        clipRef.current.style.clipPath = clip;
+        clipRef.current.style.transform = clip;
         previousClip = clip;
       }
       if (live) placeDots((s.end - s.origin) * s.px, headX);
+    };
+
+    // 预先用同一条曲线求标记位置。新样本、指针检查或可见性变化时按实际播放进度接回时间轴。
+    const glide = (live: number, first: number, latest: number) => {
+      const layer = layerRef.current;
+      const clip = clipRef.current;
+      const duration = glideDuration(s.end, latest, first, live);
+      if (!layer?.animate || !clip || duration < 100) return false;
+      const growing = s.view > s.end;
+      const cx = (s.end - s.origin) * s.px;
+      const head = plotW - (s.view - s.end) * s.px;
+      const dx = duration * s.px;
+      const markers = [];
+      for (const ser of s.props.series) {
+        const dot = paths.current.get(`${ser.id}:dot`);
+        const heights = glideHeights(s.geo.get(ser.id) ?? [], cx, cx + dx, duration);
+        if (!dot || !heights) return false;
+        const transform = heights.map((y, i) => translate(PAD_X + head + (growing ? (dx * i) / (heights.length - 1) : 0), y));
+        if (transform.some((m) => m !== transform[0])) markers.push({ dot, transform });
+      }
+      const options = { duration, fill: "both" } as const;
+      const motion = layer.animate({ transform: [previousShift, translate(plotW - cx - dx)] }, options);
+      const reveal = growing ? clip.animate({ transform: [translate(head - plotW), translate(head + dx - plotW)] }, options) : null;
+      const dots = markers.map(({ dot, transform }) => dot.animate({ transform }, options));
+      motion.onfinish = () => s.kick();
+      s.settle = () => {
+        const elapsed = Math.min(duration, Number(motion.currentTime ?? 0));
+        s.end += elapsed;
+        if (!growing) s.view = s.end;
+        motion.onfinish = null;
+        motion.cancel();
+        reveal?.cancel();
+        for (const dot of dots) dot.cancel();
+        s.settle = null;
+        placeLayer(live);
+      };
+      return true;
     };
 
     const clearCanvas = () => {
@@ -330,6 +371,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
 
     const frame = (t: number) => {
       s.raf = 0;
+      s.settle?.();
       if (typeof document !== "undefined" && document.hidden) {
         s.snapNext = true;
         return;
@@ -391,6 +433,8 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
       const recenter = needsRecenter(span, latest);
       if (s.dirty || rescale || recenter) build(span, recenter);
       placeLayer(live);
+      if (moving && live && s.props.grow && !rescale && Math.abs(target - s.end) < 220 && Math.abs(s.lagTarget - s.lag) < 10 && glide(live, first, latest))
+        return;
       if (moving) s.raf = requestAnimationFrame(frame);
     };
 
@@ -401,6 +445,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
     };
     const onVisibility = () => {
       if (document.hidden) {
+        s.settle?.();
         cancelAnimationFrame(s.raf);
         s.raf = 0;
         s.snapNext = true;
@@ -414,6 +459,7 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
     frame(performance.now());
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
+      s.settle?.();
       cancelAnimationFrame(s.raf);
       s.raf = 0;
       s.kick = () => {};
@@ -439,6 +485,10 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
   /** 当前画面里已经露出的样本下标范围。 */
   const visibleRange = () => {
     const s = st.current;
+    if (s.settle) {
+      s.settle();
+      s.kick();
+    }
     // 即使静止期间没有下一帧，悬停与键盘检查也使用已推进的真实时间轴。
     if (s.parked && !s.frozen) {
       s.end = Math.max(s.end, Math.min(Date.now() - s.lag, tsAt(data, -1)));
@@ -634,14 +684,23 @@ function TimeSeriesChartInner<T extends { ts: number }>(props: TimeSeriesChartPr
           </svg>
         </div>
 
+        {spanMs &&
+          series.map((ser, i) => (
+            <svg
+              aria-hidden="true"
+              width="12"
+              height="12"
+              viewBox="-6 -6 12 12"
+              className="pointer-events-none absolute"
+              key={ser.id}
+              ref={pathRef(`${ser.id}:dot`)}
+              style={{ left: -6, top: -6, opacity: 0 }}
+            >
+              {i === 0 && <circle r="5.5" fill={ser.color} opacity="0.18" />}
+              <circle r={i === 0 ? 2.6 : 2.2} fill={ser.color} />
+            </svg>
+          ))}
         <svg aria-hidden="true" width={width} height={h} className="pointer-events-none absolute inset-0 overflow-visible">
-          {spanMs &&
-            series.map((ser, i) => (
-              <g key={ser.id} ref={pathRef(`${ser.id}:dot`)} style={{ opacity: 0 }}>
-                {i === 0 && <circle r="5.5" fill={ser.color} opacity="0.18" />}
-                <circle r={i === 0 ? 2.6 : 2.2} fill={ser.color} />
-              </g>
-            ))}
           {row && hover && (
             <g>
               <line

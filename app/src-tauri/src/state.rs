@@ -148,22 +148,29 @@ impl CockpitState {
     }
 
     pub(crate) async fn publish_snapshot(&self, app: &AppHandle, snapshot: TelemetrySnapshot) {
-        // Only a visible panel needs a trimmed copy. No JSON work while the UI is idle.
-        let targets = visible_windows(app).filter_map(|label| {
-            crate::desktop::snapshot_json(label, &snapshot).map(|json| (label, json))
-        }).collect::<Vec<_>>();
-        *self.latest_snapshot.write().await = Some(snapshot);
-        for (label, json) in targets { emit_snapshot(app, label, json); }
+        let mut latest = self.latest_snapshot.write().await;
+        emit_visible_snapshot(app, latest.insert(snapshot));
     }
 
     pub async fn push_snapshot_to_window(&self, app: &AppHandle, label: &str) {
-        let payload = self.latest_snapshot.read().await.as_ref().and_then(|snap| crate::desktop::snapshot_json(label, snap));
-        if let Some(json) = payload {
-            emit_snapshot(app, label, json);
+        if let Some(snap) = self.latest_snapshot.read().await.as_ref() {
+            if let Some(json) = crate::desktop::snapshot_json(label, snap) {
+                emit_snapshot(app, label, json);
+            }
         }
         let carrier = self.latest_carrier_quality.read().await.clone();
         if let Ok(json) = serde_json::to_string(&carrier) {
             crate::desktop::event(Some(label), "cockpit://carrier-quality-updated", json);
+        }
+    }
+}
+
+// Publish the base sample and any same-timestamp patches in cache order.
+// There is no await or socket write here. Filter before queueing a panel event.
+pub(crate) fn emit_visible_snapshot(app: &AppHandle, snapshot: &TelemetrySnapshot) {
+    for label in visible_windows(app) {
+        if let Some(json) = crate::desktop::snapshot_json(label, snapshot) {
+            emit_snapshot(app, label, json);
         }
     }
 }

@@ -43,7 +43,8 @@ export interface ProxyCatalog {
   group: string | null;
   now: string | null;
   leaf: string | null;
-  nodes: ProxyNode[];
+  /** 兼容仅提供主组的旧目录。 */
+  nodes?: ProxyNode[];
   groups?: ProxyGroup[];
 }
 

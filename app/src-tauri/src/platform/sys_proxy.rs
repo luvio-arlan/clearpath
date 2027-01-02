@@ -1,4 +1,8 @@
 use serde::Serialize;
+#[cfg(target_os = "macos")]
+use system_configuration::core_foundation::{
+    base::CFType, dictionary::CFDictionary, number::CFNumber, string::CFString,
+};
 
 const DEFAULT_BYPASS_MACOS: [&str; 11] = [
     "127.0.0.1",
@@ -159,7 +163,45 @@ async fn run_tool(program: &str, args: &[&str]) -> Result<String, String> {
 }
 
 #[cfg(target_os = "macos")]
+fn proxy_states(dict: &CFDictionary<CFString, CFType>) -> Option<Vec<SysProxyState>> {
+    let number = |key: &str| match dict.find(CFString::new(key)) {
+        Some(value) => value.downcast::<CFNumber>()?.to_i32(),
+        None => Some(0),
+    };
+    ["HTTP", "HTTPS", "SOCKS"].iter().map(|protocol| {
+        let host = match dict.find(CFString::new(&format!("{protocol}Proxy"))) {
+            Some(value) => value.downcast::<CFString>()?.to_string(),
+            None => String::new(),
+        };
+        Some(SysProxyState {
+            enabled: number(&format!("{protocol}Enable"))? == 1,
+            host,
+            port: u16::try_from(number(&format!("{protocol}Port"))?).ok()?,
+        })
+    }).collect()
+}
+
+#[cfg(target_os = "macos")]
 async fn current() -> Result<Vec<SysProxyState>, String> {
+    tokio::time::timeout(std::time::Duration::from_secs(4), read_macos_proxy())
+        .await
+        .map_err(|_| "读取系统代理状态超时".to_string())?
+}
+
+#[cfg(target_os = "macos")]
+async fn read_macos_proxy() -> Result<Vec<SysProxyState>, String> {
+    // 系统调用超时后无法取消阻塞线程。最多保留一个；忙或读取失败时仍可用 scutil 回读。
+    static READING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    if let Ok(guard) = READING.try_lock() {
+        let read = tokio::task::spawn_blocking(move || {
+            let _guard = guard;
+            let store = system_configuration::dynamic_store::SCDynamicStoreBuilder::new("Clearpath").build()?;
+            proxy_states(&store.get_proxies()?)
+        });
+        if let Ok(Ok(Some(states))) = tokio::time::timeout(std::time::Duration::from_secs(1), read).await {
+            return Ok(states);
+        }
+    }
     let text = run_tool("/usr/sbin/scutil", &["--proxy"]).await?;
     if !text.contains("<dictionary>") {
         return Err("无法读取系统代理状态".into());
@@ -419,6 +461,27 @@ mod tests {
         assert!(verify(false, Err("unknown".into())).is_err());
         assert!(parse_service_proxy("Enabled: No").is_ok());
         assert!(parse_service_proxy("unknown").is_err());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn dynamic_store_matches_scutil_and_rejects_unexpected_types() {
+        use system_configuration::core_foundation::base::TCFType;
+        let mut fields = Vec::new();
+        let mut text = String::new();
+        for protocol in ["HTTP", "HTTPS", "SOCKS"] {
+            fields.extend([
+                (CFString::new(&format!("{protocol}Enable")), CFNumber::from(1).into_CFType()),
+                (CFString::new(&format!("{protocol}Proxy")), CFString::new("localhost").into_CFType()),
+                (CFString::new(&format!("{protocol}Port")), CFNumber::from(7897).into_CFType()),
+            ]);
+            text.push_str(&format!("{protocol}Enable : 1\n{protocol}Proxy : localhost\n{protocol}Port : 7897\n"));
+            let states = proxy_states(&CFDictionary::from_CFType_pairs(&fields)).unwrap();
+            assert_eq!(states, parse_scutil_proxy(&text));
+            assert_eq!(observed(&states, 7897).is_err(), protocol != "SOCKS");
+        }
+        fields[0].1 = CFString::new("1").into_CFType();
+        assert!(proxy_states(&CFDictionary::from_CFType_pairs(&fields)).is_none());
     }
 
     #[test]

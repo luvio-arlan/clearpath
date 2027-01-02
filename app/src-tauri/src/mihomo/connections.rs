@@ -1,6 +1,6 @@
 use super::ipc;
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::collections::HashMap;
 
 // 出口探针流量是澄径自身的测量，不展示给用户。
@@ -37,7 +37,7 @@ struct RawConn {
     #[serde(default)]
     id: String,
     #[serde(default)]
-    metadata: Value,
+    metadata: Metadata,
     #[serde(default)]
     chains: Vec<String>,
     #[serde(default)]
@@ -62,32 +62,88 @@ struct RawConns {
     connections: Option<Vec<RawConn>>,
 }
 
-fn meta_str(m: &Value, key: &str) -> String {
-    match m.get(key) {
-        Some(Value::String(s)) => s.clone(),
-        Some(Value::Number(n)) => n.to_string(),
-        _ => String::new(),
+#[derive(Default)]
+struct Metadata {
+    host: String,
+    port: String,
+    network: String,
+    inbound: String,
+    process: String,
+    probe: bool,
+}
+
+// 只保留界面字段。未知字段（包括路径和地理信息）直接跳过，兼容旧控制器的非对象 metadata。
+impl<'de> Deserialize<'de> for Metadata {
+    fn deserialize<D: serde::Deserializer<'de>>(decoder: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Key<'a>(#[serde(borrow)] std::borrow::Cow<'a, str>);
+        struct Fields;
+        impl<'de> serde::de::Visitor<'de> for Fields {
+            type Value = Metadata;
+            fn expecting(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                fmt.write_str("连接元数据")
+            }
+            fn visit_unit<E>(self) -> Result<Metadata, E> { Ok(Metadata::default()) }
+            fn visit_bool<E>(self, _: bool) -> Result<Metadata, E> { Ok(Metadata::default()) }
+            fn visit_str<E>(self, _: &str) -> Result<Metadata, E> { Ok(Metadata::default()) }
+            fn visit_i64<E>(self, _: i64) -> Result<Metadata, E> { Ok(Metadata::default()) }
+            fn visit_u64<E>(self, _: u64) -> Result<Metadata, E> { Ok(Metadata::default()) }
+            fn visit_f64<E>(self, _: f64) -> Result<Metadata, E> { Ok(Metadata::default()) }
+            fn visit_seq<S: serde::de::SeqAccess<'de>>(self, mut seq: S) -> Result<Metadata, S::Error> {
+                while seq.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(Metadata::default())
+            }
+            fn visit_map<M: serde::de::MapAccess<'de>>(self, mut fields: M) -> Result<Metadata, M::Error> {
+                let mut meta = Metadata::default();
+                let mut sniff = String::new();
+                let mut destination = String::new();
+                let mut kind = String::new();
+                while let Some(Key(key)) = fields.next_key()? {
+                    let slot = match key.as_ref() {
+                        "host" => &mut meta.host,
+                        "sniffHost" => &mut sniff,
+                        "destinationIP" => &mut destination,
+                        "destinationPort" => &mut meta.port,
+                        "network" => &mut meta.network,
+                        "inboundName" => &mut meta.inbound,
+                        "type" => &mut kind,
+                        "process" => &mut meta.process,
+                        _ => { fields.next_value::<IgnoredAny>()?; continue; }
+                    };
+                    // 字符串直接接管，端口等数字沿用 JSON 的显示格式，同名字段最后一项生效。
+                    *slot = match fields.next_value()? {
+                        serde_json::Value::String(s) => s,
+                        serde_json::Value::Number(n) => n.to_string(),
+                        _ => String::new(),
+                    };
+                }
+                if meta.host.is_empty() {
+                    meta.host = if sniff.is_empty() { destination } else { sniff };
+                }
+                meta.probe = meta.inbound == PROBE_LISTENER;
+                if meta.inbound.is_empty() {
+                    meta.inbound = kind;
+                }
+                meta.network.make_ascii_lowercase();
+                Ok(meta)
+            }
+        }
+        decoder.deserialize_any(Fields)
     }
 }
 
 fn is_probe(c: &RawConn) -> bool {
-    c.chains.iter().any(|g| g == PROBE_GROUP) || meta_str(&c.metadata, "inboundName") == PROBE_LISTENER
+    c.metadata.probe || c.chains.iter().any(|g| g == PROBE_GROUP)
 }
 
 fn to_live(c: RawConn) -> LiveConnection {
-    let m = &c.metadata;
-    let host = Some(meta_str(m, "host"))
-        .filter(|h| !h.is_empty())
-        .or_else(|| Some(meta_str(m, "sniffHost")).filter(|h| !h.is_empty()))
-        .unwrap_or_else(|| meta_str(m, "destinationIP"));
-    let process = meta_str(m, "process");
-    let inbound = Some(meta_str(m, "inboundName")).filter(|s| !s.is_empty()).unwrap_or_else(|| meta_str(m, "type"));
+    let m = c.metadata;
     LiveConnection {
-        host,
-        port: meta_str(m, "destinationPort"),
-        network: meta_str(m, "network").to_ascii_lowercase(),
-        inbound,
-        process,
+        host: m.host,
+        port: m.port,
+        network: m.network,
+        inbound: m.inbound,
+        process: m.process,
         start_ms: crate::clock::parse(&c.start).map_or(0, crate::clock::millis),
         id: c.id,
         rule: c.rule,
@@ -99,10 +155,14 @@ fn to_live(c: RawConn) -> LiveConnection {
 }
 
 fn build_snapshot(raw: RawConns) -> ConnectionsSnapshot {
+    let mut connections: Vec<_> = raw.connections.unwrap_or_default().into_iter()
+        .filter(|c| !is_probe(c)).map(to_live).collect();
+    // 就地转换后 Vec 可能保留比展示行更大的原始记录容量，序列化前释放多余空间。
+    connections.shrink_to_fit();
     ConnectionsSnapshot {
         upload_total: raw.upload_total,
         download_total: raw.download_total,
-        connections: raw.connections.unwrap_or_default().into_iter().filter(|c| !is_probe(c)).map(to_live).collect(),
+        connections,
     }
 }
 
@@ -247,6 +307,46 @@ mod tests {
         assert_eq!((b.host.as_str(), b.port.as_str(), b.inbound.as_str(), b.start_ms), ("198.51.100.1", "53", "DEFAULT-MIXED", 0));
         let empty: RawConns = serde_json::from_value(serde_json::json!({ "connections": null })).unwrap();
         assert!(build_snapshot(empty).connections.is_empty());
+    }
+
+    #[test]
+    fn metadata_preserves_number_formats_duplicates_and_fallbacks() {
+        let raw = serde_json::from_str(r#"{"connections":[
+            {"id":"first","metadata":{
+                "host":"old","host":null,"sniffHost":"sniff.example","destinationIP":"ignored",
+                "destinationPort":123.0,"process":42,"network":"TcP","inboundName":false,"type":"Mixed",
+                "extra":{"nested":[false,2,{"host":"hidden"}]}
+            }},
+            {"id":"second","metadata":{
+                "destinationIP":"fallback","sniffHost":[],"host":{},"type":"Tun","inboundName":17,
+                "destinationPort":{"port":99},"process":false,"network":null
+            }},
+            {"id":"third","metadata":{"host":"main","sniffHost":"shadow","destinationPort":"0080"}}
+        ]}"#).unwrap();
+        let rows = build_snapshot(raw).connections;
+        assert_eq!(rows.len(), 3);
+        let a = &rows[0];
+        assert_eq!((a.host.as_str(), a.port.as_str(), a.process.as_str(), a.network.as_str(), a.inbound.as_str()),
+                   ("sniff.example", "123.0", "42", "tcp", "Mixed"));
+        let b = &rows[1];
+        assert_eq!((b.host.as_str(), b.port.as_str(), b.process.as_str(), b.network.as_str(), b.inbound.as_str()),
+                   ("fallback", "", "", "", "17"));
+        assert_eq!((rows[2].host.as_str(), rows[2].port.as_str()), ("main", "0080"));
+    }
+
+    #[test]
+    fn non_object_metadata_keeps_rows_and_only_named_listener_is_a_probe() {
+        let raw = || serde_json::from_value(serde_json::json!({"connections":[
+            {"metadata":null},{"metadata":false},{"metadata":-1},{"metadata":2},{"metadata":1.2},
+            {"metadata":"text"},{"metadata":[{},["ignored"]]},
+            {"id":"type","chains":["leaf"],"metadata":{"type":PROBE_LISTENER}},
+            {"id":"probe","chains":["leaf"],"metadata":{"inboundName":PROBE_LISTENER}}
+        ]})).unwrap();
+        let rows = build_snapshot(raw()).connections;
+        assert_eq!(rows.len(), 8);
+        assert!(rows[..7].iter().all(|row| row.host.is_empty() && row.inbound.is_empty()));
+        assert_eq!((rows[7].id.as_str(), rows[7].inbound.as_str()), ("type", PROBE_LISTENER));
+        assert_eq!(proxy_ids(raw(), Cleanup::Leaf("leaf")), ["type"]);
     }
 
     #[test]

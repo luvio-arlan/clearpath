@@ -31,6 +31,15 @@ pub(super) fn scan_socket_paths(
     paths
 }
 
+#[cfg(target_os = "macos")]
+pub(super) fn event_directory(path: &Path) -> io::Result<std::os::fd::OwnedFd> {
+    fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_EVTONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(path)
+        .map(Into::into)
+}
+
 pub fn open_no_follow(path: &Path) -> io::Result<fs::File> {
     let mut options = fs::OpenOptions::new();
     options.read(true);

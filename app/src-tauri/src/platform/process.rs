@@ -35,6 +35,11 @@ pub fn release_startup_buffers() {
 // No named endpoint, capability token, or user configuration on the command line.
 pub fn launch_ui(socket: UnixStream) -> io::Result<Child> {
     let mut launch = Command::new(std::env::current_exe()?);
+    // Direct launches bypass the bundle's LSEnvironment. Select the same
+    // space-efficient system allocator for the UI before libmalloc starts.
+    if std::env::var_os("MallocSpaceEfficient").is_none() {
+        launch.env("MallocSpaceEfficient", "1");
+    }
     launch.arg("--clearpath-ui").stdin(Stdio::from(OwnedFd::from(socket)));
     if crate::smoke::active() {
         launch.args(std::env::args_os().skip(1));
