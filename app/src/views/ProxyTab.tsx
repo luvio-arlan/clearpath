@@ -37,7 +37,9 @@ interface ProxyTabProps {
 }
 
 function useProxySnapshot(snapshots: NodeSnapshots, nodeId: string, view: ProxyView, studio: ReturnType<typeof useProfileStudio>, calibrating: boolean) {
-  const settled = studio.engine.ready && !studio.engine.pending ? studio.engine.status.phase : null;
+  const { engine } = studio;
+  const loading = !engine.ready && !engine.unavailable && studio.loading;
+  const settled = loading ? "loading" : engine.ready && !engine.pending ? engine.status.phase : null;
   const observes = calibrating || observesProxySnapshot(view, studio.profiles.length, settled);
   const snapshot = useNodeSnapshot(snapshots, observes ? nodeId : null);
   return { snapshot, live: snapshot?.subscription ?? null };

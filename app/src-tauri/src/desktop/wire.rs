@@ -172,17 +172,17 @@ impl<T: Serialize> Sender<T> {
         let bytes = reserve(&self.budget, frame.len(), 1024 * 1024)?;
         self.tx.try_send((frame, Some((slot, bytes)))).map_err(|_| ())
     }
-}
 
-impl Sender<super::ToUi> {
-    pub fn window(&self, msg: super::ToUi) -> Result<(), ()> {
+    pub fn window(&self, msg: T) -> Result<(), ()> {
         let frame = encode(&msg).map_err(|_| ())?;
         if frame.len() > 1024 {
             return self.enqueue(frame, false);
         }
         self.tx.try_send((frame, None)).map_err(|_| ())
     }
+}
 
+impl Sender<super::ToUi> {
     pub fn event(&self, msg: super::ToUi) {
         if self.slots.available_permits() > 64 && self.budget.available_permits() > 1024 * 1024 {
             if let Ok(frame) = encode(&msg) {
@@ -256,6 +256,17 @@ mod tests {
         assert_eq!(tx.budget.available_permits(), MAX_FRAME + 1024 * 1024 - 6);
         drop(rx.try_recv().unwrap());
         assert_eq!(tx.budget.available_permits(), MAX_FRAME + 1024 * 1024);
+    }
+
+    #[test]
+    fn telemetry_restore_can_bypass_saturated_request_queue() {
+        let (tx, _rx) = queue::<ToService>();
+        for _ in 0..QUEUE_SIZE - WINDOW_SLOTS {
+            tx.try_send(ToService::Visible(1)).unwrap();
+        }
+        assert!(tx.try_send(ToService::ResumeTelemetry).is_err());
+        let _hold = tx.budget.clone().try_acquire_many_owned(tx.budget.available_permits() as u32).unwrap();
+        tx.window(ToService::ResumeTelemetry).unwrap();
     }
     #[test]
     fn reject_invalid_or_partial_frames() {

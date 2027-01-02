@@ -34,10 +34,11 @@ export function proxyPage(key: NavKey): ProxyView | null {
   return PROXY_VIEW.get(key) ?? null;
 }
 
-/** 断开时概览只依赖本地订阅和引擎状态。尚未确认引擎状态时保留全部更新。 */
-export function observesProxySnapshot(view: ProxyView, profileCount: number, settled: EnginePhase | null): boolean {
+/** 首次读取引擎期间的占位页和已断开的概览不展示遥测。切换中、读取失败时仍接收更新。 */
+export function observesProxySnapshot(view: ProxyView, profileCount: number, settled: EnginePhase | "loading" | null): boolean {
   if (view === "subs") return profileCount > 0;
   if (view !== "overview") return view === "compose";
+  if (settled === "loading") return profileCount > 0;
   return !settled || !["stopped", "notInstalled", "needsUpdate", "failed"].includes(settled);
 }
 

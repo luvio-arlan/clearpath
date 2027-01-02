@@ -45,6 +45,9 @@ test("only destinations which unmount the profile editor need a draft warning", 
 });
 
 test("proxy pages subscribe where samples affect live readings, connection state or controller availability", () => {
+  assert.equal(observesProxySnapshot("overview", 0, "loading"), false);
+  assert.equal(observesProxySnapshot("overview", 1, "loading"), true);
+  assert.equal(observesProxySnapshot("compose", 0, "loading"), true);
   for (const view of ["config", "rules", "activity"] as const) assert.equal(observesProxySnapshot(view, 1, "running"), false);
   for (const phase of [null, "unsupported", "installing", "starting", "recovering", "running"] as const) {
     assert.equal(observesProxySnapshot("overview", 0, phase), true);

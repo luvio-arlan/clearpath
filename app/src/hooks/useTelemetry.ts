@@ -3,7 +3,7 @@ import { api, browserPreview, isTauriRuntime, subscribeEvent } from "../lib/taur
 import { detectBrowserPlatform } from "../lib/platform";
 import { startPendingJob } from "../lib/pendingJobs";
 import { subscribeVisible } from "../lib/visibility";
-import { createNodeSnapshots } from "../lib/nodeResults";
+import { createNodeSnapshots, replaySnapshot } from "../lib/nodeResults";
 import { useNodeResults, useNodeSnapshot } from "./useNodeResults";
 import { useWifiDiagnostics } from "./useWifiDiagnostics";
 import { renameNodeInList, reorderNodesByIds } from "../lib/nodeOrder";
@@ -78,17 +78,28 @@ export function useTelemetry(options?: UseTelemetryOptions) {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const isDemo = Boolean(settings?.demoMode || nodes.length === 0);
   const activeNode = isDemo ? DEMO_FALLBACK_NODE : (nodes.find((n) => n.id === activeNodeId) ?? nodes[0] ?? DEMO_FALLBACK_NODE);
+  const reading = useRef(false);
+  const pauseIfUnused = useCallback(() => {
+    if (!lightweight && isTauriRuntime() && !reading.current && !document.hidden) {
+      void api.pauseTelemetry().catch(reportError("telemetry.pause"));
+    }
+  }, [lightweight]);
   const [snapshots] = useState(() =>
     createNodeSnapshots<TelemetrySnapshot>(deleted, (store, beginRead) => {
-      const update = (snap: TelemetrySnapshot) => store(snap.nodeId, snap);
-      return subscribeVisible<TelemetrySnapshot>(
+      reading.current = true;
+      let received = 0;
+      const subscription = subscribeVisible<TelemetrySnapshot>(
         (receive) => subscribeEvent("cockpit://telemetry", receive),
-        update,
+        (snap) => {
+          received++;
+          store(snap.nodeId, snap);
+        },
         (_, active) => {
           if (!isTauriRuntime()) return;
+          const initial = received;
           const publish = beginRead();
-          void api
-            .getLatestTelemetry()
+          const read = lightweight ? api.getLatestTelemetry() : replaySnapshot(api.getLatestTelemetry, () => active() && received === initial);
+          void read
             .then((snap) => {
               if (snap && active()) publish(snap.nodeId, snap);
             })
@@ -96,11 +107,22 @@ export function useTelemetry(options?: UseTelemetryOptions) {
         },
         reportError("telemetry.subscribe"),
         lightweight ? null : document,
-      ).stop;
+      );
+      return () => {
+        reading.current = false;
+        subscription.stop();
+        pauseIfUnused();
+      };
     }),
   );
   const { store: storeSnapshot, remove: clearSnapshot } = snapshots;
   const snapshot = useNodeSnapshot(snapshots, options?.deferSnapshot ? null : activeNode.id);
+  useEffect(() => {
+    if (lightweight || !isTauriRuntime()) return;
+    pauseIfUnused();
+    document.addEventListener("visibilitychange", pauseIfUnused);
+    return () => document.removeEventListener("visibilitychange", pauseIfUnused);
+  }, [lightweight, pauseIfUnused]);
   const [platformInfo, setPlatformInfo] = useState<PlatformInfo>(() => detectBrowserPlatform());
   const [aiProbes, setAiProbes] = useState<AiProbeResult[]>([]);
   const [leakResult, setLeakResult] = useState<LeakCheckResult | null>(null);

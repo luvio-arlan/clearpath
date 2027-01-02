@@ -12,7 +12,7 @@ import {
   summarizeAudit,
 } from "./diagnostic.ts";
 import type { IpCareReport, LocalWifiReport, NodeConfig } from "../types/telemetry";
-import { createNodeSnapshots, withNodeResult } from "./nodeResults.ts";
+import { createNodeSnapshots, replaySnapshot, withNodeResult } from "./nodeResults.ts";
 
 const SAMPLE_NODE: NodeConfig = {
   id: "node-us-la",
@@ -295,6 +295,41 @@ test("late telemetry reads respect same-sample patches, node boundaries and newe
   const newer = { timestamp: 11, value: 3 };
   delayed("local", newer);
   assert.equal(snapshots.read("local"), newer);
+});
+
+test("telemetry replay accepts an empty cache and bounds retries on rejection", async () => {
+  const waits: number[] = [];
+  const wait = async (ms: number) => {
+    waits.push(ms);
+  };
+  const empty = await replaySnapshot(
+    async () => null,
+    () => true,
+    wait,
+  );
+  assert.equal(empty, null);
+  assert.deepEqual(waits, []);
+  let attempts = 0;
+  const busy = async () => {
+    attempts++;
+    throw new Error("busy");
+  };
+  await assert.rejects(
+    replaySnapshot(busy, () => true, wait),
+    /busy/,
+  );
+  assert.equal(attempts, 3);
+  assert.deepEqual(waits, [250, 1000]);
+  let waiting = true;
+  const stopped = await replaySnapshot(
+    busy,
+    () => waiting,
+    async () => {
+      waiting = false;
+    },
+  );
+  assert.equal(stopped, null);
+  assert.equal(attempts, 4);
 });
 
 test("one telemetry listener per window, renewed on return, never restored by a stale cleanup", () => {

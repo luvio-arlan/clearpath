@@ -97,8 +97,9 @@ fn remember(ep: Option<Endpoint>) {
 }
 
 fn is_mihomo_ipc_name(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    IPC_NAME_PREFIXES.iter().any(|p| lower.starts_with(p))
+    IPC_NAME_PREFIXES.iter().any(|prefix| {
+        name.as_bytes().get(..prefix.len()).is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
+    })
 }
 
 fn build_request(
@@ -684,9 +685,10 @@ mod tests {
 
     #[test]
     fn recognizes_known_client_ipc_names() {
-        for name in ["verge-mihomo.sock", "mihomo-party-501-4242.sock", "sparkle-mihomo-api-1.sock", "Mihomo"] {
+        for name in ["verge-mihomo.sock", "mihomo-party-501-4242.sock", "sparkle-mihomo-api-1.sock", "Mihomo", "VERGE-MiHoMo-自建.sock"] {
             assert!(is_mihomo_ipc_name(name), "{name}");
         }
         assert!(!is_mihomo_ipc_name("com.apple.launchd.sock"));
+        assert!(!is_mihomo_ipc_name("miho自建.sock"));
     }
 }

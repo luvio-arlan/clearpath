@@ -1,10 +1,41 @@
-#[cfg(unix)]
-use std::{os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt}, path::PathBuf};
 use std::{
     fs,
     io::{self, Write},
     path::Path,
 };
+#[cfg(unix)]
+use std::{
+    os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
+    path::PathBuf,
+};
+
+// Only cache a successful scan with no matching names. Recheck the two
+// pinned endpoints independently, including sockets inside subdirectories.
+#[cfg(unix)]
+#[derive(PartialEq, Eq)]
+struct DirectoryStamp(u64, u64, i64, i64, i64, i64, u64);
+
+#[cfg(unix)]
+fn directory_stamp(dir: &Path) -> Option<DirectoryStamp> {
+    use std::os::unix::fs::MetadataExt;
+    let m = fs::metadata(dir).ok()?;
+    Some(DirectoryStamp(
+        m.dev(),
+        m.ino(),
+        m.mtime(),
+        m.mtime_nsec(),
+        m.ctime(),
+        m.ctime_nsec(),
+        m.len(),
+    ))
+}
+
+#[cfg(unix)]
+struct NoSocket {
+    stamp: DirectoryStamp,
+    checked: std::time::Instant,
+    matches: fn(&str) -> bool,
+}
 
 #[cfg(unix)]
 pub(super) fn scan_socket_paths(
@@ -12,18 +43,53 @@ pub(super) fn scan_socket_paths(
     dirs: [PathBuf; 2],
     is_core_name: fn(&str) -> bool,
 ) -> Vec<PathBuf> {
-    for dir in dirs {
-        let Ok(rd) = fs::read_dir(dir) else {
-            continue;
-        };
-        for entry in rd.map_while(Result::ok) {
-            let name = entry.file_name();
-            if !name.as_encoded_bytes().ends_with(b".sock") || !is_core_name(&name.to_string_lossy()) {
+    use std::{
+        sync::Mutex,
+        time::{Duration, Instant},
+    };
+    static EMPTY: [Mutex<Option<NoSocket>>; 2] = [const { Mutex::new(None) }; 2];
+    for (dir, slot) in dirs.into_iter().zip(&EMPTY) {
+        let before = directory_stamp(&dir);
+        if let Ok(previous) = slot.lock() {
+            if previous.as_ref().is_some_and(|entry| {
+                Some(&entry.stamp) == before.as_ref()
+                    && std::ptr::fn_addr_eq(entry.matches, is_core_name)
+                    && entry.checked.elapsed() < Duration::from_secs(30)
+            }) {
                 continue;
             }
+        }
+        let Ok(rd) = fs::read_dir(&dir) else { continue };
+        let mut empty = true;
+        for entry in rd {
+            let Ok(entry) = entry else {
+                empty = false;
+                break;
+            };
+            let name = entry.file_name();
+            if !name.as_encoded_bytes().ends_with(b".sock")
+                || !is_core_name(&name.to_string_lossy())
+            {
+                continue;
+            }
+            empty = false;
             let path = entry.path();
             if !paths.contains(&path) {
                 paths.push(path);
+            }
+        }
+        // Never reuse a partial scan or one that raced a directory change.
+        if empty {
+            if let Some(stamp) =
+                before.filter(|stamp| directory_stamp(&dir).as_ref() == Some(stamp))
+            {
+                if let Ok(mut last) = slot.lock() {
+                    *last = Some(NoSocket {
+                        stamp,
+                        checked: Instant::now(),
+                        matches: is_core_name,
+                    });
+                }
             }
         }
     }
@@ -233,6 +299,34 @@ mod socket_tests {
     use super::*;
 
     #[test]
+    fn empty_scan_never_hides_a_new_controller_or_a_pinned_child() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let dir = root.join("scan");
+        let child = dir.join("child");
+        fs::create_dir_all(&child).unwrap();
+        let pinned = child.join("pinned.sock");
+        let fresh = dir.join("core-new.sock");
+        let discover = || {
+            scan_socket_paths(vec![pinned.clone()], [dir.clone(), dir.clone()], |name| {
+                name.starts_with("core-")
+            })
+        };
+        assert!(discover().is_empty());
+        assert!(discover().is_empty());
+        fs::write(&pinned, []).unwrap();
+        assert_eq!(discover().as_slice(), std::slice::from_ref(&pinned));
+        fs::write(&fresh, []).unwrap();
+        assert_eq!(discover(), [pinned.clone(), fresh.clone()]);
+        fs::remove_file(&fresh).unwrap();
+        assert_eq!(discover().as_slice(), std::slice::from_ref(&pinned));
+        fs::rename(&dir, root.join("previous")).unwrap();
+        fs::create_dir(&dir).unwrap();
+        fs::write(&fresh, []).unwrap();
+        assert_eq!(discover(), [fresh]);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn discovery_preserves_priority_and_observes_new_and_removed_sockets() {
         let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         fs::create_dir(&dir).unwrap();
@@ -245,7 +339,11 @@ mod socket_tests {
                 |name| name.starts_with("core-"),
             )
         };
-        for file in [&known, &dir.join("core-log.txt"), &dir.join("unrelated.sock")] {
+        for file in [
+            &known,
+            &dir.join("core-log.txt"),
+            &dir.join("unrelated.sock"),
+        ] {
             fs::write(file, []).unwrap();
         }
         assert_eq!(discover().as_slice(), std::slice::from_ref(&known));

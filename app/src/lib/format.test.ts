@@ -9,6 +9,7 @@ import {
   formatBytes,
   formatCheckedAt,
   formatNodeSwitchLabel,
+  relativeAge,
   formatSpeed,
   formatSpeedInline,
   formatUptime,
@@ -77,6 +78,17 @@ test("formatCheckedAt handles invalid input, today, yesterday, and relative ages
   assert.ok(r2);
   assert.equal(r2.label, "昨天 10:05");
   assert.equal(r2.relative, "1 天前");
+});
+
+test("the preview's clock wakes exactly when its relative time changes", () => {
+  assert.deepEqual(relativeAge(Number.NaN), { text: "—", next: null });
+  assert.deepEqual(relativeAge(-10_000), { text: "刚刚", next: 70_000 });
+  assert.deepEqual(relativeAge(59_999), { text: "刚刚", next: 1 });
+  assert.deepEqual(relativeAge(60_000), { text: "1 分钟前", next: 60_000 });
+  assert.deepEqual(relativeAge(3_599_999), { text: "59 分钟前", next: 1 });
+  assert.deepEqual(relativeAge(3_600_000), { text: "1 小时前", next: 3_600_000 });
+  assert.deepEqual(relativeAge(86_399_999), { text: "23 小时前", next: 1 });
+  assert.deepEqual(relativeAge(86_400_123), { text: "1 天前", next: 86_399_877 });
 });
 
 test("describeRttMethod labels each measurement method and falls back before the first sample", () => {

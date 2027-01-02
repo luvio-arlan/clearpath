@@ -6,7 +6,7 @@ mod wire;
 
 use crate::tray::{idle::Resume, PopoverMode};
 use serde::{Deserialize, Serialize};
-pub(crate) use service::{action, event, nodes_changed, visible, ServiceEmitter};
+pub(crate) use service::{action, event, main_telemetry_paused, nodes_changed, visible, ServiceEmitter};
 
 pub fn snapshot_json(label: &str, snap: &crate::models::TelemetrySnapshot) -> Option<String> {
     if label == "main" {
@@ -46,6 +46,7 @@ enum ToService {
         args: serde_json::Value,
     },
     Visible(u8),
+    ResumeTelemetry,
     Refresh {
         main: bool,
         wake: bool,

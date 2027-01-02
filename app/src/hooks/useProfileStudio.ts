@@ -66,7 +66,7 @@ export function useProfileStudio(onToast: (msg: string) => void, view: ProxyView
 
   // 用量轮询只会更新元数据。原文被替换时，旧的节点下标不能复用。
   // biome-ignore lint/correctness/useExhaustiveDependencies: 按订阅版本重置勾选
-  useEffect(() => setSelectedIndices(new Set()), [activeProfile?.id, activeProfile?.updatedAt]);
+  useEffect(() => setSelectedIndices((current) => (current.size ? new Set() : current)), [activeProfile?.id, activeProfile?.updatedAt]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: 切换订阅时清空筛选
   useEffect(() => {

@@ -100,6 +100,15 @@ function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
 
+/** 与文字一起计算下一次变化时间，避免按分钟重绘小时或天数。 */
+export function relativeAge(ms: number) {
+  if (!Number.isFinite(ms)) return { text: "—", next: null };
+  if (ms < 60_000) return { text: "刚刚", next: Math.min(DAY_MS, 60_000 - ms) };
+  const unit = ms < 3_600_000 ? 60_000 : ms < DAY_MS ? 3_600_000 : DAY_MS;
+  const label = unit === 60_000 ? "分钟" : unit === DAY_MS ? "天" : "小时";
+  return { text: `${Math.floor(ms / unit)} ${label}前`, next: unit - (ms % unit) };
+}
+
 export function formatCheckedAt(iso?: string | null, now: Date = new Date()): { label: string; relative: string; full: string } | null {
   if (!iso) return null;
   const date = new Date(iso);
@@ -129,18 +138,7 @@ export function formatCheckedAt(iso?: string | null, now: Date = new Date()): { 
     label = `${y}-${m}-${d} ${hm}`;
   }
 
-  const diffSec = Math.max(0, Math.floor((now.getTime() - date.getTime()) / 1000));
-  let relative: string;
-  if (diffSec < 60) {
-    relative = "刚刚";
-  } else if (diffSec < 3600) {
-    relative = `${Math.floor(diffSec / 60)} 分钟前`;
-  } else if (diffSec < 86400) {
-    relative = `${Math.floor(diffSec / 3600)} 小时前`;
-  } else {
-    relative = `${Math.floor(diffSec / 86400)} 天前`;
-  }
-
+  const relative = relativeAge(now.getTime() - date.getTime()).text;
   return { label, relative, full };
 }
 

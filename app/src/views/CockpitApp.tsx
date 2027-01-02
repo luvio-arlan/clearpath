@@ -23,7 +23,7 @@ import { WelcomeCard } from "../components/WelcomeCard";
 import { cleanLabel } from "../lib/display";
 import { api, isTauriRuntime, subscribeEvent } from "../lib/tauri";
 import { useDeepLinkImport } from "../hooks/useDeepLinkImport";
-import { ipCareAlertLevel as readIpCareAlertLevel, summarizeAudit } from "../lib/diagnostic";
+import { ipCareAlertLevel as readIpCareAlertLevel, summarizeAudit } from "../lib/diagnosticSummary";
 import { reportError } from "../lib/report";
 
 const AddNodeModal = lazy(() => import("../components/AddNodeModal").then((m) => ({ default: m.AddNodeModal })));
@@ -178,7 +178,7 @@ export const CockpitApp: React.FC = () => {
     if (pendingDeleteNode) void removeNode(pendingDeleteNode.id);
   }, [pendingDeleteNode, removeNode]);
   const closeDeleteNode = useCallback(() => setPendingDeleteNode(null), []);
-  const auditSummary = summarizeAudit(auditReport);
+  const auditSummary = useMemo(() => summarizeAudit(auditReport), [auditReport]);
 
   const latestIpCare = ipCareState?.latest ?? null;
   const ipCareAlertLevel = readIpCareAlertLevel(latestIpCare);

@@ -110,6 +110,8 @@ pub(super) async fn dispatch(app: &AppHandle, main: bool, name: &str, mut args: 
         "reorder_nodes" => encode(commands::reorder_nodes(arg(&mut args, "nodeIds")?, app.state()).await?),
         "rename_node" => encode(commands::rename_node(arg(&mut args, "nodeId")?, arg(&mut args, "name")?, app.state()).await?),
         "get_latest_telemetry" => snapshot_reply(main, commands::get_latest_telemetry(app.state()).await?),
+        // The session applies the change in receive order, before dispatch.
+        "pause_telemetry" => encode(()),
         "get_live_traffic_history" => encode(commands::get_live_traffic_history()),
         "get_cached_diagnostics" => encode(commands::get_cached_diagnostics(app.state()).await?),
         "get_history_24h" => encode(commands::get_history_24h(arg(&mut args, "nodeId")?, app.state()).await?),
@@ -241,6 +243,7 @@ mod tests {
     #[test]
     fn panel_cannot_change_ai_permissions_or_read_imports() {
         for name in [
+            "pause_telemetry",
             "ai_bridge_grant",
             "ai_bridge_undo",
             "ai_bridge_set_enabled",

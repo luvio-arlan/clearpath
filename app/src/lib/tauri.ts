@@ -75,6 +75,10 @@ function previewMain(tab: string): Promise<void> {
   return Promise.resolve();
 }
 
+// The main window can be recreated within the same UI process. Start a new
+// read above the preceding webview's id, including rapid remounts in one ms.
+let telemetryReader = 0;
+
 export const api = {
   listNodes: (): Promise<NodeConfig[]> => invoke("list_nodes"),
   getRecentLogs: (limit?: number): Promise<string[]> => invoke("get_recent_logs", { limit: limit ?? null }),
@@ -89,7 +93,11 @@ export const api = {
   deleteNode: (nodeId: string): Promise<NodeConfig[]> => invoke("delete_node", { nodeId }),
   reorderNodes: (nodeIds: string[]): Promise<NodeConfig[]> => invoke("reorder_nodes", { nodeIds }),
   renameNode: (nodeId: string, name: string): Promise<NodeConfig[]> => invoke("rename_node", { nodeId, name }),
-  getLatestTelemetry: (): Promise<TelemetrySnapshot | null> => invoke("get_latest_telemetry"),
+  getLatestTelemetry: (): Promise<TelemetrySnapshot | null> => {
+    telemetryReader = Math.max(telemetryReader + 1, Date.now() * 1000);
+    return invoke("get_latest_telemetry", { reader: telemetryReader });
+  },
+  pauseTelemetry: (): Promise<void> => invoke("pause_telemetry", { reader: telemetryReader }),
   getLiveTrafficHistory: (): Promise<LiveTrafficEvent[]> => invoke("get_live_traffic_history"),
   getCachedDiagnostics: (): Promise<CachedDiagnostics> => invoke("get_cached_diagnostics"),
   getHistory24h: (nodeId?: string): Promise<HistoryBucket[]> => invoke("get_history_24h", { nodeId: nodeId ?? null }),

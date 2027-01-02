@@ -6,6 +6,24 @@ export function withNodeResult<T>(results: Map<string, T>, nodeId: string, value
 
 type Publish<T> = (id: string, value: T) => void;
 
+/** Retry a rejected cache read only while the active listener still has no sample. */
+export async function replaySnapshot<T>(
+  read: () => Promise<T | null>,
+  waiting: () => boolean,
+  delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+): Promise<T | null> {
+  for (const ms of [250, 1000]) {
+    try {
+      return await read();
+    } catch {
+      if (!waiting()) return null;
+      await delay(ms);
+      if (!waiting()) return null;
+    }
+  }
+  return read();
+}
+
 /** 服务始终保留最新快照。当前窗口有读者时才订阅，切回时再补读。 */
 export function createNodeSnapshots<T extends { timestamp: number }>(
   deleted: ReadonlySet<string>,

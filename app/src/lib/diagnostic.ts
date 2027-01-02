@@ -1,5 +1,7 @@
 import type { AuditItem, AuditReport, IpCareReport, LocalWifiReport, NodeConfig, StabilityReport, TelemetrySnapshot } from "../types/telemetry";
 import { describePanelTransport, describeRttMethod, formatBinaryBytes } from "./format.ts";
+import { auditOutcome } from "./diagnosticSummary.ts";
+export { auditOutcome, summarizeAudit } from "./diagnosticSummary.ts";
 export { describePanelTransport };
 import { describeIncidentBadge, formatDurationMs, formatIncidentWindow, formatUptimePct } from "./stability.ts";
 
@@ -46,11 +48,6 @@ export function ipCareScore(report?: IpCareReport | null): number | null {
   return Number.isFinite(report.score) ? report.score : null;
 }
 
-export function auditOutcome(item: AuditItem): boolean | null {
-  if ((item.key === "dns" && item.actual === "未探测（VPS 缺少 python3 / dig）") || (item.key === "bt_block" && item.actual === "无法核验")) return null;
-  return item.passed;
-}
-
 export function partitionAudit(items: AuditItem[]): { attention: AuditItem[]; passed: AuditItem[] } {
   const rank = (item: AuditItem) => {
     const outcome = auditOutcome(item);
@@ -58,13 +55,6 @@ export function partitionAudit(items: AuditItem[]): { attention: AuditItem[]; pa
   };
   const attention = items.filter((item) => rank(item) < 2).sort((a, b) => rank(a) - rank(b));
   return { attention, passed: items.filter((item) => rank(item) === 2) };
-}
-
-export function summarizeAudit(report: AuditReport | null) {
-  const outcomes = report?.items.map(auditOutcome) ?? [];
-  const checked = outcomes.filter((result) => result !== null).length;
-  const passed = outcomes.filter((result) => result === true).length;
-  return { checked, passed, unknown: outcomes.length - checked, score: checked ? Math.round((100 * passed) / checked) : null };
 }
 
 function formatIpCareSummaryLines(ipCareReport: IpCareReport): string[] {
@@ -356,12 +346,4 @@ export function buildWifiOptimizePrompt(report: LocalWifiReport | null, snap: Te
   lines.push("", "按影响程度列出建议。每项说明原因、可能中断的服务、复测方法和回滚步骤。管理页面由我自行登录。");
 
   return diagnosticText(lines, [report?.gatewayIp, ...(report?.hops.map((hop) => hop.target) ?? [])]);
-}
-
-/** 侧栏 IP 养护角标等级：高危（含 Google 锁区与黑名单）与仅波动分开，无报告时为 null。 */
-export function ipCareAlertLevel(report: IpCareReport | null): "high" | "watch" | null {
-  if (!report) return null;
-  if (report.riskLevel === "high" || report.googleRadar.status === "cn_locked" || report.dnsblListed > 0) return "high";
-  if (report.riskLevel === "watch" || report.googleRadar.status === "drifted") return "watch";
-  return null;
 }

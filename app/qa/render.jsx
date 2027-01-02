@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToReadableStream, renderToStaticMarkup } from "react-dom/server";
 import { buildBrowserPreviewData, buildPreviewCatalog, DEMO_NODE, buildPreviewExitProfile } from "../src/lib/preview";
 import { buildPreviewSubscriptions } from "../src/lib/preview";
 
@@ -150,7 +150,10 @@ if (state === "on") {
   );
   assert.equal(healthy, "<span>正常内容</span>");
 }
-const overview = render(<LineOverviewTab {...common} />);
+const stream = await renderToReadableStream(<LineOverviewTab {...common} />);
+await stream.allReady;
+const overview = await new Response(stream).text();
+assert.doesNotMatch(overview, /(?:NaN|undefined|Infinity)|[\u{1F1E6}-\u{1F1FF}]/u);
 if (state === "empty") {
   assert.equal(overview.match(/导入订阅/g)?.length, 1, "first run has one import action");
   assert.doesNotMatch(overview, /开启代理|选择线路|exit-panel/);

@@ -27,7 +27,6 @@ pub fn attach(app: &AppHandle, socket: UnixStream) -> std::io::Result<()> {
     let tx = wire::connect(
         socket,
         move |msg| {
-            let app = handle.clone();
             match msg {
                 ToUi::Reply(id, reply) => {
                     if let Some(p) = PENDING.lock().unwrap_or_else(|e| e.into_inner()).remove(&id) {
@@ -37,9 +36,10 @@ pub fn attach(app: &AppHandle, socket: UnixStream) -> std::io::Result<()> {
                 ToUi::Start(resume, theme, generation) => {
                     crate::smoke::set_generation(generation);
                     tray::idle::restore(resume);
-                    crate::platform::window::sync_window_appearance(&app, &theme);
+                    crate::platform::window::sync_window_appearance(&handle, &theme);
                 }
                 ToUi::Show(ticket, action) => {
+                    let app = handle.clone();
                     let _ = handle.run_on_main_thread(move || {
                         TICKET.store(ticket, SeqCst);
                         match action {
@@ -57,14 +57,14 @@ pub fn attach(app: &AppHandle, socket: UnixStream) -> std::io::Result<()> {
                     if event == "cockpit://settings-updated" {
                         if let Ok(value) = serde_json::from_str::<serde_json::Value>(&payload) {
                             if let Some(theme) = value["theme"].as_str() {
-                                crate::platform::window::sync_window_appearance(&app, theme);
+                                crate::platform::window::sync_window_appearance(&handle, theme);
                             }
                         }
                     }
                     if let Some(label) = label {
-                        let _ = app.emit_str_to(EventTarget::webview_window(label), &event, payload);
+                        let _ = handle.emit_str_to(EventTarget::webview_window(label), &event, payload);
                     } else {
-                        let _ = app.emit_str(&event, payload);
+                        let _ = handle.emit_str(&event, payload);
                     }
                 }
                 ToUi::Retired => return false,
@@ -136,10 +136,18 @@ pub fn forward(invoke: Invoke<tauri::Wry>) -> bool {
         return false;
     };
     let name = invoke.message.command().to_owned();
+    let replay = main && name == "get_latest_telemetry";
+    let recover_replay = || {
+        // A rejected read must not leave a newly subscribed main window muted.
+        if let Some(tx) = TX.get().filter(|_| replay) {
+            let _ = tx.window(ToService::ResumeTelemetry);
+        }
+    };
     let id = REQUEST.fetch_add(1, SeqCst);
     let (tx, rx) = oneshot::channel();
     let mut pending = PENDING.lock().unwrap_or_else(|e| e.into_inner());
     if pending.len() >= 64 {
+        recover_replay();
         drop(pending);
         invoke.resolver.reject("请求过多，请稍后重试");
         return true;
@@ -152,6 +160,7 @@ pub fn forward(invoke: Invoke<tauri::Wry>) -> bool {
         args: args.clone(),
     }) {
         pending.remove(&id);
+        recover_replay();
         drop(pending);
         invoke.resolver.reject("请求未送达，服务繁忙或已断开");
         return true;

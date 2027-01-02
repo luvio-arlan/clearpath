@@ -6,12 +6,36 @@ use tauri::{AppHandle, Manager};
 use tokio::sync::Semaphore;
 use wire::Sender;
 
+// The main window subscribes before it replays the cache. Match a pause to
+// that read so a late unsubscribe cannot silence a newer page or webview.
+#[derive(Default)]
+struct MainTelemetry {
+    reader: u64,
+    paused: bool,
+}
+
+impl MainTelemetry {
+    fn resume(&mut self, reader: Option<u64>) {
+        self.paused = false;
+        // Unknown or out-of-order reads (including clock rollback on webview
+        // recreation) fall back to continuous delivery for this UI session.
+        self.reader = reader.filter(|&id| id > self.reader).unwrap_or(u64::MAX);
+    }
+
+    fn pause(&mut self, reader: Option<u64>) {
+        if self.reader != u64::MAX && reader == Some(self.reader) {
+            self.paused = true;
+        }
+    }
+}
+
 #[derive(Default)]
 struct Session {
     channel: Option<Sender<ToUi>>,
     generation: u64,
     ticket: u64,
     visible: u8,
+    telemetry: MainTelemetry,
     resume: Option<Resume>,
 }
 
@@ -21,6 +45,7 @@ impl Session {
     }
     fn detach(&mut self) {
         self.visible = 0;
+        self.telemetry = MainTelemetry::default();
         self.channel = None;
     }
     fn retire(&mut self, generation: u64, ticket: u64, resume: Option<Resume>) {
@@ -46,6 +71,10 @@ fn session() -> MutexGuard<'static, Session> {
 
 pub fn visible(label: &str) -> bool {
     session().visible & if label == "main" { 1 } else { 2 } != 0
+}
+
+pub fn main_telemetry_paused() -> bool {
+    session().telemetry.paused
 }
 
 pub fn event(target: Option<&str>, name: &str, payload: String) {
@@ -147,6 +176,7 @@ fn start(app: &AppHandle, s: &mut Session) -> std::io::Result<()> {
     let theme = state.settings.try_read().map(|v| v.theme.clone()).unwrap_or_default();
     let _ = tx.window(ToUi::Start(s.resume.clone(), theme, generation));
     s.generation = generation;
+    s.telemetry = MainTelemetry::default();
     s.channel = Some(tx);
     Ok(())
 }
@@ -159,23 +189,37 @@ fn receive(app: &AppHandle, generation: u64, msg: ToService) -> bool {
     match msg {
         ToService::Visible(mask) => s.visible = mask & 3,
         ToService::Retire(ticket, resume) => s.retire(generation, ticket, resume),
-        ToService::Refresh { main, wake } => {
+        ToService::ResumeTelemetry => {
+            // The host rejected the ordinary request. Resume even under load
+            // and queue at most one cached replay for this fallback.
+            let replay = s.telemetry.paused;
+            s.telemetry.resume(None);
             drop(s);
-            let state = app.state::<Arc<CockpitState>>().inner().clone();
-            if wake {
-                state.wake_on_window_shown();
+            if replay {
+                refresh(app, true, false);
             }
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move {
-                state
-                    .push_snapshot_to_window(&app, if main { "main" } else { "popover" })
-                    .await;
-            });
+        }
+        ToService::Refresh { main, wake } => {
+            if main {
+                s.telemetry.paused = false;
+            }
+            drop(s);
+            refresh(app, main, wake);
         }
         ToService::Invoke { id, main, name, args } => {
             let Some(tx) = s.channel.clone() else { return false };
+            let permit = LIMIT.try_acquire();
+            // Apply in socket order before asynchronous dispatch. Even a rejected
+            // cache read restores delivery. A rejected pause changes nothing.
+            if main {
+                match name.as_str() {
+                    "get_latest_telemetry" => s.telemetry.resume(args["reader"].as_u64()),
+                    "pause_telemetry" if permit.is_ok() => s.telemetry.pause(args["reader"].as_u64()),
+                    _ => {}
+                }
+            }
             drop(s);
-            let Ok(permit) = LIMIT.try_acquire() else {
+            let Ok(permit) = permit else {
                 // This reader is a dedicated OS thread, outside the async runtime.
                 tauri::async_runtime::block_on(tx.reply(id, Err("服务繁忙，请稍后重试".into())));
                 return true;
@@ -199,9 +243,57 @@ fn receive(app: &AppHandle, generation: u64, msg: ToService) -> bool {
     true
 }
 
+fn refresh(app: &AppHandle, main: bool, wake: bool) {
+    let state = app.state::<Arc<CockpitState>>().inner().clone();
+    if wake {
+        state.wake_on_window_shown();
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        state
+            .push_snapshot_to_window(&app, if main { "main" } else { "popover" })
+            .await;
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_last_telemetry_reader_can_pause_delivery() {
+        let mut stream = MainTelemetry::default();
+        assert!(!stream.paused);
+        stream.pause(Some(0)); // initial view without a subscriber
+        assert!(stream.paused);
+        stream.resume(Some(7));
+        stream.pause(Some(0));
+        assert!(!stream.paused);
+        stream.pause(Some(7));
+        assert!(stream.paused);
+        stream.resume(Some(8));
+        stream.pause(Some(7)); // old view cleaning up after a remount
+        assert!(!stream.paused);
+        stream.pause(Some(8));
+        assert!(stream.paused);
+    }
+
+    #[test]
+    fn ambiguous_telemetry_order_keeps_streaming_until_session_reset() {
+        for late in [None, Some(3), Some(4)] {
+            let mut s = Session::default();
+            s.telemetry.resume(Some(4));
+            s.telemetry.pause(Some(4));
+            s.telemetry.resume(late);
+            s.telemetry.pause(late);
+            s.telemetry.pause(Some(4));
+            assert!(!s.telemetry.paused);
+            s.detach();
+            s.telemetry.pause(Some(0));
+            assert!(s.telemetry.paused);
+        }
+    }
+
     #[test]
     fn old_child_or_reopen_cannot_retire_the_current_ui() {
         let (a, b) = UnixStream::pair().unwrap();
